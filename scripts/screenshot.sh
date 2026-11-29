@@ -7,6 +7,8 @@
 #   scripts/screenshot.sh -o ui.png -s 800x600 # other file, other window size
 #   scripts/screenshot.sh -c 150,140           # click there before the shot
 #                                              # (150,140 opens the first page)
+#   scripts/screenshot.sh -v ~/demo            # a copy of another vault
+#                                              # (scripts/demo-vault.sh makes one)
 #
 # Or build everything in one go: `nix run .#screenshot -- -s 800x600` (run it
 # from the repo; it uses ./test-vault). From the repo the binary is
@@ -26,14 +28,16 @@ out="$repo/target/screenshots/cerbo.png"
 size=1200x760
 click=""
 settle=4
+vault="$repo/test-vault"
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
-while getopts "o:s:c:w:h" opt; do
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+while getopts "o:s:c:w:v:h" opt; do
   case $opt in
     o) out=$(realpath -m "$OPTARG") ;;
     s) size=$OPTARG ;;
     c) click=$OPTARG ;;
     w) settle=$OPTARG ;;
+    v) vault=$(realpath -m "$OPTARG") ;;
     h) usage ;;
     *) usage 1 ;;
   esac
@@ -47,7 +51,8 @@ width=${BASH_REMATCH[1]} height=${BASH_REMATCH[2]}
 work=$(mktemp -d "${TMPDIR:-/tmp}/cerbo-shot-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/config/cerbo" "$(dirname "$out")"
-cp -rf "$repo/test-vault" "$work/vault"
+[ -d "$vault/.cerbo" ] || { echo "no vault at $vault" >&2; exit 1; }
+cp -rf "$vault" "$work/vault"
 cat > "$work/config/cerbo/vaults.toml" <<EOF
 [[vaults]]
 id = "00000000-0000-4000-8000-000000000137"
@@ -77,6 +82,7 @@ xdotool search --name '^Cerbo' windowmove %@ 0 0 windowsize %@ "$W" "$H"
 sleep "$SETTLE"
 if [ -n "$CLICK" ]; then
   xdotool mousemove --window "$win" "${CLICK%,*}" "${CLICK#*,}" click 1
+  xdotool mousemove --window "$win" "$((W - 1))" "$((H - 1))"
   sleep 1.5
 fi
 import -window root -crop "${W}x${H}+0+0" +repage "$OUT"

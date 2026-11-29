@@ -14,6 +14,10 @@ UUID so links never break, and indexes the result as an RDF graph you can
 query with SPARQL or search by meaning. It ships as a desktop app and as a
 `cerbo` command-line tool that share the same vault format.
 
+<p align="center">
+  <img src="docs/images/cerbo-desktop.png" alt="The Cerbo desktop app: folders in the sidebar, a page with annotated places and people, backlinks on the right" width="900">
+</p>
+
 ## Features
 
 - **Local-first, plain files.** Every note is a Markdown file in a `.cerbo/`
