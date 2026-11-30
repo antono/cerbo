@@ -91,9 +91,27 @@ describe('window toolbar', () => {
     await input.waitForExist({ reverse: true, timeout: 10_000 });
   });
 
+  it('floats the edit/preview toggle at the bottom right of the editor, not in the toolbar', async () => {
+    expect(await $('.window-toolbar [data-testid="floating-mode"]').isExisting()).toBe(false);
+    const toggle = tb('floating-mode');
+    await expect(toggle).toBeDisplayed();
+    const box = await browser.execute(() => {
+      const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const t = r('[data-testid="floating-mode"]');
+      const e = r('.editor-wrap');
+      return { right: e.right - t.right < 40 && t.right <= e.right, bottom: e.bottom - t.bottom < 40 && t.bottom <= e.bottom };
+    });
+    expect(box).toEqual({ right: true, bottom: true });
+    const before = await toggle.getAttribute('data-mode');
+    await toggle.click();
+    await expect(toggle).not.toHaveAttribute('data-mode', before!);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('data-mode', before!);
+  });
+
   it('shows the save dot while an edit is unsaved', async () => {
     await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
-    if ((await tb('toolbar-mode').getAttribute('data-mode')) !== 'write') await tb('toolbar-mode').click();
+    if ((await tb('floating-mode').getAttribute('data-mode')) !== 'write') await tb('floating-mode').click();
     const textarea = $('.carta-input textarea');
     await textarea.waitForDisplayed({ timeout: 10_000 });
     await textarea.click();
@@ -101,7 +119,7 @@ describe('window toolbar', () => {
     await tb('toolbar-save-dot').waitForExist({ timeout: 5_000 });
     await tb('toolbar-save-dot').waitForExist({ reverse: true, timeout: 10_000 });
     expect(await $('.save-indicator').isExisting()).toBe(false);
-    await tb('toolbar-mode').click();
+    await tb('floating-mode').click();
     await $('.carta-renderer').waitForExist({ timeout: 10_000 });
   });
 

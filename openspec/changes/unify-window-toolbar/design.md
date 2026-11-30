@@ -70,7 +70,7 @@ removes the per-child attributes.
 ```mermaid
 flowchart LR
   V[Vault menu] --> T[Tree toggle] --> H[Back / Forward] --> P[Path + page menu]
-  P --> S[Search field] --> A[New page / Mode / Right panel / ⋯] --> Q[Close]
+  P --> S[Search field] --> A[New page / Right panel / ⋯] --> Q[Close]
 ```
 
 **Carta's own toolbar.** In preview it would be an empty strip above the page,

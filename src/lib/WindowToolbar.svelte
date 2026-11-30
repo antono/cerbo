@@ -35,7 +35,6 @@
   const forward = actionById('nav.forward');
   const search = actionById('search.pages');
   const newPage = actionById('page.new');
-  const mode = actionById('page.mode');
   const quit = actionById('app.quit');
 
   let vault = $derived(activeVault());
@@ -57,19 +56,16 @@
     return { label, title: controlTitle(label, action.hotkey) };
   }
 
-  // Names and tooltips follow the state (Hide/Show page tree, Edit/Preview).
+  // Names and tooltips follow the state (Hide/Show page tree).
   let left = $derived(named(panelLeft));
   let b = $derived(named(back));
   let f = $derived(named(forward));
   let s = $derived(named(search));
   let n = $derived(named(newPage));
-  let m = $derived(named(mode));
   let r = $derived(named(panelRight));
-  let ModeIcon = $derived(actionIcon(mode, appActions));
   let canBack = $derived(actionAvailable(back, appActions));
   let canForward = $derived(actionAvailable(forward, appActions));
   let canNewPage = $derived(actionAvailable(newPage, appActions));
-  let canMode = $derived(actionAvailable(mode, appActions));
 
   function run(action: Action) {
     if (actionAvailable(action, appActions)) action.run(appActions);
@@ -259,15 +255,11 @@
     </button>
   {/if}
 
-  <!-- Narrow: new page is in the drawer, the mode toggle floats over the
-       editor and the right panel toggle is in ⋯. -->
+  <!-- Narrow: new page is in the drawer and the right panel toggle is in ⋯.
+       The edit/preview toggle floats over the editor (routes/+page.svelte). -->
   {#if !narrow}
     <button class="tb-btn icon" data-testid="toolbar-new-page" title={n.title} aria-label={n.label} disabled={!canNewPage} onclick={() => run(newPage)}>
       <newPage.icon size={16} />
-    </button>
-
-    <button class="tb-btn icon" data-testid="toolbar-mode" data-mode={app.editorTab} title={m.title} aria-label={m.label} disabled={!canMode} onclick={() => run(mode)}>
-      <ModeIcon size={16} />
     </button>
 
     <button class="tb-btn icon" data-testid="toolbar-right-panel" title={r.title} aria-label="Right panel" aria-pressed={rightShown} onclick={() => run(panelRight)}>

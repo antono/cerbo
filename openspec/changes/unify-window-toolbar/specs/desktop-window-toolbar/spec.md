@@ -18,7 +18,7 @@ The window SHALL have exactly one horizontal bar above its content, spanning the
 
 ### Requirement: Toolbar control order
 
-In a wide window the toolbar SHALL show, from left to right: the vault menu, the page tree toggle, back, forward, the open page's path with its page menu, the search field, new page, the edit/preview toggle, the right panel toggle, the ⋯ menu, and the close button. A separator SHALL set the close button apart from the other controls.
+In a wide window the toolbar SHALL show, from left to right: the vault menu, the page tree toggle, back, forward, the open page's path with its page menu, the search field, new page, the right panel toggle, the ⋯ menu, and the close button. A separator SHALL set the close button apart from the other controls.
 
 #### Scenario: Every control present
 - **WHEN** a page is open in a window at least 1000px wide
@@ -98,7 +98,7 @@ The toolbar SHALL have one toggle for the page tree and one for the right panel.
 
 ### Requirement: Edit and preview toggle
 
-The toolbar SHALL contain one button that switches the open page between edit and preview. It SHALL show an eye in edit mode and a pencil in preview mode. The editor SHALL have no mode button of its own.
+One button SHALL switch the open page between edit and preview. It SHALL show an eye in edit mode and a pencil in preview mode. It SHALL float at the bottom-right of the editor in every layout and SHALL stay in place while the page scrolls. The window toolbar SHALL have no mode button.
 
 #### Scenario: Toggle mode
 - **WHEN** a page is open in preview and the user clicks the toggle

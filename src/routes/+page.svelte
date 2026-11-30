@@ -7,8 +7,8 @@
   import { maxPanelWidth, rightPanelMax, RIGHT_MIN } from '#lib/layout.js';
   import { controlTitle } from '#lib/toolbar.js';
 
-  // The edit/preview toggle floats over the editor in the narrow layout
-  // (spec `desktop-responsive-layout`, "Narrow layout").
+  // The edit/preview toggle floats at the bottom right of the editor, on every
+  // window width (spec `desktop-window-toolbar`, "Edit and preview toggle").
   const modeAction = actionById('page.mode');
   let modeLabel = $derived(actionLabel(modeAction, appActions));
   let ModeIcon = $derived(actionIcon(modeAction, appActions));
@@ -57,18 +57,16 @@
     <!-- Editor -->
     <div class="editor-wrap">
       <PageEditor uuid={app.currentUuid} />
-      {#if app.widthClass === 'narrow'}
-        <button
-          class="floating-mode"
-          data-testid="floating-mode"
-          data-mode={app.editorTab}
-          title={controlTitle(modeLabel, modeAction.hotkey)}
-          aria-label={modeLabel}
-          onclick={toggleMode}
-        >
-          <ModeIcon size={18} />
-        </button>
-      {/if}
+      <button
+        class="floating-mode"
+        data-testid="floating-mode"
+        data-mode={app.editorTab}
+        title={controlTitle(modeLabel, modeAction.hotkey)}
+        aria-label={modeLabel}
+        onclick={toggleMode}
+      >
+        <ModeIcon size={18} />
+      </button>
     </div>
 
     <!-- Right Resize Handle. Docked only in the wide layout; below it the

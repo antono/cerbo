@@ -169,7 +169,9 @@ html.window-maximized body {
 .carta-input, .carta-renderer {
   background-color: var(--editor-bg);
   color: var(--fg);
-  padding: 2.5rem 3rem;
+  /* The bottom padding keeps the last line clear of the floating edit/preview
+     button (44px at 1rem from the bottom). */
+  padding: 2.5rem 3rem 5rem;
   min-height: 100%;
 }
 
@@ -181,7 +183,7 @@ html.window-maximized body {
   resize: none !important;
 }
 
-/* Carta's Write/Preview tabs: hidden, the window toolbar has the mode toggle */
+/* Carta's Write/Preview tabs: hidden, the editor has its own mode toggle */
 .carta-toolbar-left {
   display: none !important;
 }
