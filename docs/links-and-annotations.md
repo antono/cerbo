@@ -1,15 +1,22 @@
 # Links and annotations
 
-## Links: `cerbo://<uuid>`
+## Links: `cerbo:///<uuid>`
 
 Every object has a permanent UUID, and links point at it, so renaming a page
 never breaks a link:
 
 ```markdown
-Check out [this page](cerbo://123e4567-e89b-12d3-a456-426614174000) for details.
+Check out [this page](cerbo:///123e4567-e89b-12d3-a456-426614174000) for details.
 ```
 
-Both `cerbo://<uuid>` and `cerbo://objects/<uuid>` are accepted. A link to a
+The three slashes mean "an object of this vault" (an empty authority, as in
+`file:///`). Outside the vault's files, objects have absolute names,
+`cerbo://<vault>/<uuid>`, where `<vault>` is the id in `.cerbo/vault.toml`:
+the semantic index, `cerbo sparql` and the MCP tools use them, and a page saved
+with such a link to its own vault gets it rewritten to `cerbo:///<uuid>`. A
+link to another vault is kept as written; the desktop app shows it but cannot
+open it yet. The forms `cerbo://<uuid>` and `cerbo://objects/<uuid>` of older
+versions are not links. A link to a
 UUID that does not exist (or was moved to the trash) is a **broken link**: it is
 reported, and nothing is created for it.
 
@@ -33,7 +40,7 @@ They are extracted into the object's `annotations.ttl`, as entities the page
 mentions, using the standard schema.org vocabulary:
 
 ```turtle
-<cerbo://objects/<uuid>> schema:mentions _:m0 .
+<cerbo:///<uuid>> schema:mentions _:m0 .
 _:m0 schema:name "Bob" ;
 	a schema:Person ;
 	cerbo:position "1:0" .

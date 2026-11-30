@@ -5,6 +5,8 @@
  * wiring lives in `editor-attachments.ts`.
  */
 
+import { localObjectUri } from './cerbo-uri';
+
 /** Extensions the core stores with an `image/*` MIME type (`detect_mime_type`). */
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'];
 
@@ -47,10 +49,10 @@ export function isImageName(name: string): boolean {
   return IMAGE_EXTENSIONS.includes(extensionOf(name));
 }
 
-/** `![name](cerbo://objects/uuid)` for images, `[name](cerbo://objects/uuid)` otherwise. */
+/** `![name](cerbo:///uuid)` for images, `[name](cerbo:///uuid)` otherwise. */
 export function attachmentReference(name: string, uuid: string): string {
   const label = name.replace(/([\\[\]])/g, '\\$1');
-  return `${isImageName(name) ? '!' : ''}[${label}](cerbo://objects/${uuid})`;
+  return `${isImageName(name) ? '!' : ''}[${label}](${localObjectUri(uuid)})`;
 }
 
 /** `20261107-131415` in local time, for names of unnamed fragments. */
@@ -235,12 +237,6 @@ export function attachmentFileName(title: string): string {
 export function attachmentFilePath(vaultPath: string, uuid: string, title: string): string {
   const base = vaultPath.replace(/[\\/]+$/, '');
   return `${base}/.cerbo/objects/${uuid}/${attachmentFileName(title)}`;
-}
-
-/** UUID of a `cerbo://objects/<uuid>` (or `cerbo://<uuid>`) URL, else null. */
-export function cerboObjectUuid(url: string): string | null {
-  const match = /^cerbo:\/\/(?:objects\/)?([0-9a-f-]{8,})\/?$/i.exec(url.trim());
-  return match ? match[1] : null;
 }
 
 /**

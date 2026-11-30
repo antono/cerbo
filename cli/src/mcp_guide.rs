@@ -9,7 +9,7 @@
 //! out as `` `name` ``, so a test can check every tool a guide names exists.
 //!
 //! The server offers them as the `guide` tool (always, whatever the client
-//! supports) and as the resources `cerbo://guide/<topic>`. The same texts, with
+//! supports) and as the resources `cerbo://system/guide/<topic>`. The same texts, with
 //! every section, are the skill files `.agents/skills/cerbo-mcp-<topic>/SKILL.md`
 //! for agents that run outside the daemon's sandbox.
 
@@ -69,12 +69,12 @@ pub fn ids() -> String {
 
 /// The URI of a topic as a resource.
 pub fn uri(topic: &Topic) -> String {
-    format!("cerbo://guide/{}", topic.id)
+    format!("cerbo://system/guide/{}", topic.id)
 }
 
 /// The topic a resource URI names.
 pub fn topic_of_uri(uri: &str) -> Option<&'static Topic> {
-    uri.strip_prefix("cerbo://guide/").and_then(topic)
+    uri.strip_prefix("cerbo://system/guide/").and_then(topic)
 }
 
 impl Topic {
@@ -152,7 +152,7 @@ pub const SUMMARY: &str = "To find notes: search_semantic when you know the mean
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
 ontology_list and ontology_types before choosing a type. Three guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault) or `ontology` (types, vocabularies, the RDF \
-graph); they are also the resources cerbo://guide/usage, cerbo://guide/management and cerbo://guide/ontology.";
+graph); they are also the resources cerbo://system/guide/usage, cerbo://system/guide/management and cerbo://system/guide/ontology.";
 
 #[cfg(test)]
 mod tests {
@@ -224,8 +224,8 @@ mod tests {
     fn topics_are_found_by_id_and_by_uri() {
         assert_eq!(topic("ontology").unwrap().title, "Ontologies, vocabularies and the RDF graph");
         assert!(topic("nope").is_none());
-        assert_eq!(topic_of_uri("cerbo://guide/management").unwrap().id, "management");
-        assert!(topic_of_uri("cerbo://guide/").is_none() && topic_of_uri("file:///etc/passwd").is_none());
+        assert_eq!(topic_of_uri("cerbo://system/guide/management").unwrap().id, "management");
+        assert!(topic_of_uri("cerbo://system/guide/").is_none() && topic_of_uri("file:///etc/passwd").is_none());
     }
 
     #[test]

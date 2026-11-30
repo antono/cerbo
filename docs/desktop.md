@@ -83,10 +83,12 @@ on macOS):
 
 ## Startup
 
-The packaged launcher runs `cerbo migrate vocabulary --if-needed` on every
-registered vault before the window opens, so vaults written by older builds are
-brought to the current metadata format first. While the app runs it holds
-`$XDG_CACHE_HOME/cerbo/desktop.lock`, and no CLI migration touches the vault.
+While the app runs it holds `$XDG_CACHE_HOME/cerbo/desktop.lock`, so no bulk
+rewrite of vault files runs under it.
+
+Links in a page: `cerbo:///<uuid>` and `cerbo://<this vault>/<uuid>` open the
+page; a link to another vault shows a notice; no other non-web link navigates
+the window.
 
 ## Testing
 

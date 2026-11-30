@@ -13,7 +13,7 @@ import { join } from 'node:path';
 // stand-in. Everything after the event (copy, insertion, autosave) is the
 // real app.
 
-const REFERENCE = /(!?)\[([^\]]+)\]\(cerbo:\/\/objects\/([0-9a-f-]+)\)/g;
+const REFERENCE = /(!?)\[([^\]]+)\]\(cerbo:\/\/\/([0-9a-f-]+)\)/g;
 
 /** References in the editor's textarea. */
 function editorReferences(): Promise<{ image: boolean; name: string; uuid: string }[]> {
@@ -110,7 +110,7 @@ describe('drop and paste into the editor', () => {
     });
     const ref = (await editorReferences()).find((r) => r.name === 'report.pdf')!;
     expect(ref.image).toBe(false);
-    await expectSavedAndListed(page, `[report.pdf](cerbo://objects/${ref.uuid})`, ref.uuid);
+    await expectSavedAndListed(page, `[report.pdf](cerbo:///${ref.uuid})`, ref.uuid);
   });
 
   it('reports a failed copy and inserts no reference', async () => {
@@ -153,7 +153,7 @@ describe('drop and paste into the editor', () => {
     });
     const ref = (await editorReferences()).find((r) => r.name === 'fixture.png')!;
     expect(ref.image).toBe(true);
-    await expectSavedAndListed(page, `![fixture.png](cerbo://objects/${ref.uuid})`, ref.uuid);
+    await expectSavedAndListed(page, `![fixture.png](cerbo:///${ref.uuid})`, ref.uuid);
 
     // The preview shows the image from the object's file under `.cerbo/`.
     await $('[data-testid="floating-mode"]').click();
@@ -190,7 +190,7 @@ describe('drop and paste into the editor', () => {
     });
     const ref = (await editorReferences()).find((r) => r.name.endsWith('.txt'))!;
     expect(ref.image).toBe(false);
-    await expectSavedAndListed(page, `[${ref.name}](cerbo://objects/${ref.uuid})`, ref.uuid);
+    await expectSavedAndListed(page, `[${ref.name}](cerbo:///${ref.uuid})`, ref.uuid);
   });
 
   it('deletes an attachment from the panel and keeps the page', async () => {
@@ -203,7 +203,7 @@ describe('drop and paste into the editor', () => {
     await $(item).waitForExist({ reverse: true, timeout: 10_000 });
 
     // The panel once sent the open page's UUID to the delete command.
-    expect(await invoke<string>('page_read', { uuid: page })).toContain(`cerbo://objects/${ref.uuid}`);
+    expect(await invoke<string>('page_read', { uuid: page })).toContain(`cerbo:///${ref.uuid}`);
     expect(await currentUuid()).toBe(page);
     const listed = await invoke<{ uuid: string }[]>('attachment_list', { uuid: page });
     expect(listed.map((a) => a.uuid)).not.toContain(ref.uuid);

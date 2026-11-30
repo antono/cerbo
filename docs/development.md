@@ -44,9 +44,9 @@ nix build .#cerbo-desktop    # desktop app         -> result/bin/cerbo-desktop
 nix flake check              # release-workflow and atomic-writes checks
 ```
 
-The packaged desktop app ships a launcher that runs
-`cerbo migrate vocabulary --if-needed` on every registered vault before the
-window opens (see [storage.md](storage.md#older-vaults)).
+The e2e suite runs `result/bin/cerbo-desktop`: build it with
+`nix build .#cerbo-desktop` (not `--no-link`) before `bun run test:e2e`, or
+set `CERBO_DESKTOP_BIN`.
 
 ## Tests
 

@@ -11,7 +11,7 @@ You may change this vault. Every change goes through the daemon, which may ask t
 
 1. Read the page first with `read_page`; it returns a `version`.
 2. `edit_page` replaces the whole markdown of the page. Pass the `version` as `base_version`. If the page changed since you read it, the edit is refused with a conflict and nothing is overwritten: read the page again and redo your edit on the new text.
-3. Keep every line you did not mean to change, including links (`cerbo://<uuid>`) and annotations (`[Text]{prefix:Type}`). Do not rewrite a page to "tidy" it unless asked.
+3. Keep every line you did not mean to change, including links (`cerbo:///<uuid>`) and annotations (`[Text]{prefix:Type}`). Do not rewrite a page to "tidy" it unless asked.
 4. A change may wait for the user's approval, which can take minutes. Do not repeat the call while it waits. If it is rejected or times out, nothing changed: tell the user, and do not try the same change again unless they ask.
 
 ## Pages, folders and links
@@ -19,7 +19,7 @@ You may change this vault. Every change goes through the daemon, which may ask t
 - `create_page`: a title, optional markdown and a folder `path` such as `projects/2026`. It returns the new UUID. Search first so you do not duplicate a page that exists.
 - Folders are virtual paths, not directories: `move_page` sets a page's folder (no path means the root), and a folder exists as long as a page is in it.
 - `rename_page` changes the title. Links are by UUID, so renaming never breaks them.
-- `link_pages` appends a link to page `to` at the end of page `from`. To link inside a sentence, use `edit_page` and write `[words](cerbo://<uuid>)`.
+- `link_pages` appends a link to page `to` at the end of page `from`. To link inside a sentence, use `edit_page` and write `[words](cerbo:///<uuid>)`.
 - `delete_page` moves a page to the vault trash. It is the only kind of delete you have. Check `backlinks` first and tell the user what linked to the page.
 - `list_trash` shows what is in the trash (UUID, title, when it was deleted), newest first, and `restore_page` puts a page back with its UUID, so links to it work again. Restoring is refused when a page with that UUID exists. If you deleted something by mistake, restore it at once and say so. You cannot empty the trash; that is the user's call.
 

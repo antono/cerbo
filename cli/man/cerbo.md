@@ -30,9 +30,9 @@ If the current directory is inside a vault that has not been registered with `ce
 
 ## init
 
-Initialize a new vault in the current directory. Creates a `.cerbo/` directory with the necessary structure, bundles standard ontologies (Schema.org, FOAF), and adds `/cerbo/` and `/.cerbo/trash/` to `.gitignore`.
+Initialize a new vault in the current directory. Creates a `.cerbo/` directory with the necessary structure, gives the vault its id in `.cerbo/vault.toml` (see VAULT IDENTITY), bundles standard ontologies (Schema.org, FOAF), and adds `/cerbo/` and `/.cerbo/trash/` to `.gitignore`.
 
-Re-running `cerbo init` on an existing vault leaves it alone, but still tops up the `.gitignore` entries without duplicating or reordering anything.
+Re-running `cerbo init` on an existing vault leaves it alone, but still tops up the `.gitignore` entries without duplicating or reordering anything, and writes `.cerbo/vault.toml` if it is missing.
 
 Usage: `cerbo init [OPTIONS]`
 
@@ -48,7 +48,7 @@ Usage: `cerbo vault <SUBCOMMAND>`
 ### Subcommands:
 
 - `cerbo vault list [--json]` - List all registered vaults, one per line as `<id>: <name>`. Auto-registered vaults are shown with an `(auto)` marker and the active vault with `(current)`. JSON output includes an `is_auto` boolean field per vault.
-- `cerbo vault add <NAME> <PATH> [--json]` - Register the vault at `PATH` (the directory containing `.cerbo/`) under the display name `NAME`, and print its ID
+- `cerbo vault add <NAME> <PATH> [--json]` - Register the vault at `PATH` (the directory containing `.cerbo/`) under the display name `NAME`, and print its ID. The ID is the one in the vault's `.cerbo/vault.toml` (see VAULT IDENTITY). Fails when `PATH` is already registered by hand, or when its ID is already registered for another folder (a copy of that vault)
 - `cerbo vault remove <ID> [--json]` - Remove a vault from the registry by its ID (works on both manually and auto-registered vaults); the vault's files are left alone
 - `cerbo vault active <ID> [--json]` - Set the active vault, used when no vault is found around the current directory (see VAULT AUTO-DISCOVERY)
 - `cerbo vault approve <ID> [--json]` - Promote an auto-registered vault to the manual registry. Moves the entry from `vaults.auto.toml` to `vaults.toml`. Errors if the ID is not in the auto registry or the path is already manually registered.
@@ -170,7 +170,7 @@ Options:
 
 ## import-vault
 
-Import an Obsidian or Tolaria vault (a folder of Markdown notes with YAML frontmatter and `[[wikilinks]]`) into a Cerbo vault. Every note becomes a page, links become `cerbo://` links, referenced files become Attachment objects, and frontmatter becomes RDF in `meta.ttl`. The source folder is only read: no file under it is created, changed, moved or deleted.
+Import an Obsidian or Tolaria vault (a folder of Markdown notes with YAML frontmatter and `[[wikilinks]]`) into a Cerbo vault. Every note becomes a page, links become `cerbo:///<uuid>` links, referenced files become Attachment objects, and frontmatter becomes RDF in `meta.ttl`. The source folder is only read: no file under it is created, changed, moved or deleted.
 
 Usage: `cerbo import-vault <DIR> [--from obsidian|tolaria] [--vault <ID> | --new <PATH> [--name <NAME>]] [--force] [--dry-run] [--json]`
 
@@ -198,20 +198,20 @@ Options:
 - Folder - `cerbo:virtualPath` (the page's folder in the sidebar and symlink tree)
 - File stem - `cerbo:slug`, transliterated to ASCII; a second note in one folder with the same slug gets `-2`, then `-3`, and is listed under renamed slugs
 - File times - `schema:dateCreated` (birth time, else modification time) and `schema:dateModified`
-- `[[Note]]`, `[[Note|text]]`, `[[Note#Heading]]`, `![[Note]]` - `[text](cerbo://<uuid>)`, where text is the `|text` part, else the target's title; the `#Heading` is dropped and counted. A target matches a note by relative path, then file stem, then title, then Obsidian alias, ignoring case; with several matches the one nearest the linking note's folder wins and the link is listed as ambiguous.
-- `[text](other.md)`, `[text](../other%20note.md)` - `[text](cerbo://<uuid>)`; external URLs are left alone
-- `![[photo.png]]`, `![alt](path)`, `[text](path)` to a local file - one Attachment object per file, however many notes use it, linked as `![alt](cerbo://<uuid>)` or `[text](cerbo://<uuid>)`. Files are matched by relative path, then by file name anywhere in the vault. Files no note references are listed, not imported.
+- `[[Note]]`, `[[Note|text]]`, `[[Note#Heading]]`, `![[Note]]` - `[text](cerbo:///<uuid>)`, where text is the `|text` part, else the target's title; the `#Heading` is dropped and counted. A target matches a note by relative path, then file stem, then title, then Obsidian alias, ignoring case; with several matches the one nearest the linking note's folder wins and the link is listed as ambiguous.
+- `[text](other.md)`, `[text](../other%20note.md)` - `[text](cerbo:///<uuid>)`; external URLs are left alone
+- `![[photo.png]]`, `![alt](path)`, `[text](path)` to a local file - one Attachment object per file, however many notes use it, linked as `![alt](cerbo:///<uuid>)` or `[text](cerbo:///<uuid>)`. Files are matched by relative path, then by file name anywhere in the vault. Files no note references are listed, not imported.
 - Links inside code blocks and inline code - left unchanged
 - Unresolved links - kept as written and listed in the report
 - Frontmatter `type: X` (Tolaria) - a second `rdf:type <ns>X`; a note with `type: Type` declares the class `X` in the import's ontology, labelled with its title
-- Frontmatter values holding `[[wikilinks]]` - one `<ns><key> <cerbo://objects/<uuid>>` relation per resolved link; an unresolved one is kept as a string and listed
+- Frontmatter values holding `[[wikilinks]]` - one `<ns><key> <cerbo:///<uuid>>` relation per resolved link; an unresolved one is kept as a string and listed
 - Other frontmatter values - literals `<ns><key>`: strings, booleans, integers, ISO dates and date-times with their XSD type, one triple per list item, nested maps as a YAML string. Keys are percent-encoded where they are not IRI-safe (`Belongs to` - `Belongs%20to`).
 - Keys starting with `_` (Tolaria app state such as `_favorite`) - dropped
 - Obsidian `tags` / `aliases` - `schema:keywords` (without `#`) / `schema:alternateName`; aliases also resolve wikilinks. Inline `#tags` stay text.
 - Frontmatter that cannot be parsed - kept at the top of `page.md` in a `yaml` code block and listed in the report
 - Skipped and listed: Obsidian `.canvas` and `.excalidraw.md` files, Tolaria `views/`, symbolic links. Left out silently: `.obsidian/`, `.git/`, `.trash/` and every other hidden file or folder.
 
-`<ns>` is the import's own namespace `cerbo://vocab/<uuid>/`, owned by one Ontology object titled `<Format>: <source folder name>`. That object records the source as a `file://` URL (`schema:url`), the format (`cerbo:importFormat`) and the import time, and its `meta.ttl` declares every class and property the import used. Its prefix, the source folder name slugified (`braindump`, or `braindump-2` when taken), is registered in `.cerbo/ontology-map.json`, so annotations can write `[Text]{braindump:Journal}`.
+`<ns>` is the import's own namespace `cerbo:///<uuid>#` (`cerbo://<vault>/<uuid>#` in the graph), where `<uuid>` is the one Ontology object titled `<Format>: <source folder name>`. That object records the source as a `file://` URL (`schema:url`), the format (`cerbo:importFormat`) and the import time, and its `meta.ttl` declares every class and property the import used. Its prefix, the source folder name slugified (`braindump`, or `braindump-2` when taken), is registered in `.cerbo/ontology-map.json`, so annotations can write `[Text]{braindump:Journal}`.
 
 **One import per source:** importing a folder into a vault that already holds an import of the same folder (same canonical path, in any format) fails before anything is written, naming the earlier import's date and format. `--dry-run` with `--vault` runs the same check. `--force` imports a second copy. Updating an earlier import is not supported.
 
@@ -284,9 +284,9 @@ Options:
 - ASK: `true` or `false`
 - CONSTRUCT and DESCRIBE: a Turtle document
 
-**Predeclared prefixes:** a query may use these without a `PREFIX` line: `cerbo:` (`cerbo://ontology/`), the built-in prefixes `schema:` (`https://schema.org/`), `foaf:`, `dcterms:`, `skos:`, `rdf:`, `rdfs:`, `owl:` and `xsd:`, and every prefix in the vault's `.cerbo/ontology-map.json`. A vault map entry overrides a built-in prefix, and a `PREFIX` in the query overrides both.
+**Predeclared prefixes:** a query may use these without a `PREFIX` line: `cerbo:` (`cerbo://system/ontology/`), the built-in prefixes `schema:` (`https://schema.org/`), `foaf:`, `dcterms:`, `skos:`, `rdf:`, `rdfs:`, `owl:` and `xsd:`, and every prefix in the vault's `.cerbo/ontology-map.json`. A vault map entry overrides a built-in prefix, and a `PREFIX` in the query overrides both.
 
-**What the graph holds:** each object's `meta.ttl` and `annotations.ttl` triples, plus `<page> schema:citation <target>` for every distinct `cerbo://` link in its `page.md` (links to missing objects included). Each object's triples are in the named graph `cerbo://graphs/<uuid>`. Once the vault has embeddings, the graph `cerbo://graphs/similarity` also holds `<page> cerbo:similarTo <other>` for each page's closest pages (see SEMANTIC SEARCH). Without `FROM` or `FROM NAMED`, the default graph is the union of all graphs, so plain patterns see every object.
+**What the graph holds:** each object's `meta.ttl` and `annotations.ttl` triples, plus `<page> schema:citation <target>` for every distinct object link in its `page.md` (links to missing objects included). IRIs in the graph are absolute: `cerbo://<vault>/<uuid>` (see LINKS AND ANNOTATIONS). Each object's triples are in the named graph that is its own IRI. Once the vault has embeddings, the graph `cerbo://<vault>/graphs/similarity` also holds `<page> cerbo:similarTo <other>` for each page's closest pages (see SEMANTIC SEARCH). Without `FROM` or `FROM NAMED`, the default graph is the union of all graphs, so plain patterns see every object.
 
 **Read-only:** SPARQL UPDATE (`INSERT`, `DELETE`, `LOAD`, ...) is refused with a non-zero exit: vault data is changed through files, not the index.
 
@@ -323,32 +323,9 @@ Options: the same as `cerbo search` (`--limit`, `--type`, `--annotated`, `--vaul
 
 **Exit status:** non-zero with "Object not found" when `UUID` is not an object of the vault, and in the cases listed for `cerbo search`. An object without a page (for example an attachment) has no similar pages.
 
-## migrate vocabulary
-
-Rewrite every object's `meta.ttl` and `annotations.ttl` into the current schema.org vocabulary, exactly as a save writes them (see STORAGE). A vault written by the current Cerbo is left unchanged.
-
-Usage: `cerbo migrate vocabulary [OPTIONS]`
-
-Options:
-- `--vault <ID|PATH>` - Migrate only this vault, given by registered vault ID or by path (default: every registered vault)
-- `--dry-run` - List the files that would be rewritten and write nothing
-- `--if-needed` - Check cheaply, using cached file stamps in `$XDG_CACHE_HOME/cerbo/vocabulary/`, and rewrite only the objects that need it. Prints nothing when every vault is current. Cannot be combined with `--dry-run`
-- `--json` - Print only a JSON object with the numeric fields scanned, rewritten and errors
-
-**Behavior:**
-- `meta.ttl` is rewritten with `rdf:type`, `schema:name`, `schema:url` and `schema:encodingFormat`; values (title, dates, slug, virtual path) and any other triples are kept.
-- `annotations.ttl` is regenerated from `page.md` with the vault's prefix map when it needs rewriting or does not parse; a page with no `annotations.ttl` does not get one. Ontology objects are skipped, as in `cerbo index`.
-- Each file is written atomically, and only when its new content differs from what is on disk. A second run rewrites nothing and changes no modification time.
-- Objects in `.cerbo/trash/` are not touched.
-- An object that cannot be read (for example a `meta.ttl` that does not parse, or one with two object classes) is named by UUID on stderr and left untouched; the other objects are still migrated. So is an object one of whose files changed while it was being migrated.
-- Without `--dry-run`, it refuses to run while a Cerbo desktop app (or another migration) is running, since the app may be saving the same files: it prints an error and writes nothing. Close the app and run it again.
-- Unlike other commands, `cerbo migrate` never auto-registers the vault in the current directory; use `--vault` to name an unregistered one.
-
-**Exit status:** non-zero if any object or vault could not be migrated, or the desktop app is running.
-
 ## daemon
 
-Start, stop and inspect `cerboid`, the daemon that owns every registered vault of the user. The desktop app, `cerbo` and agents are its clients; it gives them one write queue, one semantic index and one place that asks for permission (see AGENT PERMISSIONS). It listens on `$XDG_RUNTIME_DIR/cerbo/cerboid.sock` (without that variable, `run/` under the cache directory), a socket in a directory only you can enter. One daemon runs per user; a second one exits at once (with status 0, but non-zero when systemd started it for the socket, so the failure is visible). It picks up `cerbo vault add` and `remove` while running, and holds the desktop app lock for as long as it runs, so automatic vault rewrites stay skipped.
+Start, stop and inspect `cerboid`, the daemon that owns every registered vault of the user. The desktop app, `cerbo` and agents are its clients; it gives them one write queue, one semantic index and one place that asks for permission (see AGENT PERMISSIONS). It listens on `$XDG_RUNTIME_DIR/cerbo/cerboid.sock` (without that variable, `run/` under the cache directory), a socket in a directory only you can enter. One daemon runs per user; a second one exits at once (with status 0, but non-zero when systemd started it for the socket, so the failure is visible). It picks up `cerbo vault add` and `remove` while running, and holds the desktop app lock for as long as it runs, so bulk vault rewrites stay skipped.
 
 Usage: `cerbo daemon <SUBCOMMAND>`
 
@@ -373,9 +350,9 @@ Options:
 - `--name <NAME>` - The agent's name in the change log and in approval requests. Default: the name the MCP client gives itself.
 - `--socket <PATH>` - Connect to this Unix socket instead of the user's daemon socket, and never start a daemon. Default: the `CERBO_SOCKET` environment variable. The daemon sets it for the agents it runs in a sandbox, where it names the session's own socket; the connection is an agent connection bound to the one `--vault`.
 
-Tools, always offered: `guide`, `list_pages`, `read_page`, `search_text`, `search_semantic`, `backlinks`, `outgoing_links`, `list_attachments`, `sparql_query`, `ontology_list`, `ontology_types`, `index_status`, `list_trash`, `view_list`, `view_get`. `guide` returns one of three guides, chosen with `topic`: `usage` (the default: which search to use, how to read scores), `management` (safe editing, folders, links, deleting, approvals, files outside the vault) and `ontology` (annotations, the known ontologies `schema`, `foaf`, `dcterms`, `skos`, `rdf`, `rdfs`, `owl` and `xsd`, what the RDF graph holds, SPARQL recipes, creating types). Each is written for what this session may do. The server instructions, a single text in MCP, carry a short summary and name the topics, and the guides are also the resources `cerbo://guide/usage`, `cerbo://guide/management` and `cerbo://guide/ontology` (Markdown) for clients that show resources. Each guide, with every section, is the skill `.agents/skills/cerbo-mcp-<topic>/SKILL.md` for agents that run outside the daemon's sandbox. `ontology_list` shows the prefixes usable in annotations `[Text]{prefix:Type}`; `ontology_types` the types and properties a vocabulary declares (Schema.org and FOAF declare none, but any of their names works). A page is named by its UUID; an unknown one is an error result naming the UUID. `read_page` also returns the page's `version`; pass it to `edit_page` as `base_version`, and the edit is refused with a conflict, leaving the page as it is, when the page changed after that read (at `auto` and at `approve`; the check runs in the write queue right before the write). Without `base_version`, an `auto` edit replaces whatever the page holds.
+Tools, always offered: `guide`, `list_pages`, `read_page`, `search_text`, `search_semantic`, `backlinks`, `outgoing_links`, `list_attachments`, `sparql_query`, `ontology_list`, `ontology_types`, `index_status`, `list_trash`, `view_list`, `view_get`. `guide` returns one of three guides, chosen with `topic`: `usage` (the default: which search to use, how to read scores), `management` (safe editing, folders, links, deleting, approvals, files outside the vault) and `ontology` (annotations, the known ontologies `schema`, `foaf`, `dcterms`, `skos`, `rdf`, `rdfs`, `owl` and `xsd`, what the RDF graph holds, SPARQL recipes, creating types). Each is written for what this session may do. The server instructions, a single text in MCP, carry a short summary and name the topics, and the guides are also the resources `cerbo://system/guide/usage`, `cerbo://system/guide/management` and `cerbo://system/guide/ontology` (Markdown) for clients that show resources. Each guide, with every section, is the skill `.agents/skills/cerbo-mcp-<topic>/SKILL.md` for agents that run outside the daemon's sandbox. `ontology_list` shows the prefixes usable in annotations `[Text]{prefix:Type}`; `ontology_types` the types and properties a vocabulary declares (Schema.org and FOAF declare none, but any of their names works). A page is named by its UUID; an unknown one is an error result naming the UUID. `read_page` also returns the page's `version`; pass it to `edit_page` as `base_version`, and the edit is refused with a conflict, leaving the page as it is, when the page changed after that read (at `auto` and at `approve`; the check runs in the write queue right before the write). Without `base_version`, an `auto` edit replaces whatever the page holds.
 
-Tools that change the vault, offered only when the vault's agent level is `auto` or `approve`: `create_page`, `edit_page`, `rename_page`, `move_page`, `delete_page`, `link_pages`, `restore_page`, `ontology_create`, `ontology_add_type`, `ontology_import`, `index_rebuild`, `view_create`, `view_update`, `view_delete`. `ontology_create` makes a vocabulary owned by the vault (an Ontology object in `cerbo://vocab/<uuid>/` with a new prefix in `ontology-map.json`; the prefix must be unused, also by the built-in ones) and `ontology_add_type` declares a class in it (name, label, optional comment and parent type); a type that already exists is returned unchanged, and bundled or imported vocabularies refuse new types. `ontology_import` fetches an ontology file from an http or https address (size and time limited; never `file:`) and stores it as an Ontology object, with `prefix` and `namespace` given together it registers the prefix too; it reaches the network, so it waits for a person's approval at every level that offers it, `auto` included, and a bad address or a prefix in use is refused before anyone is asked. `index_status` says whether the semantic index is built, usable and current and how many pages have embeddings; `index_rebuild` rebuilds it without embeddings. `delete_page` moves the page to the vault trash; `list_trash` lists the trash (newest first) and `restore_page` puts the newest entry of a UUID back, unchanged, and is refused when that UUID is live or not in the trash. No tool empties the trash. At `approve` a call waits until a person answers (see `cerbo approvals`), up to the approval time limit; the server waits for the daemon's answer that long (plus a minute), so a late approval is reported as a success, never as a failure that applies later. If the daemon does not answer in time the server closes the connection: a change still waiting for approval or in the write queue is then dropped, but one being applied at that moment may still go through, so the agent is told to read the page again before retrying. The tool list follows a change of the level while the server runs.
+Tools that change the vault, offered only when the vault's agent level is `auto` or `approve`: `create_page`, `edit_page`, `rename_page`, `move_page`, `delete_page`, `link_pages`, `restore_page`, `ontology_create`, `ontology_add_type`, `ontology_import`, `index_rebuild`, `view_create`, `view_update`, `view_delete`. `ontology_create` makes a vocabulary owned by the vault (an Ontology object whose namespace is `cerbo:///<uuid>#`, with a new prefix in `ontology-map.json`; the prefix must be unused, also by the built-in ones) and `ontology_add_type` declares a class in it (name, label, optional comment and parent type); a type that already exists is returned unchanged, and bundled or imported vocabularies refuse new types. `ontology_import` fetches an ontology file from an http or https address (size and time limited; never `file:`) and stores it as an Ontology object, with `prefix` and `namespace` given together it registers the prefix too; it reaches the network, so it waits for a person's approval at every level that offers it, `auto` included, and a bad address or a prefix in use is refused before anyone is asked. `index_status` says whether the semantic index is built, usable and current and how many pages have embeddings; `index_rebuild` rebuilds it without embeddings. `delete_page` moves the page to the vault trash; `list_trash` lists the trash (newest first) and `restore_page` puts the newest entry of a UUID back, unchanged, and is refused when that UUID is live or not in the trash. No tool empties the trash. At `approve` a call waits until a person answers (see `cerbo approvals`), up to the approval time limit; the server waits for the daemon's answer that long (plus a minute), so a late approval is reported as a success, never as a failure that applies later. If the daemon does not answer in time the server closes the connection: a change still waiting for approval or in the write queue is then dropped, but one being applied at that moment may still go through, so the agent is told to read the page again before retrying. The tool list follows a change of the level while the server runs.
 
 Register it with an agent CLI like any stdio MCP server, for example in OpenCode's `opencode.json` and with Claude Code:
 
@@ -520,7 +497,7 @@ Cerbo keeps a derived, per-machine index of each vault's knowledge graph: every 
 - **Offline:** once the model is cached (or `CERBO_MODEL_DIR` is set), all three commands work without a network. If the model is neither cached nor downloadable, the command fails with "embedding model unavailable".
 - **ONNX Runtime:** the model runs through ONNX Runtime 1.24 or newer, loaded from `ORT_DYLIB_PATH`; the packaged `cerbo` sets it.
 - **When the model runs:** saving a page never runs it. `search` and `similar` first embed the pages whose content changed since their last embedding; a command that needs no new vector (for example `similar` when nothing changed) does not load the model.
-- **Similarity links:** after embeddings are refreshed, each page is linked to up to 5 pages whose similarity is at least 0.80 with `cerbo:similarTo`, in the index graph `cerbo://graphs/similarity`. Each link also has a `cerbo:Similarity` node with `cerbo:source`, `cerbo:target` and `cerbo:score` (an `xsd:decimal`). These links exist only in the index; no vault file contains them. Query them with `cerbo sparql`.
+- **Similarity links:** after embeddings are refreshed, each page is linked to up to 5 pages whose similarity is at least 0.80 with `cerbo:similarTo`, in the index graph `cerbo://<vault>/graphs/similarity`. Each link also has a `cerbo:Similarity` node with `cerbo:source`, `cerbo:target` and `cerbo:score` (an `xsd:decimal`). These links exist only in the index; no vault file contains them. Query them with `cerbo sparql`.
 
 # OPTIONS
 
@@ -552,11 +529,24 @@ Cerbo uses a **UUID-based storage model** where all content is stored locally in
     +-- vaults.toml           # Vault registry (manually registered)
     +-- vaults.auto.toml      # Auto-registered vaults (CWD discovery)
     +-- ontology-map.json      # Annotation prefix -> namespace IRI map
+    +-- vault.toml            # The vault's own id (see VAULT IDENTITY)
     +-- ui.toml               # UI settings
     +-- state.toml            # Application state
 ```
 
-Derived data is kept outside the vault, in the user cache: the semantic index (with the vault's embeddings) lives in `$XDG_CACHE_HOME/cerbo/index/` (see SEMANTIC INDEX), the embedding model in `$XDG_CACHE_HOME/cerbo/models/` (see SEMANTIC SEARCH), the file stamps `cerbo migrate vocabulary --if-needed` uses in `$XDG_CACHE_HOME/cerbo/vocabulary/`, and the lock a running desktop app holds in `$XDG_CACHE_HOME/cerbo/desktop.lock`.
+Derived data is kept outside the vault, in the user cache: the semantic index (with the vault's embeddings) lives in `$XDG_CACHE_HOME/cerbo/index/` (see SEMANTIC INDEX), the embedding model in `$XDG_CACHE_HOME/cerbo/models/` (see SEMANTIC SEARCH), and the lock a running desktop app holds in `$XDG_CACHE_HOME/cerbo/desktop.lock`.
+
+## Vault Identity
+
+Every vault carries its id in `.cerbo/vault.toml`:
+
+```
+id = "b2c3bff2-312f-4636-b26b-ff2d8352b55c"
+```
+
+The id travels with the vault's files, so a vault synced to another machine (for example with git) has the same id there. `cerbo init` writes the file. Registering a vault (`cerbo vault add`, or auto-registration from the current directory) uses the id in the file; a vault without one gets it written: its registry id when the folder is already registered, otherwise a new one. Listing vaults writes the file for registered vaults that lack it, and when the file names another id, the registry follows the file. Keep the file under version control.
+
+Two registered folders cannot share an id: registering a copy of a registered vault fails and names both folders. To make a copy a separate vault, delete its `.cerbo/vault.toml` before registering it.
 
 ## Object Types
 
@@ -571,7 +561,17 @@ The title is `schema:name`; dates are `schema:dateCreated` and `schema:dateModif
 
 ## Links and Annotations
 
-Links between objects use the format: `cerbo://<uuid>` (or `cerbo://objects/<uuid>`). A link lives only in the linking page's `page.md`; there is no backlink file. Backlinks are derived from the links in the semantic index (`cerbo page backlinks`). A link to an object that does not exist is reported as broken when the page is saved, and the save still succeeds; no object is created for it.
+Cerbo names things with `cerbo:` URIs whose authority (the part after `cerbo://`) is a vault id or `system`:
+
+- `cerbo:///<uuid>` - an object of this vault (empty authority). The only form written into a vault's files: links in `page.md`, subjects in `meta.ttl` and `annotations.ttl`, namespaces in `ontology-map.json`. A copied vault therefore stays self-consistent.
+- `cerbo://<vault>/<uuid>` - an object, absolute: how the semantic index, `cerbo sparql`, backlinks and the MCP tools name it. `<vault>` is the id in `.cerbo/vault.toml` (see VAULT IDENTITY). Saving a page rewrites links of the form `cerbo://<this vault>/<uuid>` to `cerbo:///<uuid>`; links to another vault are kept (the desktop app shows them but cannot open them yet).
+- `cerbo://<vault>/<uuid>#<Term>` - a term of a vocabulary owned by the vault (`cerbo:///<uuid>#<Term>` in its files).
+- `cerbo://system/ontology/<name>` - Cerbo's own vocabulary, the `cerbo:` prefix.
+- `cerbo://system/guide/<topic>` - the MCP guide resources.
+
+The forms `cerbo://<uuid>` and `cerbo://objects/<uuid>` of older versions are not links; re-import such a vault with `cerbo import-vault`.
+
+Links between objects are written `[text](cerbo:///<uuid>)`. A link lives only in the linking page's `page.md`; there is no backlink file. Backlinks are derived from the links in the semantic index (`cerbo page backlinks`). A link to an object that does not exist is reported as broken when the page is saved, and the save still succeeds; no object is created for it.
 
 Annotations use HackMD syntax: `[Text]{prefix:Type}`. The prefix is resolved with the vault's own `.cerbo/ontology-map.json`, which maps each prefix to a namespace IRI (and optionally the ontology object documenting it); the type becomes the namespace IRI followed by `Type`. The prefixes `schema`, `foaf`, `dcterms`, `skos`, `rdf`, `rdfs`, `owl` and `xsd` are built in and need no entry; a map entry for one of them takes precedence. An annotation with an unknown prefix is kept with `cerbo:unresolvedType "prefix:Type"` and a warning.
 
@@ -630,12 +630,6 @@ cerbo import-vault ~/Notes --vault 3f2a
 Import a Tolaria vault into a new vault:
 ```
 cerbo import-vault ~/Sync/Tolaria/Braindump --new ~/cerbo/braindump --name Braindump
-```
-
-Preview, then run, the vocabulary migration of one vault:
-```
-cerbo migrate vocabulary --vault /path/to/my/vault --dry-run
-cerbo migrate vocabulary --vault /path/to/my/vault
 ```
 
 Show configuration info:

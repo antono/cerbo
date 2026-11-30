@@ -3,7 +3,6 @@ import {
   attachmentFilePath,
   attachmentReference,
   baseName,
-  cerboObjectUuid,
   classifyDrop,
   classifyPaste,
   decodeDataUrl,
@@ -33,14 +32,14 @@ const pdf = () => new File([new Uint8Array([137])], 'report.pdf', { type: 'appli
 
 describe('attachmentReference', () => {
   it('embeds images and links everything else', () => {
-    expect(attachmentReference('photo.png', UUID)).toBe(`![photo.png](cerbo://objects/${UUID})`);
-    expect(attachmentReference('Shot.JPEG', UUID)).toBe(`![Shot.JPEG](cerbo://objects/${UUID})`);
-    expect(attachmentReference('report.pdf', UUID)).toBe(`[report.pdf](cerbo://objects/${UUID})`);
-    expect(attachmentReference('notes', UUID)).toBe(`[notes](cerbo://objects/${UUID})`);
+    expect(attachmentReference('photo.png', UUID)).toBe(`![photo.png](cerbo:///${UUID})`);
+    expect(attachmentReference('Shot.JPEG', UUID)).toBe(`![Shot.JPEG](cerbo:///${UUID})`);
+    expect(attachmentReference('report.pdf', UUID)).toBe(`[report.pdf](cerbo:///${UUID})`);
+    expect(attachmentReference('notes', UUID)).toBe(`[notes](cerbo:///${UUID})`);
   });
 
   it('escapes brackets so the label stays one link', () => {
-    expect(attachmentReference('a [137] b.txt', UUID)).toBe(`[a \\[137\\] b.txt](cerbo://objects/${UUID})`);
+    expect(attachmentReference('a [137] b.txt', UUID)).toBe(`[a \\[137\\] b.txt](cerbo:///${UUID})`);
   });
 });
 
@@ -169,12 +168,6 @@ describe('paths and URLs', () => {
   it('builds the file path of an Attachment object', () => {
     expect(attachmentFilePath('/v/', UUID, 'photo.png')).toBe(`/v/.cerbo/objects/${UUID}/photo.png`);
     expect(attachmentFilePath('/v', UUID, 'meta.ttl')).toBe(`/v/.cerbo/objects/${UUID}/attachment-meta.ttl`);
-  });
-
-  it('reads the UUID of a cerbo URL', () => {
-    expect(cerboObjectUuid(`cerbo://objects/${UUID}`)).toBe(UUID);
-    expect(cerboObjectUuid(`cerbo://${UUID}`)).toBe(UUID);
-    expect(cerboObjectUuid('assets/photo.png')).toBeNull();
   });
 
   it('takes the last path component', () => {

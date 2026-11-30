@@ -427,7 +427,7 @@ pub fn link_add(vault: &VaultHandle, from: &str, to: &str) -> Written {
     }
     let title = meta_of(vault, &to).map(|m| m.title).unwrap_or_else(|_| to.clone());
     let separator = if content.is_empty() || content.ends_with('\n') { "" } else { "\n" };
-    let updated = format!("{content}{separator}\n[{title}](cerbo://{to})\n");
+    let updated = format!("{content}{separator}\n[{title}](cerbo:///{to})\n");
     match cerbo_core::page::page_write(&vault.page_ctx, from.clone(), updated) {
         Ok(_) => written(&from, json!({ "uuid": from, "added": true })),
         Err(e) => refused(failed(e)),

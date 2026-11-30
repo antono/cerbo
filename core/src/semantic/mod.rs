@@ -54,7 +54,7 @@ use std::time::Duration;
 
 /// On-disk format of the index. An index written with another version is
 /// rebuilt automatically, never read.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// How long an operation waits for another process to release the index.
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -142,7 +142,7 @@ pub trait GraphIndex {
     /// Run a read-only SPARQL query with `prefixes` predeclared.
     fn query(&self, sparql: &str, prefixes: &[(String, String)]) -> Result<QueryOutput, SemanticError>;
 
-    /// Every triple of the similarity graph `cerbo://graphs/similarity`.
+    /// Every triple of the similarity graph `cerbo://<vault>/graphs/similarity`.
     fn similarity_triples(&self) -> Result<Vec<Triple>, SemanticError>;
 
     /// The `(source, target)` UUIDs of every `cerbo:similarTo` link.
@@ -160,6 +160,9 @@ pub struct IndexLocation {
     pub dir: PathBuf,
     /// The vault's canonical path, which the key is derived from.
     pub vault_path: PathBuf,
+    /// The vault's own id (`.cerbo/vault.toml`): every IRI in the index is
+    /// `cerbo://<vault_id>/…`.
+    pub vault_id: String,
 }
 
 impl IndexLocation {
@@ -170,7 +173,10 @@ impl IndexLocation {
             SemanticError::Io(format!("cannot resolve vault path {}: {e}", vault_path.display()))
         })?;
         let dir = cache_dir.join("index").join(vault_key(&vault_path));
-        Ok(Self { dir, vault_path })
+        let vault_id = crate::vault_identity::ensure(&vault_path, crate::vault_identity::new_id)
+            .map_err(SemanticError::Io)?
+            .ok_or_else(|| SemanticError::Io(format!("not a vault (no .cerbo/): {}", vault_path.display())))?;
+        Ok(Self { dir, vault_path, vault_id })
     }
 
     pub fn lock_path(&self) -> PathBuf {
@@ -224,6 +230,9 @@ pub struct IndexState {
     pub stale: bool,
     /// Canonical path of the vault this index was built from.
     pub vault_path: PathBuf,
+    /// Id of the vault this index was built from; its IRIs use it.
+    #[serde(default)]
+    pub vault_id: String,
     /// Page UUID → hash of the content last embedded (design D6).
     #[serde(default)]
     pub content_hashes: BTreeMap<String, String>,
@@ -231,12 +240,13 @@ pub struct IndexState {
 
 impl IndexState {
     /// The state of an index that has no generation yet.
-    pub fn new(vault_path: PathBuf) -> Self {
+    pub fn new(vault_path: PathBuf, vault_id: String) -> Self {
         Self {
             format_version: FORMAT_VERSION,
             generation: 0,
             stale: false,
             vault_path,
+            vault_id,
             content_hashes: BTreeMap::new(),
         }
     }
@@ -262,9 +272,12 @@ impl IndexState {
     }
 
     /// True when this build can use the index for the vault at `location`.
-    /// A different `vault_path` means two vault paths share a key.
+    /// A different `vault_path` means two vault paths share a key; a
+    /// different `vault_id` means the vault's id changed and every IRI with it.
     pub fn matches(&self, location: &IndexLocation) -> bool {
-        self.format_version == FORMAT_VERSION && self.vault_path == location.vault_path
+        self.format_version == FORMAT_VERSION
+            && self.vault_path == location.vault_path
+            && self.vault_id == location.vault_id
     }
 }
 
@@ -279,6 +292,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let vault = tmp.path().join("vault");
         std::fs::create_dir_all(vault.join("sub")).unwrap();
+        std::fs::create_dir_all(vault.join(".cerbo")).unwrap();
         let cache = tmp.path().join("cache");
 
         let location = IndexLocation::for_vault(&cache, &vault).unwrap();
@@ -297,9 +311,17 @@ mod tests {
         let dotted = vault.join("sub").join("..");
         assert_eq!(IndexLocation::for_vault(&cache, &dotted).unwrap(), location);
 
+        // The id written on first open is kept.
+        assert_eq!(crate::vault_identity::read(&vault).unwrap().as_deref(), Some(location.vault_id.as_str()));
+
         let other = tmp.path().join("other");
-        std::fs::create_dir_all(&other).unwrap();
+        std::fs::create_dir_all(other.join(".cerbo")).unwrap();
         assert_ne!(IndexLocation::for_vault(&cache, &other).unwrap().dir, location.dir);
+
+        // A folder without `.cerbo/` is not a vault.
+        let plain = tmp.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert!(IndexLocation::for_vault(&cache, &plain).unwrap_err().to_string().contains("not a vault"));
     }
 
     fn sha256_prefix(s: &str) -> String {
@@ -314,18 +336,22 @@ mod tests {
     fn key_collision_is_detected_through_vault_path() {
         let tmp = tempfile::tempdir().unwrap();
         let vault = tmp.path().join("vault");
-        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::create_dir_all(vault.join(".cerbo")).unwrap();
         let location = IndexLocation::for_vault(&tmp.path().join("cache"), &vault).unwrap();
 
-        assert!(IndexState::new(location.vault_path.clone()).matches(&location));
+        assert!(IndexState::new(location.vault_path.clone(), location.vault_id.clone()).matches(&location));
 
         // Another vault whose path hashed to the same key wrote this state.
-        let foreign = IndexState::new(PathBuf::from("/somewhere/else/vault-137"));
+        let foreign = IndexState::new(PathBuf::from("/somewhere/else/vault-137"), location.vault_id.clone());
         assert!(!foreign.matches(&location));
 
-        let mut old_format = IndexState::new(location.vault_path.clone());
+        let mut old_format = IndexState::new(location.vault_path.clone(), location.vault_id.clone());
         old_format.format_version = FORMAT_VERSION + 1;
         assert!(!old_format.matches(&location));
+
+        // The vault's id changed, and with it every IRI in the index.
+        let other_id = IndexState::new(location.vault_path.clone(), "00000000-0000-4000-8000-000000000137".into());
+        assert!(!other_id.matches(&location));
     }
 
     #[test]
@@ -334,7 +360,7 @@ mod tests {
         let path = tmp.path().join("state.json");
         assert_eq!(IndexState::load(&path).unwrap(), None);
 
-        let mut state = IndexState::new(PathBuf::from("/vaults/notes"));
+        let mut state = IndexState::new(PathBuf::from("/vaults/notes"), "00000000-0000-4000-8000-000000000137".into());
         state.generation = 137;
         state.stale = true;
         state.content_hashes.insert("a1b2c3d4-0000-4000-8000-000000000137".into(), "f00d".into());
@@ -344,7 +370,7 @@ mod tests {
         assert_eq!(IndexState::load(&path).unwrap(), Some(state.clone()));
 
         let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        for field in ["format_version", "generation", "stale", "vault_path", "content_hashes"] {
+        for field in ["format_version", "generation", "stale", "vault_path", "vault_id", "content_hashes"] {
             assert!(json.get(field).is_some(), "state.json lacks {field}: {json}");
         }
 

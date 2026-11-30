@@ -1,8 +1,10 @@
 # Spec: Cerbo Link Autocomplete
 
+## Purpose
+
 When user types `[text](cerbo://`, trigger autocomplete showing all vault objects with their type and title visible in the completion list.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Cerbo URL scheme autocomplete
 When user begins typing a cerbo:// link, the editor SHALL display autocomplete showing available objects in the vault with their type and title.

@@ -370,7 +370,7 @@ fn read_endpoints_answer_from_the_vault() {
     cerbo_core::page::page_write(
         &ctx,
         berlin.clone(),
-        format!("# Berlin\n\nThe capital of [Germany](cerbo://{germany}), famous for bears.\n"),
+        format!("# Berlin\n\nThe capital of [Germany](cerbo:///{germany}), famous for bears.\n"),
     )
     .unwrap();
     let attachment_src = env._tmp.path().join("note.txt");
@@ -379,7 +379,7 @@ fn read_endpoints_answer_from_the_vault() {
     cerbo_core::page::page_write(
         &ctx,
         berlin.clone(),
-        format!("# Berlin\n\n[Germany](cerbo://{germany}) [file](cerbo://{attachment})\n bears\n"),
+        format!("# Berlin\n\n[Germany](cerbo:///{germany}) [file](cerbo:///{attachment})\n bears\n"),
     )
     .unwrap();
 
@@ -392,7 +392,7 @@ fn read_endpoints_answer_from_the_vault() {
 
     let page = read(&mut client, &id, &berlin);
     assert_eq!(text(&page, "title"), "Berlin");
-    assert!(text(&page, "content").contains(&format!("cerbo://{germany}")));
+    assert!(text(&page, "content").contains(&format!("cerbo:///{germany}")));
 
     let err = client.call(Call::PageRead { vault: id.clone(), page: "../../etc/passwd".into() }).unwrap_err();
     assert!(err.message.contains("not a page id"), "{}", err.message);
@@ -533,7 +533,7 @@ fn write_endpoints_change_the_vault() {
     let other = create(&mut client, &id, "Other");
     let added = client.call(Call::LinkAdd { vault: id.clone(), from: plan.clone(), to: other.clone() }).unwrap();
     assert_eq!(added["added"], json!(true));
-    assert!(text(&read(&mut client, &id, &plan), "content").contains(&format!("(cerbo://{other})")));
+    assert!(text(&read(&mut client, &id, &plan), "content").contains(&format!("(cerbo:///{other})")));
     let again = client.call(Call::LinkAdd { vault: id.clone(), from: plan.clone(), to: other.clone() }).unwrap();
     assert_eq!(again["added"], json!(false));
     let backlinks = client.call(Call::Backlinks { vault: id.clone(), page: other.clone() }).unwrap();
@@ -621,46 +621,11 @@ fn a_running_daemon_keeps_automatic_rewrites_out() {
     let env = env();
     let daemon = env.start();
 
-    // The lock an automatic vocabulary migration needs is taken: it skips.
+    // The lock a bulk vault rewrite needs is taken: it skips.
     assert!(AppLock::try_exclusive(&env.ctx.cache_dir).unwrap().is_none());
 
     daemon.stop().unwrap();
     assert!(AppLock::try_exclusive(&env.ctx.cache_dir).unwrap().is_some(), "released when the daemon exits");
-}
-
-#[test]
-fn an_automatic_vocabulary_migration_is_skipped_while_the_daemon_runs() {
-    use cerbo_core::vocabulary_check::{ensure_current_vocabulary, EnsureOutcome};
-
-    let env = env();
-    let (_, root) = env.add_vault("old");
-    // An object in the old metadata format, as an older Cerbo wrote it.
-    let uuid = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
-    let dir = root.join(".cerbo/objects").join(uuid);
-    std::fs::create_dir_all(&dir).unwrap();
-    let legacy = format!(
-        "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
-         @prefix schema: <cerbo://ontology/schema/> .\n\
-         @prefix cerbo: <cerbo://ontology/> .\n\
-         <cerbo://objects/{uuid}> cerbo:type cerbo:Product ;\n\
-         \tcerbo:title \"Index\" ;\n\
-         \tschema:dateCreated \"2026-10-25T13:17:54+00:00\"^^xsd:dateTime ;\n\
-         \tschema:dateModified \"2026-10-25T13:18:16+00:00\"^^xsd:dateTime ;\n\
-         \tcerbo:slug \"index\" .\n"
-    );
-    std::fs::write(dir.join("meta.ttl"), &legacy).unwrap();
-    std::fs::write(dir.join("page.md"), "# Index\n").unwrap();
-    let vault_ctx = cerbo_core::VaultContext { vault_path: root.clone(), global: env.ctx.clone() };
-
-    let daemon = env.start();
-    let outcome = ensure_current_vocabulary(&vault_ctx, &env.ctx.cache_dir, |_| {}).unwrap();
-    assert!(matches!(outcome, EnsureOutcome::Deferred { .. }), "migrated under a running daemon: {outcome:?}");
-    assert_eq!(std::fs::read_to_string(dir.join("meta.ttl")).unwrap(), legacy, "nothing was written");
-
-    // Once the daemon is gone the next run migrates.
-    daemon.stop().unwrap();
-    let outcome = ensure_current_vocabulary(&vault_ctx, &env.ctx.cache_dir, |_| {}).unwrap();
-    assert!(matches!(outcome, EnsureOutcome::Migrated { .. }), "{outcome:?}");
 }
 
 // ── Events ───────────────────────────────────────────────────────────────────

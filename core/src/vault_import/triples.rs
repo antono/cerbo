@@ -1,4 +1,4 @@
-//! Frontmatter to RDF in the import's namespace `cerbo://vocab/<uuid>/`
+//! Frontmatter to RDF in the import's namespace `cerbo:///<uuid>#`
 //! (design D6). Each key becomes `<ns><key>`; values that hold wikilinks become
 //! object relations, others typed literals.
 
@@ -10,12 +10,13 @@ use crate::rdf;
 use oxrdf::{Literal, NamedNode, Term, Triple};
 use std::collections::BTreeMap;
 
-/// Where every import's vocabulary lives. Never under `cerbo://objects/`,
-/// which the index reads as links to objects.
-pub const NS_VOCAB: &str = "cerbo://vocab/";
+/// Where every import's vocabulary lives.
+/// Every import namespace is the hash namespace of its Ontology object,
+/// written in the vault's own form: `cerbo:///<uuid>#`.
+pub const NS_VOCAB: &str = crate::uri::LOCAL;
 
 pub fn namespace_for(ontology_uuid: &str) -> String {
-    format!("{NS_VOCAB}{ontology_uuid}/")
+    format!("{NS_VOCAB}{ontology_uuid}#")
 }
 
 /// `key` as an IRI local name: letters, digits (any script), `-._~` are kept,
@@ -310,7 +311,7 @@ mod tests {
     use crate::vault_import::dialect::{Obsidian, Tolaria};
     use crate::vault_import::frontmatter;
 
-    const NS: &str = "cerbo://vocab/00000000-0000-4000-8000-000000000137/";
+    const NS: &str = "cerbo:///00000000-0000-4000-8000-000000000137#";
 
     fn index() -> LinkIndex {
         let note = |rel: &str, title: &str, uuid: &str| NoteEntry {
@@ -374,9 +375,9 @@ mod tests {
         assert_eq!(
             lines,
             [
-                format!("<{NS}belongs_to> <cerbo://objects/11111111-0000-4000-8000-000000000137>"),
-                format!("<{NS}related_to> <cerbo://objects/22222222-0000-4000-8000-000000000137>"),
-                format!("<{NS}related_to> <cerbo://objects/11111111-0000-4000-8000-000000000137>"),
+                format!("<{NS}belongs_to> <cerbo:///11111111-0000-4000-8000-000000000137>"),
+                format!("<{NS}related_to> <cerbo:///22222222-0000-4000-8000-000000000137>"),
+                format!("<{NS}related_to> <cerbo:///11111111-0000-4000-8000-000000000137>"),
             ]
         );
         assert_eq!(f.relations, 3);
@@ -388,7 +389,7 @@ mod tests {
         assert_eq!(
             lines,
             [format!(
-                "<{NS}belongs_to> <cerbo://objects/22222222-0000-4000-8000-000000000137>"
+                "<{NS}belongs_to> <cerbo:///22222222-0000-4000-8000-000000000137>"
             )]
         );
     }

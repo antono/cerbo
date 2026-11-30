@@ -398,7 +398,7 @@ mod tests {
         let bad = object_create(&ctx, None, ObjectType::Product, "Both".into()).unwrap();
         let meta_path = object_path(&ctx, &bad).join("meta.ttl");
         let mut content = std::fs::read_to_string(&meta_path).unwrap();
-        content.push_str(&format!("<cerbo://objects/{bad}> a <https://schema.org/WebPage> .\n"));
+        content.push_str(&format!("<cerbo:///{bad}> a <https://schema.org/WebPage> .\n"));
         std::fs::write(&meta_path, content).unwrap();
 
         let pages = page_list(&ctx).unwrap();

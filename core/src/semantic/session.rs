@@ -13,9 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// Name of the similarity graph under `cerbo://graphs/` (design D7).
-const SIMILARITY_GRAPH: &str = "similarity";
-
 /// A step of a full build, reported while it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildProgress {
@@ -118,7 +115,7 @@ impl SemanticIndex {
             None
         });
         let mut index = Self {
-            state: IndexState::new(location.vault_path.clone()),
+            state: IndexState::new(location.vault_path.clone(), location.vault_id.clone()),
             objects_dir: vault_ctx.objects_dir(),
             cerbo_dir: vault_ctx.cerbo_dir(),
             location,
@@ -135,7 +132,7 @@ impl SemanticIndex {
                 index.live_state = true;
                 // A store or table that cannot be read is rebuilt from the
                 // files, like a missing one; it is never a lasting error.
-                let graph = OxigraphIndex::open(&index.location.graph_dir(generation))
+                let graph = OxigraphIndex::open(&index.location.graph_dir(generation), &index.location.vault_id)
                     .inspect_err(|e| eprintln!("Warning: rebuilding the index, {e}"))
                     .ok();
                 let table = fingerprints::load(&index.location.fingerprints_path(generation))
@@ -231,7 +228,7 @@ impl SemanticIndex {
         let mut uuids: Vec<String> = current.keys().cloned().collect();
         uuids.sort();
         report(BuildProgress::Started { objects: uuids.len() });
-        let mut objects = read_objects(&self.objects_dir, &uuids, &|done, total| {
+        let mut objects = read_objects(&self.objects_dir, &self.location.vault_id, &uuids, &|done, total| {
             report(BuildProgress::Read { done, total })
         });
 
@@ -256,12 +253,12 @@ impl SemanticIndex {
             };
         }
         let carried = similarity.is_some();
-        let gone = similarity.as_deref().map(|t| unlisted_objects(t, &current)).unwrap_or_default();
+        let gone = similarity.as_deref().map(|t| unlisted_objects(t, &self.location.vault_id, &current)).unwrap_or_default();
         if let Some(triples) = similarity {
-            objects.push(ObjectGraph { uuid: SIMILARITY_GRAPH.into(), triples });
+            objects.push(ObjectGraph::similarity(&self.location.vault_id, triples));
         }
 
-        let mut graph = OxigraphIndex::open(&graph_dir)?;
+        let mut graph = OxigraphIndex::open(&graph_dir, &self.location.vault_id)?;
         let mut triples = graph.load_all(&objects)?;
         // Links to and from pages trashed since the last refresh go now.
         if !gone.is_empty() {
@@ -282,6 +279,7 @@ impl SemanticIndex {
         state.generation = generation;
         state.stale = false;
         state.vault_path = self.location.vault_path.clone();
+        state.vault_id = self.location.vault_id.clone();
         state.content_hashes = content_hashes;
         state.save(&self.location.state_path())?;
 
@@ -307,7 +305,7 @@ impl SemanticIndex {
         if changed.is_empty() && removed.is_empty() {
             return Ok(CatchUp::default());
         }
-        let objects = read_objects(&self.objects_dir, &changed, &|_, _| {});
+        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &changed, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
         self.fingerprints = current;
         self.save_fingerprints()?;
@@ -355,7 +353,7 @@ impl SemanticIndex {
         }
 
         let changed_uuids: Vec<String> = changed.iter().map(|(u, _)| u.clone()).collect();
-        let objects = read_objects(&self.objects_dir, &changed_uuids, &|_, _| {});
+        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &changed_uuids, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
         for uuid in &removed {
             self.fingerprints.remove(uuid);
@@ -379,7 +377,7 @@ impl SemanticIndex {
         self.graph
             .as_ref()
             .expect("an open index always has a live generation")
-            .query(sparql, &query_prefixes(&map))
+            .query(sparql, &query_prefixes(&map, &self.location.vault_id))
     }
 
     fn save_fingerprints(&self) -> Result<(), SemanticError> {
@@ -409,7 +407,7 @@ impl SemanticIndex {
 }
 
 /// The objects named in `triples` that are not in `current`.
-fn unlisted_objects(triples: &[oxigraph::model::Triple], current: &Fingerprints) -> Vec<String> {
+fn unlisted_objects(triples: &[oxigraph::model::Triple], vault: &str, current: &Fingerprints) -> Vec<String> {
     let mut gone = BTreeSet::new();
     for t in triples {
         let subject = match &t.subject {
@@ -421,10 +419,10 @@ fn unlisted_objects(triples: &[oxigraph::model::Triple], current: &Fingerprints)
             _ => None,
         };
         for iri in subject.into_iter().chain(object) {
-            if let Some(uuid) = crate::rdf::uuid_from_object_iri(iri)
-                && !current.contains_key(uuid)
+            if let Some(uuid) = crate::rdf::uuid_in_vault(iri, vault)
+                && !current.contains_key(&uuid)
             {
-                gone.insert(uuid.to_string());
+                gone.insert(uuid);
             }
         }
     }
@@ -567,8 +565,19 @@ mod tests {
             let tmp = TempDir::new().unwrap();
             let vault_path = tmp.path().join("vault");
             fs::create_dir_all(vault_path.join(".cerbo").join("objects")).unwrap();
+            crate::vault_identity::write(&vault_path, &crate::vault_identity::new_id()).unwrap();
             let ctx = vault_at(&tmp, vault_path);
             Self { tmp, ctx }
+        }
+
+        /// The vault's id, from its `.cerbo/vault.toml`.
+        fn id(&self) -> String {
+            crate::vault_identity::read(&self.ctx.vault_path).unwrap().unwrap()
+        }
+
+        /// The absolute IRI of object `uuid` of this vault, as the index has it.
+        fn iri(&self, uuid: &str) -> String {
+            crate::uri::absolute(&self.id(), uuid)
         }
 
         /// The context object.rs writes through: config_dir is `.cerbo/`.
@@ -671,7 +680,7 @@ mod tests {
     }
 
     fn cites(vault: &TestVault, source: &str, target: &str) -> bool {
-        ask(vault, &format!("ASK {{ <cerbo://objects/{source}> schema:citation <cerbo://objects/{target}> }}"))
+        ask(vault, &format!("ASK {{ <{}> schema:citation <{}> }}", vault.iri(source), vault.iri(target)))
     }
 
     /// Every file under the vault with its size and mtime.
@@ -697,7 +706,7 @@ mod tests {
 
         // Page arrives through file sync: a copied directory, no Cerbo call.
         let synced = TestVault::new();
-        let arriving = synced.page("Synced", &format!("[B](cerbo://{target})"));
+        let arriving = synced.page("Synced", &format!("[B](cerbo:///{target})"));
         let dest = vault.ctx.object_path(&arriving);
         fs::create_dir_all(&dest).unwrap();
         for file in ["meta.ttl", "page.md"] {
@@ -713,7 +722,7 @@ mod tests {
         // Directory deleted by hand.
         fs::remove_dir_all(&dest).unwrap();
         assert_eq!(vault.titles(), ["Berlin"]);
-        assert!(!ask(&vault, &format!("ASK {{ GRAPH <cerbo://graphs/{arriving}> {{ ?s ?p ?o }} }}")));
+        assert!(!ask(&vault, &format!("ASK {{ GRAPH <{}> {{ ?s ?p ?o }} }}", vault.iri(&arriving))));
     }
 
     #[test]
@@ -724,7 +733,7 @@ mod tests {
         let missing = "00000000-0000-4000-8000-000000000137";
         let source = vault.page(
             "Source",
-            &format!("[Z](cerbo://{zed}) [A](cerbo://{alpha}) [Z again](cerbo://{zed}) [gone](cerbo://{missing})"),
+            &format!("[Z](cerbo:///{zed}) [A](cerbo:///{alpha}) [Z again](cerbo:///{zed}) [gone](cerbo:///{missing})"),
         );
 
         // Two links to one page are one entry; a broken link and the order by title.
@@ -739,7 +748,7 @@ mod tests {
     fn trashed_object_leaves_the_index_with_its_links() {
         let vault = TestVault::new();
         let target = vault.page("Target", "");
-        let source = vault.page("Source", &format!("[T](cerbo://{target})"));
+        let source = vault.page("Source", &format!("[T](cerbo:///{target})"));
         assert!(cites(&vault, &source, &target));
 
         object_delete(&vault.cerbo(), &source).unwrap();
@@ -757,7 +766,7 @@ mod tests {
         // Written behind Cerbo's back, as a watcher would report them: Cerbo's
         // own save hooks would wait for the lock this test holds.
         let elsewhere = TestVault::new();
-        let b = vault.copy_in(&elsewhere, &elsewhere.page("B", &format!("[A](cerbo://{a})")));
+        let b = vault.copy_in(&elsewhere, &elsewhere.page("B", &format!("[A](cerbo:///{a})")));
         vault.copy_in(&elsewhere, &elsewhere.page("C", ""));
         let report = index.catch_up_paths(std::slice::from_ref(&b)).unwrap();
         assert_eq!(report, CatchUp { upserted: 1, removed: 0, rebuilt: false });
@@ -797,7 +806,7 @@ mod tests {
     fn index_operations_never_write_into_the_vault() {
         let vault = TestVault::new();
         let a = vault.page("A", "");
-        vault.page("B", &format!("[A](cerbo://{a}) [gone](cerbo://{MISSING})"));
+        vault.page("B", &format!("[A](cerbo:///{a}) [gone](cerbo:///{MISSING})"));
         let before = snapshot(&vault.ctx.vault_path);
 
         vault.titles();
@@ -946,7 +955,7 @@ mod tests {
     fn deleting_the_index_loses_nothing() {
         let vault = TestVault::new();
         let a = vault.page("A", "[[x]]");
-        vault.page("B", &format!("[A](cerbo://{a}) [Berlin]{{schema:Place}}"));
+        vault.page("B", &format!("[A](cerbo:///{a}) [Berlin]{{schema:Place}}"));
         let everything = "SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } FILTER(!isBlank(?s) && !isBlank(?o)) } ORDER BY ?g ?s ?p ?o";
         let before = vault.query(everything);
 
@@ -968,7 +977,7 @@ mod tests {
         assert!(at("notes/rust").is_empty());
 
         crate::page::page_update_virtual_path(&vault.cerbo(), a.clone(), Some("notes/rust".into())).unwrap();
-        assert_eq!(at("notes/rust"), [format!("cerbo://objects/{a}")]);
+        assert_eq!(at("notes/rust"), [vault.iri(&a)]);
 
         // The index as it is, with no catch-up from the files. Dropped before
         // the next write, since an open index holds the lock.
@@ -977,7 +986,7 @@ mod tests {
             let direct = opened
                 .query("SELECT ?p WHERE { ?p cerbo:virtualPath \"notes/rust\" }")
                 .unwrap();
-            assert_eq!(column(&direct), [format!("cerbo://objects/{a}")]);
+            assert_eq!(column(&direct), [vault.iri(&a)]);
         }
 
         crate::page::page_update_virtual_path(&vault.cerbo(), b.clone(), Some("notes/rust".into())).unwrap();
@@ -986,12 +995,12 @@ mod tests {
         assert!(at("notes/rust").is_empty());
         let mut moved = at("archive/rust");
         moved.sort();
-        let mut expected = [format!("cerbo://objects/{a}"), format!("cerbo://objects/{b}")];
+        let mut expected = [vault.iri(&a), vault.iri(&b)];
         expected.sort();
         assert_eq!(moved, expected);
 
         crate::page::page_update_virtual_path(&vault.cerbo(), a.clone(), None).unwrap();
-        assert_eq!(at("archive/rust"), [format!("cerbo://objects/{b}")]);
+        assert_eq!(at("archive/rust"), [vault.iri(&b)]);
     }
 
     #[test]
@@ -1019,7 +1028,7 @@ mod tests {
         let vault = TestVault::new();
         vault.page("Trip", "[Berlin]{schema:Place}");
 
-        assert!(ask(&vault, "ASK { FILTER(STR(cerbo:slug) = \"cerbo://ontology/slug\") }"));
+        assert!(ask(&vault, "ASK { FILTER(STR(cerbo:slug) = \"cerbo://system/ontology/slug\") }"));
         assert!(ask(&vault, "ASK { ?p cerbo:slug ?s }"));
         assert!(ask(&vault, "ASK { ?a a schema:Place }"));
         assert!(ask(&vault, "ASK { FILTER(schema:Place = <https://schema.org/Place>) }"));
@@ -1059,7 +1068,7 @@ mod tests {
             panic!("expected a graph");
         };
         assert_eq!(triples.len(), 1);
-        assert_eq!(triples[0].subject, crate::rdf::object_iri(&uuid).into());
+        assert_eq!(triples[0].subject, crate::rdf::object_iri_in(&vault.id(), &uuid).into());
         assert_eq!(triples[0].object, Term::from(Literal::new_simple_literal("Index")));
         // The result is plain RDF that Cerbo's Turtle writer can emit.
         assert_eq!(crate::rdf::parse(&crate::rdf::serialize(&triples)).unwrap(), triples);
@@ -1072,10 +1081,10 @@ mod tests {
         vault.page("B", "");
         assert_eq!(vault.titles(), ["A", "B"]);
 
-        let from_a = format!("SELECT ?t FROM <cerbo://graphs/{a}> WHERE {{ ?p schema:name ?t }}");
+        let from_a = format!("SELECT ?t FROM <{}> WHERE {{ ?p schema:name ?t }}", vault.iri(&a));
         assert_eq!(column(&vault.query(&from_a)), ["A"]);
-        let from_named = "SELECT ?t FROM NAMED <cerbo://graphs/none> WHERE { ?p schema:name ?t }";
-        assert_eq!(column(&vault.query(from_named)), Vec::<String>::new());
+        let from_named = format!("SELECT ?t FROM NAMED <{}> WHERE {{ ?p schema:name ?t }}", vault.iri(&a));
+        assert_eq!(column(&vault.query(&from_named)), Vec::<String>::new());
     }
 
     #[test]
@@ -1122,10 +1131,10 @@ mod tests {
     #[test]
     fn broken_links_and_late_targets() {
         let vault = TestVault::new();
-        let source = vault.page("Source", &format!("[later](cerbo://{MISSING})"));
+        let source = vault.page("Source", &format!("[later](cerbo:///{MISSING})"));
 
         let broken = "SELECT ?t WHERE { ?a schema:citation ?t FILTER NOT EXISTS { ?t a ?c } }";
-        assert_eq!(column(&vault.query(broken)), [format!("cerbo://objects/{MISSING}")]);
+        assert_eq!(column(&vault.query(broken)), [vault.iri(MISSING)]);
 
         // The target is created later with that UUID.
         object_create(&vault.cerbo(), Some(MISSING.into()), ObjectType::Product, "Later".into()).unwrap();
@@ -1139,8 +1148,8 @@ mod tests {
     fn page_linked_from_two_pages() {
         let vault = TestVault::new();
         let target = vault.page("Target", "");
-        let a = vault.page("Beta", &format!("[T](cerbo://{target}) and again [T](cerbo://objects/{target})"));
-        let b = vault.page("Alpha", &format!("[T](cerbo://{})", target.to_uppercase()));
+        let a = vault.page("Beta", &format!("[T](cerbo:///{target}) and again [T]({})", vault.iri(&target)));
+        let b = vault.page("Alpha", &format!("[T](cerbo:///{})", target.to_uppercase()));
         vault.page("Unrelated", "no links");
 
         assert_eq!(vault.backlinks(&target), [(b, "Alpha".to_string()), (a, "Beta".to_string())]);
@@ -1159,8 +1168,8 @@ mod tests {
     fn linking_page_moved_to_trash() {
         let vault = TestVault::new();
         let target = vault.page("Target", "");
-        let a = vault.page("A", &format!("[T](cerbo://{target})"));
-        let b = vault.page("B", &format!("[T](cerbo://{target})"));
+        let a = vault.page("A", &format!("[T](cerbo:///{target})"));
+        let b = vault.page("B", &format!("[T](cerbo:///{target})"));
         assert_eq!(vault.backlinks(&target).len(), 2);
 
         object_delete(&vault.cerbo(), &a).unwrap();
@@ -1192,7 +1201,7 @@ mod tests {
         assert!(vault.backlinks(&target).is_empty());
         let target_files = snapshot(&vault.ctx.object_path(&target));
 
-        crate::page::page_write(&vault.cerbo(), source.clone(), format!("# Source\n\n[T](cerbo://{target})")).unwrap();
+        crate::page::page_write(&vault.cerbo(), source.clone(), format!("# Source\n\n[T](cerbo:///{target})")).unwrap();
         assert_eq!(vault.indexed_backlinks(&target), [(source.clone(), "Source".to_string())]);
 
         crate::page::page_write(&vault.cerbo(), source.clone(), "# Source\n\nno link".into()).unwrap();
@@ -1215,7 +1224,7 @@ mod tests {
 
         // Another process holds the index for longer than the save waits.
         let lock = IndexLock::acquire(&location.lock_path(), LOCK_TIMEOUT).unwrap();
-        let content = format!("# Source\n\n[T](cerbo://{target})");
+        let content = format!("# Source\n\n[T](cerbo:///{target})");
         crate::page::page_write(&vault.cerbo(), source.clone(), content.clone())
             .expect("an index failure must not fail the save");
         assert_eq!(fs::read_to_string(vault.page_md(&source)).unwrap(), content);
@@ -1312,7 +1321,7 @@ mod tests {
         fs::remove_dir_all(&graph).unwrap();
         fs::create_dir_all(&graph).unwrap();
         fs::write(graph.join("CURRENT"), "MANIFEST-000137\n").unwrap();
-        assert!(OxigraphIndex::open(&graph).is_err(), "the store must be unreadable for this test");
+        assert!(OxigraphIndex::open(&graph, "00000000-0000-4000-8000-000000000137").is_err(), "the store must be unreadable for this test");
 
         assert_eq!(vault.titles(), ["A"]);
         assert_eq!(IndexState::load(&location.state_path()).unwrap().unwrap().generation, 2);

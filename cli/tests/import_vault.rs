@@ -655,7 +655,7 @@ fn any_command_takes_back_a_killed_import() {
         objects.join(page).join("meta.ttl"),
         format!(
             "@prefix schema: <https://schema.org/> .\n\
-             <cerbo://objects/{page}> a schema:NoteDigitalDocument ;\n  schema:name \"Half imported\" .\n"
+             <cerbo:///{page}> a schema:NoteDigitalDocument ;\n  schema:name \"Half imported\" .\n"
         ),
     )
     .unwrap();

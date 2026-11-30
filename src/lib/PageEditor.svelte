@@ -227,6 +227,7 @@
           });
         },
         getVaultPath: () => activeVault()?.path,
+        getVaultId: () => app.activeVaultId,
         getSlug: () => uuid,
         onOpenAsset: (filename) => {
           invoke('attachment_open', {
@@ -395,6 +396,10 @@
           } else {
             app.error = `Page not found: ${linkUuid}`;
           }
+        },
+        onForeignCerboLink: (href) => {
+          console.warn('[page-editor] link to another vault:', href);
+          app.error = 'Links to other vaults cannot be opened yet.';
         }
       });
     }

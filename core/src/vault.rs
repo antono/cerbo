@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::config;
@@ -140,14 +139,76 @@ pub fn list_vault_objects(_ctx: &CerboContext, vault_path: &Path) -> Result<Vec<
 
 // ── Business Logic ────────────────────────────────────────────────────────────
 
+/// The id a vault at `path` is registered under: the id stored in its
+/// `.cerbo/vault.toml`, written first when missing. A folder already in a
+/// registry keeps its registry id (and so its cache and UI state); anything
+/// else gets a fresh one. A folder that is not a vault yet (no `.cerbo/`) gets
+/// a fresh registry id and is left untouched.
+///
+/// Fails when the folder is already registered, or when its id is already
+/// registered for another folder (a copy of that vault).
+fn registration_id(ctx: &CerboContext, path: &Path) -> Result<String, String> {
+    let manual = load_vaults(ctx)?.vaults;
+    let auto = load_auto_vaults(ctx)?.vaults;
+    let canon = std::fs::canonicalize(path).ok();
+    let same_folder = |v: &Vault| canon.is_some() && std::fs::canonicalize(&v.path).ok() == canon;
+
+    if let Some(v) = manual.iter().find(|v| same_folder(v)) {
+        return Err(format!("{} is already registered as {:?} ({})", path.display(), v.name, v.id));
+    }
+    let known_id = auto.iter().find(|v| same_folder(v)).map(|v| v.id.clone());
+    let fallback = || known_id.clone().unwrap_or_else(crate::vault_identity::new_id);
+    let id = crate::vault_identity::ensure(path, fallback)?.unwrap_or_else(fallback);
+    if let Some(v) = manual.iter().chain(&auto).find(|v| v.id == id && !same_folder(v)) {
+        return Err(format!(
+            "{} has the vault id {id} of {} ({:?}); it looks like a copy of that vault. \
+             To register it as a separate vault, delete its .cerbo/{} first.",
+            path.display(),
+            v.path.display(),
+            v.name,
+            crate::vault_identity::FILE_NAME,
+        ));
+    }
+    Ok(id)
+}
+
+/// Bring `vault.toml` and the registry entry in line: a vault without the file
+/// gets its registry id written. When the file carries a different id that no
+/// other entry uses, the registry follows the file. Returns whether `vault`
+/// changed. Errors are reported, never fatal: listing must keep working.
+fn reconcile_identity(vault: &mut Vault, taken: &std::collections::HashSet<String>) -> bool {
+    let registry_id = vault.id.clone();
+    match crate::vault_identity::ensure(&vault.path, || registry_id.clone()) {
+        Ok(Some(id)) if id != vault.id => {
+            if taken.contains(&id) {
+                eprintln!(
+                    "Warning: vault {} has id {id}, which another registered vault uses; keeping registry id {}",
+                    vault.path.display(),
+                    vault.id
+                );
+                false
+            } else {
+                vault.id = id;
+                true
+            }
+        }
+        Ok(_) => false,
+        Err(e) => {
+            eprintln!("Warning: vault {}: {e}", vault.path.display());
+            false
+        }
+    }
+}
+
 pub fn vault_add(ctx: &CerboContext, name: String, path: String) -> Result<Vault, String> {
     let path_buf = PathBuf::from(&path);
     if !path_buf.exists() {
         return Err(format!("vault_add: path does not exist: {path}"));
     }
     let mut reg = load_vaults(ctx)?;
+    let id = registration_id(ctx, &path_buf)?;
     let vault = Vault {
-        id: Uuid::new_v4().to_string(),
+        id,
         name,
         path: path_buf,
         is_auto: false,
@@ -201,8 +262,28 @@ pub fn vault_list(ctx: &CerboContext) -> Result<VaultsFile, String> {
     for v in &mut manual.vaults {
         v.is_auto = false;
     }
+    let mut auto_file = load_auto_vaults(ctx)?;
 
-    let auto_file = load_auto_vaults(ctx)?;
+    // Each vault's own `.cerbo/vault.toml` is the source of its id.
+    let mut taken: std::collections::HashSet<String> =
+        manual.vaults.iter().chain(&auto_file.vaults).map(|v| v.id.clone()).collect();
+    let mut reconcile = |vaults: &mut Vec<Vault>| {
+        let mut changed = false;
+        for v in vaults.iter_mut() {
+            let old = v.id.clone();
+            taken.remove(&old);
+            changed |= reconcile_identity(v, &taken);
+            taken.insert(v.id.clone());
+        }
+        changed
+    };
+    if reconcile(&mut manual.vaults) {
+        save_vaults(ctx, &manual)?;
+    }
+    if reconcile(&mut auto_file.vaults) {
+        save_auto_vaults(ctx, &auto_file)?;
+    }
+
     let manual_paths: std::collections::HashSet<std::path::PathBuf> = manual
         .vaults
         .iter()
@@ -340,6 +421,7 @@ pub fn vault_init(cache_dir: &Path, root: &Path, bundle_ontologies: bool) -> Res
             }
         }
     }
+    crate::vault_identity::ensure(root, crate::vault_identity::new_id)?;
     ensure_gitignore(root)?;
     Ok(init)
 }
@@ -619,6 +701,119 @@ mod tests {
         let auto_reg = load_auto_vaults(&ctx).unwrap();
         assert_eq!(auto_reg.vaults.len(), 0, "should not auto-register an already manually registered path");
     }
+
+    // ── Vault identity (`.cerbo/vault.toml`) ──────────────────────────────────
+
+    use crate::vault_identity;
+
+    const ID: &str = "00000000-0000-4000-8000-000000000137";
+
+    /// A folder with `.cerbo/` and, when given, a `vault.toml` id.
+    fn vault_folder(tmp: &TempDir, name: &str, id: Option<&str>) -> PathBuf {
+        let dir = tmp.path().join(name);
+        fs::create_dir_all(dir.join(".cerbo")).unwrap();
+        if let Some(id) = id {
+            vault_identity::write(&dir, id).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn init_writes_a_vault_id_and_keeps_it() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("v");
+        fs::create_dir_all(&root).unwrap();
+        vault_init(&tmp.path().join("cache"), &root, false).unwrap();
+        let id = vault_identity::read(&root).unwrap().expect("init writes vault.toml");
+        vault_init(&tmp.path().join("cache"), &root, false).unwrap();
+        assert_eq!(vault_identity::read(&root).unwrap(), Some(id));
+    }
+
+    #[test]
+    fn vault_add_uses_the_id_stored_in_the_vault() {
+        let tmp = TempDir::new().unwrap();
+        let dir = vault_folder(&tmp, "v", Some(ID));
+        let vault = vault_add(&make_ctx(&tmp), "V".into(), dir.to_string_lossy().into()).unwrap();
+        assert_eq!(vault.id, ID);
+    }
+
+    #[test]
+    fn same_vault_gets_the_same_id_on_two_machines() {
+        let tmp = TempDir::new().unwrap();
+        let dir = vault_folder(&tmp, "v", Some(ID));
+        let laptop = CerboContext { config_dir: tmp.path().join("laptop"), cache_dir: tmp.path().join("c1") };
+        let phone = CerboContext { config_dir: tmp.path().join("phone"), cache_dir: tmp.path().join("c2") };
+        assert_eq!(vault_add(&laptop, "V".into(), dir.to_string_lossy().into()).unwrap().id, ID);
+        auto_vault_register(&phone, &dir).unwrap();
+        assert_eq!(load_auto_vaults(&phone).unwrap().vaults[0].id, ID);
+    }
+
+    #[test]
+    fn vault_add_writes_a_missing_vault_toml() {
+        let tmp = TempDir::new().unwrap();
+        let dir = vault_folder(&tmp, "v", None);
+        let vault = vault_add(&make_ctx(&tmp), "V".into(), dir.to_string_lossy().into()).unwrap();
+        assert_eq!(vault_identity::read(&dir).unwrap(), Some(vault.id));
+    }
+
+    #[test]
+    fn listing_backfills_vault_toml_with_the_registry_id() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = make_ctx(&tmp);
+        let dir = vault_folder(&tmp, "v", None);
+        let registry = VaultsFile { vaults: vec![Vault { id: ID.into(), name: "V".into(), path: dir.clone(), is_auto: false }] };
+        save_vaults(&ctx, &registry).unwrap();
+
+        assert_eq!(vault_list(&ctx).unwrap().vaults[0].id, ID);
+        assert_eq!(vault_identity::read(&dir).unwrap().as_deref(), Some(ID));
+    }
+
+    #[test]
+    fn listing_makes_the_registry_follow_the_vault_file() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = make_ctx(&tmp);
+        let dir = vault_folder(&tmp, "v", Some(ID));
+        let stale = "00000000-0000-4000-8000-000000000001";
+        let registry = VaultsFile { vaults: vec![Vault { id: stale.into(), name: "V".into(), path: dir, is_auto: false }] };
+        save_vaults(&ctx, &registry).unwrap();
+
+        assert_eq!(vault_list(&ctx).unwrap().vaults[0].id, ID);
+        assert_eq!(load_vaults(&ctx).unwrap().vaults[0].id, ID, "the registry is saved");
+    }
+
+    #[test]
+    fn a_copy_cannot_be_registered_next_to_its_original() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = make_ctx(&tmp);
+        let original = vault_folder(&tmp, "original", Some(ID));
+        let copy = vault_folder(&tmp, "copy", Some(ID));
+        vault_add(&ctx, "Original".into(), original.to_string_lossy().into()).unwrap();
+
+        let err = vault_add(&ctx, "Copy".into(), copy.to_string_lossy().into()).unwrap_err();
+        assert!(err.contains("copy") && err.contains("original"), "{err}");
+        assert!(auto_vault_register(&ctx, &copy).is_err());
+        assert_eq!(load_vaults(&ctx).unwrap().vaults.len(), 1);
+        assert!(load_auto_vaults(&ctx).unwrap().vaults.is_empty());
+    }
+
+    #[test]
+    fn vault_add_refuses_a_folder_registered_by_hand_twice() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = make_ctx(&tmp);
+        let dir = vault_folder(&tmp, "v", None);
+        vault_add(&ctx, "V".into(), dir.to_string_lossy().into()).unwrap();
+        assert!(vault_add(&ctx, "V again".into(), dir.to_string_lossy().into()).unwrap_err().contains("already registered"));
+    }
+
+    #[test]
+    fn vault_add_of_an_auto_registered_folder_keeps_its_id() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = make_ctx(&tmp);
+        let dir = vault_folder(&tmp, "v", None);
+        auto_vault_register(&ctx, &dir).unwrap();
+        let auto_id = load_auto_vaults(&ctx).unwrap().vaults[0].id.clone();
+        assert_eq!(vault_add(&ctx, "V".into(), dir.to_string_lossy().into()).unwrap().id, auto_id);
+    }
 }
 
 // ── Repository discovery ──────────────────────────────────────────────────────
@@ -675,8 +870,18 @@ pub fn auto_vault_register(ctx: &CerboContext, root: &Path) -> Result<(), String
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "vault".to_string());
 
+    let id = crate::vault_identity::ensure(root, crate::vault_identity::new_id)?
+        .unwrap_or_else(crate::vault_identity::new_id);
+    if let Some(v) = manual.vaults.iter().chain(&auto_reg.vaults).find(|v| v.id == id) {
+        return Err(format!(
+            "auto_vault_register: {} has the vault id {id} of {}; it looks like a copy of that vault",
+            root.display(),
+            v.path.display()
+        ));
+    }
+
     auto_reg.vaults.push(Vault {
-        id: Uuid::new_v4().to_string(),
+        id,
         name,
         path: root.to_path_buf(),
         is_auto: false,

@@ -1,8 +1,10 @@
-# Spec: Cerbo Link Resolution
+# cerbo-link-resolution Specification
+
+## Purpose
 
 On user click, resolve `cerbo://objects/<uuid>` links to their current page paths and navigate to the resolved destination.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Cerbo URL rendering and click handling
 Cerbo:// links SHALL render with semantic href and resolve on click via the `cerbo resolve` mechanism.

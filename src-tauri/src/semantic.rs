@@ -296,15 +296,19 @@ pub async fn embeddings_refresh(app: AppHandle) -> Result<EmbeddingRefresh, Sema
 
 /// The open vault's prefixes as `prefix → namespace`: `cerbo:`, the built-ins
 /// and `ontology-map.json`, a vault entry winning over a built-in (design D3).
+/// Vault-owned namespaces come back absolute (`cerbo://<vault>/<uuid>#`), as
+/// in query results.
 #[tauri::command]
 pub fn prefix_map_get(app: AppHandle) -> Result<BTreeMap<String, String>, SemanticCommandError> {
     let vault_ctx = vault_context(&app)?;
-    Ok(resolved_prefixes(&PrefixMap::load_vault(&vault_ctx)?))
+    let vault_id =
+        cerbo_core::semantic::IndexLocation::for_vault(&vault_ctx.global.cache_dir, &vault_ctx.vault_path)?.vault_id;
+    Ok(resolved_prefixes(&PrefixMap::load_vault(&vault_ctx)?, &vault_id))
 }
 
-fn resolved_prefixes(map: &PrefixMap) -> BTreeMap<String, String> {
+fn resolved_prefixes(map: &PrefixMap, vault_id: &str) -> BTreeMap<String, String> {
     // Later entries override earlier ones, as in a query.
-    core_semantic::query_prefixes(map).into_iter().collect()
+    core_semantic::query_prefixes(map, vault_id).into_iter().collect()
 }
 
 /// Run a read-only query on the open vault: `cerbo sparql`.
@@ -396,11 +400,16 @@ mod tests {
         let mut map = PrefixMap::default();
         map.register("ex", "https://example.org/137/", None);
         map.register("schema", "http://schema.org/", None);
-        let prefixes = resolved_prefixes(&map);
+        map.register("own", "cerbo:///00000000-0000-4000-8000-000000000137#", None);
+        let prefixes = resolved_prefixes(&map, "b2c3bff2-312f-4636-b26b-ff2d8352b55c");
         assert_eq!(prefixes["ex"], "https://example.org/137/");
         assert_eq!(prefixes["schema"], "http://schema.org/");
         assert_eq!(prefixes["foaf"], "http://xmlns.com/foaf/0.1/");
-        assert!(prefixes.contains_key("cerbo"));
+        assert_eq!(
+            prefixes["own"],
+            "cerbo://b2c3bff2-312f-4636-b26b-ff2d8352b55c/00000000-0000-4000-8000-000000000137#"
+        );
+        assert_eq!(prefixes["cerbo"], "cerbo://system/ontology/");
     }
 
     #[test]

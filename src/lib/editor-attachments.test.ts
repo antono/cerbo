@@ -44,7 +44,7 @@ describe('storeAndInsert', () => {
   it('inserts references at the drop point', async () => {
     const h = harness();
     await storeAndInsert([ok('photo.png'), ok('report.pdf')], { start: 6, end: 6, value: 'hello world' }, h.deps);
-    expect(h.textarea.value).toBe(`hello ![photo.png](cerbo://objects/${UUID})\n[report.pdf](cerbo://objects/${UUID})world`);
+    expect(h.textarea.value).toBe(`hello ![photo.png](cerbo:///${UUID})\n[report.pdf](cerbo:///${UUID})world`);
     expect(h.insertedCalls()).toBe(1);
     expect(h.errors).toEqual([]);
   });
@@ -61,7 +61,7 @@ describe('storeAndInsert', () => {
   it('links the files that were stored and names the one that failed', async () => {
     const h = harness();
     await storeAndInsert([failing('a.pdf'), ok('b.png')], null, h.deps);
-    expect(h.textarea.value).toBe(`hello world![b.png](cerbo://objects/${UUID})`);
+    expect(h.textarea.value).toBe(`hello world![b.png](cerbo:///${UUID})`);
     expect(h.errors).toEqual(['Could not attach a.pdf: Permission denied']);
   });
 
@@ -90,7 +90,7 @@ describe('storeAndInsert', () => {
       },
     };
     await storeAndInsert([item], { start: 6, end: 6, value: 'hello world' }, h.deps);
-    expect(h.textarea.value).toBe(`137 hello ![photo.png](cerbo://objects/${UUID})world`);
+    expect(h.textarea.value).toBe(`137 hello ![photo.png](cerbo:///${UUID})world`);
   });
 
   it('falls back to the caret when the drop point was edited away', async () => {
@@ -104,6 +104,6 @@ describe('storeAndInsert', () => {
       },
     };
     await storeAndInsert([item], { start: 6, end: 11, value: 'hello world' }, h.deps);
-    expect(h.textarea.value).toBe(`hello![photo.png](cerbo://objects/${UUID})`);
+    expect(h.textarea.value).toBe(`hello![photo.png](cerbo:///${UUID})`);
   });
 });

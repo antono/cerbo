@@ -7,8 +7,8 @@ description: "Use when the user wants to work with a Cerbo vault from the termin
 
 `cerbo` is a local-first markdown wiki for humans and agents. Every page is an
 object stored by UUID under `<vault>/.cerbo/objects/<uuid>/` (`page.md`,
-`meta.ttl`, `annotations.ttl`). Pages link to each other with `cerbo://<uuid>`
-and annotate text with HackMD syntax `[Text]{prefix:Type}` (for example
+`meta.ttl`, `annotations.ttl`). Pages link to each other with `cerbo:///<uuid>`
+(three slashes: this vault) and annotate text with HackMD syntax `[Text]{prefix:Type}` (for example
 `[Alice]{foaf:Person}`, `[Berlin]{schema:Place}`).
 
 The complete reference is `man cerbo`, written in
@@ -76,7 +76,7 @@ Every command above takes `--json`. `search`, `similar` take `--limit N`,
   links) go to stderr.
 - **`page write` replaces the whole page.** Read the page first, edit the text,
   write it back. There is no append or patch.
-- **Keep links as `cerbo://<uuid>`.** Get a UUID from `page create`, `page list`
+- **Keep links as `cerbo:///<uuid>`.** Get a UUID from `page create`, `page list`
   or `cerbo search`; never invent one. A link to a missing object is saved but
   reported as broken on stderr.
 - **Deleting is safe but not an undo.** `page delete` moves the directory to
@@ -116,7 +116,7 @@ cerbo page create "Trip to Berlin" --json          # {"uuid":"<A>"}
 cerbo page create "Alice" --json                   # {"uuid":"<B>"}
 cerbo page write <A> "# Trip to Berlin
 
-Went with [Alice](cerbo://<B>) to [Berlin]{schema:Place} in May."
+Went with [Alice](cerbo:///<B>) to [Berlin]{schema:Place} in May."
 cerbo page backlinks <B>                           # <A>: Trip to Berlin
 cerbo page move <A> travel/2026                    # folder in the tree; Moved <A> to travel/2026
 cerbo symlink                                      # notes/cerbo/travel/2026/trip-to-berlin.md -> ../../../.cerbo/objects/<A>/page.md
@@ -136,7 +136,7 @@ cerbo page write <UUID> "$(cat /tmp/page.md)"
 cerbo page list --json | jq '.[] | select(.title | test("berlin"; "i"))'
 cerbo sparql 'SELECT ?page ?title WHERE { ?page a schema:NoteDigitalDocument ; schema:name ?title } ORDER BY ?title'
 cerbo sparql 'SELECT ?page WHERE { ?page schema:mentions ?m . ?m a schema:Place ; schema:name "Berlin" }'
-cerbo sparql 'ASK { ?p schema:citation <cerbo://objects/<UUID>> }'
+cerbo sparql 'ASK { ?p schema:citation <cerbo://<VAULT>/<UUID>> }'   # graph IRIs are absolute; <VAULT> is in .cerbo/vault.toml
 cerbo index --embeddings                   # once per vault
 cerbo search "поездка в Берлин" --limit 5 --json
 cerbo search "city" --annotated schema:Place --type schema:NoteDigitalDocument
@@ -181,10 +181,10 @@ cerbo import-vault ~/Sync/Tolaria/Braindump --new ~/cerbo/braindump --name Brain
   means Tolaria; otherwise pass `--from obsidian|tolaria`.
 - Notes become pages (folder → virtual path, file stem → slug, title from the
   first H1 for Tolaria or the file name for Obsidian). `[[Note|text]]`,
-  `![[file]]` and relative Markdown links become `cerbo://<uuid>` links;
+  `![[file]]` and relative Markdown links become `cerbo:///<uuid>` links;
   referenced files become attachments; links inside code are untouched;
   unresolved links stay as written and are reported.
-- Frontmatter becomes RDF in the import's namespace `cerbo://vocab/<uuid>/`
+- Frontmatter becomes RDF in the import's namespace `cerbo:///<uuid>#`
   (`type: X` → extra `rdf:type`, `[[wikilink]]` values → relations, others →
   typed literals, `_`-keys dropped). Its prefix is the source folder name,
   slugified (`braindump`, `braindump-2`), registered in the vault's prefix map.

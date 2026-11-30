@@ -199,13 +199,7 @@ pub(crate) mod tests {
             report.unreferenced
         );
         assert_eq!(report.ontology.title, "Tolaria: tolaria");
-        assert!(report.ontology.namespace.starts_with("cerbo://vocab/"));
-        assert!(
-            !report
-                .ontology
-                .namespace
-                .starts_with(crate::rdf::NS_OBJECTS)
-        );
+        assert_eq!(report.ontology.namespace, format!("cerbo:///{}#", report.ontology.uuid));
         assert_eq!(report.frontmatter_errors.len(), 1);
         assert_eq!(report.frontmatter_errors[0].note, "broken.md");
     }
@@ -285,17 +279,17 @@ pub(crate) mod tests {
 
         // [[Desktop PC|my PC]] by title with alias; [[orange-pi-…]] by stem.
         let md = vault.page_md(&devices);
-        assert!(md.contains(&format!("[my PC](cerbo://{desktop})")), "{md}");
+        assert!(md.contains(&format!("[my PC](cerbo:///{desktop})")), "{md}");
         let md = vault.page_md(&printing);
         assert!(
             md.contains(&format!(
-                "[Orange PI Zero 2W 2G - Octoprint](cerbo://{opi})"
+                "[Orange PI Zero 2W 2G - Octoprint](cerbo:///{opi})"
             )),
             "{md}"
         );
         // Relative Markdown link to a note.
         let md = vault.page_md(&uuid_of(&plan, "journals/2025-04-27.md"));
-        assert!(md.contains(&format!("[see](cerbo://{devices})")), "{md}");
+        assert!(md.contains(&format!("[see](cerbo:///{devices})")), "{md}");
 
         // Relationships, literals, dropped app state.
         let triples = crate::rdf::parse(&vault.meta(&desktop)).unwrap();
@@ -306,15 +300,15 @@ pub(crate) mod tests {
         };
         assert!(has(
             &format!("{ns}belongs_to"),
-            &format!("<cerbo://objects/{devices}>")
+            &format!("<cerbo:///{devices}>")
         ));
         assert!(has(
             &format!("{ns}related_to"),
-            &format!("<cerbo://objects/{printing}>")
+            &format!("<cerbo:///{printing}>")
         ));
         assert!(has(
             &format!("{ns}related_to"),
-            &format!("<cerbo://objects/{opi}>")
+            &format!("<cerbo:///{opi}>")
         ));
         assert!(has(&format!("{ns}status"), "\"Active\""));
         assert!(has(&format!("{ns}url"), "\"https://example.com\""));
@@ -352,7 +346,7 @@ pub(crate) mod tests {
             .find(|a| a.name == "BIGTREETECH-Octopus-1.1-color-PIN.pdf")
             .unwrap();
         assert!(
-            md.contains(&format!("[manual](cerbo://{})", pdf.uuid)),
+            md.contains(&format!("[manual](cerbo:///{})", pdf.uuid)),
             "{md}"
         );
         let attachment_dir = vault.ctx.object_path(&pdf.uuid);
@@ -440,12 +434,12 @@ pub(crate) mod tests {
             .find(|a| a.name == "photo.png")
             .unwrap();
         assert!(
-            welcome.contains(&format!("![photo.png](cerbo://{})", photo.uuid)),
+            welcome.contains(&format!("![photo.png](cerbo:///{})", photo.uuid)),
             "{welcome}"
         );
         let other = vault.page_md(&uuid_of(&plan, "notes/Other Note.md"));
         assert!(
-            other.contains(&format!("cerbo://{}", photo.uuid)),
+            other.contains(&format!("cerbo:///{}", photo.uuid)),
             "{other}"
         );
         assert_eq!(
@@ -457,12 +451,12 @@ pub(crate) mod tests {
         );
         // Alias, heading, alias resolution, code untouched, unresolved kept.
         assert!(
-            welcome.contains(&format!("[ownership rules](cerbo://{rust})")),
+            welcome.contains(&format!("[ownership rules](cerbo:///{rust})")),
             "{welcome}"
         );
         // Resolved by alias; the text is the page title, as for any link.
         assert!(
-            other.contains(&format!("[Rust Ownership](cerbo://{rust})")),
+            other.contains(&format!("[Rust Ownership](cerbo:///{rust})")),
             "{other}"
         );
         assert!(
@@ -474,7 +468,7 @@ pub(crate) mod tests {
         // Ambiguous [[index]] from notes/deep resolves to notes/index.md.
         let deep = vault.page_md(&uuid_of(&plan, "notes/deep/Deep.md"));
         assert!(
-            deep.contains(&format!("cerbo://{}", uuid_of(&plan, "notes/index.md"))),
+            deep.contains(&format!("cerbo:///{}", uuid_of(&plan, "notes/index.md"))),
             "{deep}"
         );
         assert!(

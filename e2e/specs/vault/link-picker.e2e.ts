@@ -8,7 +8,7 @@ import { $, browser, expect } from '@wdio/globals';
 // WebKitWebDriver reports no rendered text, so the assertions read the DOM.
 
 const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
-const INDEX_LINK = `[Index](cerbo://objects/${INDEX_UUID})`;
+const INDEX_LINK = `[Index](cerbo:///${INDEX_UUID})`;
 
 const textarea = () => $('.carta-input textarea');
 const picker = () => $('.wikilink-autocomplete');

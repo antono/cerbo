@@ -123,7 +123,9 @@ fn table(variables: &[String], rows: &[Vec<Option<Term>>]) -> String {
 /// Prefixes a query may use without declaring them, in override order: `cerbo:`,
 /// then the built-in well-known prefixes, then the vault's `ontology-map.json`.
 /// A later entry wins, and a `PREFIX` in the query itself wins over all.
-pub fn query_prefixes(map: &PrefixMap) -> Vec<(String, String)> {
+/// Namespaces in the vault's own `cerbo:///` form are made absolute in `vault`,
+/// like every IRI in the index.
+pub fn query_prefixes(map: &PrefixMap, vault: &str) -> Vec<(String, String)> {
     let mut prefixes = vec![("cerbo".to_string(), NS_CERBO.to_string())];
     prefixes.extend(
         BUILTIN_PREFIXES
@@ -133,7 +135,7 @@ pub fn query_prefixes(map: &PrefixMap) -> Vec<(String, String)> {
     prefixes.extend(
         map.prefixes
             .iter()
-            .filter_map(|(p, e)| e.namespace.as_ref().map(|ns| (p.clone(), ns.clone()))),
+            .filter_map(|(p, e)| e.namespace.as_ref().map(|ns| (p.clone(), crate::uri::absolutize(ns, vault)))),
     );
     // The query parser refuses a relative or malformed namespace; drop it here
     // so one bad map entry does not break every query.
@@ -215,16 +217,16 @@ mod tests {
         let output = QueryOutput::Solutions {
             variables: vec!["page".into(), "title".into()],
             rows: vec![
-                vec![Some(iri("cerbo://objects/137")), Some(Literal::new_simple_literal("Berlin").into())],
-                vec![Some(iri("cerbo://objects/1")), None],
+                vec![Some(iri("https://example.org/137")), Some(Literal::new_simple_literal("Berlin").into())],
+                vec![Some(iri("https://example.org/1")), None],
             ],
         };
         assert_eq!(
             output.to_text(),
-            "page                 title\n\
-             -------------------  ------\n\
-             cerbo://objects/137  Berlin\n\
-             cerbo://objects/1\n"
+            "page                     title\n\
+             -----------------------  ------\n\
+             https://example.org/137  Berlin\n\
+             https://example.org/1\n"
         );
     }
 
@@ -249,12 +251,12 @@ mod tests {
         assert_eq!(ask["boolean"], true);
 
         let triple = Triple::new(
-            NamedNode::new_unchecked("cerbo://objects/137"),
+            NamedNode::new_unchecked("https://example.org/137"),
             NamedNode::new_unchecked("https://schema.org/name"),
             Literal::new_simple_literal("Berlin"),
         );
         let graph: serde_json::Value = serde_json::from_str(&QueryOutput::Graph(vec![triple]).to_json()).unwrap();
         let text = graph.to_string();
-        assert!(text.contains("cerbo://objects/137") && text.contains("https://schema.org/name"), "{text}");
+        assert!(text.contains("https://example.org/137") && text.contains("https://schema.org/name"), "{text}");
     }
 }

@@ -26,9 +26,8 @@ impl Default for ActiveVaultState {
     }
 }
 
-/// The shared app lock, held for the app's whole life so that no automatic
-/// vault rewrite (`cerbo migrate vocabulary`, the CLI's migration before a
-/// write) runs while this app may be saving files. `None` when the lock could
+/// The shared app lock, held for the app's whole life so that no bulk vault
+/// rewrite runs while this app may be saving files. `None` when the lock could
 /// not be taken; the app still runs.
 pub struct AppPresence(#[allow(dead_code)] Option<cerbo_core::app_lock::AppLock>);
 

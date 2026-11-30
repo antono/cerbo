@@ -21,9 +21,9 @@ pub struct ImportReport {
     pub attachments: usize,
     /// Total size of the attachment files, in bytes.
     pub attachment_bytes: u64,
-    /// Object relations from frontmatter (`<ns><key> <cerbo://objects/…>`).
+    /// Object relations from frontmatter (`<ns><key> <cerbo:///…>`).
     pub relations: usize,
-    /// Links in page bodies rewritten to `cerbo://`.
+    /// Links in page bodies rewritten to `cerbo:///`.
     pub links: usize,
     /// `#Heading` fragments dropped from rewritten links.
     pub dropped_fragments: usize,

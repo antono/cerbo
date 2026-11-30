@@ -91,7 +91,7 @@ pub fn pages_from_output(output: &crate::semantic::QueryOutput) -> Result<Vec<St
     Ok(rows
         .iter()
         .filter_map(|row| match row.get(column) {
-            Some(Some(Term::NamedNode(iri))) => crate::rdf::uuid_from_object_iri(iri.as_str()).map(str::to_string),
+            Some(Some(Term::NamedNode(iri))) => crate::rdf::uuid_from_object_iri(iri.as_str()),
             _ => None,
         })
         .collect())
@@ -441,8 +441,8 @@ mod tests {
         ];
         let v = view_create(&ctx, "V", &nodes, &no_query).unwrap();
         let ttl = std::fs::read_to_string(object::object_path(&ctx, &v).join("meta.ttl")).unwrap();
-        assert_eq!(ttl.matches(&format!("objects/{a}")).count(), 1, "{ttl}");
-        assert_eq!(ttl.matches(&format!("objects/{b}")).count(), 1, "{ttl}");
+        assert_eq!(ttl.matches(&format!("cerbo:///{a}")).count(), 1, "{ttl}");
+        assert_eq!(ttl.matches(&format!("cerbo:///{b}")).count(), 1, "{ttl}");
         assert!(ttl.contains("hasPart"), "{ttl}");
         // An update drops a page that left the view.
         view_update(&ctx, &v, None, &[page_node_of(&a)], &no_query).unwrap();

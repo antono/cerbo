@@ -405,8 +405,9 @@ mod tests {
         fs::write(page_dir.join("page.md"), content).unwrap();
 
         // Create minimal meta.ttl
-        let meta = format!(r#"@prefix : <cerbo://ontology/> .
-<cerbo://objects/{}> :type :Page ; :title "Test" ."#, uuid);
+        let meta = format!(
+            "<cerbo:///{uuid}> a <https://schema.org/NoteDigitalDocument> ;\n  <https://schema.org/name> \"Test\" .\n"
+        );
         fs::write(page_dir.join("meta.ttl"), meta).unwrap();
     }
 
@@ -418,7 +419,7 @@ mod tests {
         let page2_uuid = "22222222-2222-2222-2222-222222222222";
 
         // Create two pages, page1 links to page2
-        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo://{})", page2_uuid));
+        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo:///{})", page2_uuid));
         create_test_page(&vault_ctx, page2_uuid, "Page 2 content");
 
         // Index page1
@@ -488,7 +489,7 @@ mod tests {
         let page1_uuid = "11111111-1111-1111-1111-111111111111";
         let page2_uuid = "22222222-2222-2222-2222-222222222222";
 
-        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo://{})", page2_uuid));
+        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo:///{})", page2_uuid));
         create_test_page(&vault_ctx, page2_uuid, "Page 2 content");
 
         // Index vault twice
@@ -526,7 +527,7 @@ mod tests {
             .map(|i| format!("11111111-1111-1111-1111-{:012}", i))
             .collect();
         for uuid in &sources {
-            create_test_page(&vault_ctx, uuid, &format!("Link to cerbo://objects/{hub}"));
+            create_test_page(&vault_ctx, uuid, &format!("Link to cerbo:///{hub}"));
         }
 
         let hub_dir = vault_ctx.object_path(hub);
@@ -571,7 +572,7 @@ mod tests {
         let page = "13700000-0000-4000-8000-000000000001";
         let other = "13700000-0000-4000-8000-000000000002";
         create_test_page(&vault_ctx, page, "# Page");
-        create_test_page(&vault_ctx, other, &format!("cerbo://{page}"));
+        create_test_page(&vault_ctx, other, &format!("cerbo:///{page}"));
         for uuid in [page, other] {
             fs::write(vault_ctx.object_path(uuid).join("backrefs.ttl"), "# legacy").unwrap();
         }
@@ -604,7 +605,7 @@ mod tests {
         fs::write(
             &meta_path,
             format!(
-                "<cerbo://objects/{uuid}> a <https://schema.org/NoteDigitalDocument> , \
+                "<cerbo:///{uuid}> a <https://schema.org/NoteDigitalDocument> , \
                  <https://schema.org/WebPage> ;\n  <https://schema.org/name> \"Both\" .\n"
             ),
         )
@@ -621,7 +622,7 @@ mod tests {
         create_test_page(
             &vault_ctx,
             ambiguous,
-            &format!("[Berlin]{{schema:Place}} cerbo://objects/{target}"),
+            &format!("[Berlin]{{schema:Place}} cerbo:///{target}"),
         );
         make_ambiguous(&vault_ctx, ambiguous);
 

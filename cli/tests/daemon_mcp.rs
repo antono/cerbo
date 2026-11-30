@@ -331,20 +331,20 @@ fn the_guides_are_also_resources_rendered_for_the_session() {
         .map(|r| r["uri"].as_str().unwrap().to_string())
         .collect();
     uris.sort();
-    assert_eq!(uris, ["cerbo://guide/management", "cerbo://guide/ontology", "cerbo://guide/usage"]);
+    assert_eq!(uris, ["cerbo://system/guide/management", "cerbo://system/guide/ontology", "cerbo://system/guide/usage"]);
     assert_eq!(listed["result"]["resources"][0]["mimeType"], "text/markdown");
 
-    let id = mcp.request("resources/read", json!({ "uri": "cerbo://guide/management" }));
+    let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/management" }));
     let read = mcp.wait(id);
     let text = read["result"]["contents"][0]["text"].as_str().unwrap_or_else(|| panic!("no text in {read}"));
     assert!(text.contains("read-only for you"), "{text}");
 
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
-    let id = mcp.request("resources/read", json!({ "uri": "cerbo://guide/management" }));
+    let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/management" }));
     let read = mcp.wait(id);
     assert!(read["result"]["contents"][0]["text"].as_str().unwrap().contains("edit_page"), "{read}");
 
-    let id = mcp.request("resources/read", json!({ "uri": "cerbo://guide/nope" }));
+    let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/nope" }));
     let missing = mcp.wait(id);
     assert!(missing["error"].is_object(), "an unknown guide is a protocol error: {missing}");
 }

@@ -549,23 +549,31 @@ mod tests {
         assert!(matches!(err, SymlinkError::UnsafeWipe { .. }));
     }
 
-    fn make_typed_object(repo: &Path, uuid: &str, type_name: &str, slug: &str, with_page: bool) {
+    fn make_typed_object(repo: &Path, uuid: &str, object_type: ObjectType, slug: &str, with_page: bool) {
         let obj_dir = repo.join(".cerbo").join("objects").join(uuid);
         fs::create_dir_all(&obj_dir).unwrap();
         if with_page {
             fs::write(obj_dir.join("page.md"), "content").unwrap();
         }
-        let ttl = format!(
-            "@prefix : <cerbo://ontology/> .\n@prefix schema: <cerbo://ontology/schema/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n<cerbo://objects/{uuid}>\n    :type :{type_name} ;\n    :title \"Test\" ;\n    schema:dateCreated \"2026-01-01T00:00:00Z\"^^xsd:dateTime ;\n    schema:dateModified \"2026-01-01T00:00:00Z\"^^xsd:dateTime ;\n    cerbo:slug \"{slug}\" .\n"
-        );
-        fs::write(obj_dir.join("meta.ttl"), ttl).unwrap();
+        let now = "2026-01-01T00:00:00Z".to_string();
+        let meta = ObjectMeta {
+            object_type,
+            title: "Test".to_string(),
+            created: now.clone(),
+            modified: now,
+            original_url: None,
+            mime_type: None,
+            slug: Some(slug.to_string()),
+            virtual_path: None,
+        };
+        fs::write(obj_dir.join("meta.ttl"), meta.to_turtle(uuid)).unwrap();
     }
 
     #[test]
     fn test_attachment_produces_no_symlink() {
         let temp = TempDir::new().unwrap();
         let repo = make_repo(&temp);
-        make_typed_object(&repo, "attach-0001", "Attachment", "my-file", true);
+        make_typed_object(&repo, "attach-0001", ObjectType::Attachment, "my-file", true);
         make_object(&repo, "page-0001", "A Page", Some("a-page"), None);
 
         let report = materialize(&repo).unwrap();
@@ -578,7 +586,7 @@ mod tests {
     fn test_product_without_page_md_is_skipped() {
         let temp = TempDir::new().unwrap();
         let repo = make_repo(&temp);
-        make_typed_object(&repo, "nopg-0001", "Product", "no-page", false);
+        make_typed_object(&repo, "nopg-0001", ObjectType::Product, "no-page", false);
         make_object(&repo, "page-0002", "Good Page", Some("good-page"), None);
 
         let report = materialize(&repo).unwrap();

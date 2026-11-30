@@ -5,50 +5,25 @@
 //! library's problem rather than ours — no `format!`-built RDF anywhere.
 //!
 //! Cerbo speaks schema.org wherever schema.org has a term, and keeps its own
-//! `cerbo:` namespace only for what schema.org lacks (`slug`, `virtualPath`,
-//! `position`, …). Vaults written before that switch used private spellings;
-//! [`parse`] rewrites them through [`LEGACY_PREDICATES`] and [`LEGACY_CLASSES`]
-//! so no reader ever has to know them.
+//! `cerbo:` namespace (`cerbo://system/ontology/`) only for what schema.org
+//! lacks (`slug`, `virtualPath`, `position`, …).
+//!
+//! IRIs come in two forms (see [`crate::uri`]): vault files name their own
+//! objects `cerbo:///<uuid>` ([`object_iri`]); the semantic index and every
+//! answer it gives use `cerbo://<vault>/<uuid>` ([`object_iri_in`]).
 
+use crate::uri;
 use oxrdf::{Literal, NamedNode, NamedOrBlankNode, Term, Triple};
 use oxttl::{TurtleParser, TurtleSerializer};
 
-/// Cerbo's own vocabulary: `:slug`, `:virtualPath`, `:position`, `:hasBacklink`, …
-pub const NS_CERBO: &str = "cerbo://ontology/";
+/// Cerbo's own vocabulary: `:slug`, `:virtualPath`, `:position`, `:similarTo`, …
+pub const NS_CERBO: &str = "cerbo://system/ontology/";
 /// schema.org: object classes, `schema:name`, `schema:dateCreated`, `schema:url`, …
 pub const NS_SCHEMA: &str = "https://schema.org/";
 /// The RDF vocabulary itself, for `rdf:type`.
 pub const NS_RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 /// XML Schema datatypes, used for `xsd:dateTime` literals.
 pub const NS_XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-/// The object store: every object's subject IRI lives here.
-pub const NS_OBJECTS: &str = "cerbo://objects/";
-/// Named graphs of the semantic index: one per object, `cerbo://graphs/<uuid>`.
-/// They exist only inside the index, never in a vault file.
-pub const NS_GRAPHS: &str = "cerbo://graphs/";
-
-/// Where `schema:` pointed before Cerbo adopted schema.org. Read only: every
-/// IRI under it is rewritten to the same local name under [`NS_SCHEMA`].
-pub const LEGACY_NS_SCHEMA: &str = "cerbo://ontology/schema/";
-
-/// Legacy predicate IRI → the standard IRI that replaces it. Read only.
-pub const LEGACY_PREDICATES: &[(&str, &str)] = &[
-    ("cerbo://ontology/type", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
-    ("cerbo://ontology/title", "https://schema.org/name"),
-    ("cerbo://ontology/original-url", "https://schema.org/url"),
-    ("cerbo://ontology/mime-type", "https://schema.org/encodingFormat"),
-    ("cerbo://ontology/annotation", "https://schema.org/mentions"),
-    ("cerbo://ontology/concept", "https://schema.org/name"),
-];
-
-/// Legacy object class → the schema.org class that replaces it. Rewritten only
-/// where it is the object of an `rdf:type`. Read only.
-pub const LEGACY_CLASSES: &[(&str, &str)] = &[
-    ("cerbo://ontology/Product", "https://schema.org/NoteDigitalDocument"),
-    ("cerbo://ontology/Source", "https://schema.org/WebPage"),
-    ("cerbo://ontology/Attachment", "https://schema.org/MediaObject"),
-    ("cerbo://ontology/Ontology", "https://schema.org/DefinedTermSet"),
-];
 
 /// A term in Cerbo's own vocabulary.
 pub fn cerbo(local: &str) -> NamedNode {
@@ -70,37 +45,43 @@ pub fn xsd(local: &str) -> NamedNode {
     NamedNode::new_unchecked(format!("{NS_XSD}{local}"))
 }
 
-/// The subject IRI of the object with this UUID.
+/// The IRI a vault file names its own object `uuid` by: `cerbo:///<uuid>`.
 pub fn object_iri(uuid: &str) -> NamedNode {
-    NamedNode::new_unchecked(format!("{NS_OBJECTS}{uuid}"))
+    NamedNode::new_unchecked(uri::local(uuid))
 }
 
-/// The semantic index's named graph holding the object with this UUID.
-pub fn graph_iri(uuid: &str) -> NamedNode {
-    NamedNode::new_unchecked(format!("{NS_GRAPHS}{uuid}"))
+/// The absolute IRI of object `uuid` of vault `vault`: `cerbo://<vault>/<uuid>`.
+pub fn object_iri_in(vault: &str, uuid: &str) -> NamedNode {
+    NamedNode::new_unchecked(uri::absolute(vault, uuid))
 }
 
-/// `<source> schema:citation <target>`: page `source` links to object `target`
-/// from its `page.md`. Index-only; vault files never contain it.
-pub fn citation(source_uuid: &str, target_uuid: &str) -> Triple {
+/// The semantic index's named graph holding object `uuid`: its own IRI.
+pub fn graph_iri(vault: &str, uuid: &str) -> NamedNode {
+    object_iri_in(vault, uuid)
+}
+
+/// `<source> schema:citation <target>`: page `source` links to `target` from
+/// its `page.md`. `target` is an absolute object IRI (of this vault or
+/// another). Index-only; vault files never contain it.
+pub fn citation(vault: &str, source_uuid: &str, target: &str) -> Triple {
     Triple::new(
-        object_iri(source_uuid),
+        object_iri_in(vault, source_uuid),
         schema("citation"),
-        Term::from(object_iri(target_uuid)),
+        Term::from(NamedNode::new_unchecked(target)),
     )
 }
 
 /// The semantic index's graph of implicit similarity links between pages
 /// (design D7). Index-only; vault files never contain it.
-pub fn similarity_graph_iri() -> NamedNode {
-    graph_iri("similarity")
+pub fn similarity_graph_iri(vault: &str) -> NamedNode {
+    NamedNode::new_unchecked(uri::similarity_graph(vault))
 }
 
 /// Page `source` is similar in meaning to page `target`: the plain
 /// `cerbo:similarTo` triple, plus a `cerbo:Similarity` node carrying the score
 /// as an `xsd:decimal`, so no RDF-star is needed. Index-only.
-pub fn similarity(source_uuid: &str, target_uuid: &str, score: f32) -> Vec<Triple> {
-    let (source, target) = (object_iri(source_uuid), object_iri(target_uuid));
+pub fn similarity(vault: &str, source_uuid: &str, target_uuid: &str, score: f32) -> Vec<Triple> {
+    let (source, target) = (object_iri_in(vault, source_uuid), object_iri_in(vault, target_uuid));
     let node = oxrdf::BlankNode::default();
     vec![
         Triple::new(source.clone(), cerbo("similarTo"), Term::from(target.clone())),
@@ -116,9 +97,42 @@ pub fn date_time(value: &str) -> Literal {
     Literal::new_typed_literal(value, xsd("dateTime"))
 }
 
-/// If `iri` names an object, return its UUID.
-pub fn uuid_from_object_iri(iri: &str) -> Option<&str> {
-    iri.strip_prefix(NS_OBJECTS)
+/// If `iri` names an object in a vault file's own form (`cerbo:///<uuid>`),
+/// return its UUID.
+pub fn uuid_from_object_iri(iri: &str) -> Option<String> {
+    uri::parse_object(iri).filter(|r| r.vault.is_none() && r.fragment.is_none()).map(|r| r.uuid)
+}
+
+/// If `iri` names an object of vault `vault` (either form), return its UUID.
+pub fn uuid_in_vault(iri: &str, vault: &str) -> Option<String> {
+    uri::object_uuid_in(iri, vault)
+}
+
+/// Make every `cerbo:///` IRI of `triple` absolute in `vault`.
+pub fn absolutize(triple: Triple, vault: &str) -> Triple {
+    map_iris(triple, |iri| uri::absolutize(iri, vault))
+}
+
+/// Turn every absolute IRI of `vault` in `triple` into the `cerbo:///` form
+/// written into that vault's files.
+pub fn relativize(triple: Triple, vault: &str) -> Triple {
+    map_iris(triple, |iri| uri::relativize(iri, vault))
+}
+
+fn map_iris(triple: Triple, f: impl Fn(&str) -> String) -> Triple {
+    let node = |n: NamedNode| {
+        let mapped = f(n.as_str());
+        if mapped == n.as_str() { n } else { NamedNode::new_unchecked(mapped) }
+    };
+    let subject = match triple.subject {
+        NamedOrBlankNode::NamedNode(n) => NamedOrBlankNode::NamedNode(node(n)),
+        other => other,
+    };
+    let object = match triple.object {
+        Term::NamedNode(n) => Term::NamedNode(node(n)),
+        other => other,
+    };
+    Triple::new(subject, node(triple.predicate), object)
 }
 
 /// Serialise `triples` into a Turtle document with every prefix declared.
@@ -147,87 +161,15 @@ pub fn serialize(triples: &[Triple]) -> String {
     String::from_utf8(bytes).expect("oxttl emits UTF-8")
 }
 
-/// Parse a Turtle document, upgrading legacy vocabulary to the standard one.
-///
-/// `cerbo:` and `schema:` are pre-declared because vaults written before the
-/// Turtle rewrite used them without declaring them. An undeclared `schema:`
-/// meant the legacy namespace then; [`upgrade`] maps both readings to the same
-/// schema.org IRI, so the choice of pre-declaration does not matter. Documents
-/// from that era may still fail here for other reasons — callers that must read
-/// them keep a legacy fallback.
+/// Parse a Turtle document. `cerbo:` and `schema:` are pre-declared, so a
+/// hand-written file may use them without a `@prefix` line.
 pub fn parse(content: &str) -> Result<Vec<Triple>, String> {
-    parse_detecting_legacy(content).map(|(triples, _)| triples)
-}
-
-/// [`parse`], also saying whether any triple used a legacy spelling — how the
-/// vocabulary migration tells a file that needs rewriting from one that is
-/// already standard, whatever its layout.
-pub fn parse_detecting_legacy(content: &str) -> Result<(Vec<Triple>, bool), String> {
     let parser = TurtleParser::new()
         .with_prefix("cerbo", NS_CERBO)
         .map_err(|e| e.to_string())?
         .with_prefix("schema", NS_SCHEMA)
         .map_err(|e| e.to_string())?;
-
-    let mut triples = Vec::new();
-    let mut legacy = false;
-    for triple in parser.for_slice(content) {
-        let triple = triple.map_err(|e| e.to_string())?;
-        let upgraded = upgrade(triple.clone());
-        legacy |= upgraded != triple;
-        triples.push(upgraded);
-    }
-    Ok((triples, legacy))
-}
-
-/// Rewrite one triple's legacy IRIs into the standard vocabulary. A triple
-/// already in standard form comes back unchanged.
-pub fn upgrade(triple: Triple) -> Triple {
-    let predicate = upgrade_predicate(triple.predicate);
-    let subject = match triple.subject {
-        NamedOrBlankNode::NamedNode(n) => NamedOrBlankNode::NamedNode(upgrade_schema_ns(n)),
-        other => other,
-    };
-    let object = match triple.object {
-        Term::NamedNode(n) => {
-            let n = upgrade_schema_ns(n);
-            Term::NamedNode(if predicate == oxrdf::vocab::rdf::TYPE {
-                upgrade_class(n)
-            } else {
-                n
-            })
-        }
-        other => other,
-    };
-    Triple::new(subject, predicate, object)
-}
-
-fn upgrade_predicate(predicate: NamedNode) -> NamedNode {
-    match LEGACY_PREDICATES
-        .iter()
-        .find(|(legacy, _)| *legacy == predicate.as_str())
-    {
-        Some((_, standard)) => NamedNode::new_unchecked(*standard),
-        None => upgrade_schema_ns(predicate),
-    }
-}
-
-fn upgrade_class(class: NamedNode) -> NamedNode {
-    match LEGACY_CLASSES
-        .iter()
-        .find(|(legacy, _)| *legacy == class.as_str())
-    {
-        Some((_, standard)) => NamedNode::new_unchecked(*standard),
-        None => class,
-    }
-}
-
-/// `cerbo://ontology/schema/<x>` → `https://schema.org/<x>`.
-fn upgrade_schema_ns(node: NamedNode) -> NamedNode {
-    match node.as_str().strip_prefix(LEGACY_NS_SCHEMA) {
-        Some(local) => schema(local),
-        None => node,
-    }
+    parser.for_slice(content).map(|t| t.map_err(|e| e.to_string())).collect()
 }
 
 #[cfg(test)]
@@ -308,7 +250,6 @@ mod tests {
             doc.contains("@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>"),
             "{doc}"
         );
-        assert!(!doc.contains(LEGACY_NS_SCHEMA), "legacy namespace written:\n{doc}");
 
         let parsed = parse(&doc).unwrap();
         assert_eq!(parsed, triples, "own output must read back unchanged:\n{doc}");
@@ -323,82 +264,26 @@ mod tests {
     }
 
     #[test]
-    fn parse_rewrites_every_legacy_predicate_and_class() {
-        let doc = concat!(
-            "@prefix cerbo: <cerbo://ontology/> .\n",
-            "@prefix schema: <cerbo://ontology/schema/> .\n",
-            "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n",
-            "<cerbo://objects/137> cerbo:type cerbo:Source ;\n",
-            "    cerbo:title \"Index\" ;\n",
-            "    cerbo:original-url \"https://example.org/137\" ;\n",
-            "    cerbo:mime-type \"text/markdown\" ;\n",
-            "    cerbo:slug \"index\" ;\n",
-            "    schema:dateCreated \"2024-01-01T00:00:00Z\"^^xsd:dateTime ;\n",
-            "    cerbo:annotation [ cerbo:concept \"Berlin\" ; cerbo:type schema:Place ;",
-            " cerbo:position \"1,10\" ] .\n",
-        );
+    fn legacy_spellings_are_not_rewritten() {
+        let doc = "<cerbo:///00000000-0000-4000-8000-000000000137> <cerbo://ontology/title> \"Index\" .";
         let triples = parse(doc).unwrap();
-        let predicates: Vec<&str> = triples.iter().map(|t| t.predicate.as_str()).collect();
-
-        for legacy in LEGACY_PREDICATES.iter().map(|(l, _)| *l) {
-            assert!(!predicates.contains(&legacy), "{legacy} survived parsing");
-        }
-        assert!(
-            triples.iter().all(|t| !format!("{t}").contains(LEGACY_NS_SCHEMA)),
-            "legacy schema namespace survived: {triples:?}"
-        );
-
-        let object_of = |predicate: NamedNode| -> Vec<Term> {
-            triples
-                .iter()
-                .filter(|t| t.predicate == predicate)
-                .map(|t| t.object.clone())
-                .collect()
-        };
-        assert_eq!(
-            object_of(rdf_type()),
-            [Term::from(schema("WebPage")), Term::from(schema("Place"))]
-        );
-        assert_eq!(
-            object_of(schema("name")),
-            [
-                Term::from(Literal::new_simple_literal("Index")),
-                Term::from(Literal::new_simple_literal("Berlin")),
-            ]
-        );
-        assert_eq!(
-            object_of(schema("url")),
-            [Term::from(Literal::new_simple_literal("https://example.org/137"))]
-        );
-        assert_eq!(
-            object_of(schema("encodingFormat")),
-            [Term::from(Literal::new_simple_literal("text/markdown"))]
-        );
-        assert_eq!(object_of(schema("dateCreated")).len(), 1);
-        assert_eq!(object_of(schema("mentions")).len(), 1);
-        // Terms with no schema.org equivalent stay Cerbo's.
-        assert_eq!(object_of(cerbo("slug")).len(), 1);
-        assert_eq!(object_of(cerbo("position")).len(), 1);
+        assert_eq!(triples[0].predicate.as_str(), "cerbo://ontology/title");
     }
 
     #[test]
-    fn legacy_class_names_are_only_rewritten_as_types() {
-        let doc = "<cerbo://objects/137> <cerbo://ontology/seeAlso> <cerbo://ontology/Product> .";
-        let triples = parse(doc).unwrap();
-        assert_eq!(triples[0].object, Term::from(cerbo("Product")));
-    }
-
-    #[test]
-    fn detects_legacy_spellings_only_where_present() {
-        let legacy = "<cerbo://objects/137> <cerbo://ontology/title> \"Index\" .";
-        assert!(parse_detecting_legacy(legacy).unwrap().1);
-
-        let standard = serialize(&[Triple::new(
-            object_iri("137"),
-            rdf_type(),
-            Term::from(schema("NoteDigitalDocument")),
-        )]);
-        assert!(!parse_detecting_legacy(&standard).unwrap().1, "{standard}");
+    fn vault_files_use_the_empty_authority_and_the_index_the_vault() {
+        const V: &str = "b2c3bff2-312f-4636-b26b-ff2d8352b55c";
+        const O: &str = "00000000-0000-4000-8000-000000000137";
+        let term = NamedNode::new_unchecked(format!("cerbo:///{O}#Recipe"));
+        let file = Triple::new(object_iri(O), rdf_type(), Term::from(term));
+        let indexed = absolutize(file.clone(), V);
+        assert_eq!(indexed.subject, object_iri_in(V, O).into());
+        assert_eq!(indexed.object, Term::from(NamedNode::new_unchecked(format!("cerbo://{V}/{O}#Recipe"))));
+        assert_eq!(relativize(indexed, V), file);
+        assert_eq!(uuid_in_vault(object_iri_in(V, O).as_str(), V).as_deref(), Some(O));
+        assert_eq!(uuid_from_object_iri(object_iri(O).as_str()).as_deref(), Some(O));
+        assert_eq!(uuid_from_object_iri(object_iri_in(V, O).as_str()), None);
+        assert_eq!(similarity_graph_iri(V).as_str(), format!("cerbo://{V}/graphs/similarity"));
     }
 
     #[test]

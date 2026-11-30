@@ -21,7 +21,7 @@ pub struct ImportPlan {
     pub format: Format,
     pub ontology_uuid: String,
     pub ontology_title: String,
-    /// `cerbo://vocab/<ontology_uuid>/`.
+    /// `cerbo:///<ontology_uuid>#`.
     pub namespace: String,
     /// The prefix to register before uniquifying: the source folder name,
     /// slugified.

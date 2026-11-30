@@ -10,7 +10,8 @@ import type { Root as HastRoot, Element } from 'hast';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import WikilinkAutocomplete from './WikilinkAutocomplete.svelte';
-import { attachmentFilePath, cerboObjectUuid } from './attachment-drop';
+import { attachmentFilePath } from './attachment-drop';
+import { isForeignObjectUri, objectUuidInVault } from './cerbo-uri';
 
 // ── Custom mdast node ─────────────────────────────────────────────────────────
 
@@ -68,6 +69,11 @@ export interface WikilinkPluginOptions {
   getVaultPath: () => string | null | undefined;
   /** The current page slug getter. */
   getSlug: () => string | null | undefined;
+  /**
+   * The open vault's id (its own UUID). `cerbo://<id>/<uuid>` links are
+   * objects of this vault; links naming any other vault are foreign.
+   */
+  getVaultId?: () => string | null | undefined;
   /** Called when an asset link is clicked. */
   onOpenAsset?: (filename: string) => void;
 }
@@ -151,7 +157,8 @@ export function wikilinkPlugin(options: WikilinkPluginOptions): Plugin {
             // Fetch once per render
             const vaultPath = options.getVaultPath();
             const currentSlug = options.getSlug();
-            // Read lazily: only pages with cerbo:// images need the object list.
+            const vaultId = options.getVaultId?.() ?? null;
+            // Read lazily: only pages with cerbo: images need the object list.
             let vaultObjects: VaultObject[] | undefined;
 
             visit(tree, 'element', (node: Element) => {
@@ -170,16 +177,20 @@ export function wikilinkPlugin(options: WikilinkPluginOptions): Plugin {
                 }
               }
 
-              // Cerbo Links
+              // Cerbo Links: `cerbo:///<uuid>` and `cerbo://<this vault>/<uuid>`
+              // open the object; `cerbo://<other vault>/<uuid>` stays a link
+              // but is marked foreign (design D5). The href is kept as written.
               if (node.tagName === 'a') {
-                const href = node.properties?.href as string;
-                if (href && href.startsWith('cerbo://objects/')) {
-                  const match = /cerbo:\/\/objects\/([a-f0-9\-]+)/.exec(href);
-                  if (match) {
-                    const uuid = match[1];
+                const href = node.properties?.href;
+                if (typeof href === 'string' && href.startsWith('cerbo:')) {
+                  const uuid = objectUuidInVault(href, vaultId);
+                  if (uuid) {
                     node.properties['data-cerbo-link'] = 'true';
                     node.properties['data-cerbo-uuid'] = uuid;
                     node.properties.class = 'cerbo-link';
+                  } else if (isForeignObjectUri(href, vaultId)) {
+                    node.properties['data-cerbo-foreign'] = 'true';
+                    node.properties.class = 'cerbo-link cerbo-link-foreign';
                   }
                 }
               }
@@ -204,9 +215,9 @@ export function wikilinkPlugin(options: WikilinkPluginOptions): Plugin {
               // Images
               if (node.tagName === 'img') {
                 const src = node.properties?.src as string;
-                const objectUuid = src ? cerboObjectUuid(src) : null;
+                const objectUuid = typeof src === 'string' ? objectUuidInVault(src, vaultId) : null;
                 if (objectUuid && vaultPath) {
-                  // `![name](cerbo://objects/<uuid>)`: an Attachment object's file.
+                  // `![name](cerbo:///<uuid>)`: an Attachment object's file.
                   // Its title names the file; the alt text stands in while the
                   // object list has not caught up with a fresh drop.
                   const object = (vaultObjects ??= options.getVaultObjects()).find((o) => o.uuid === objectUuid);
@@ -297,10 +308,12 @@ export function attachPreviewClickHandler(
   previewEl: HTMLElement,
   options: Pick<WikilinkPluginOptions, 'onNavigate' | 'onCreate' | 'onOpenAsset'> & {
     onResolveCerboLink?: (uuid: string) => Promise<void>;
+    /** Called for a click on a link to an object of another vault. */
+    onForeignCerboLink?: (href: string) => void;
   },
 ): () => void {
   function handler(ev: MouseEvent) {
-    const target = (ev.target as HTMLElement).closest('a');
+    const target = (ev.target as HTMLElement | null)?.closest?.('a');
     if (!target) return;
 
     // Handle External Links
@@ -311,9 +324,26 @@ export function attachPreviewClickHandler(
       return;
     }
 
+    // Nothing else may navigate the webview: an unhandled `cerbo:`, relative
+    // or other link would replace the app with "The URL can't be shown".
+    ev.preventDefault();
+
+    // In-page anchors (heading links) still scroll, without touching the URL.
+    if (href && href.length > 1 && href.startsWith('#')) {
+      let id = href.slice(1);
+      try {
+        id = decodeURIComponent(id);
+      } catch (_) {}
+      target.ownerDocument?.getElementById(id)?.scrollIntoView?.();
+      return;
+    }
+
     // Handle Cerbo Links
+    if (target.hasAttribute('data-cerbo-foreign')) {
+      options.onForeignCerboLink?.(href ?? '');
+      return;
+    }
     if (target.hasAttribute('data-cerbo-link')) {
-      ev.preventDefault();
       const uuid = target.getAttribute('data-cerbo-uuid');
       if (uuid && options.onResolveCerboLink) {
         options.onResolveCerboLink(uuid).catch((err) => {
@@ -325,7 +355,6 @@ export function attachPreviewClickHandler(
 
     // Handle Wikilinks
     if (target.hasAttribute('data-wikilink')) {
-      ev.preventDefault();
       const title = target.getAttribute('data-wikilink-title') ?? '';
       const resolved = target.getAttribute('data-wikilink-resolved') === 'true';
       if (resolved) {
@@ -338,7 +367,6 @@ export function attachPreviewClickHandler(
 
     // Handle Assets
     if (target.hasAttribute('data-asset')) {
-      ev.preventDefault();
       const filename = target.getAttribute('data-asset-filename');
       if (filename && options.onOpenAsset) {
         options.onOpenAsset(filename);

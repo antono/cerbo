@@ -23,7 +23,7 @@
     error = null;
     try {
       const response = await runSparqlQuery(query);
-      result = mapResponse(response, app.pages, app.prefixMap);
+      result = mapResponse(response, app.pages, app.prefixMap, app.activeVaultId);
     } catch (e) {
       result = null;
       error = errorMessage(e);

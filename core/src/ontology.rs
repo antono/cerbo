@@ -2,7 +2,7 @@
 //! types, and vault-owned ontologies that accept new types.
 //!
 //! A vault-owned ontology is an Ontology object in the vault's own namespace
-//! `cerbo://vocab/<uuid>/`, marked `cerbo:vaultOwned`, with its prefix in
+//! `cerbo:///<uuid>#`, marked `cerbo:vaultOwned`, with its prefix in
 //! `.cerbo/ontology-map.json`. Its types are `rdfs:Class` declarations in the
 //! object's `meta.ttl`, the same shape the vault import writes. Bundled
 //! (Schema.org, FOAF) and imported ontologies never accept added types: a
@@ -147,7 +147,7 @@ pub fn types(ctx: &CerboContext, prefix: &str) -> Result<Value, String> {
 /// the vault's map and in the built-in table.
 pub fn create(ctx: &CerboContext, prefix: &str, title: Option<&str>) -> Result<Value, String> {
     let uuid = Uuid::new_v4().to_string();
-    let namespace = format!("cerbo://vocab/{uuid}/");
+    let namespace = format!("{}#", crate::uri::local(&uuid));
     prefix_map::validate_registration(prefix, &namespace)?;
     let map = PrefixMap::load(&ctx.config_dir)?;
     if map.prefixes.contains_key(prefix) || prefix_map::builtin_namespace(prefix).is_some() {
@@ -396,7 +396,7 @@ mod tests {
         add_type(&ctx, "ex", "Idea", None, None, Some("schema:CreativeWork")).unwrap();
         let listed = types(&ctx, "ex").unwrap();
         let by_name = |n: &str| listed["types"].as_array().unwrap().iter().find(|t| t["name"] == n).cloned().unwrap();
-        assert!(by_name("Soup")["parent"].as_str().unwrap().ends_with("/Dish"));
+        assert!(by_name("Soup")["parent"].as_str().unwrap().ends_with("#Dish"), "{listed}");
         assert_eq!(by_name("Idea")["parent"], "https://schema.org/CreativeWork");
         assert!(add_type(&ctx, "ex", "Bad", None, None, Some("nope:X")).is_err());
     }

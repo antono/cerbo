@@ -71,7 +71,7 @@ moment may still have gone through. Read the page again before trying again.";
 const PERMISSION_POLL: Duration = Duration::from_secs(1);
 
 const INSTRUCTIONS: &str = "Tools for one Cerbo vault: a local-first markdown wiki. Pages are identified by UUID and \
-link to each other as cerbo://<uuid>. Read tools always work. Tools that change the vault are only offered when the \
+link to each other as cerbo:///<uuid>. Read tools always work. Tools that change the vault are only offered when the \
 user allowed it; a change may wait for the user's approval, and deleting a page moves it to the vault trash. A view is \
 an alternative sidebar tree over the same pages (folders, page references, SPARQL queries): make one to group pages \
 for a task instead of moving them.";

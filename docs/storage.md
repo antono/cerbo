@@ -133,8 +133,8 @@ every literal is escaped, so any character a title can hold round-trips exactly.
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix schema: <https://schema.org/> .
-@prefix cerbo: <cerbo://ontology/> .
-<cerbo://objects/f7e435db-9740-4a2a-8e57-b439c4f8bb18> a schema:NoteDigitalDocument ;
+@prefix cerbo: <cerbo://system/ontology/> .
+<cerbo:///f7e435db-9740-4a2a-8e57-b439c4f8bb18> a schema:NoteDigitalDocument ;
 	schema:name "My Page" ;
 	schema:dateCreated "2024-01-01T00:00:00Z"^^xsd:dateTime ;
 	schema:dateModified "2024-01-01T00:00:00Z"^^xsd:dateTime ;
@@ -162,12 +162,12 @@ with no `ex` prefix registered:
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix schema: <https://schema.org/> .
-@prefix cerbo: <cerbo://ontology/> .
-<cerbo://objects/<uuid>> schema:mentions _:m0 .
+@prefix cerbo: <cerbo://system/ontology/> .
+<cerbo:///<uuid>> schema:mentions _:m0 .
 _:m0 schema:name "Berlin" ;
 	a schema:Place ;
 	cerbo:position "3:10" .
-<cerbo://objects/<uuid>> schema:mentions _:m1 .
+<cerbo:///<uuid>> schema:mentions _:m1 .
 _:m1 schema:name "Bob" ;
 	cerbo:unresolvedType "ex:Person" ;
 	cerbo:position "3:38" .
@@ -232,8 +232,9 @@ $XDG_CACHE_HOME/cerbo/index/<key>/   # ~/.cache/cerbo/index/ by default
 path, so every vault on a machine has its own index.
 
 - The graph holds each object's `meta.ttl` and `annotations.ttl` triples plus
-  one `<page> schema:citation <target>` per distinct `cerbo://` link in its
-  `page.md`, all in the named graph `cerbo://graphs/<uuid>`. Backlinks of X are
+  one `<page> schema:citation <target>` per distinct object link in its
+  `page.md`. Every IRI is made absolute, `cerbo://<vault>/<uuid>`, and each
+  object's triples are in the named graph that is its own IRI. Backlinks of X are
   the pages citing X.
 - It is built by the first command that needs it, rebuilt automatically when it
   comes from another format version or another vault path, and caught up before
@@ -253,21 +254,12 @@ default) holds:
 
 ```
 models/<revision>/       # the embedding model, downloaded on first use
-vocabulary/<key>-<rules> # objects already checked for the legacy vocabulary
 desktop.lock             # held by a running desktop app; see below
 ```
 
-`vocabulary/<key>-<rules>` (same `<key>` as the index) records
-`(mtime_ns, size)` of `meta.ttl`, `annotations.ttl` and `page.md` of every
-object found to be in the standard vocabulary, so the automatic migration reads
-only objects whose files changed. `<rules>` is a hash of the Cerbo version and
-its legacy-term tables: a build with other rules ignores (and then deletes)
-tables it did not write, and reads every object once. Deleting the table costs
-one full read of the vault on the next command.
-
-`desktop.lock` is an advisory lock. Every running desktop app holds it shared;
-every vocabulary migration takes it exclusively, without waiting, and writes
-nothing when it cannot.
+`desktop.lock` is an advisory lock. Every running desktop app (and `cerboid`)
+holds it shared; a bulk rewrite of vault files must take it exclusively,
+without waiting, and write nothing when it cannot.
 
 ## Configuration (outside the vault)
 
@@ -283,36 +275,18 @@ ui.toml            # desktop settings: theme, window size, open vault and page
 
 ## Links and annotations
 
-Pages link with `cerbo://<uuid>` and annotate with `[Text]{prefix:Type}`; both
+Pages link with `cerbo:///<uuid>` and annotate with `[Text]{prefix:Type}`; both
 are described in [links-and-annotations.md](links-and-annotations.md). The
 resulting `annotations.ttl` format is above.
 
 ## Older vaults
 
-Cerbo still reads what older builds wrote, and brings it to the current format
-on the way. This section is the complete list of those older forms.
-
-### Legacy vocabulary
-
-Vaults written by older Cerbo builds use Cerbo's private terms. They are still
-read: the parser rewrites them to the standard terms as it reads, and every write
-uses only the standard ones.
-
-| Legacy (read only) | Standard (read and write) |
-|---|---|
-| `cerbo:type` | `rdf:type` (`a`) |
-| `cerbo:Product` / `Source` / `Attachment` / `Ontology` | `schema:NoteDigitalDocument` / `WebPage` / `MediaObject` / `DefinedTermSet` |
-| `cerbo:title` | `schema:name` |
-| `cerbo:original-url` (literal) | `schema:url` (IRI; a literal is still read) |
-| `cerbo:mime-type` | `schema:encodingFormat` |
-| `<cerbo://ontology/schema/x>` | `<https://schema.org/x>` |
-| `cerbo:annotation` / `cerbo:concept` | `schema:mentions` / `schema:name` |
-
-Every CLI command that works on a vault, and the desktop launcher, rewrites the
-objects still in the legacy form before going on, and `cerbo migrate vocabulary`
-rewrites a whole vault on request (see
-[Migrating](#migrating)). Saving an object also
-rewrites its `meta.ttl` in the standard form.
+Cerbo does not read the formats of older builds: object links written as
+`cerbo://<uuid>` or `cerbo://objects/<uuid>`, IRIs under `cerbo://ontology/`
+or `cerbo://vocab/`, the private `cerbo:type`/`cerbo:title` vocabulary, and
+`meta.ttl` that is not valid Turtle (reading such an object fails with an error
+naming its UUID). Re-import such a vault from its source with
+`cerbo import-vault`. The other leftovers below are harmless.
 
 ### `backrefs.ttl`
 
@@ -331,38 +305,6 @@ the files from git or sync history, or run the older build's `cerbo index`.
 
 Older builds kept a title-to-UUID lookup in `.cerbo/index.json`. Nothing reads
 it any more (titles are resolved from `meta.ttl`); delete it at any time.
-
-### Migrating
-
-Old files stay readable, so migration is optional, but it makes the files on
-disk match what standard RDF tools expect:
-
-```bash
-cerbo migrate vocabulary --dry-run      # list what would change
-cerbo migrate vocabulary                # rewrite every registered vault
-cerbo migrate vocabulary --vault ~/notes  # or just one vault
-```
-
-The command rewrites a `meta.ttl` only when it uses a legacy term (writing it
-exactly as a save would), regenerates an existing `annotations.ttl` from
-`page.md` only when it uses a legacy term, writes each file atomically and
-only when its bytes change, and skips the trash. A second run changes nothing.
-An object it cannot read is named by UUID and left as it was.
-
-You rarely need to run it. Every CLI command that works on a vault first checks
-it, warns on stderr (``Warning: <N> objects in vault "<name>" use the old
-metadata format; migrating them to schema.org``) and migrates the objects still
-in the legacy form first. The packaged desktop launcher runs `cerbo migrate vocabulary
---if-needed` on every registered vault before the app starts. All of this
-repeats on every run, because an old build on another device can sync legacy
-files in at any time; the check reads only objects whose files changed since it
-last found them current (see the `vocabulary/` cache above). Nothing is
-migrated while a desktop app is running (see `desktop.lock` above), so a
-migration never overwrites the app's saves. A failure is a warning and never
-stops the command or the app.
-
-**Upgrade Cerbo on every device that syncs the vault.** Older builds cannot read
-the migrated files.
 
 ### Slug-based vaults
 

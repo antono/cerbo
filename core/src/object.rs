@@ -30,19 +30,6 @@ impl ObjectType {
         matches!(self, ObjectType::Source)
     }
 
-    /// The inverse of [`ObjectType::as_str`]: the local name of a legacy `cerbo:`
-    /// class, as found in `meta.ttl` written before the schema.org switch.
-    pub fn from_local(local: &str) -> Option<Self> {
-        match local {
-            "Product" => Some(ObjectType::Product),
-            "Source" => Some(ObjectType::Source),
-            "Attachment" => Some(ObjectType::Attachment),
-            "Ontology" => Some(ObjectType::Ontology),
-            "View" => Some(ObjectType::View),
-            _ => None,
-        }
-    }
-
     /// The schema.org class recorded as this object's `rdf:type`.
     pub fn class_iri(&self) -> oxrdf::NamedNode {
         crate::rdf::schema(match self {
@@ -175,8 +162,7 @@ impl ObjectMeta {
             }
         }
 
-        // A file holding both the legacy and the standard spelling of a fact
-        // upgrades into the same triple twice; it is written once.
+        // A fact stated twice is written once.
         let mut seen = std::collections::HashSet::new();
         triples.extend(extra.iter().filter(|t| seen.insert(*t)).cloned());
 
@@ -201,14 +187,9 @@ impl ObjectMeta {
     }
 
     fn from_turtle(content: &str, dir_uuid: Option<&str>) -> Result<Self, String> {
-        match crate::rdf::parse(content) {
-            Ok(triples) => Self::from_triples(&triples, dir_uuid),
-            // Vaults written before this change hold `meta.ttl` that is not valid
-            // Turtle: `cerbo:` was used without being declared, and the optional
-            // predicates dangle after a statement terminator. Those files must keep
-            // opening; they are rewritten valid on the object's next save.
-            Err(_) => Self::from_legacy_lines(content, dir_uuid),
-        }
+        let triples = crate::rdf::parse(content)
+            .map_err(|e| format!("object {}: meta.ttl is not valid Turtle: {e}", dir_uuid.unwrap_or("<unknown>")))?;
+        Self::from_triples(&triples, dir_uuid)
     }
 
     fn empty() -> Self {
@@ -226,9 +207,6 @@ impl ObjectMeta {
 
     /// Interpret parsed triples. A value is only ever read as a value, so no title
     /// can present itself as a type.
-    ///
-    /// [`crate::rdf::parse`] has already rewritten legacy spellings, so only the
-    /// standard vocabulary is matched here.
     ///
     /// Only statements about the object itself are read (see [`own_subject`]):
     /// a user's triple about a linked resource — `<https://example.org/137> a
@@ -304,78 +282,10 @@ impl ObjectMeta {
             }
         }
 
-        meta.object_type = single_class(&classes, subject_uuid.or(dir_uuid))?;
+        meta.object_type = single_class(&classes, subject_uuid.as_deref().or(dir_uuid))?;
         Ok(meta)
     }
 
-    /// [`Self::from_legacy_lines`] for callers that must not mistake an arbitrary
-    /// broken file for an empty note: `None` unless a line names one of the four
-    /// legacy object classes, as every file the old writer produced did.
-    pub(crate) fn from_legacy_lines_checked(
-        content: &str,
-        dir_uuid: Option<&str>,
-    ) -> Option<Result<Self, String>> {
-        let names_a_class = content.lines().any(|line| {
-            line.trim()
-                .split_once(char::is_whitespace)
-                .is_some_and(|(predicate, rest)| {
-                    legacy_local_name(predicate) == Some("type")
-                        && ObjectType::from_local(legacy_iri_local(rest)).is_some()
-                })
-        });
-        names_a_class.then(|| Self::from_legacy_lines(content, dir_uuid))
-    }
-
-    /// Reader for `meta.ttl` written before this change, which is not valid Turtle.
-    ///
-    /// The predicate is matched at the start of the line, never anywhere inside it,
-    /// so a title like `RDF :type :Source notes` stays a title. Two different
-    /// classes are refused, exactly as in a Turtle file.
-    fn from_legacy_lines(content: &str, dir_uuid: Option<&str>) -> Result<Self, String> {
-        let mut meta = Self::empty();
-        let mut classes: Vec<ObjectType> = Vec::new();
-
-        for line in content.lines() {
-            let line = line.trim();
-            let Some((predicate, rest)) = line.split_once(char::is_whitespace) else {
-                continue;
-            };
-            let Some(local) = legacy_local_name(predicate) else {
-                continue;
-            };
-
-            match local {
-                "type" => {
-                    if let Some(t) = ObjectType::from_local(legacy_iri_local(rest))
-                        && !classes.contains(&t)
-                    {
-                        classes.push(t);
-                    }
-                }
-                "title" => meta.title = legacy_quoted(rest),
-                "original-url" => meta.original_url = Some(legacy_quoted(rest)),
-                "mime-type" => meta.mime_type = Some(legacy_quoted(rest)),
-                "slug" => {
-                    let v = legacy_quoted(rest);
-                    if is_valid_slug(&v) {
-                        meta.slug = Some(v);
-                    }
-                }
-                "virtualPath" => {
-                    let v = legacy_quoted(rest);
-                    if crate::vault::validate_virtual_path(&v).is_ok() {
-                        meta.virtual_path = Some(v);
-                    }
-                }
-                "dateCreated" => meta.created = legacy_quoted(rest),
-                "dateModified" => meta.modified = legacy_quoted(rest),
-                _ => {}
-            }
-        }
-
-        meta.object_type = single_class(&classes, dir_uuid)?;
-        Ok(meta)
-    }
 }
 
 /// The object's class from the classes a `meta.ttl` names: none means a note,
@@ -438,38 +348,6 @@ fn is_modelled(triple: &oxrdf::Triple) -> bool {
         (_, Some(local)) => matches!(local, "slug" | "virtualPath"),
         _ => false,
     }
-}
-
-// ── Legacy `meta.ttl` helpers ──────────────────────────────────────────────
-
-/// `":title"`, `"cerbo:slug"`, `"schema:dateCreated"` → the local name.
-/// Anything else — `"@prefix"`, an IRI, a blank line — is not a predicate.
-fn legacy_local_name(token: &str) -> Option<&str> {
-    let (prefix, local) = token.split_once(':')?;
-    matches!(prefix, "" | "cerbo" | "schema").then_some(local)
-}
-
-/// The first double-quoted run in `rest`, unescaped only as far as the legacy
-/// writer escaped it — which is to say, not at all.
-fn legacy_quoted(rest: &str) -> String {
-    let Some(start) = rest.find('"') else {
-        return String::new();
-    };
-    let tail = &rest[start + 1..];
-    match tail.find('"') {
-        Some(end) => tail[..end].to_string(),
-        None => String::new(),
-    }
-}
-
-/// `":Source ;"` / `"cerbo:Product ;"` → `"Source"` / `"Product"`.
-fn legacy_iri_local(rest: &str) -> &str {
-    rest.split_whitespace()
-        .next()
-        .unwrap_or("")
-        .rsplit(':')
-        .next()
-        .unwrap_or("")
 }
 
 // ── Core Functions ────────────────────────────────────────────
@@ -792,14 +670,21 @@ pub(crate) fn write_page_content(ctx: &CerboContext, uuid: &str, content: &str) 
         }
     }
 
+    // Links into this vault are stored in its own form, `cerbo:///<uuid>`, so
+    // the file never carries the vault's id (an agent may paste the absolute
+    // IRI a query returned).
+    let content = match crate::vault_identity::read_in(&ctx.config_dir) {
+        Ok(Some(vault)) => crate::uri::relativize_text(content, &vault),
+        _ => content.to_string(),
+    };
     let page_path = obj_dir.join("page.md");
-    crate::fsio::write_atomic_str(&page_path, content)
+    crate::fsio::write_atomic_str(&page_path, &content)
         .map_err(|e| format!("Failed to write page.md: {}", e))?;
 
     // Update modified timestamp in meta.ttl
     update_modified_date(&meta_path, uuid)?;
 
-    for target in broken_links(ctx, content) {
+    for target in broken_links(ctx, &content) {
         eprintln!("cerbo: broken link in page {uuid}: {target} does not exist");
     }
 
@@ -1370,7 +1255,7 @@ mod tests {
         let file = tmp.path().join("photo.png");
         fs::write(&file, b"png").unwrap();
         let attachment = attachment_add(&ctx, "", &file).unwrap();
-        let _unlinked = attachment_add(&ctx, "", &file).unwrap();
+        let old_form = attachment_add(&ctx, "", &file).unwrap();
         let note = object_create(&ctx, None, ObjectType::Product, "Note".into()).unwrap();
         let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
         let missing = "deadbeef-0000-4000-8000-000000000137";
@@ -1378,8 +1263,8 @@ mod tests {
             &ctx,
             &page,
             &format!(
-                "![a](cerbo://objects/{attachment}) [n](cerbo://{note}) \
-                 cerbo://{attachment} cerbo://{missing}"
+                "![a](cerbo:///{attachment}) [n](cerbo:///{note}) \
+                 cerbo:///{attachment} cerbo:///{missing} cerbo://objects/{old_form}"
             ),
         )
         .unwrap();
@@ -1396,7 +1281,7 @@ mod tests {
         fs::write(&file, b"png").unwrap();
         let attachment = attachment_add(&ctx, "", &file).unwrap();
         let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
-        object_write(&ctx, &page, &format!("![a](cerbo://objects/{attachment})")).unwrap();
+        object_write(&ctx, &page, &format!("![a](cerbo:///{attachment})")).unwrap();
 
         assert_eq!(
             attachment_infos(&ctx, &page).unwrap(),
@@ -1440,7 +1325,7 @@ mod tests {
         let (_tmp, ctx) = create_test_context();
         let attachment = attachment_add_bytes(&ctx, "note.txt", b"text").unwrap();
         let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
-        let text = format!("[note.txt](cerbo://objects/{attachment})");
+        let text = format!("[note.txt](cerbo:///{attachment})");
         object_write(&ctx, &page, &text).unwrap();
 
         attachment_delete(&ctx, &attachment).unwrap();
@@ -1582,10 +1467,10 @@ mod tests {
         let source = object_create(&ctx, None, ObjectType::Product, "Source".into()).unwrap();
         object_delete(&ctx, &target).unwrap();
 
-        object_write(&ctx, &source, &format!("cerbo://objects/{target}"))
+        object_write(&ctx, &source, &format!("cerbo:///{target}"))
             .expect("a broken link must not fail the save");
 
-        assert_eq!(broken_links(&ctx, &format!("cerbo://objects/{target}")), vec![target.clone()]);
+        assert_eq!(broken_links(&ctx, &format!("cerbo:///{target}")), vec![target.clone()]);
         assert!(
             !object_path(&ctx, &target).exists(),
             "the trashed object was recreated under .cerbo/objects/"
@@ -1656,7 +1541,7 @@ mod tests {
     fn subject_is_the_objects_own_iri() {
         let doc = ObjectMeta::empty().to_turtle("f7e435db-9740-4a2a-8e57-b439c4f8bb18");
         assert!(
-            doc.contains("<cerbo://objects/f7e435db-9740-4a2a-8e57-b439c4f8bb18>"),
+            doc.contains("<cerbo:///f7e435db-9740-4a2a-8e57-b439c4f8bb18>"),
             "subject must be the object's own IRI:\n{doc}"
         );
         assert!(!doc.contains("<uuid>"), "placeholder subject left in output:\n{doc}");
@@ -1712,44 +1597,6 @@ mod tests {
         assert_eq!(first, fs::read(&path).unwrap(), "unchanged rewrite must be byte-identical");
     }
 
-    /// A vault damaged before this change recovers on read, with no rewrite and
-    /// no migration step.
-    #[test]
-    fn damaged_legacy_metadata_reads_correctly_without_being_rewritten() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let path = tmp.path().join("meta.ttl");
-
-        // Exactly what the old `format!` writer produced for this title. The old
-        // writer never substituted the UUID, so the subject was a literal
-        // placeholder; it is assembled here so a repo-wide grep for that
-        // placeholder stays clean.
-        let damaged = format!(
-            concat!(
-                "@prefix : <cerbo://ontology/> .\n",
-                "@prefix schema: <cerbo://ontology/schema/> .\n",
-                "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n",
-                "\n",
-                "<cerbo://{}>\n",
-                "    :type :Product ;\n",
-                "    :title \"RDF :type :Source notes\" ;\n",
-                "    schema:dateCreated \"2024-01-01T00:00:00Z\"^^xsd:dateTime ;\n",
-                "    schema:dateModified \"2024-01-01T00:00:00Z\"^^xsd:dateTime .\n",
-                "    cerbo:slug \"rdf-type-source-notes\" .\n",
-            ),
-            format_args!("objects/<{}>", "uuid")
-        );
-        fs::write(&path, damaged).unwrap();
-        let before = fs::read(&path).unwrap();
-
-        let meta = ObjectMeta::read_from_file(&path).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Product, "damaged title read as a type");
-        assert_eq!(meta.title, "RDF :type :Source notes");
-        assert_eq!(meta.slug.as_deref(), Some("rdf-type-source-notes"));
-        assert_eq!(meta.created, "2024-01-01T00:00:00Z");
-
-        assert_eq!(before, fs::read(&path).unwrap(), "reading must not rewrite the file");
-    }
-
     // ── Standard vocabulary ───────────────────────────────────────────────
 
     const UUID_137: &str = "aaaaaaaa-0000-0000-0000-000000000137";
@@ -1773,15 +1620,6 @@ mod tests {
             .iter()
             .find(|t| t.predicate.as_str() == predicate)
             .map(|t| t.object.clone())
-    }
-
-    /// Write `content` as the `meta.ttl` of an object directory named `uuid`.
-    fn meta_file(ctx: &CerboContext, uuid: &str, content: &str) -> PathBuf {
-        let dir = object_path(ctx, uuid);
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("meta.ttl");
-        fs::write(&path, content).unwrap();
-        path
     }
 
     #[test]
@@ -1813,7 +1651,7 @@ mod tests {
         assert!(
             triples
                 .iter()
-                .all(|t| t.subject.to_string() == format!("<cerbo://objects/{uuid}>")),
+                .all(|t| t.subject.to_string() == format!("<cerbo:///{uuid}>")),
             "{content}"
         );
     }
@@ -1872,55 +1710,13 @@ mod tests {
         fs::write(
             &path,
             format!(
-                "<cerbo://objects/{UUID_137}> a <https://schema.org/WebPage> ;\n  <https://schema.org/url> \"https://example.org/137\" .\n"
+                "<cerbo:///{UUID_137}> a <https://schema.org/WebPage> ;\n  <https://schema.org/url> \"https://example.org/137\" .\n"
             ),
         )
         .unwrap();
         let meta = ObjectMeta::read_from_file(&path).unwrap();
         assert_eq!(meta.object_type, ObjectType::Source);
         assert_eq!(meta.original_url.as_deref(), Some("https://example.org/137"));
-    }
-
-    /// `test-vault/.cerbo/objects/ba079793-…/meta.ttl` as written before the
-    /// vocabulary change, verbatim.
-    const TEST_VAULT_LEGACY_META: &str = concat!(
-        "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n",
-        "@prefix schema: <cerbo://ontology/schema/> .\n",
-        "@prefix cerbo: <cerbo://ontology/> .\n",
-        "<cerbo://objects/ba079793-b2ff-4ca6-ba88-8764ce6668c3> cerbo:type cerbo:Product ;\n",
-        "\tcerbo:title \"Index\" ;\n",
-        "\tschema:dateCreated \"2026-10-25T13:17:54.772697296+00:00\"^^xsd:dateTime ;\n",
-        "\tschema:dateModified \"2026-10-25T13:18:16.608529895+00:00\"^^xsd:dateTime ;\n",
-        "\tcerbo:slug \"index\" .\n",
-    );
-
-    #[test]
-    fn legacy_test_vault_meta_reads_with_the_same_type_title_and_dates() {
-        let (_tmp, ctx) = create_test_context();
-        let uuid = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
-        let path = meta_file(&ctx, uuid, TEST_VAULT_LEGACY_META);
-
-        let meta = ObjectMeta::read_from_file(&path).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Product);
-        assert_eq!(meta.title, "Index");
-        assert_eq!(meta.created, "2026-10-25T13:17:54.772697296+00:00");
-        assert_eq!(meta.modified, "2026-10-25T13:18:16.608529895+00:00");
-        assert_eq!(meta.slug.as_deref(), Some("index"));
-
-        // The next write uses only the standard forms.
-        meta.write_to_file(&path, uuid).unwrap();
-        let rewritten = fs::read_to_string(&path).unwrap();
-        for legacy in ["cerbo:type", "cerbo:title", "cerbo:Product", "cerbo://ontology/schema/"] {
-            assert!(!rewritten.contains(legacy), "{legacy} written back:\n{rewritten}");
-        }
-        let (types, _) = parsed_meta(&rewritten);
-        assert_eq!(types, ["https://schema.org/NoteDigitalDocument"]);
-
-        let reread = ObjectMeta::read_from_file(&path).unwrap();
-        assert_eq!(reread.title, meta.title);
-        assert_eq!(reread.created, meta.created);
-        assert_eq!(reread.modified, meta.modified);
-        assert_eq!(reread.slug, meta.slug);
     }
 
     #[test]
@@ -1931,7 +1727,7 @@ mod tests {
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
         content.push_str(&format!(
-            "<cerbo://objects/{uuid}> a <https://schema.org/WebPage> .\n"
+            "<cerbo:///{uuid}> a <https://schema.org/WebPage> .\n"
         ));
         fs::write(&path, &content).unwrap();
         let page_before = fs::read(object_path(&ctx, &uuid).join("page.md")).unwrap();
@@ -1949,26 +1745,13 @@ mod tests {
     }
 
     #[test]
-    fn ambiguity_counts_legacy_and_standard_spellings_of_the_same_class_once() {
-        let (_tmp, ctx) = create_test_context();
-        let path = meta_file(
-            &ctx,
-            UUID_137,
-            &format!(
-                "<cerbo://objects/{UUID_137}> a <https://schema.org/NoteDigitalDocument> ;\n  <cerbo://ontology/type> <cerbo://ontology/Product> .\n"
-            ),
-        );
-        assert_eq!(ObjectMeta::read_from_file(&path).unwrap().object_type, ObjectType::Product);
-    }
-
-    #[test]
     fn extra_unrelated_class_keeps_a_note_a_note() {
         let (_tmp, ctx) = create_test_context();
         let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Product, "Soup".into())
             .unwrap();
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
-        content.push_str(&format!("<cerbo://objects/{uuid}> a <https://schema.org/Recipe> .\n"));
+        content.push_str(&format!("<cerbo:///{uuid}> a <https://schema.org/Recipe> .\n"));
         fs::write(&path, content).unwrap();
 
         let meta = ObjectMeta::read_from_file(&path).unwrap();
@@ -1985,7 +1768,7 @@ mod tests {
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
         content.push_str(&format!(
-            "<cerbo://objects/{uuid}> a <https://schema.org/Recipe> ;\n  <https://example.org/rating> \"137\" .\n\
+            "<cerbo:///{uuid}> a <https://schema.org/Recipe> ;\n  <https://example.org/rating> \"137\" .\n\
              <https://example.org/137> <https://schema.org/name> \"Linked\" .\n"
         ));
         fs::write(&path, content).unwrap();
@@ -2031,8 +1814,10 @@ mod tests {
         object_write(&ctx, &uuid, "# Links\n").unwrap();
     }
 
+    /// Legacy (pre-Turtle) `meta.ttl` is no longer read: it is an error that
+    /// names the object, and reading it leaves the file as it is.
     #[test]
-    fn a_pre_turtle_meta_with_two_classes_is_refused() {
+    fn a_pre_turtle_meta_is_an_error_naming_the_uuid() {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().join(UUID_137);
         fs::create_dir_all(&dir).unwrap();
@@ -2043,17 +1828,17 @@ mod tests {
                 "@prefix : <cerbo://ontology/> .\n",
                 "<cerbo://objects/placeholder>\n",
                 "    :type :Source ;\n",
-                "    :type :Product ;\n",
                 "    :title \"Both\" .\n",
                 "    cerbo:slug \"both\" .\n",
             ),
         )
         .unwrap();
+        let before = fs::read(&path).unwrap();
 
         let err = ObjectMeta::read_from_file(&path).unwrap_err().to_string();
         assert!(err.contains(UUID_137), "{err}");
-        assert!(err.contains("https://schema.org/WebPage"), "{err}");
-        assert!(err.contains("https://schema.org/NoteDigitalDocument"), "{err}");
+        assert!(err.contains("not valid Turtle"), "{err}");
+        assert_eq!(before, fs::read(&path).unwrap(), "reading must not rewrite the file");
     }
 
 }
