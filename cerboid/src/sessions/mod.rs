@@ -1108,7 +1108,8 @@ impl Manager {
                 _ => return Err(failed("the session is not ready for a message")),
             }
         }
-        let blocks = build_prompt(&text, &context, &live.caps, live.context.lock().unwrap_or_else(|e| e.into_inner()).take(), read_page);
+        let vault = session.vault.clone();
+        let blocks = build_prompt(&text, &vault, &context, &live.caps, live.context.lock().unwrap_or_else(|e| e.into_inner()).take(), read_page);
         self.emit(&session, SessionEventBody::UserMessage { text, context });
         self.emit(&session, SessionEventBody::State { state: SessionState::Working, reason: None, stderr_tail: None });
         let done = live.done.clone();
@@ -1269,15 +1270,24 @@ fn count_summary(count: usize) -> String {
 
 /// The blocks of a prompt: an earlier transcript (resume), the text, and each
 /// attached page as embedded text where the agent takes it, else as a link.
-fn build_prompt(text: &str, context: &[PageRef], caps: &AgentCapabilities, transcript: Option<String>, read_page: &dyn Fn(&str) -> Option<String>) -> Vec<ContentBlock> {
+/// The blocks of a prompt in vault `vault`. Each attached page is named by
+/// its absolute IRI `cerbo://<vault>/<uuid>`, the same name the index, SPARQL
+/// and the MCP tools give it. `PageRef::path` holds the page UUID; an entry
+/// that is not one names no page and is left out.
+fn build_prompt(text: &str, vault: &str, context: &[PageRef], caps: &AgentCapabilities, transcript: Option<String>, read_page: &dyn Fn(&str) -> Option<String>) -> Vec<ContentBlock> {
     let mut blocks = Vec::new();
     if let Some(transcript) = transcript {
         blocks.push(ContentBlock::text(transcript));
     }
     blocks.push(ContentBlock::text(text));
     for page in context {
-        let uri = format!("cerbo://{}", page.path);
-        let embedded = caps.prompt.embedded_context.then(|| read_page(&page.path)).flatten();
+        let Ok(uuid) = uuid::Uuid::parse_str(&page.path) else {
+            eprintln!("Warning: context page {:?} is not a page UUID; not sent to the agent", page.path);
+            continue;
+        };
+        let uuid = uuid.hyphenated().to_string();
+        let uri = cerbo_core::uri::absolute(vault, &uuid);
+        let embedded = caps.prompt.embedded_context.then(|| read_page(&uuid)).flatten();
         match embedded {
             Some(content) => blocks.push(ContentBlock::Resource {
                 resource: ResourceContents::Text { uri, text: content, mime_type: Some("text/markdown".to_string()) },
@@ -1377,21 +1387,35 @@ mod tests {
         assert!(text.contains('…'));
     }
 
+    const VAULT: &str = "b2c3bff2-312f-4636-b26b-ff2d8352b55c";
+    const PAGE: &str = "00000000-0000-4000-8000-000000000137";
+
     #[test]
     fn pages_are_embedded_only_where_the_agent_takes_them() {
-        let page = PageRef { path: "p137".into(), title: "Vendor".into() };
-        let read = |_: &str| Some("body".to_string());
+        let page = PageRef { path: PAGE.into(), title: "Vendor".into() };
+        let iri = format!("cerbo://{VAULT}/{PAGE}");
+        let read = |uuid: &str| (uuid == PAGE).then(|| "body".to_string());
         let mut caps = AgentCapabilities::default();
-        let links = build_prompt("hi", std::slice::from_ref(&page), &caps, None, &read);
+        let links = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, None, &read);
         assert_eq!(links.len(), 2);
-        assert!(matches!(&links[1], ContentBlock::ResourceLink { uri, .. } if uri == "cerbo://p137"));
+        assert!(matches!(&links[1], ContentBlock::ResourceLink { uri, .. } if *uri == iri));
         caps.prompt.embedded_context = true;
-        let embedded = build_prompt("hi", std::slice::from_ref(&page), &caps, Some("old".into()), &read);
+        let embedded = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, Some("old".into()), &read);
         assert_eq!(embedded.len(), 3);
-        assert!(matches!(&embedded[2], ContentBlock::Resource { resource: ResourceContents::Text { text, .. } } if text == "body"));
+        assert!(matches!(&embedded[2], ContentBlock::Resource { resource: ResourceContents::Text { text, uri, .. } } if text == "body" && *uri == iri));
         // A page that cannot be read falls back to a link.
         let none = |_: &str| None;
-        let fallback = build_prompt("hi", std::slice::from_ref(&page), &caps, None, &none);
+        let fallback = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, None, &none);
         assert!(matches!(&fallback[1], ContentBlock::ResourceLink { .. }));
+    }
+
+    #[test]
+    fn a_context_entry_that_is_not_a_page_uuid_is_left_out() {
+        let read = |_: &str| None;
+        let upper = PageRef { path: PAGE.to_uppercase(), title: "Vendor".into() };
+        let bad = PageRef { path: "p137".into(), title: "Nope".into() };
+        let blocks = build_prompt("hi", VAULT, &[bad, upper], &AgentCapabilities::default(), None, &read);
+        assert_eq!(blocks.len(), 2, "only the text and the real page");
+        assert!(matches!(&blocks[1], ContentBlock::ResourceLink { uri, .. } if *uri == format!("cerbo://{VAULT}/{PAGE}")));
     }
 }

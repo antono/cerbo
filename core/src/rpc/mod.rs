@@ -251,6 +251,7 @@ pub enum SessionState {
 /// A page the person attached to a message as context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageRef {
+    /// The page's UUID. The agent receives it as `cerbo://<vault>/<uuid>`.
     pub path: String,
     pub title: String,
 }

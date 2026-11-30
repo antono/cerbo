@@ -5,7 +5,7 @@ use serde_json::json;
 fn content_blocks_round_trip() {
     let blocks = vec![
         ContentBlock::text("hi"),
-        ContentBlock::resource_link("a", "cerbo://page/a"),
+        ContentBlock::resource_link("a", "cerbo://b2c3bff2-312f-4636-b26b-ff2d8352b55c/00000000-0000-4000-8000-000000000137"),
         ContentBlock::Image { data: "QQ==".into(), mime_type: "image/png".into(), uri: Some("file:///i.png".into()) },
         ContentBlock::Resource { resource: ResourceContents::Text { uri: "file:///a".into(), text: "t".into(), mime_type: Some("text/markdown".into()) } },
         ContentBlock::Resource { resource: ResourceContents::Blob { uri: "file:///b".into(), blob: "QQ==".into(), mime_type: None } },

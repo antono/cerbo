@@ -20,6 +20,7 @@ export type SessionState = "starting" | "idle" | "working" | "ended" | "failed";
 
 /** A page attached to a message as context. */
 export interface PageRef {
+  /** The page's UUID; the agent receives it as `cerbo://<vault>/<uuid>`. */
   path: string;
   title: string;
 }

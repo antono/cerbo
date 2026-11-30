@@ -23,6 +23,7 @@
 
 - [x] 4.1 MCP guide resources at `cerbo://system/guide/<topic>`; guide text (`usage.md`, `management.md`, `ontology.md`) describes the new grammar; verify `mcp_guide` tests
 - [x] 4.2 Remove `vocabulary_migration`, `cerbo migrate vocabulary`, its automatic run in the CLI and the desktop launcher, and its man page section; verify `nix build .#cerbo .#cerbo-desktop`
+- [x] 4.4 cerboid: agent context pages as `cerbo://<vault>/<uuid>` ACP resources; verify `build_prompt` tests
 - [x] 4.3 Man page: describe the URI grammar (LINKS / FILES); verify the generated `cerbo.1` renders
 
 ## 5. Desktop

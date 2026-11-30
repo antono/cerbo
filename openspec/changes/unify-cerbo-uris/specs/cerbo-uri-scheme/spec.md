@@ -44,3 +44,14 @@ Each object's named graph SHALL be the object's own absolute IRI. The similarity
 #### Scenario: Query one object's graph
 - **WHEN** `SELECT ?t FROM <cerbo://V/A> WHERE { ?p schema:name ?t }` runs
 - **THEN** it SHALL return the title of `A` only
+
+### Requirement: Agent context pages are named by their absolute IRI
+A page attached to an agent message as context SHALL reach the agent (as an ACP resource or resource link) under the URI `cerbo://<vault>/<uuid>`, where `<vault>` is the id of the session's vault. A context entry that is not a page UUID SHALL be left out of the prompt.
+
+#### Scenario: Attached page
+- **WHEN** the person sends a message in a session of vault `V` with page `P` attached
+- **THEN** the prompt SHALL carry `P` under the URI `cerbo://V/P`
+
+#### Scenario: Not a page
+- **WHEN** a context entry does not hold a page UUID
+- **THEN** the prompt SHALL contain no block for it
