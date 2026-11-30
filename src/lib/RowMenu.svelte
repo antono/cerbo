@@ -2,6 +2,7 @@
   /** A small context menu for a sidebar row (design D8). */
   import type { Pencil } from 'lucide-svelte';
   import { app } from './stores.svelte';
+  import { cssZoomFactor } from './zoom-host';
 
   export interface RowMenuItem {
     label: string;
@@ -35,9 +36,12 @@
     // Keep the menu inside the window.
     const el = menuEl;
     if (!el) return;
+    // All in screen pixels, then into the zoomed pixels `left`/`top` use
+    // (Android's CSS zoom, `zoom-host.ts`; the factor is 1 on the desktop).
     const rect = el.getBoundingClientRect();
-    left = Math.max(4, Math.min(x, window.innerWidth - rect.width - 4));
-    top = Math.max(4, Math.min(y, window.innerHeight - rect.height - 4));
+    const z = cssZoomFactor();
+    left = Math.max(4, Math.min(x, window.innerWidth - rect.width - 4)) / z;
+    top = Math.max(4, Math.min(y, window.innerHeight - rect.height - 4)) / z;
     positioned = true;
     (el.querySelector('button:not(:disabled)') as HTMLButtonElement | null)?.focus();
   });

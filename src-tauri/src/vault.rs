@@ -1,10 +1,79 @@
 use crate::get_context;
 use cerbo_core::vault::{self, Vault, VaultsFile, VaultObject};
-use tauri::AppHandle;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
 
 #[tauri::command]
 pub fn vault_add(app: AppHandle, name: String, path: String) -> Result<Vault, String> {
     vault::vault_add(&get_context(&app)?, name, path)
+}
+
+/// Creates a vault named `name` in the app's own storage and adds it. This is
+/// how a vault is added on Android: there is no folder picker, and vaults
+/// live in the app and sync with other devices through git. The folder is
+/// `<app data dir>/vaults/<name>`, numbered when the name is taken.
+#[tauri::command]
+pub fn vault_create_in_app_storage(app: AppHandle, name: String) -> Result<Vault, String> {
+    let ctx = get_context(&app)?;
+    let root = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("no app data directory: {e}"))?
+        .join("vaults");
+    let dir = free_folder(&root, &folder_name(&name));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // The bundled ontologies are fetched over the network; vault_init records
+    // a failure and goes on.
+    vault::vault_init(&ctx.cache_dir, &dir, true)?;
+    vault::vault_add(&ctx, name, dir.to_string_lossy().into_owned())
+}
+
+/// A folder name for a vault called `name`: letters, digits, spaces, `-` and
+/// `_` are kept, anything else becomes `-`.
+fn folder_name(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '-' })
+        .collect();
+    let cleaned = cleaned.trim_matches(|c| c == ' ' || c == '-');
+    if cleaned.is_empty() { "Vault".to_string() } else { cleaned.to_string() }
+}
+
+/// `root/name`, or `root/name 2`, `root/name 3`… when that is taken.
+fn free_folder(root: &Path, name: &str) -> PathBuf {
+    let mut dir = root.join(name);
+    let mut n = 2;
+    while dir.exists() {
+        dir = root.join(format!("{name} {n}"));
+        n += 1;
+    }
+    dir
+}
+
+#[cfg(test)]
+mod app_storage_tests {
+    use super::*;
+
+    #[test]
+    fn folder_name_keeps_readable_characters() {
+        assert_eq!(folder_name("Notes"), "Notes");
+        assert_eq!(folder_name("  Work notes 137 "), "Work notes 137");
+        assert_eq!(folder_name("a/b:c"), "a-b-c");
+        assert_eq!(folder_name("Заметки"), "Заметки");
+        assert_eq!(folder_name("../.."), "Vault");
+        assert_eq!(folder_name(""), "Vault");
+    }
+
+    #[test]
+    fn free_folder_numbers_a_taken_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(free_folder(tmp.path(), "Notes"), tmp.path().join("Notes"));
+        std::fs::create_dir(tmp.path().join("Notes")).unwrap();
+        assert_eq!(free_folder(tmp.path(), "Notes"), tmp.path().join("Notes 2"));
+        std::fs::create_dir(tmp.path().join("Notes 2")).unwrap();
+        assert_eq!(free_folder(tmp.path(), "Notes"), tmp.path().join("Notes 3"));
+    }
 }
 
 #[tauri::command]
@@ -54,7 +123,6 @@ use cerbo_core::vault_import::{
 };
 use cerbo_core::CerboContext;
 use serde::Deserialize;
-use std::path::PathBuf;
 
 /// Where an import writes: a registered vault, or one to create and register.
 #[derive(Debug, Deserialize)]

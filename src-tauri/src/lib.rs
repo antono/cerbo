@@ -202,6 +202,7 @@ pub fn run() {
             agent::daemon_retry,
             // vault
             vault::vault_add,
+            vault::vault_create_in_app_storage,
             vault::vault_remove,
             vault::vault_list,
             vault::vault_set_active,

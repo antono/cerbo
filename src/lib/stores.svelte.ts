@@ -28,6 +28,9 @@ import {
 } from './similar-notes';
 import { serialQueue } from './write-queue';
 import { parseZoom } from './zoom';
+import { freeVaultName } from './vault-name';
+// Android has no folder picker, and its vaults live in the app's own storage.
+import { IS_ANDROID } from './platform';
 import { applyZoom } from './zoom-host';
 import {
   changeWidthClass,
@@ -554,8 +557,24 @@ export async function addVault(name: string, path: string): Promise<void> {
   }
 }
 
+
+/** Android: a new vault in the app's storage, opened at once. */
+async function createAppStorageVault(): Promise<void> {
+  app.loading = true;
+  app.loadingMessage = 'Creating vault...';
+  const name = freeVaultName(app.vaults.map((v) => v.name));
+  const vault = await invoke<{ id: string }>('vault_create_in_app_storage', { name });
+  await loadVaults();
+  await openVault(vault.id);
+  closeAllDialogs();
+}
+
 export async function quickAddVault(): Promise<void> {
   try {
+    if (IS_ANDROID) {
+      await createAppStorageVault();
+      return;
+    }
     const selected = await open({
       directory: true,
       multiple: false,
