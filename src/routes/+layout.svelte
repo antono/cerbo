@@ -252,7 +252,9 @@
   }
 </script>
 
-<ModeWatcher />
+<!-- `light` on <html> for the light theme: app.css applies the dark colors on
+     a system in dark mode unless :root has it (phones in dark mode stayed dark). -->
+<ModeWatcher lightClassNames={['light']} />
 
 <WindowToolbar />
 
