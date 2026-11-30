@@ -1,4 +1,6 @@
 mod agent;
+#[cfg(target_os = "android")]
+mod android;
 mod index;
 mod page;
 mod paths;
@@ -164,6 +166,8 @@ pub fn run() {
         .manage(ActiveVaultState::default())
         .manage(IndexGate::default())
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            android::use_app_dirs(app.handle());
             let presence = CoreContext::new()
                 .and_then(|core| cerbo_core::app_lock::AppLock::shared(&core.cache_dir))
                 .inspect_err(|e| eprintln!("Warning: could not take the app lock: {e}"))

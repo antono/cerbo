@@ -208,6 +208,11 @@ let
     buildInputs = tauri-deps ++ [ pkgs.gtk3 pkgs.gsettings-desktop-schemas pkgs.adwaita-icon-theme ];
 
     postPatch = ''
+      # The cdylib in src-tauri/Cargo.toml is for Android: drop it here, or
+      # the build would link a 230 MiB libcerbo_lib.so for nothing.
+      sed -i 's/^crate-type = \["rlib", "cdylib"\]$/crate-type = ["rlib"]/' src-tauri/Cargo.toml
+      grep -qx 'crate-type = \["rlib"\]' src-tauri/Cargo.toml
+
       # Nullify devUrl and point frontendDist to the built frontend in the Nix store
       jq '.build.devUrl = null | .build.frontendDist = "${cerbo-frontend}"' src-tauri/tauri.conf.json > src-tauri/tauri.conf.json.tmp
       mv src-tauri/tauri.conf.json.tmp src-tauri/tauri.conf.json

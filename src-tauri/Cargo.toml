@@ -10,10 +10,10 @@ license = "LGPL-3.0-or-later"
 
 [lib]
 name = "cerbo_lib"
-# Desktop only: main.rs links this crate as an rlib. The Tauri template's
-# staticlib and cdylib exist for mobile targets, and here they only added
-# a 230 MiB libcerbo_lib.{a,so} to every package.
-crate-type = ["rlib"]
+# rlib: main.rs links this crate on the desktop. cdylib: Android loads the
+# app as libcerbo_lib.so. The Nix desktop package (nix/pkgs.nix) builds the
+# rlib alone, or every package would carry a 230 MiB libcerbo_lib.so.
+crate-type = ["rlib", "cdylib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

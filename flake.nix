@@ -11,6 +11,9 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     # Builds the Rust dependencies once and reuses them (nix/pkgs.nix).
     crane.url = "github:ipetkov/crane";
+    # Rust with the Android standard library, for `devShells.android` only.
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -21,6 +24,7 @@
       bun2nix,
       home-manager,
       crane,
+      rust-overlay,
     }:
     {
       # `services.cerbo.daemon`: see nix/home-manager.nix.
@@ -248,6 +252,11 @@
 
         devShells.default = import ./nix/devshell.nix {
           inherit pkgs tauri-deps dev-deps tauri-driver;
+        };
+
+        # `nix develop .#android`: building the app for Android phones.
+        devShells.android = import ./nix/android-shell.nix {
+          inherit system nixpkgs rust-overlay dev-deps;
         };
       }
     );
