@@ -1,4 +1,9 @@
-## ADDED Requirements
+# Filesystem Change Diff Preview
+
+## Purpose
+Let the user see what changed on disk before resolving a conflict with the open page.
+
+## Requirements
 
 ### Requirement: On-demand filesystem conflict diff preview
 When a page file changes on disk while the page is open, the system SHALL let the user request a diff preview before resolving the conflict.

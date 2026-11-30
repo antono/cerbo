@@ -6,13 +6,14 @@ Define the `cerbo init` command that initializes a new vault with `.cerbo/` dire
 ## Requirements
 
 ### Requirement: Init Command
-The system SHALL provide `cerbo init` command that initializes a new vault in the current directory. The command SHALL create `.cerbo/` directory with `objects/`, `ontology-map.json`, and bundled ontology objects (Schema.org, FOAF).
+The system SHALL provide `cerbo init` command that initializes a new vault in the current directory. The command SHALL create `.cerbo/` directory with `objects/`, `ontology-map.json`, `vault.toml` holding a fresh vault id, and bundled ontology objects (Schema.org, FOAF).
 
 #### Scenario: Initialize new vault
 - **WHEN** user runs `cerbo init` in an empty directory
 - **THEN** `.cerbo/` directory SHALL be created
 - **THEN** `.cerbo/objects/` directory SHALL be created
 - **THEN** `.cerbo/ontology-map.json` SHALL be created with empty prefixes
+- **THEN** `.cerbo/vault.toml` SHALL be created with a v4 UUID in `id`
 
 #### Scenario: Init creates bundled ontologies
 - **WHEN** `cerbo init` completes

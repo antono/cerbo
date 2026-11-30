@@ -124,17 +124,17 @@ skipped non-hidden files in the report.
 
 ### Requirement: Wikilink rewriting
 `[[Target]]`, `[[Target|Text]]` and `[[Target#Heading]]` SHALL be rewritten to
-`[Text](cerbo://<uuid>)`, where the link text is the alias, else the target's
+`[Text](cerbo:///<uuid>)`, where the link text is the alias, else the target's
 page title. A target SHALL match a note by relative path, then file stem,
 then title, then Obsidian alias, case-insensitively.
 
 #### Scenario: Link by file stem
 - **WHEN** a note contains `[[orange-pi-zero-2w-2g-octoprint]]`
-- **THEN** it becomes `[Orange PI Zero 2W 2G - Octoprint](cerbo://<uuid>)`
+- **THEN** it becomes `[Orange PI Zero 2W 2G - Octoprint](cerbo:///<uuid>)`
 
 #### Scenario: Link by title with alias
 - **WHEN** a note contains `[[Desktop PC|my PC]]` and a note titled `Desktop PC` exists
-- **THEN** it becomes `[my PC](cerbo://<uuid of Desktop PC>)`
+- **THEN** it becomes `[my PC](cerbo:///<uuid of Desktop PC>)`
 
 #### Scenario: Ambiguous target
 - **WHEN** two notes in different folders have the stem `index` and a link says `[[index]]`
@@ -146,7 +146,7 @@ then title, then Obsidian alias, case-insensitively.
 
 #### Scenario: Note embed
 - **WHEN** a note contains `![[Other Note]]`
-- **THEN** it becomes an ordinary link `[Other Note](cerbo://<uuid>)`
+- **THEN** it becomes an ordinary link `[Other Note](cerbo:///<uuid>)`
 
 #### Scenario: Wikilinks inside code
 - **WHEN** `[[X]]` appears inside a fenced code block or inline code
@@ -155,11 +155,11 @@ then title, then Obsidian alias, case-insensitively.
 ### Requirement: Markdown links to notes
 Relative Markdown links to another note in the source, such as
 `[text](other.md)` or `[text](other%20note.md)`, SHALL be rewritten to
-`[text](cerbo://<uuid>)`. External URLs SHALL be left unchanged.
+`[text](cerbo:///<uuid>)`. External URLs SHALL be left unchanged.
 
 #### Scenario: Relative note link
 - **WHEN** a note contains `[see](../devices.md)` and that note is imported
-- **THEN** it becomes `[see](cerbo://<uuid of devices>)`
+- **THEN** it becomes `[see](cerbo:///<uuid of devices>)`
 
 ### Requirement: Attachments
 A non-Markdown file referenced from a note by `![[file]]`, `![](path)` or
@@ -169,11 +169,11 @@ many notes use it. Unreferenced files SHALL be listed in the report, not importe
 
 #### Scenario: Obsidian image embed
 - **WHEN** a note contains `![[photo.png]]` and `attachments/photo.png` exists
-- **THEN** an Attachment object with the file is created and the embed becomes `![photo.png](cerbo://<uuid>)`
+- **THEN** an Attachment object with the file is created and the embed becomes `![photo.png](cerbo:///<uuid>)`
 
 #### Scenario: Tolaria attachment link
 - **WHEN** a note contains `[manual](attachments/pdf/BIGTREETECH-Octopus-1.1-color-PIN.pdf)`
-- **THEN** an Attachment object holds the PDF and the link becomes `[manual](cerbo://<uuid>)`
+- **THEN** an Attachment object holds the PDF and the link becomes `[manual](cerbo:///<uuid>)`
 
 #### Scenario: Shared attachment
 - **WHEN** two notes embed the same image
@@ -192,12 +192,12 @@ label in the import's ontology.
 ### Requirement: Frontmatter relationships
 A frontmatter property whose value contains `[[wikilinks]]` (string or list)
 SHALL become one triple per resolved link, with the predicate `<ns><key>` and
-the target `cerbo://objects/<uuid>`. Unresolved links SHALL be stored as
+the target `cerbo:///<uuid>`. Unresolved links SHALL be stored as
 string literals and reported.
 
 #### Scenario: Tolaria relationship
 - **WHEN** a note has `belongs_to: "[[3d-printing]]"`
-- **THEN** its `meta.ttl` has `<ns>belongs_to <cerbo://objects/<uuid of 3D Printing>>`
+- **THEN** its `meta.ttl` has `<ns>belongs_to <cerbo:///<uuid of 3D Printing>>`
 
 #### Scenario: List relationship
 - **WHEN** a note has `related_to:` with two wikilinks in a YAML list
@@ -237,7 +237,7 @@ SHALL stay as text.
 ### Requirement: Import ontology
 Each import SHALL create one Ontology object titled `<Format>: <source folder
 name>`, recording the source path, format and import time, whose namespace is
-`cerbo://vocab/<uuid>/`. Its prefix (the source folder name, slugified,
+`cerbo:///<uuid>#`, where `<uuid>` is that Ontology object. Its prefix (the source folder name, slugified,
 made unique) SHALL be registered in the vault's prefix map.
 
 #### Scenario: Prefix registered

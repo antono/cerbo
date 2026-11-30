@@ -22,7 +22,7 @@ When user begins typing a cerbo:// link, the editor SHALL display autocomplete s
 
 #### Scenario: User selects object from cerbo:// autocomplete
 - **WHEN** user confirms selection from cerbo:// autocomplete
-- **THEN** the full cerbo:// URL (e.g., `cerbo://objects/<uuid>`) is inserted
+- **THEN** the full cerbo:// URL (e.g., `cerbo:///<uuid>`) is inserted
 - **AND** link text in brackets is preserved as originally typed
 
 #### Scenario: Filtering cerbo:// autocomplete by type or text
@@ -36,12 +36,12 @@ When user begins typing a cerbo:// link, the editor SHALL display autocomplete s
 - **AND** user can dismiss autocomplete and continue editing
 
 ### Requirement: Cerbo URL format correctness
-All autocomplete insertions SHALL produce valid `cerbo://objects/<uuid>` URLs that can be resolved.
+All autocomplete insertions SHALL produce valid `cerbo:///<uuid>` URLs that can be resolved.
 
 #### Scenario: UUID format in completion
 - **WHEN** user selects an object from autocomplete
 - **THEN** the UUID inserted is valid and matches the object's actual UUID in the vault
-- **AND** format is exactly `cerbo://objects/<uuid>` with no variations
+- **AND** format is exactly `cerbo:///<uuid>` with no variations
 
 #### Scenario: Non-existent UUID
 - **WHEN** user manually types a cerbo:// URL with a UUID that doesn't exist

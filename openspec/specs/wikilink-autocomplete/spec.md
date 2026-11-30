@@ -32,7 +32,7 @@ The wikilink autocomplete SHALL integrate with the cerbo:// insertion mechanism 
 
 #### Scenario: Autocomplete selection produces correct format
 - **WHEN** user types `[[` and selects a page from autocomplete
-- **THEN** the inserted link is in cerbo:// format: `[Page Name](cerbo://objects/<uuid>)`
+- **THEN** the inserted link is in cerbo:// format: `[Page Name](cerbo:///<uuid>)`
 - **AND** NOT in old wikilink format: `[[Page Name]]`
 
 #### Scenario: Transition period (if both formats supported)

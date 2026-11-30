@@ -2,43 +2,44 @@
 
 ## Purpose
 
-On user click, resolve `cerbo://objects/<uuid>` links to their current page paths and navigate to the resolved destination.
+On user click, open the page a `cerbo:///<uuid>` (or `cerbo://<this vault>/<uuid>`) link names, and keep every other non-web link from navigating the app.
 
 ## Requirements
 
 ### Requirement: Cerbo URL rendering and click handling
-Cerbo:// links SHALL render with semantic href and resolve on click via the `cerbo resolve` mechanism.
+The desktop preview SHALL render `cerbo:///<uuid>` and `cerbo://<current-vault>/<uuid>` as object links and open the target page on click. A link to another vault SHALL render as a link and, on click, show a notice that links between vaults cannot be opened yet. A click on any link that is not `http://` or `https://` SHALL NOT navigate the webview.
 
 #### Scenario: Cerbo link renders with semantic href
-- **WHEN** rendered page contains `[Page Name](cerbo://objects/<valid-uuid>)`
-- **THEN** the link renders as `<a href="cerbo://objects/<uuid>">Page Name</a>`
+- **WHEN** rendered page contains `[Page Name](cerbo:///<valid-uuid>)`
+- **THEN** the link renders as `<a href="cerbo:///<uuid>">Page Name</a>`
 - **AND** the href is visible/semantic (not transformed)
 - **AND** the link is clickable
 
 #### Scenario: Valid UUID resolves on click
-- **WHEN** user clicks a cerbo:// link with a valid UUID
-- **THEN** the click handler calls `cerbo resolve <uuid>` to get the current path
-- **AND** navigation happens to the resolved path
-- **AND** page loads and displays correctly
+- **WHEN** user clicks `cerbo:///<uuid>` or `cerbo://<current-vault>/<uuid>` with a valid UUID
+- **THEN** the app SHALL open that page
 
 #### Scenario: Page renamed, link still works on click
-- **WHEN** a linked page is renamed and user clicks the cerbo:// link
-- **THEN** `cerbo resolve` returns the new path of the renamed page
-- **AND** clicking still navigates to the correct (renamed) page
+- **WHEN** a linked page is renamed and user clicks the cerbo link
+- **THEN** clicking still opens the renamed page
 - **AND** the link text in brackets (`[Page Name]`) may be stale, but navigation works
 
 #### Scenario: Invalid or missing UUID
-- **WHEN** user clicks a cerbo:// link with a non-existent UUID
-- **THEN** `cerbo resolve` returns an error or empty result
-- **AND** user sees an error message (e.g., "Page not found" dialog)
-- **AND** rendering is not affected (page continues to display)
-- **AND** user can dismiss error and continue editing/browsing
+- **WHEN** user clicks a cerbo link with a non-existent UUID
+- **THEN** user sees that the page was not found
+- **AND** rendering is not affected and the app stays on the current page
 
 #### Scenario: Resolve handles vault context
-- **WHEN** user clicks a cerbo:// link in a vault
+- **WHEN** user clicks `cerbo:///<uuid>`
 - **THEN** UUID resolution is scoped to the current vault
-- **AND** links do not accidentally resolve to objects in other vaults
-- **AND** if UUID exists in different vault, error is shown with explanation
+
+#### Scenario: Link to another vault
+- **WHEN** the user clicks `cerbo://<other-vault>/<uuid>`
+- **THEN** the app SHALL show a notice and SHALL stay on the current page
+
+#### Scenario: Unknown or old link never navigates the webview
+- **WHEN** the user clicks `cerbo://<uuid>`, `cerbo://objects/<uuid>`, a relative link or any other non-http link that no handler recognises
+- **THEN** the webview SHALL stay on the app page
 
 ### Requirement: Click handler attachment
 Click handlers for cerbo:// links SHALL be reliably attached during page rendering and work in both desktop and web contexts.
@@ -60,7 +61,7 @@ Click handlers for cerbo:// links SHALL be reliably attached during page renderi
 - **AND** resolved path is interpreted as relative/absolute route
 
 ### Requirement: Link text preservation
-Link text in `[...]` portion of cerbo:// links is preserved during rendering and may diverge from actual page title.
+Link text in the `[...]` portion of cerbo links SHALL be preserved during rendering and MAY diverge from the actual page title.
 
 #### Scenario: Stale link text after page rename
 - **WHEN** page "Project A" is renamed to "Project Alpha" and had incoming links with old text
@@ -69,6 +70,13 @@ Link text in `[...]` portion of cerbo:// links is preserved during rendering and
 - **AND** user sees stale text until source is manually updated
 
 #### Scenario: Custom link text
-- **WHEN** user writes `[Custom Label](cerbo://objects/<uuid>)`
+- **WHEN** user writes `[Custom Label](cerbo:///<uuid>)`
 - **THEN** renders as `<a href="/path/to/uuid">Custom Label</a>`
 - **AND** custom text is preserved even if it doesn't match the page title
+
+### Requirement: Editor inserts the vault-relative form
+Link autocomplete and attachment drops SHALL insert `cerbo:///<uuid>`.
+
+#### Scenario: Autocomplete
+- **WHEN** the user picks page `P` in link autocomplete
+- **THEN** the editor SHALL insert `[P](cerbo:///<uuid-of-P>)`

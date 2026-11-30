@@ -7,11 +7,11 @@ When user confirms autocomplete after typing `[[`, insert cerbo:// format link w
 ## Requirements
 
 ### Requirement: Autocomplete produces cerbo:// link format
-When a user triggers link insertion via `[[` autocomplete, the editor SHALL insert `[Page Name](cerbo://objects/<uuid>)` format instead of `[[Page Name]]` syntax.
+When a user triggers link insertion via `[[` autocomplete, the editor SHALL insert `[Page Name](cerbo:///<uuid>)` format instead of `[[Page Name]]` syntax.
 
 #### Scenario: User completes wikilink autocomplete for existing page
 - **WHEN** user types `[[`, selects a page from autocomplete, and confirms
-- **THEN** editor inserts `[Page Name](cerbo://objects/<uuid>)` at cursor position
+- **THEN** editor inserts `[Page Name](cerbo:///<uuid>)` at cursor position
 - **AND** `<uuid>` is the correct UUID of the selected page
 
 #### Scenario: Cursor position after insertion

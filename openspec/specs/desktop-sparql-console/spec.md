@@ -44,7 +44,7 @@ SELECT results SHALL be shown as a table with one column per variable and a row 
 
 ### Requirement: Object IRIs open pages
 
-In a result table, a cell holding a `cerbo://objects/<uuid>` IRI of a live page SHALL show that page's title and SHALL open the page when clicked, closing the console. Other IRIs SHALL be shown in prefixed form when a predeclared prefix matches.
+In a result table, a cell holding a `cerbo://<vault>/<uuid>` IRI of a live page of the open vault SHALL show that page's title and SHALL open the page when clicked, closing the console. Other IRIs SHALL be shown in prefixed form when a predeclared prefix matches.
 
 #### Scenario: Navigate from a result
 - **WHEN** the user clicks a result cell holding a page IRI

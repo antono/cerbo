@@ -1,4 +1,9 @@
-## ADDED Requirements
+# Current Page Filesystem Sync
+
+## Purpose
+Keep the open page in step with its `page.md` when the file changes on disk.
+
+## Requirements
 
 ### Requirement: Active page refresh on filesystem change
 The system SHALL detect when the backing `page.md` file for the currently open page changes on disk and SHALL refresh only that page's displayed content.

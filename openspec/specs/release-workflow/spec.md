@@ -29,6 +29,10 @@ The system SHALL build Linux release artifacts for `tgz`, `AppImage`, `deb`, and
 ### Requirement: macOS release artifact
 The system SHOULD build a macOS `dmg` release artifact in a follow-up change once the Nix packaging issue is resolved.
 
+#### Scenario: Release without a macOS artifact
+- **WHEN** a release is built while the Nix packaging issue is unresolved
+- **THEN** the release MAY lack a macOS `dmg` artifact
+
 ### Requirement: PR-based release notes
 The system SHALL generate release notes from merged pull requests between the previous tag and the new tag.
 

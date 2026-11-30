@@ -26,7 +26,7 @@ The system SHALL store an attachment as its own object in `.cerbo/objects/<uuid>
 - **THEN** no object directory for the attachment remains
 
 ### Requirement: List page attachments
-The system SHALL list the attachments a page uses by reading the `cerbo://<uuid>` links in the page's `page.md` and keeping those whose target is an existing Attachment object, each once, in order of first appearance. No other file records which attachments a page uses.
+The system SHALL list the attachments a page uses by reading the `cerbo:///<uuid>` links in the page's `page.md` and keeping those whose target is an existing Attachment object, each once, in order of first appearance. No other file records which attachments a page uses.
 
 #### Scenario: Request attachment list for page
 - **WHEN** a page links to the attachment A twice and then to the attachment B
@@ -50,14 +50,14 @@ The system SHALL allow users to delete an attachment object. Deleting moves `.ce
 - **THEN** the pages that linked to it keep their text, and the attachment no longer shows in their attachment lists
 
 ### Requirement: Render attachment in page
-The system SHALL support `![Alt Text](cerbo://<uuid>)` markdown syntax for embedding attachments in pages.
+The system SHALL support `![Alt Text](cerbo:///<uuid>)` markdown syntax for embedding attachments in pages.
 
 #### Scenario: Embed image attachment
-- **WHEN** `page.md` contains `![Screenshot](cerbo://<uuid>)`
+- **WHEN** `page.md` contains `![Screenshot](cerbo:///<uuid>)`
 - **THEN** the editor/preview SHALL resolve the UUID to the attachment's file path
 - **THEN** the image SHALL be rendered in the preview
 
 #### Scenario: Link to non-image attachment
-- **WHEN** `page.md` contains `[Download PDF](cerbo://<uuid>)`
+- **WHEN** `page.md` contains `[Download PDF](cerbo:///<uuid>)`
 - **THEN** the editor/preview SHALL resolve to the PDF file path
 - **THEN** a download link SHALL be rendered

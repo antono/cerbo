@@ -1,4 +1,9 @@
-## ADDED Requirements
+# Page Task List Interaction
+
+## Purpose
+Render and toggle markdown task lists in the page preview.
+
+## Requirements
 
 ### Requirement: Render task list items without bullets in preview
 The system SHALL render markdown task list items in page preview without list bullets while preserving the list item's text layout.

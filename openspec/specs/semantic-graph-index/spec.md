@@ -23,15 +23,15 @@ The system SHALL keep each vault's semantic index in the user's cache directory 
 
 ### Requirement: Index contains every live object's graph
 
-For every live object, the index SHALL contain the triples of its `meta.ttl` and `annotations.ttl`, and one `schema:citation` triple from the object to each object its `page.md` links to with `cerbo://<uuid>`, whether or not the target exists. Ontology objects SHALL be included. Trashed objects SHALL NOT appear in the index.
+For every live object, the index SHALL contain the triples of its `meta.ttl` and `annotations.ttl`, with every `cerbo:///` IRI resolved to the vault (`cerbo://<vault>/…`), and one `schema:citation` triple from the object to each object its `page.md` links to with `cerbo:///<uuid>` or `cerbo://<vault>/<uuid>`, whether or not the target exists. Each object's triples SHALL live in the named graph whose name is the object's own IRI. Ontology objects SHALL be included. Trashed objects SHALL NOT appear in the index.
 
 #### Scenario: Object metadata is queryable
 - **WHEN** an object's `meta.ttl` states `schema:name "Index"`
-- **THEN** the index SHALL contain that triple with the object's `cerbo://objects/<uuid>` IRI as subject
+- **THEN** the index SHALL contain that triple with the object's `cerbo://<vault>/<uuid>` IRI as subject
 
 #### Scenario: Outgoing link is queryable
-- **WHEN** page A's `page.md` contains `[B](cerbo://<uuid-b>)` and B exists
-- **THEN** the index SHALL contain `<cerbo://objects/<uuid-a>> schema:citation <cerbo://objects/<uuid-b>>`
+- **WHEN** page A's `page.md` contains `[B](cerbo:///<uuid-b>)` and B exists
+- **THEN** the index SHALL contain `<cerbo://<vault>/<uuid-a>> schema:citation <cerbo://<vault>/<uuid-b>>`
 
 #### Scenario: Broken link is queryable
 - **WHEN** page A links to a UUID that is not a live object
@@ -51,7 +51,7 @@ For every live object, the index SHALL contain the triples of its `meta.ttl` and
 When a page is created, written or deleted through Cerbo, the system SHALL replace that object's triples in the index. It SHALL NOT change any other object's triples, and SHALL NOT write any other object's files.
 
 #### Scenario: New link appears in the index
-- **WHEN** page A is saved with a new `cerbo://<uuid-b>` link
+- **WHEN** page A is saved with a new `cerbo:///<uuid-b>` link
 - **THEN** a query for pages linking to B SHALL return A without a manual reindex
 - **THEN** no file of object B SHALL be modified
 
@@ -60,7 +60,7 @@ When a page is created, written or deleted through Cerbo, the system SHALL repla
 - **THEN** the index SHALL no longer contain that annotation
 
 #### Scenario: Link to a page created later
-- **WHEN** page A links to `cerbo://<uuid-c>` before C exists, and C is created later with that UUID
+- **WHEN** page A links to `cerbo:///<uuid-c>` before C exists, and C is created later with that UUID
 - **THEN** after C is created the index SHALL contain `A schema:citation C`
 
 ### Requirement: Index catches up with changes made outside Cerbo
