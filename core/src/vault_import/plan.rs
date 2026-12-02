@@ -191,10 +191,10 @@ pub fn plan_import(source: &Path, from: Option<Format>) -> Result<ImportPlan, St
         });
     }
 
-    let attachments: Vec<PlannedAttachment> = findings
-        .used_files
-        .iter()
-        .map(|&i| {
+    // Every file is kept: the ones no note links to come in as attachments
+    // too, so the import loses no data, and the report still names them.
+    let attachments: Vec<PlannedAttachment> = (0..index.files.len())
+        .map(|i| {
             let entry = &index.files[i];
             let file = others[i];
             PlannedAttachment {

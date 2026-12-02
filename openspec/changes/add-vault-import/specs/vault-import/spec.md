@@ -165,7 +165,8 @@ Relative Markdown links to another note in the source, such as
 A non-Markdown file referenced from a note by `![[file]]`, `![](path)` or
 `[](path)` SHALL become one Attachment object, linked from every referencing
 page and recorded in its relations. Each file SHALL be imported once however
-many notes use it. Unreferenced files SHALL be listed in the report, not imported.
+many notes use it. A file no note references SHALL also become an Attachment
+object, so no data is left behind, and SHALL be listed in the report as unreferenced.
 
 #### Scenario: Obsidian image embed
 - **WHEN** a note contains `![[photo.png]]` and `attachments/photo.png` exists
@@ -178,6 +179,10 @@ many notes use it. Unreferenced files SHALL be listed in the report, not importe
 #### Scenario: Shared attachment
 - **WHEN** two notes embed the same image
 - **THEN** one Attachment object is created and both pages link to it
+
+#### Scenario: Unreferenced file
+- **WHEN** `attachments/unused.pdf` exists and no note links to it
+- **THEN** an Attachment object holds the file and the report lists `attachments/unused.pdf` under `unreferenced`
 
 ### Requirement: Frontmatter type
 A frontmatter `type` value (Tolaria) SHALL add a second `rdf:type` to the

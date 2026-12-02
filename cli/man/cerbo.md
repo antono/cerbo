@@ -200,7 +200,7 @@ Options:
 - File times - `schema:dateCreated` (birth time, else modification time) and `schema:dateModified`
 - `[[Note]]`, `[[Note|text]]`, `[[Note#Heading]]`, `![[Note]]` - `[text](cerbo:///<uuid>)`, where text is the `|text` part, else the target's title; the `#Heading` is dropped and counted. A target matches a note by relative path, then file stem, then title, then Obsidian alias, ignoring case; with several matches the one nearest the linking note's folder wins and the link is listed as ambiguous.
 - `[text](other.md)`, `[text](../other%20note.md)` - `[text](cerbo:///<uuid>)`; external URLs are left alone
-- `![[photo.png]]`, `![alt](path)`, `[text](path)` to a local file - one Attachment object per file, however many notes use it, linked as `![alt](cerbo:///<uuid>)` or `[text](cerbo:///<uuid>)`. Files are matched by relative path, then by file name anywhere in the vault. Files no note references are listed, not imported.
+- `![[photo.png]]`, `![alt](path)`, `[text](path)` to a local file - one Attachment object per file, however many notes use it, linked as `![alt](cerbo:///<uuid>)` or `[text](cerbo:///<uuid>)`. Files are matched by relative path, then by file name anywhere in the vault. Files no note references are imported as attachments too and listed in the report as unreferenced.
 - Links inside code blocks and inline code - left unchanged
 - Unresolved links - kept as written and listed in the report
 - Frontmatter `type: X` (Tolaria) - a second `rdf:type <ns>X`; a note with `type: Type` declares the class `X` in the import's ontology, labelled with its title

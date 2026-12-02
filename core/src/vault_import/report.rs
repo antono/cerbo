@@ -30,7 +30,7 @@ pub struct ImportReport {
     pub ontology: ReportOntology,
     /// Files left out by the format's rules (`.canvas`, Tolaria `views/`, …).
     pub skipped: Vec<String>,
-    /// Non-note files no note references; not imported.
+    /// Non-note files no note references; imported as attachments all the same.
     pub unreferenced: Vec<String>,
     pub unresolved: Vec<UnresolvedLink>,
     pub ambiguous: Vec<AmbiguousLink>,

@@ -360,6 +360,22 @@ pub fn object_path(ctx: &CerboContext, uuid: &str) -> PathBuf {
     objects_dir(ctx).join(uuid)
 }
 
+/// Fail when the vault's `.cerbo/` folder is gone, so a writer that outlives
+/// its vault (a long-running `cerbo mcp --vault`, say) cannot bring a deleted
+/// vault back as a stray `.cerbo/` with one page in it.
+fn require_vault_dir(ctx: &CerboContext) -> Result<(), String> {
+    if ctx.config_dir.is_dir() {
+        Ok(())
+    } else {
+        Err(format!("Vault is gone: {} does not exist", ctx.config_dir.display()))
+    }
+}
+
+fn create_object_dir(ctx: &CerboContext, obj_dir: &std::path::Path) -> Result<(), String> {
+    require_vault_dir(ctx)?;
+    fs::create_dir_all(obj_dir).map_err(|e| format!("Failed to create object dir: {}", e))
+}
+
 /// Create a new object with the given type and title.
 /// Generates a new UUID if none provided.
 pub fn object_create(
@@ -371,7 +387,7 @@ pub fn object_create(
     let uuid = uuid.unwrap_or_else(|| Uuid::new_v4().to_string());
     let obj_dir = object_path(ctx, &uuid);
 
-    fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create object dir: {}", e))?;
+    create_object_dir(ctx, &obj_dir)?;
 
     // Create meta.ttl
     let now = chrono::Utc::now().to_rfc3339();
@@ -421,7 +437,7 @@ pub fn object_create_with_metadata(
     let uuid = uuid.unwrap_or_else(|| Uuid::new_v4().to_string());
     let obj_dir = object_path(ctx, &uuid);
 
-    fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create object dir: {}", e))?;
+    create_object_dir(ctx, &obj_dir)?;
 
     // Create meta.ttl
     let now = chrono::Utc::now().to_rfc3339();
@@ -528,7 +544,7 @@ pub fn object_import(ctx: &CerboContext, url: &str) -> Result<String, String> {
     let uuid = Uuid::new_v4().to_string();
     let obj_dir = object_path(ctx, &uuid);
 
-    fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create object dir: {}", e))?;
+    create_object_dir(ctx, &obj_dir)?;
 
     // Create meta.ttl with original-url
     let now = chrono::Utc::now().to_rfc3339();
@@ -584,7 +600,7 @@ pub fn object_import_ontology(
     let uuid = Uuid::new_v4().to_string();
     let obj_dir = object_path(ctx, &uuid);
 
-    fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create object dir: {}", e))?;
+    create_object_dir(ctx, &obj_dir)?;
 
     // Create meta.ttl
     let now = chrono::Utc::now().to_rfc3339();
@@ -797,6 +813,7 @@ fn attachment_create(
 
     let uuid = Uuid::new_v4().to_string();
     let objects = objects_dir(ctx);
+    require_vault_dir(ctx)?;
     fs::create_dir_all(&objects).map_err(|e| format!("Failed to create objects dir: {}", e))?;
 
     let staging = tempfile::Builder::new()
@@ -961,6 +978,16 @@ mod tests {
             cache_dir: dir.join("cache"),
         };
         (tmp, ctx)
+    }
+
+    #[test]
+    fn create_refuses_a_vault_whose_cerbo_folder_is_gone() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let gone = tmp.path().join("vault").join(".cerbo");
+        let ctx = CerboContext { config_dir: gone.clone(), cache_dir: tmp.path().join("cache") };
+        let err = object_create(&ctx, None, ObjectType::Product, "Index".into()).unwrap_err();
+        assert!(err.contains("Vault is gone"), "{err}");
+        assert!(!gone.exists(), "a deleted vault must not come back");
     }
 
     #[test]

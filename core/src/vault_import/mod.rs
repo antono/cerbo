@@ -337,7 +337,7 @@ pub(crate) mod tests {
     fn tolaria_attachment_and_type_declaration() {
         let vault = TestVault::new();
         let (plan, report) = vault.import(&tolaria_fixture(), false).unwrap();
-        assert_eq!(report.attachments, 2, "{report:#?}");
+        assert_eq!(report.attachments, 3, "{report:#?}"); // two linked + unreferenced firmware.zip
         let opi = uuid_of(&plan, "orange-pi-zero-2w-2g-octoprint.md");
         let md = vault.page_md(&opi);
         let pdf = plan
@@ -407,6 +407,9 @@ pub(crate) mod tests {
                 .unreferenced
                 .contains(&"attachments/unused.pdf".to_string())
         );
+        // Unreferenced, yet imported: nothing in the source is left behind.
+        let unused = plan.attachments.iter().find(|a| a.rel == "attachments/unused.pdf").unwrap();
+        assert!(vault.object_dirs().contains(&unused.uuid));
 
         // Title from file name, H1 prepended.
         let rust = uuid_of(&plan, "Rust Ownership.md");

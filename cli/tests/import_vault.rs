@@ -350,7 +350,7 @@ fn dry_run_json_reports_and_writes_nothing() {
     assert_eq!(report["vault"], serde_json::Value::Null);
     assert_eq!(report["format"], "tolaria");
     assert_eq!(report["pages"], 10);
-    assert_eq!(report["attachments"], 2);
+    assert_eq!(report["attachments"], 3);
     assert_eq!(report["skipped"], serde_json::json!(["views/devices.yml"]));
     assert_eq!(
         report["unreferenced"],
@@ -375,13 +375,13 @@ fn dry_run_human_report_lists_what_needs_attention() {
     assert!(out.status.success(), "{}", stderr(&out));
     let text = stdout(&out);
     assert!(
-        text.contains("Dry run: would import 8 pages and 1 attachment"),
+        text.contains("Dry run: would import 8 pages and 2 attachments"),
         "{text}"
     );
     assert!(text.contains("Obsidian, .obsidian/ folder"), "{text}");
     assert!(text.contains("Skipped (1):\n  plan.canvas"), "{text}");
     assert!(
-        text.contains("Unreferenced files, not imported (1):\n  attachments/unused.pdf"),
+        text.contains("Unreferenced files, imported as attachments (1):\n  attachments/unused.pdf"),
         "{text}"
     );
     assert!(
@@ -439,7 +439,7 @@ fn tolaria_import_into_a_registered_vault() {
     assert_eq!(report["vault"]["id"], id.as_str());
     assert_eq!(report["vault"]["name"], "Main");
     assert_eq!(report["pages"], 10);
-    assert_eq!(report["attachments"], 2);
+    assert_eq!(report["attachments"], 3);
     assert_eq!(report["relations"], 4);
     assert_eq!(report["ontology"]["prefix"], "tolaria");
     let unresolved: Vec<String> = report["unresolved"]
@@ -487,7 +487,7 @@ fn obsidian_import_prints_the_human_report() {
     let text = stdout(&out);
     assert!(
         text.contains(&format!(
-            "Imported 8 pages and 1 attachment (70 B) into \"Main\" ({})",
+            "Imported 8 pages and 2 attachments (120 B) into \"Main\" ({})",
             id
         )),
         "{text}"

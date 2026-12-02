@@ -1110,7 +1110,7 @@ fn print_import_report(report: &cerbo_core::vault_import::ImportReport) {
         }
     };
     section("Skipped", report.skipped.clone());
-    section("Unreferenced files, not imported", report.unreferenced.clone());
+    section("Unreferenced files, imported as attachments", report.unreferenced.clone());
     section(
         "Unresolved links",
         report
