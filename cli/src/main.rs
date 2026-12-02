@@ -1792,7 +1792,7 @@ async fn main() -> Result<(), String> {
             let uuid = cerbo_core::object::object_import_ontology(&eff_ctx, &url, registration)?;
             if registration.is_none() {
                 eprintln!(
-                    "Warning: ontology-map.json was not changed; annotations cannot use this \
+                    "Warning: ontology-map.toml was not changed; annotations cannot use this \
                      ontology until it is registered with --prefix and --namespace"
                 );
             }

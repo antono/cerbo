@@ -7,7 +7,7 @@ Manage vault initialization and registration using `cerbo init` command.
 ### Requirement: Initialize vault
 The system SHALL provide `cerbo init` command that initializes a new vault in the current
 directory. The command SHALL create `.cerbo/` directory with `objects/` and
-`ontology-map.json`. The command SHALL create bundled ontology objects (Schema.org, FOAF).
+`ontology-map.toml`. The command SHALL create bundled ontology objects (Schema.org, FOAF).
 The command SHALL ensure that the vault root contains a `.gitignore` file with a line of
 exactly `/cerbo/`, so the materialised symlink tree (see the `vault-symlink` capability) is
 never committed, and a line of exactly `/.cerbo/trash/`, so deleted objects are not
@@ -17,7 +17,7 @@ committed.
 - **WHEN** user runs `cerbo init` in an empty directory
 - **THEN** `.cerbo/` directory is created
 - **THEN** `.cerbo/objects/` directory is created
-- **THEN** `.cerbo/ontology-map.json` is created
+- **THEN** `.cerbo/ontology-map.toml` is created
 - **THEN** Schema.org ontology object is created in `.cerbo/objects/<uuid>/`
 - **THEN** FOAF ontology object is created in `.cerbo/objects/<uuid>/`
 - **THEN** `.gitignore` is created at the vault root containing the line `/cerbo/`
@@ -28,7 +28,7 @@ committed.
 - **WHEN** user runs `cerbo init` on a directory with existing `.cerbo/`
 - **THEN** the command SHALL succeed without error
 - **THEN** existing objects SHALL NOT be deleted
-- **THEN** existing `ontology-map.json` SHALL NOT be overwritten
+- **THEN** existing `ontology-map.toml` SHALL NOT be overwritten
 
 #### Scenario: Append `/cerbo/` to existing `.gitignore`
 - **WHEN** user runs `cerbo init` in a directory where `.gitignore` exists and does NOT already contain a line exactly matching `/cerbo/`

@@ -146,7 +146,7 @@ cerbo sparql 'SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }'
 
 Predeclared SPARQL prefixes: `cerbo:`, `schema:`, `foaf:`, `dcterms:`,
 `skos:`, `rdf:`, `rdfs:`, `owl:`, `xsd:` and every prefix registered in the
-vault's `.cerbo/ontology-map.json`. Links appear as
+vault's `.cerbo/ontology-map.toml`. Links appear as
 `<page> schema:citation <target>`; annotations as
 `<page> schema:mentions [ a <type> ; schema:name "Text" ]`. Object classes:
 `schema:NoteDigitalDocument` (page), `schema:WebPage` (imported source),

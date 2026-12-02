@@ -557,7 +557,7 @@ pub(crate) mod tests {
         let existing = crate::page::page_create(&vault.cerbo(), "Existing".into()).unwrap();
         let titles_before = vault.page_titles();
         let map_before =
-            fs::read_to_string(vault.ctx.cerbo_dir().join("ontology-map.json")).unwrap();
+            fs::read_to_string(vault.ctx.cerbo_dir().join(crate::prefix_map::MAP_FILE)).unwrap();
 
         let plan = plan_import(&tolaria_fixture(), None).unwrap();
         write::CRASH_AFTER_RENAMES.with(|c| c.set(Some(5)));
@@ -575,7 +575,7 @@ pub(crate) mod tests {
         assert_eq!(vault.object_dirs(), [existing]);
         assert!(!vault.ctx.cerbo_dir().join("import-staging").exists());
         assert_eq!(
-            fs::read_to_string(vault.ctx.cerbo_dir().join("ontology-map.json")).unwrap(),
+            fs::read_to_string(vault.ctx.cerbo_dir().join(crate::prefix_map::MAP_FILE)).unwrap(),
             map_before
         );
 
@@ -885,7 +885,7 @@ pub(crate) mod tests {
         assert!(init.created);
         assert_eq!(vault.name, "Notes");
         assert!(path.join(".cerbo/objects").is_dir());
-        assert!(path.join(".cerbo/ontology-map.json").is_file());
+        assert!(path.join(".cerbo").join(crate::prefix_map::MAP_FILE).is_file());
         let listed = crate::vault::vault_list(&ctx).unwrap();
         assert!(listed.vaults.iter().any(|v| v.id == vault.id));
     }

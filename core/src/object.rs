@@ -565,7 +565,7 @@ pub fn object_import(ctx: &CerboContext, url: &str) -> Result<String, String> {
 /// Fetches content and creates an Ontology object (`rdf:type schema:DefinedTermSet`)
 ///
 /// With `registration = Some((prefix, namespace))`, the vault's
-/// `ontology-map.json` (in `ctx.config_dir`) then maps `prefix` to `namespace`
+/// `ontology-map.toml` (in `ctx.config_dir`) then maps `prefix` to `namespace`
 /// and the new object's UUID. Without it the map is left alone. The prefix and
 /// namespace are checked before anything is fetched or created.
 pub fn object_import_ontology(

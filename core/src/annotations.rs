@@ -64,7 +64,7 @@ pub fn annotations_write(ctx: &CerboContext, uuid: &str, annotations: &[Annotati
 }
 
 /// Write annotations.ttl (vault-aware), resolving prefixes with this vault's
-/// own `.cerbo/ontology-map.json`.
+/// own `.cerbo/ontology-map.toml`.
 ///
 /// Returns one warning per annotation whose prefix could not be resolved.
 pub fn annotations_write_vault(vault_ctx: &VaultContext, uuid: &str, annotations: &[Annotation]) -> Result<Vec<String>, String> {
@@ -271,13 +271,13 @@ mod tests {
         assert_eq!((annotations[1].line, annotations[1].column), (2, 8));
     }
 
-    /// A vault in a temp dir with the given `ontology-map.json` and one page
+    /// A vault in a temp dir with the given `ontology-map.toml` and one page
     /// directory. The global config dir points elsewhere on purpose.
-    fn vault_with_map(map_json: &str) -> (tempfile::TempDir, VaultContext) {
+    fn vault_with_map(map_toml: &str) -> (tempfile::TempDir, VaultContext) {
         let tmp = tempfile::TempDir::new().unwrap();
         let cerbo_dir = tmp.path().join(".cerbo");
         std::fs::create_dir_all(cerbo_dir.join("objects").join(PAGE)).unwrap();
-        std::fs::write(cerbo_dir.join("ontology-map.json"), map_json).unwrap();
+        std::fs::write(cerbo_dir.join(crate::prefix_map::MAP_FILE), map_toml).unwrap();
         let ctx = VaultContext {
             vault_path: tmp.path().to_path_buf(),
             global: crate::CerboContext {
@@ -289,7 +289,7 @@ mod tests {
     }
 
     const PAGE: &str = "aaaaaaaa-0000-0000-0000-000000000137";
-    const EMPTY_MAP: &str = r#"{"version":2,"prefixes":{}}"#;
+    const EMPTY_MAP: &str = "";
 
     /// Save `content` the way indexing does and return the parsed triples,
     /// the raw document and the warnings.
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn custom_prefix_uses_the_vault_map() {
         let (_tmp, ctx) = vault_with_map(
-            r#"{"version":2,"prefixes":{"ex":{"namespace":"https://example.org/vocab#","ontology":"bbbbbbbb-0000-0000-0000-000000000137"}}}"#,
+            "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\nontology = \"bbbbbbbb-0000-0000-0000-000000000137\"\n",
         );
         let (triples, ttl, _) = save(&ctx, "[Alice]{ex:Person}");
         let node = mention(&triples, "Alice");
@@ -387,8 +387,8 @@ mod tests {
         let (tmp, ctx) = vault_with_map(EMPTY_MAP);
         std::fs::create_dir_all(&ctx.global.config_dir).unwrap();
         std::fs::write(
-            ctx.global.config_dir.join("ontology-map.json"),
-            r#"{"version":2,"prefixes":{"zz":{"namespace":"https://global.example/#"}}}"#,
+            ctx.global.config_dir.join(crate::prefix_map::MAP_FILE),
+            "[prefixes.zz]\nnamespace = \"https://global.example/#\"\n",
         )
         .unwrap();
         let (_, ttl, warnings) = save(&ctx, "[Thing]{zz:Widget}");

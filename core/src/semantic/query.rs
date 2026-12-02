@@ -121,7 +121,7 @@ fn table(variables: &[String], rows: &[Vec<Option<Term>>]) -> String {
 }
 
 /// Prefixes a query may use without declaring them, in override order: `cerbo:`,
-/// then the built-in well-known prefixes, then the vault's `ontology-map.json`.
+/// then the built-in well-known prefixes, then the vault's `ontology-map.toml`.
 /// A later entry wins, and a `PREFIX` in the query itself wins over all.
 /// Namespaces in the vault's own `cerbo:///` form are made absolute in `vault`,
 /// like every IRI in the index.

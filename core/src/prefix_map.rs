@@ -1,20 +1,15 @@
-//! The vault's prefix map, `.cerbo/ontology-map.json`.
+//! The vault's prefix map, `.cerbo/ontology-map.toml`.
 //!
 //! Annotations such as `[Berlin]{schema:Place}` name their type with a prefix.
 //! The map turns that prefix into a namespace IRI (and, optionally, the UUID of
 //! the ontology object that documents it). Each vault has its own map; nothing
 //! here reads the global config directory.
 //!
-//! Version 2 of the file:
-//!
-//! ```json
-//! { "version": 2,
-//!   "prefixes": { "ex": { "namespace": "https://example.org/vocab#", "ontology": "<uuid>" } } }
+//! ```toml
+//! [prefixes.ex]
+//! namespace = "https://example.org/vocab#"
+//! ontology = "<uuid>"
 //! ```
-//!
-//! Earlier versions mapped a prefix straight to an ontology UUID. Such entries
-//! are still read, but carry no namespace, so they resolve only through the
-//! built-in table.
 
 use crate::VaultContext;
 use serde::{Deserialize, Serialize};
@@ -22,10 +17,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// File name of the prefix map inside a vault's `.cerbo/` directory.
-pub const MAP_FILE: &str = "ontology-map.json";
-
-/// Current on-disk version of the prefix map.
-pub const MAP_VERSION: u32 = 2;
+pub const MAP_FILE: &str = "ontology-map.toml";
 
 /// Well-known prefixes that resolve without any map entry. A vault entry for
 /// the same prefix takes precedence.
@@ -50,6 +42,7 @@ pub fn builtin_namespace(prefix: &str) -> Option<&'static str> {
 
 /// One prefix in the map.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrefixEntry {
     /// Namespace IRI the prefix expands to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -59,29 +52,11 @@ pub struct PrefixEntry {
     pub ontology: Option<String>,
 }
 
-/// A map entry as found on disk: v2 object or v1 bare ontology UUID.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawEntry {
-    Legacy(String),
-    Entry(PrefixEntry),
-}
-
-#[derive(Deserialize)]
-struct RawMap {
-    #[serde(default)]
-    prefixes: BTreeMap<String, RawEntry>,
-}
-
-#[derive(Serialize)]
-struct MapFile<'a> {
-    version: u32,
-    prefixes: &'a BTreeMap<String, PrefixEntry>,
-}
-
 /// A vault's prefix map.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrefixMap {
+    #[serde(default)]
     pub prefixes: BTreeMap<String, PrefixEntry>,
 }
 
@@ -91,29 +66,16 @@ impl PrefixMap {
         cerbo_dir.join(MAP_FILE)
     }
 
-    /// Parse the JSON content of a map file (v2, or v1 string values).
-    pub fn from_json(content: &str) -> Result<Self, String> {
-        let raw: RawMap = serde_json::from_str(content)
-            .map_err(|e| format!("Failed to parse {}: {}", MAP_FILE, e))?;
-        let prefixes = raw
-            .prefixes
-            .into_iter()
-            .map(|(prefix, entry)| {
-                let entry = match entry {
-                    RawEntry::Legacy(uuid) => PrefixEntry { namespace: None, ontology: Some(uuid) },
-                    RawEntry::Entry(e) => e,
-                };
-                (prefix, entry)
-            })
-            .collect();
-        Ok(Self { prefixes })
+    /// Parse the TOML content of a map file.
+    pub fn from_toml(content: &str) -> Result<Self, String> {
+        toml::from_str(content).map_err(|e| format!("Failed to parse {}: {}", MAP_FILE, e))
     }
 
     /// Load the map from a `.cerbo/` directory. A missing file is an empty map.
     pub fn load(cerbo_dir: &Path) -> Result<Self, String> {
         let path = Self::path_in(cerbo_dir);
         match std::fs::read_to_string(&path) {
-            Ok(content) => Self::from_json(&content),
+            Ok(content) => Self::from_toml(&content),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(format!("Failed to read {}: {}", path.display(), e)),
         }
@@ -124,15 +86,14 @@ impl PrefixMap {
         Self::load(&vault_ctx.cerbo_dir())
     }
 
-    /// The v2 JSON document for this map.
-    pub fn to_json(&self) -> String {
-        let file = MapFile { version: MAP_VERSION, prefixes: &self.prefixes };
-        serde_json::to_string_pretty(&file).expect("prefix map serialises")
+    /// The TOML document for this map.
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).expect("prefix map serialises")
     }
 
-    /// Write the map, always as v2, with the atomic replacement protocol.
+    /// Write the map with the atomic replacement protocol.
     pub fn save(&self, cerbo_dir: &Path) -> Result<(), String> {
-        crate::fsio::write_atomic_str(&Self::path_in(cerbo_dir), &self.to_json())
+        crate::fsio::write_atomic_str(&Self::path_in(cerbo_dir), &self.to_toml())
             .map_err(|e| format!("Failed to write {}: {}", MAP_FILE, e))
     }
 
@@ -202,11 +163,11 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    fn vault_with_map(json: &str) -> (TempDir, VaultContext) {
+    fn vault_with_map(toml: &str) -> (TempDir, VaultContext) {
         let tmp = TempDir::new().unwrap();
         let cerbo_dir = tmp.path().join(".cerbo");
         std::fs::create_dir_all(&cerbo_dir).unwrap();
-        std::fs::write(cerbo_dir.join(MAP_FILE), json).unwrap();
+        std::fs::write(cerbo_dir.join(MAP_FILE), toml).unwrap();
         let ctx = VaultContext {
             vault_path: tmp.path().to_path_buf(),
             // Points elsewhere on purpose: resolution must never look here.
@@ -221,7 +182,7 @@ mod tests {
     #[test]
     fn map_entry_resolves_to_its_namespace() {
         let (_tmp, ctx) = vault_with_map(
-            r#"{"version":2,"prefixes":{"ex":{"namespace":"https://example.org/vocab#","ontology":"aaaaaaaa-0000-0000-0000-000000000137"}}}"#,
+            "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\nontology = \"aaaaaaaa-0000-0000-0000-000000000137\"\n",
         );
         let map = PrefixMap::load_vault(&ctx).unwrap();
         assert_eq!(map.resolve("ex", "Person").as_deref(), Some("https://example.org/vocab#Person"));
@@ -233,7 +194,7 @@ mod tests {
 
     #[test]
     fn builtin_prefixes_resolve_with_an_empty_map() {
-        let (_tmp, ctx) = vault_with_map(r#"{"version":2,"prefixes":{}}"#);
+        let (_tmp, ctx) = vault_with_map("");
         let map = PrefixMap::load_vault(&ctx).unwrap();
         assert_eq!(map.resolve("schema", "Place").as_deref(), Some("https://schema.org/Place"));
         assert_eq!(map.resolve("foaf", "Person").as_deref(), Some("http://xmlns.com/foaf/0.1/Person"));
@@ -252,33 +213,23 @@ mod tests {
 
     #[test]
     fn vault_entry_overrides_a_builtin_prefix() {
-        let (_tmp, ctx) = vault_with_map(
-            r#"{"version":2,"prefixes":{"schema":{"namespace":"https://example.org/schema/"}}}"#,
-        );
+        let (_tmp, ctx) = vault_with_map("[prefixes.schema]\nnamespace = \"https://example.org/schema/\"\n");
         let map = PrefixMap::load_vault(&ctx).unwrap();
         assert_eq!(map.resolve("schema", "Place").as_deref(), Some("https://example.org/schema/Place"));
     }
 
     #[test]
-    fn v1_file_resolves_only_well_known_prefixes() {
-        let (_tmp, ctx) = vault_with_map(
-            r#"{"prefixes":{"schema":"aaaaaaaa-0000-0000-0000-000000000137","ex":"bbbbbbbb-0000-0000-0000-000000000137"}}"#,
-        );
-        let map = PrefixMap::load_vault(&ctx).unwrap();
-        assert_eq!(map.resolve("schema", "Place").as_deref(), Some("https://schema.org/Place"));
-        assert_eq!(map.resolve("ex", "Person"), None, "a v1 entry carries no namespace");
-        assert_eq!(
-            map.prefixes["ex"].ontology.as_deref(),
-            Some("bbbbbbbb-0000-0000-0000-000000000137")
-        );
+    fn malformed_or_json_map_is_an_error() {
+        let (_tmp, ctx) = vault_with_map(r#"{"prefixes":{}}"#);
+        assert!(PrefixMap::load_vault(&ctx).unwrap_err().contains(MAP_FILE));
+        let (_tmp, ctx) = vault_with_map("[prefixes.ex]\nnamspace = \"https://example.org/#\"\n");
+        assert!(PrefixMap::load_vault(&ctx).is_err(), "unknown keys are typos, not data");
     }
 
     #[test]
     fn two_vaults_resolve_ex_with_their_own_maps() {
-        let (_a, vault_a) =
-            vault_with_map(r#"{"version":2,"prefixes":{"ex":{"namespace":"https://a.example/#"}}}"#);
-        let (_b, vault_b) =
-            vault_with_map(r#"{"version":2,"prefixes":{"ex":{"namespace":"https://b.example/#"}}}"#);
+        let (_a, vault_a) = vault_with_map("[prefixes.ex]\nnamespace = \"https://a.example/#\"\n");
+        let (_b, vault_b) = vault_with_map("[prefixes.ex]\nnamespace = \"https://b.example/#\"\n");
         assert_eq!(
             PrefixMap::load_vault(&vault_a).unwrap().resolve("ex", "Thing").as_deref(),
             Some("https://a.example/#Thing")
@@ -290,8 +241,8 @@ mod tests {
     }
 
     #[test]
-    fn register_upgrades_a_v1_file_to_v2_and_keeps_other_entries() {
-        let (_tmp, ctx) = vault_with_map(r#"{"prefixes":{"foaf":"aaaaaaaa-0000-0000-0000-000000000137"}}"#);
+    fn register_keeps_other_entries_and_writes_toml() {
+        let (_tmp, ctx) = vault_with_map("[prefixes.foaf]\nontology = \"aaaaaaaa-0000-0000-0000-000000000137\"\n");
         register_prefix(
             &ctx.cerbo_dir(),
             "ex",
@@ -300,13 +251,24 @@ mod tests {
         )
         .unwrap();
 
-        let json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(ctx.cerbo_dir().join(MAP_FILE)).unwrap()).unwrap();
-        assert_eq!(json["version"], 2);
-        assert_eq!(json["prefixes"]["ex"]["namespace"], "https://example.org/vocab#");
-        assert_eq!(json["prefixes"]["ex"]["ontology"], "bbbbbbbb-0000-0000-0000-000000000137");
-        assert_eq!(json["prefixes"]["foaf"]["ontology"], "aaaaaaaa-0000-0000-0000-000000000137");
-        assert!(json["prefixes"]["foaf"].get("namespace").is_none());
+        let raw = std::fs::read_to_string(ctx.cerbo_dir().join(MAP_FILE)).unwrap();
+        assert_eq!(
+            raw,
+            "[prefixes.ex]\n\
+             namespace = \"https://example.org/vocab#\"\n\
+             ontology = \"bbbbbbbb-0000-0000-0000-000000000137\"\n\
+             \n\
+             [prefixes.foaf]\n\
+             ontology = \"aaaaaaaa-0000-0000-0000-000000000137\"\n"
+        );
+    }
+
+    #[test]
+    fn prefix_with_a_dot_round_trips() {
+        let tmp = TempDir::new().unwrap();
+        register_prefix(tmp.path(), "my.voc", "https://example.org/#", None).unwrap();
+        let map = PrefixMap::load(tmp.path()).unwrap();
+        assert_eq!(map.resolve("my.voc", "T").as_deref(), Some("https://example.org/#T"));
     }
 
     #[test]

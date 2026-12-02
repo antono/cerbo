@@ -73,8 +73,8 @@ impl Env {
         let root = self.work.path().join(name);
         std::fs::create_dir_all(root.join(".cerbo/objects")).unwrap();
         std::fs::write(
-            root.join(".cerbo/ontology-map.json"),
-            r#"{"version":2,"prefixes":{}}"#,
+            root.join(".cerbo/ontology-map.toml"),
+            "",
         )
         .unwrap();
         let out = self.run(&["vault", "add", name, root.to_str().unwrap(), "--json"]);
@@ -262,8 +262,8 @@ fn target_inside_the_source_is_refused() {
     // A registered vault that lives inside the source.
     std::fs::create_dir_all(src.join("vault/.cerbo/objects")).unwrap();
     std::fs::write(
-        src.join("vault/.cerbo/ontology-map.json"),
-        r#"{"version":2,"prefixes":{}}"#,
+        src.join("vault/.cerbo/ontology-map.toml"),
+        "",
     )
     .unwrap();
     let out = env.run(&[

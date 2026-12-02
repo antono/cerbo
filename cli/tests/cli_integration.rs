@@ -1,6 +1,7 @@
 use std::process::Command;
 use std::path::Path;
 use tempfile::TempDir;
+use cerbo_core::prefix_map::{PrefixMap, MAP_FILE};
 
 struct TestContext {
     #[allow(dead_code)]
@@ -48,12 +49,8 @@ fn test_init_creates_cerbo_directory() {
     assert!(ctx.config_dir.exists());
     assert!(ctx.config_dir.join("objects").exists());
     assert!(!ctx.config_dir.join("index.json").exists(), "index.json is no longer part of a vault");
-    let map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(ctx.config_dir.join("ontology-map.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(map["version"], 2, "{map}");
-    assert!(map["prefixes"].is_object(), "{map}");
+    assert!(ctx.config_dir.join(MAP_FILE).is_file(), "init writes the prefix map");
+    PrefixMap::load(&ctx.config_dir).expect("the prefix map is valid TOML");
 }
 
 #[test]
@@ -499,11 +496,9 @@ fn test_import_ontology() {
         .output();
 
     // Verify ontologies were bundled and registered with their namespaces
-    let map_path = ctx.config_dir.join("ontology-map.json");
-    let map: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&map_path).unwrap()).unwrap();
-    assert_eq!(map["prefixes"]["schema"]["namespace"], "https://schema.org/");
-    assert_eq!(map["prefixes"]["foaf"]["namespace"], "http://xmlns.com/foaf/0.1/");
+    let map = PrefixMap::load(&ctx.config_dir).unwrap();
+    assert_eq!(map.prefixes["schema"].namespace.as_deref(), Some("https://schema.org/"));
+    assert_eq!(map.prefixes["foaf"].namespace.as_deref(), Some("http://xmlns.com/foaf/0.1/"));
 
     // Import a new ontology
     let output = ctx.cmd()
@@ -523,8 +518,8 @@ fn setup_offline_vault() -> (TestContext, String) {
     let ctx = setup();
     std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
     std::fs::write(
-        ctx.config_dir.join("ontology-map.json"),
-        r#"{"version":2,"prefixes":{}}"#,
+        ctx.config_dir.join(MAP_FILE),
+        "",
     )
     .unwrap();
     let doc = ctx.tmp_dir.path().join("vocab.ttl");
@@ -550,13 +545,9 @@ fn test_import_ontology_registers_prefix_and_namespace() {
     let out: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let uuid = out["uuid"].as_str().unwrap().to_string();
 
-    let map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(ctx.config_dir.join("ontology-map.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(map["version"], 2);
-    assert_eq!(map["prefixes"]["ex"]["namespace"], "https://example.org/vocab#");
-    assert_eq!(map["prefixes"]["ex"]["ontology"], uuid.as_str());
+    let map = PrefixMap::load(&ctx.config_dir).unwrap();
+    assert_eq!(map.prefixes["ex"].namespace.as_deref(), Some("https://example.org/vocab#"));
+    assert_eq!(map.prefixes["ex"].ontology.as_deref(), Some(uuid.as_str()));
 
     // A page that uses the prefix now resolves to the full IRI.
     let page_uuid = "aaaaaaaa-0000-0000-0000-000000000137";
@@ -584,7 +575,7 @@ fn test_import_ontology_registers_prefix_and_namespace() {
 #[test]
 fn test_import_ontology_without_namespace_leaves_map_alone() {
     let (ctx, url) = setup_offline_vault();
-    let map_path = ctx.config_dir.join("ontology-map.json");
+    let map_path = ctx.config_dir.join(MAP_FILE);
     let map_before = std::fs::read_to_string(&map_path).unwrap();
 
     let output = ctx.cmd()
@@ -604,7 +595,7 @@ fn test_import_ontology_without_namespace_leaves_map_alone() {
 #[test]
 fn test_import_ontology_with_only_one_flag_fails() {
     let (ctx, url) = setup_offline_vault();
-    let map_path = ctx.config_dir.join("ontology-map.json");
+    let map_path = ctx.config_dir.join(MAP_FILE);
     let map_before = std::fs::read_to_string(&map_path).unwrap();
 
     for args in [
@@ -742,7 +733,7 @@ fn object_iri_in(root: &Path, uuid: &str) -> String {
 fn setup_empty_vault() -> TestContext {
     let ctx = setup();
     std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
-    std::fs::write(ctx.config_dir.join("ontology-map.json"), r#"{"version":2,"prefixes":{}}"#).unwrap();
+    std::fs::write(ctx.config_dir.join(MAP_FILE), "").unwrap();
     ctx
 }
 
@@ -1612,8 +1603,8 @@ fn sparql_vault() -> (TestContext, String) {
     let ctx = setup();
     std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
     std::fs::write(
-        ctx.config_dir.join("ontology-map.json"),
-        r#"{"version":2,"prefixes":{"ex":{"namespace":"https://example.org/vocab#"}}}"#,
+        ctx.config_dir.join(MAP_FILE),
+        "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\n",
     )
     .unwrap();
     let index = create_page(&ctx, "Index");
@@ -2165,7 +2156,7 @@ fn test_index_without_arguments_indexes_every_vault() {
     let first = create_page(&ctx, "First");
     let other = TempDir::new().unwrap();
     std::fs::create_dir_all(other.path().join(".cerbo").join("objects")).unwrap();
-    std::fs::write(other.path().join(".cerbo").join("ontology-map.json"), r#"{"version":2,"prefixes":{}}"#).unwrap();
+    std::fs::write(other.path().join(".cerbo").join(MAP_FILE), "").unwrap();
     let output = ctx.cmd().args(["page", "create", "Second"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let second = extract_uuid(&output.stdout);
@@ -2196,7 +2187,7 @@ fn test_index_continues_past_a_failing_vault() {
     create_page(&ctx, "Held");
     let other = TempDir::new().unwrap();
     std::fs::create_dir_all(other.path().join(".cerbo").join("objects")).unwrap();
-    std::fs::write(other.path().join(".cerbo").join("ontology-map.json"), r#"{"version":2,"prefixes":{}}"#).unwrap();
+    std::fs::write(other.path().join(".cerbo").join(MAP_FILE), "").unwrap();
     let output = ctx.cmd().args(["page", "create", "Free"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let free = extract_uuid(&output.stdout);

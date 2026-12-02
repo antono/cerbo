@@ -3,7 +3,7 @@
 //!
 //! A vault-owned ontology is an Ontology object in the vault's own namespace
 //! `cerbo:///<uuid>#`, marked `cerbo:vaultOwned`, with its prefix in
-//! `.cerbo/ontology-map.json`. Its types are `rdfs:Class` declarations in the
+//! `.cerbo/ontology-map.toml`. Its types are `rdfs:Class` declarations in the
 //! object's `meta.ttl`, the same shape the vault import writes. Bundled
 //! (Schema.org, FOAF) and imported ontologies never accept added types: a
 //! vendor vocabulary is not altered quietly.

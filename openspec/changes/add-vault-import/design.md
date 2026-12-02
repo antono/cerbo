@@ -10,7 +10,7 @@
 - Attachments are objects holding the file plus `meta.ttl`. A page uses an
   attachment by linking to it (`cerbo://<uuid>`) in `page.md`; nothing else
   records the use.
-- `.cerbo/ontology-map.json` (v2) maps a prefix to `{namespace, ontology}`.
+- `.cerbo/ontology-map.toml` maps a prefix to `{namespace, ontology}`.
 - `rdf::uuid_from_object_iri` treats anything starting with `cerbo://objects/`
   as an object id, so an imported vocabulary must not live under that prefix.
 - `core` has no YAML parser and no Markdown parser; links are found by regex.
@@ -53,7 +53,7 @@ flowchart LR
   C -->|--dry-run| R[report]
   C --> D[stage objects in .cerbo/import-staging/id]
   D --> E[commit: rename into .cerbo/objects]
-  E --> F[update ontology-map.json]
+  E --> F[update ontology-map.toml]
   F --> G[incremental semantic index]
   G --> R
 ```

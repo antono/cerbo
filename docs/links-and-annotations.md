@@ -50,7 +50,7 @@ _:m0 schema:name "Bob" ;
   `xsd` are built in.
 - Other prefixes are registered per vault with
   `cerbo import-ontology <url> --prefix ex --namespace <iri>`; they are stored
-  in the vault's `.cerbo/ontology-map.json`.
+  in the vault's `.cerbo/ontology-map.toml`.
 - An annotation with an unknown prefix (or no prefix, as in `[X]{Product}`) is
   kept as `cerbo:unresolvedType "prefix:Type"` and reported as a warning. Once
   the prefix is registered, `cerbo index` turns it into a real type.

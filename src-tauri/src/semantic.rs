@@ -295,7 +295,7 @@ pub async fn embeddings_refresh(app: AppHandle) -> Result<EmbeddingRefresh, Sema
 }
 
 /// The open vault's prefixes as `prefix → namespace`: `cerbo:`, the built-ins
-/// and `ontology-map.json`, a vault entry winning over a built-in (design D3).
+/// and `ontology-map.toml`, a vault entry winning over a built-in (design D3).
 /// Vault-owned namespaces come back absolute (`cerbo://<vault>/<uuid>#`), as
 /// in query results.
 #[tauri::command]

@@ -22,7 +22,7 @@ my-vault/
 │   │   └── ...
 │   ├── trash/                   # Deleted objects, kept until you remove them
 │   │   └── <timestamp>-<uuid>/  # One entry per deletion, contents intact
-│   ├── ontology-map.json        # Annotation prefix → namespace IRI (+ ontology UUID)
+│   ├── ontology-map.toml        # Annotation prefix → namespace IRI (+ ontology UUID)
 │   └── ...
 ├── cerbo/                       # Symlink projection, rebuilt by `cerbo symlink`
 │   ├── rust-ownership.md -> ../.cerbo/objects/<uuid>/page.md
@@ -185,33 +185,26 @@ _:m1 schema:name "Bob" ;
 - The file is rewritten on every index of the page. A page whose last annotation
   was removed gets a file with no `schema:mentions` statements.
 
-### ontology-map.json
+### ontology-map.toml
 
-The vault's own `.cerbo/ontology-map.json` maps each annotation prefix to a
+The vault's own `.cerbo/ontology-map.toml` maps each annotation prefix to a
 namespace IRI and, optionally, to the ontology object that documents it:
 
-```json
-{
-  "version": 2,
-  "prefixes": {
-    "ex": {
-      "namespace": "https://example.org/vocab#",
-      "ontology": "123e4567-e89b-12d3-a456-426614174000"
-    }
-  }
-}
+```toml
+[prefixes.ex]
+namespace = "https://example.org/vocab#"
+ontology = "123e4567-e89b-12d3-a456-426614174000"
 ```
 
 - Built-in prefixes need no entry: `schema` (`https://schema.org/`), `foaf`,
   `dcterms`, `skos`, `rdf`, `rdfs`, `owl` and `xsd`, each with its usual
   namespace. A vault entry for one of them wins over the built-in one.
 - Entries are added by `cerbo import-ontology <url> --prefix ex --namespace
-  https://example.org/vocab#`. `cerbo init` writes an empty map
-  (`{"version": 2, "prefixes": {}}`), plus entries for the bundled Schema.org and
+  https://example.org/vocab#`. `cerbo init` writes an empty map,
+  plus entries for the bundled Schema.org and
   FOAF ontologies when it could fetch them.
-- A version 1 map (`"prefix": "<uuid>"`, no namespace) is still read. Such an
-  entry resolves only for a built-in prefix; register any other prefix again with
-  `--prefix` and `--namespace`.
+- The file is TOML. Unknown keys are an error, and so is a JSON map left by an
+  older Cerbo: re-import such a vault.
 - Only the vault's own map is used. Two vaults may bind the same prefix to
   different namespaces.
 

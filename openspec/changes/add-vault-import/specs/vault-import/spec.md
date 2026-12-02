@@ -242,7 +242,7 @@ made unique) SHALL be registered in the vault's prefix map.
 
 #### Scenario: Prefix registered
 - **WHEN** `~/Sync/Tolaria/Braindump` is imported
-- **THEN** an Ontology object `Tolaria: Braindump` exists and `ontology-map.json` maps `braindump` to its namespace
+- **THEN** an Ontology object `Tolaria: Braindump` exists and `ontology-map.toml` maps `braindump` to its namespace
 
 #### Scenario: Prefix taken
 - **WHEN** the prefix `braindump` is already in the map

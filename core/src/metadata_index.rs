@@ -382,9 +382,8 @@ mod tests {
         let objects_dir = cerbo_dir.join("objects");
         fs::create_dir_all(&objects_dir).unwrap();
 
-        // Create ontology-map.json
-        let map = serde_json::json!({"version": 2, "prefixes": {}});
-        fs::write(cerbo_dir.join("ontology-map.json"), serde_json::to_string(&map).unwrap()).unwrap();
+        // An empty prefix map
+        fs::write(cerbo_dir.join(crate::prefix_map::MAP_FILE), "").unwrap();
 
         let global = CerboContext {
             config_dir: temp.path().to_path_buf(),
@@ -460,13 +459,9 @@ mod tests {
     #[test]
     fn test_index_page_resolves_prefixes_with_the_vault_map() {
         let (_temp, vault_ctx) = setup_test_vault();
-        let map = serde_json::json!({
-            "version": 2,
-            "prefixes": {"ex": {"namespace": "https://example.org/vocab#"}}
-        });
         fs::write(
-            vault_ctx.cerbo_dir().join("ontology-map.json"),
-            serde_json::to_string(&map).unwrap(),
+            vault_ctx.cerbo_dir().join(crate::prefix_map::MAP_FILE),
+            "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\n",
         )
         .unwrap();
 
