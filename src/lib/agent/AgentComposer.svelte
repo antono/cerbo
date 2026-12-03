@@ -84,11 +84,29 @@
     input.setSelectionRange(next.caret, next.caret);
   }
 
+  /**
+   * Grow the field to fit its text. The textarea is `border-box`, so the
+   * border must be added to `scrollHeight` or the content overflows by the
+   * border width and a scrollbar appears. Past the CSS `max-height` the field
+   * stops growing and only then scrolls vertically.
+   */
   function resize() {
     if (!input) return;
     input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+    const border = input.offsetHeight - input.clientHeight;
+    const needed = input.scrollHeight + border;
+    const max = parseFloat(getComputedStyle(input).maxHeight);
+    const capped = Number.isFinite(max) && needed > max;
+    input.style.height = `${capped ? max : needed}px`;
+    input.style.overflowY = capped ? 'auto' : 'hidden';
   }
+
+  // Text also changes without an input event (mention inserted, field cleared
+  // after send), so size the field whenever the text changes, and on mount.
+  $effect(() => {
+    void text;
+    resize();
+  });
 
   async function send() {
     if (!canSend(text, working || starting) || sending) return;
@@ -101,7 +119,6 @@
         text = '';
         mentions = [];
         trigger = null;
-        queueMicrotask(resize);
       }
     } finally {
       sending = false;
@@ -195,10 +212,7 @@
         placeholder="Ask the agent… (@ adds a page)"
         aria-label="Message to the agent"
         data-testid="agent-input"
-        oninput={() => {
-          updateTrigger();
-          resize();
-        }}
+        oninput={updateTrigger}
         onkeydown={onKeydown}
         onkeyup={(e) => {
           if (e.key.startsWith('Arrow') && !popupOpen) updateTrigger();
@@ -296,6 +310,9 @@
     width: 100%;
     box-sizing: border-box;
     resize: none;
+    max-height: 50vh;
+    overflow: hidden;
+    overflow-wrap: anywhere;
     padding: 0.4rem 0.5rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
