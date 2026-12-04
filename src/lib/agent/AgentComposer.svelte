@@ -182,48 +182,46 @@
     </ul>
   {/if}
 
-  <div class="row">
-    <div class="field">
-      {#if popupOpen}
-        <ul class="mentions" role="listbox" aria-label="Pages to attach" data-testid="agent-mentions">
-          {#each candidates as page, i (page.uuid)}
-            <li role="option" aria-selected={i === selected}>
-              <button
-                class="mention"
-                class:active={i === selected}
-                data-testid="agent-mention-option"
-                tabindex="-1"
-                onmousedown={(e) => {
-                  e.preventDefault();
-                  void chooseMention(i);
-                }}
-              >
-                <span class="m-title">{page.title}</span>
-                {#if page.virtualPath}<span class="m-path">{page.virtualPath}</span>{/if}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      <textarea
-        bind:this={input}
-        bind:value={text}
-        rows="1"
-        placeholder="Ask the agent… (@ adds a page)"
-        aria-label="Message to the agent"
-        data-testid="agent-input"
-        oninput={updateTrigger}
-        onkeydown={onKeydown}
-        onkeyup={(e) => {
-          if (e.key.startsWith('Arrow') && !popupOpen) updateTrigger();
-        }}
-        onclick={updateTrigger}
-        onblur={() => (trigger = null)}
-      ></textarea>
-    </div>
+  <div class="field">
+    {#if popupOpen}
+      <ul class="mentions" role="listbox" aria-label="Pages to attach" data-testid="agent-mentions">
+        {#each candidates as page, i (page.uuid)}
+          <li role="option" aria-selected={i === selected}>
+            <button
+              class="mention"
+              class:active={i === selected}
+              data-testid="agent-mention-option"
+              tabindex="-1"
+              onmousedown={(e) => {
+                e.preventDefault();
+                void chooseMention(i);
+              }}
+            >
+              <span class="m-title">{page.title}</span>
+              {#if page.virtualPath}<span class="m-path">{page.virtualPath}</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <textarea
+      bind:this={input}
+      bind:value={text}
+      rows="1"
+      placeholder="Ask the agent… (@ adds a page)"
+      aria-label="Message to the agent"
+      data-testid="agent-input"
+      oninput={updateTrigger}
+      onkeydown={onKeydown}
+      onkeyup={(e) => {
+        if (e.key.startsWith('Arrow') && !popupOpen) updateTrigger();
+      }}
+      onclick={updateTrigger}
+      onblur={() => (trigger = null)}
+    ></textarea>
     {#if working}
       <button class="action cancel" data-testid="agent-cancel" aria-label="Cancel the agent's turn" title="Cancel" onclick={() => onCancel()}>
-        <Square size={14} />
+        <Square size={12} fill="currentColor" />
       </button>
     {:else}
       <button
@@ -294,65 +292,88 @@
     outline: none;
   }
 
-  .row {
-    display: flex;
-    align-items: flex-end;
-    gap: 0.4rem;
-  }
-
+  /* One box holds the text and the button, like a chat input: the border
+     marks the whole composer and only changes colour on focus. */
   .field {
     position: relative;
-    flex: 1;
-    min-width: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) * 2);
+    background: var(--accent);
+    transition: border-color 0.12s;
+  }
+
+  .field:focus-within {
+    border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
   }
 
   textarea {
-    width: 100%;
+    /* `block`: an inline textarea leaves a descender gap under it. */
+    display: block;
+    flex: 1;
+    min-width: 0;
     box-sizing: border-box;
     resize: none;
     max-height: 50vh;
     overflow: hidden;
     overflow-wrap: anywhere;
-    padding: 0.4rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
+    padding: 0.3rem 0;
+    border: none;
+    background: transparent;
     color: var(--fg);
     font: inherit;
     font-size: 0.8125rem;
     line-height: 1.4;
   }
 
+  textarea:focus,
   textarea:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: -1px;
+    outline: none;
+  }
+
+  textarea::placeholder {
+    color: var(--muted-foreground);
   }
 
   .action {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex-shrink: 0;
     border: none;
     border-radius: var(--radius);
     background: var(--primary);
     color: var(--primary-foreground);
     cursor: pointer;
+    transition: background 0.12s, opacity 0.12s;
   }
 
-  .action.cancel {
-    background: #ef4444;
+  .action.send:hover:not(:disabled) {
+    background: var(--primary-hover);
   }
 
-  .action:disabled {
-    opacity: 0.4;
+  .action.send:disabled {
+    background: transparent;
+    color: var(--muted-foreground);
     cursor: default;
   }
 
+  .action.cancel {
+    background: var(--accent-hover);
+    color: #ef4444;
+  }
+
+  .action.cancel:hover {
+    background: color-mix(in srgb, #ef4444 18%, var(--accent-hover));
+  }
+
   .action:focus-visible {
-    outline: 2px solid var(--fg);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
 
@@ -362,7 +383,7 @@
     right: 0;
     bottom: 100%;
     z-index: 10;
-    margin: 0 0 4px;
+    margin: 0 0 6px;
     padding: 0.25rem;
     list-style: none;
     max-height: 12rem;
