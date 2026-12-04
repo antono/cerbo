@@ -10,6 +10,7 @@
   import { FEED_WINDOW, clipText, TEXT_LIMIT, windowItems, type FeedItem } from './feed';
   import ApprovalCard from './ApprovalCard.svelte';
   import ToolRow from './ToolRow.svelte';
+  import AgentMarkdown from './AgentMarkdown.svelte';
 
   let {
     items,
@@ -112,7 +113,7 @@
         </div>
       {:else if item.kind === 'agent'}
         <div class="message agent" data-testid="agent-message" data-role="agent">
-          <p class="text">{shown(item.key, item.text)}</p>
+          <AgentMarkdown text={shown(item.key, item.text)} />
           {@render more(item.key, item.text)}
         </div>
       {:else if item.kind === 'thought'}

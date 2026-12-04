@@ -411,3 +411,42 @@ html.window-maximized body {
 .right-panels:focus {
   outline: none;
 }
+
+/* Mermaid diagrams in notes' preview and the agent's messages. The source
+   shows (muted) until the diagram is drawn. */
+.mermaid-diagram {
+  display: flex;
+  justify-content: center;
+  margin: 0.75em 0;
+  overflow-x: auto;
+  white-space: pre;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.mermaid-diagram:has(svg) {
+  white-space: normal;
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-diagram[data-mermaid-error] {
+  display: block;
+  padding: 0.5em;
+  border: 1px solid #ef4444;
+  border-radius: var(--radius);
+}
+
+.mermaid-error-message {
+  margin-bottom: 0.4em;
+  color: #ef4444;
+  white-space: normal;
+}
+
+.mermaid-diagram[data-mermaid-error] pre {
+  margin: 0;
+}

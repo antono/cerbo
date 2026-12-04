@@ -29,6 +29,7 @@
     previewTaskListPlugin,
   } from './wikilink-plugin';
   import { mentionPlugin } from './mention-plugin';
+  import { mermaidPlugin, observeMermaid } from './mermaid-plugin';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import {
     cursorKey,
@@ -209,6 +210,8 @@
       themes: ['material-theme-lighter', 'material-theme-palenight'],
     },
     extensions: [
+      // ```mermaid blocks become diagrams, not highlighted code.
+      mermaidPlugin(),
       // First, so `[Berlin]{schema:Place}` becomes a mention before link handling.
       mentionPlugin({ getPrefixes: () => app.prefixMap }),
       wikilinkPlugin({
@@ -361,6 +364,14 @@
       if (!value && !app.currentContent) return;
       autosave.schedule(loadedUuid, value, value !== baselineContent);
     });
+  });
+
+  // Draw mermaid diagrams in the preview, again as it re-renders.
+  $effect(() => {
+    if (app.editorTab !== 'preview' || !editorContainer) return;
+    const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
+    if (!previewSurface) return;
+    return observeMermaid(previewSurface);
   });
 
   // Attach link click handlers via event delegation on the container
