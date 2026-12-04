@@ -42,6 +42,22 @@ The daemon SHALL start every agent process inside a bubblewrap sandbox in which 
 - **WHEN** a session is started on a vault that is, holds or lies inside the agent homes, the daemon's config, data, runtime or socket directory, or the directory of an agent's login file, or that is or holds the user's home directory
 - **THEN** starting SHALL be refused with a message naming what the vault overlaps, and no agent SHALL be started
 
+### Requirement: The agent can search the web and run commands
+
+Of its own tools the agent SHALL get only the shell and the web (search and fetching a page); its tools for reading and writing files SHALL stay denied. Each use SHALL be a permission request answered by the vault's agent permission: under `auto` web use SHALL be allowed without asking, and shell commands SHALL be allowed without asking only while the agent runs in the sandbox; under `read` and `approve`, and for every command without the sandbox, the person SHALL be asked.
+
+#### Scenario: Web search under auto
+- **WHEN** an agent in an `auto` vault searches the web
+- **THEN** the search SHALL run without an approval card
+
+#### Scenario: Command under auto in the sandbox
+- **WHEN** an agent in an `auto` vault running under bwrap runs `ls`
+- **THEN** the command SHALL run without an approval card and SHALL NOT be able to change the vault folder
+
+#### Scenario: Command without the sandbox
+- **WHEN** `agent.sandbox = "none"` and an agent in an `auto` vault runs a command
+- **THEN** an approval card with the command SHALL be shown first
+
 ### Requirement: A vault cannot configure its agent
 
 The daemon SHALL start each agent so that files inside the vault cannot add tools, add MCP servers (a server named `cerbo` included), change the agent's permissions or choose its permission mode. For OpenCode the vault's `opencode.json` and `.opencode/` SHALL NOT be read. For Claude Code the session SHALL use only the MCP server the daemon passes, only the agent home's user settings, and SHALL be put into its `default` permission mode when it starts, never `bypassPermissions`.

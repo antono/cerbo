@@ -175,6 +175,8 @@ struct Live {
     /// The agent's own id of the session.
     acp_session: String,
     caps: AgentCapabilities,
+    /// The agent runs under bwrap: its shell cannot reach the user's files.
+    sandboxed: bool,
     socket: Mutex<Option<SocketGuard>>,
     /// Tool permission cards of this session that wait for a person.
     tool_approvals: Mutex<HashSet<u64>>,
@@ -832,6 +834,7 @@ impl Manager {
             client: Arc::clone(&client),
             acp_session,
             caps,
+            sandboxed: matches!(confinement, Confinement::Bwrap(_)),
             socket: Mutex::new(Some(guard)),
             tool_approvals: Mutex::new(HashSet::new()),
             context: Mutex::new(context),
@@ -1028,7 +1031,7 @@ impl Manager {
             return;
         }
         let mode = agent::get_permission(&self.ctx, &session.vault);
-        if permission::decide(mode, &request.tool_call) == permission::Decision::Allow
+        if permission::decide(mode, live.sandboxed, &request.tool_call) == permission::Decision::Allow
             && let Some(option) = permission::option_for(ApprovalOutcome::Approved, &request.options)
         {
             let _ = request.select(&option);
