@@ -5,7 +5,7 @@
    * text wins, so a fast stream does not queue up stale renders.
    */
   import { untrack } from 'svelte';
-  import { app, openPage } from '../stores.svelte';
+  import { app, openCerboObjectIn } from '../stores.svelte';
   import { mermaid } from '../mermaid-plugin';
   import { agentCarta, linkAction } from './markdown';
 
@@ -47,7 +47,7 @@
   class="agent-markdown markdown-body"
   data-testid="agent-markdown"
   use:mermaid
-  use:linkAction={{ vaultId: () => app.activeVaultId, openPage }}
+  use:linkAction={{ vaultId: () => app.activeVaultId, openObject: openCerboObjectIn }}
 >
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in agentCarta -->
   {@html html}

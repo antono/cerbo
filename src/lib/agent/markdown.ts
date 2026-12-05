@@ -9,7 +9,7 @@ import { code } from '@cartamd/plugin-code';
 import DOMPurify from 'dompurify';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { mermaidPlugin } from '../mermaid-plugin';
-import { objectUuidInVault } from '../cerbo-uri';
+import { parseCerboUri } from '../cerbo-uri';
 
 const THEME = { light: 'material-theme-lighter', dark: 'material-theme-palenight' } as const;
 
@@ -50,7 +50,11 @@ export function agentCarta(): Carta {
 
 export type LinkTarget =
   | { kind: 'external'; url: string }
-  | { kind: 'page'; uuid: string }
+  /**
+   * An object of a vault: a page, an attachment, a view, or the vocabulary
+   * that holds a term. `vault` is null for the open vault.
+   */
+  | { kind: 'object'; vault: string | null; uuid: string }
   | { kind: 'anchor'; id: string }
   | { kind: 'none' };
 
@@ -59,18 +63,26 @@ export function linkTarget(href: string | null, vaultId: string | null | undefin
   if (!href) return { kind: 'none' };
   if (/^(https?|mailto):/i.test(href)) return { kind: 'external', url: href };
   if (href.startsWith('#') && href.length > 1) return { kind: 'anchor', id: href.slice(1) };
-  const uuid = objectUuidInVault(href, vaultId);
-  if (uuid) return { kind: 'page', uuid };
+  const uri = parseCerboUri(href);
+  if (uri?.kind === 'object' || uri?.kind === 'term') {
+    const vault = uri.vault === null || uri.vault === vaultId?.toLowerCase() ? null : uri.vault;
+    return { kind: 'object', vault, uuid: uri.uuid };
+  }
   return { kind: 'none' };
 }
 
 /**
  * Handles clicks on links inside `node`: web links open in the browser,
- * links to pages of this vault open the page, nothing navigates the app.
+ * `cerbo:` links open the object (switching vault when it is another one),
+ * nothing navigates the app.
  */
 export function linkAction(
   node: HTMLElement,
-  options: { vaultId: () => string | null | undefined; openPage: (uuid: string) => unknown },
+  options: {
+    vaultId: () => string | null | undefined;
+    /** Open object `uuid` of vault `vault` (null: the open vault). */
+    openObject: (vault: string | null, uuid: string) => unknown;
+  },
 ) {
   function onClick(ev: MouseEvent) {
     const a = (ev.target as HTMLElement | null)?.closest?.('a');
@@ -81,8 +93,8 @@ export function linkAction(
       case 'external':
         openUrl(target.url).catch((e) => console.error('Failed to open external URL:', e));
         break;
-      case 'page':
-        options.openPage(target.uuid);
+      case 'object':
+        void options.openObject(target.vault, target.uuid);
         break;
       case 'anchor':
         node.ownerDocument.getElementById(target.id)?.scrollIntoView?.();

@@ -27,6 +27,8 @@ import {
   type SimilarState,
 } from './similar-notes';
 import { serialQueue } from './write-queue';
+import { attachmentFileName } from './attachment-drop';
+import { openTarget } from './cerbo-open';
 import { parseZoom } from './zoom';
 import { applyZoom } from './zoom-host';
 import {
@@ -665,6 +667,49 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
   } catch (e) {
     setError(String(e));
   }
+}
+
+/**
+ * Open object `uuid` of the open vault the way its kind is opened: a page in
+ * the editor, an attachment in the system's default application, a view in
+ * the sidebar. Used by `cerbo:` links in pages and in the agent's replies.
+ */
+export async function openCerboObject(uuid: string): Promise<void> {
+  const target = openTarget(uuid, { pages: app.pages, objects: app.vaultObjects, views: app.views });
+  switch (target.kind) {
+    case 'page':
+      await openPage(target.uuid);
+      break;
+    case 'attachment':
+      try {
+        await invoke('attachment_open', { uuid: target.uuid, filename: attachmentFileName(target.title) });
+      } catch (e) {
+        setError(String(e));
+      }
+      break;
+    case 'view':
+      await setActiveView(target.uuid);
+      break;
+    case 'missing':
+      setError(`Nothing in this vault has the id ${target.uuid}.`);
+      break;
+  }
+}
+
+/**
+ * Open object `uuid` of vault `vaultId` (null: the open vault), switching to
+ * that vault first when it is another registered one.
+ */
+export async function openCerboObjectIn(vaultId: string | null, uuid: string): Promise<void> {
+  if (vaultId && vaultId !== app.activeVaultId) {
+    if (!app.vaults.some((v) => v.id === vaultId)) {
+      setError(`The link points to a vault that is not registered here (${vaultId}).`);
+      return;
+    }
+    await openVault(vaultId);
+    if (app.activeVaultId !== vaultId) return;
+  }
+  await openCerboObject(uuid);
 }
 
 // Next/previous follow the sidebar: visible page rows in tree order.

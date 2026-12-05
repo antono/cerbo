@@ -14,13 +14,21 @@ describe('linkTarget', () => {
     expect(linkTarget('mailto:a@b.c', VAULT).kind).toBe('external');
   });
 
-  it('opens pages of this vault, relative or absolute', () => {
-    expect(linkTarget(`cerbo:///${UUID}`, VAULT)).toEqual({ kind: 'page', uuid: UUID });
-    expect(linkTarget(`cerbo://${VAULT}/${UUID}`, VAULT)).toEqual({ kind: 'page', uuid: UUID });
+  it('opens objects of this vault, relative or absolute', () => {
+    expect(linkTarget(`cerbo:///${UUID}`, VAULT)).toEqual({ kind: 'object', vault: null, uuid: UUID });
+    expect(linkTarget(`cerbo://${VAULT}/${UUID}`, VAULT)).toEqual({ kind: 'object', vault: null, uuid: UUID });
   });
 
-  it('does nothing for other vaults, relative paths and javascript', () => {
-    expect(linkTarget(`cerbo://${OTHER}/${UUID}`, VAULT).kind).toBe('none');
+  it('opens the vocabulary of a term', () => {
+    expect(linkTarget(`cerbo:///${UUID}#Recipe`, VAULT)).toEqual({ kind: 'object', vault: null, uuid: UUID });
+  });
+
+  it('names the vault of an object in another vault', () => {
+    expect(linkTarget(`cerbo://${OTHER}/${UUID}`, VAULT)).toEqual({ kind: 'object', vault: OTHER, uuid: UUID });
+  });
+
+  it('does nothing for system URIs, relative paths and javascript', () => {
+    expect(linkTarget('cerbo://system/guide/usage', VAULT).kind).toBe('none');
     expect(linkTarget('notes/page.md', VAULT).kind).toBe('none');
     expect(linkTarget('javascript:alert(137)', VAULT).kind).toBe('none');
     expect(linkTarget(null, VAULT).kind).toBe('none');

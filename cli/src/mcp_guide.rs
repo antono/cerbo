@@ -150,8 +150,9 @@ fn replace_tools(text: &str) -> String {
 /// The summary in the server instructions: enough to work, and where the rest is.
 pub const SUMMARY: &str = "To find notes: search_semantic when you know the meaning but not the words (any language), \
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
-ontology_list and ontology_types before choosing a type. Your replies and pages are rendered as markdown (tables, images, cerbo:/// links); draw \
-diagrams as ```mermaid code blocks. Three guides explain the rest: call the `guide` tool with \
+ontology_list and ontology_types before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
+diagrams as ```mermaid code blocks. When a reply names a page, attachment, view or vocabulary of the vault, link it as \
+[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. Three guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault) or `ontology` (types, vocabularies, the RDF \
 graph); they are also the resources cerbo://system/guide/usage, cerbo://system/guide/management and cerbo://system/guide/ontology.";
 

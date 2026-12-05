@@ -42,13 +42,13 @@
   import { createJumpHold, currentHeadingIndex, headingsFor, pairRenderedHeadings, type RenderedHeading } from './outline';
   import { setOutlineBridge } from './outline-bridge';
   import { attachEditorAttachments, type DropIndicator } from './editor-attachments';
-  import { attachmentFileName } from './attachment-drop';
   import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, pageMdPathToSlug, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange } from './page-sync';
   import {
     app,
     activeVault,
     pageTitles,
     openPage,
+    openCerboObject,
     createPage,
     savePage,
     updatePageTitle,
@@ -397,17 +397,7 @@
           uuid,
           filename: f
         }),
-        onResolveCerboLink: async (linkUuid) => {
-          const page = app.pages.find(p => p.uuid === linkUuid);
-          const attachment = app.vaultObjects.find(o => o.uuid === linkUuid && o.objectType === 'Attachment');
-          if (page) {
-            await openPage(page.uuid);
-          } else if (attachment) {
-            await invoke('attachment_open', { uuid: linkUuid, filename: attachmentFileName(attachment.title) });
-          } else {
-            app.error = `Page not found: ${linkUuid}`;
-          }
-        },
+        onResolveCerboLink: (linkUuid) => openCerboObject(linkUuid),
         onForeignCerboLink: (href) => {
           console.warn('[page-editor] link to another vault:', href);
           app.error = 'Links to other vaults cannot be opened yet.';
