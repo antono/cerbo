@@ -7,7 +7,8 @@
 The sidebar SHALL render pages as a tree. Each segment of a page's
 `virtualPath` is a folder row; the page is a leaf row under the last segment.
 Pages with no `virtualPath` are leaves at the root. Folders pinned in the
-vault's tree layout (`.cerbo/tree.toml`) also render, with their ancestors,
+vault's tree layout (the "All notes" default view object,
+`vault/<uuid>/view.toml`, see `vault-tree-view`) also render, with their ancestors,
 even when no page lives under them. Within one level, children named in the
 layout's order list for that folder come first, in that order; the other
 children follow with folders before pages, each group sorted by name
@@ -60,7 +61,7 @@ deleted.
 - **THEN** the page row appears under its new folder
 
 #### Scenario: External layout change is reflected on reload
-- **WHEN** another process changes `.cerbo/tree.toml`
+- **WHEN** another process changes the default view's `view.toml`
 - **AND** the user switches away from the vault and back
 - **THEN** the rows show in the new order
 

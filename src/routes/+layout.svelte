@@ -5,7 +5,9 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { Plus } from 'lucide-svelte';
   import cerboIcon from '../favicon.svg';
-  import { app, loadVaults, loadUiSettings, saveUiSettings, openVault, quickAddVault, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths } from '#lib/stores.svelte.js';
+  import { app, loadVaults, loadUiSettings, saveUiSettings, openVault, quickAddVault, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
+  import { listen } from '@tauri-apps/api/event';
+  import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
   import GlobalSearch from '#lib/GlobalSearch.svelte';
   import NewPageDialog from '#lib/NewPageDialog.svelte';
@@ -16,8 +18,18 @@
   import ImportVaultDialog from '#lib/ImportVaultDialog.svelte';
   import KeyboardHelp from '#lib/KeyboardHelp.svelte';
   import SparqlConsole from '#lib/SparqlConsole.svelte';
+  import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
+  import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
+  import CommitDialog from '#lib/CommitDialog.svelte';
+  import RemoteChangesNotice from '#lib/RemoteChangesNotice.svelte';
+  import SyncConflictsDialog from '#lib/SyncConflictsDialog.svelte';
+  import GitSignInDialog from '#lib/GitSignInDialog.svelte';
+  import { authState } from '#lib/git-auth.svelte.js';
+  import { syncState, initGitEvents, checkStoppedSync } from '#lib/git-sync.svelte.js';
   import ExitConfirmation from '#lib/ExitConfirmation.svelte';
   import DeletePageDialog from '#lib/DeletePageDialog.svelte';
+  import MigrationDialog from '#lib/MigrationDialog.svelte';
+  import NotFetchedDialog from '#lib/NotFetchedDialog.svelte';
   import WindowToolbar from '#lib/WindowToolbar.svelte';
   import PanelOverlay from '#lib/PanelOverlay.svelte';
   import { agentStore, initAgentStore } from '#lib/agent/store.svelte.js';
@@ -89,9 +101,32 @@
     initAgentStore();
     return () => agentStore.dispose();
   });
+
+  // A change that could not update README.md or AGENTS.md (broken Cerbo
+  // markers) still succeeds; the backend names the file here.
+  onMount(() => {
+    const unlisten = listen<string[]>(GUIDE_WARNING_EVENT, (event) => {
+      const message = guideWarningMessage(event.payload);
+      if (message) setError(message);
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  });
   $effect(() => {
     const vault = app.activeVaultId;
     untrack(() => void agentStore.setVault(vault));
+  });
+
+  // Remote changes and sync conflicts (add-vault-git 9.3, 9.4): listen first,
+  // then let the daemon announce remote heads; a sync stopped earlier shows
+  // when its vault opens.
+  onMount(() => {
+    void initGitEvents();
+  });
+  $effect(() => {
+    const vault = app.activeVaultId;
+    untrack(() => void checkStoppedSync(vault));
   });
 
   onMount(async () => {
@@ -109,14 +144,14 @@
     function handleKeydown(e: KeyboardEvent) {
       // 1. Escape: Close active dialogs/forms
       if (e.key === 'Escape') {
-        if (app.showSearch || app.showNewPageForm || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
+        if (app.showSearch || app.showNewPageForm || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
           closeAllDialogs();
           return;
         }
       }
 
-      // Confirmation dialogs own their own keyboard handling.
-      if (confirmationOpen(app)) return;
+      // Confirmation dialogs and the migration dialog own their own keyboard handling.
+      if (confirmationOpen(app) || app.migration || app.notFetched) return;
 
       const inputFocused = isInputFocused();
       if (dispatchHotkey(e, { dialogOpen: anyDialogOpen(), inputFocused, editorTab: app.editorTab }, appActions)) return;
@@ -329,6 +364,16 @@
   <DeletePageDialog />
 {/if}
 
+<!-- An old-layout vault asks to be migrated before it opens. -->
+{#if app.migration}
+  <MigrationDialog />
+{/if}
+
+<!-- An empty submodule of a code project asks to be fetched before it opens. -->
+{#if app.notFetched}
+  <NotFetchedDialog />
+{/if}
+
 {#if app.moveUuid}
   <MovePageDialog onClose={() => app.moveUuid = null} />
 {/if}
@@ -352,6 +397,28 @@
 {#if app.showSparqlConsole}
   <SparqlConsole onClose={() => app.showSparqlConsole = false} />
 {/if}
+
+{#if app.showGitCredentials}
+  <GitCredentialsDialog onClose={() => app.showGitCredentials = false} />
+{/if}
+
+{#if app.showCloneVault}
+  <CloneVaultDialog onClose={() => app.showCloneVault = false} />
+{/if}
+
+{#if app.showCommitDialog}
+  <CommitDialog onClose={() => app.showCommitDialog = false} />
+{/if}
+
+{#if syncState.conflictsVault}
+  <SyncConflictsDialog />
+{/if}
+
+{#if authState.question}
+  <GitSignInDialog />
+{/if}
+
+<RemoteChangesNotice />
 
 {#if app.showVaultSelector}
   <div class="modal-backdrop" onclick={() => (app.showVaultSelector = false)} role="presentation">

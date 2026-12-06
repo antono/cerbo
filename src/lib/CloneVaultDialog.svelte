@@ -1,0 +1,355 @@
+<script lang="ts">
+  /**
+   * "Add vault from git" (spec `vault-git`, "Add a vault by cloning"): the
+   * repository URL, a missing or empty folder and a name. A private
+   * repository asks for a user name and token in the dialog (spec
+   * `vault-git-credentials`, "Asking for credentials"); they are stored once
+   * the clone worked. An empty repository asks before a new vault is made in
+   * it. An old-layout vault opens with the migration dialog.
+   */
+  import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { open } from '@tauri-apps/plugin-dialog';
+  import { homeDir } from '@tauri-apps/api/path';
+  import { GitBranch } from 'lucide-svelte';
+  import { loadVaults, openVault, setError } from './stores.svelte';
+  import { cloneNotice, cloneVault, folderName, formProblem, joinPath, repoName, type CloneAnswer } from './clone-vault';
+
+  let { onClose }: { onClose: () => void } = $props();
+
+  type Step = 'form' | 'credentials' | 'confirmInit';
+  let step = $state<Step>('form');
+  let url = $state('');
+  let path = $state('');
+  let name = $state('');
+  let nameEdited = $state(false);
+  let username = $state('');
+  let token = $state('');
+  let authMessage = $state('');
+  let busy = $state(false);
+  let error = $state('');
+  let urlInput = $state<HTMLInputElement | null>(null);
+  let usernameInput = $state<HTMLInputElement | null>(null);
+
+  const problem = $derived(formProblem(url, path));
+  const shownName = $derived(nameEdited ? name : folderName(path));
+  const canSubmit = $derived(
+    !busy && problem === null && (step !== 'credentials' || (username.trim() !== '' && token !== '')),
+  );
+
+  async function chooseFolder() {
+    const selected = await open({ directory: true, multiple: false, defaultPath: await homeDir() });
+    if (!selected || typeof selected !== 'string') return;
+    path = joinPath(selected, repoName(url));
+  }
+
+  async function run(initEmpty = false) {
+    if (!canSubmit && !(initEmpty && !busy)) return;
+    busy = true;
+    error = '';
+    let answer: CloneAnswer;
+    try {
+      answer = await cloneVault(invoke, {
+        url,
+        path,
+        name: shownName,
+        initEmpty,
+        username: username || undefined,
+        token: token || undefined,
+      });
+    } catch (e) {
+      error = String(e);
+      busy = false;
+      return;
+    }
+    busy = false;
+    switch (answer.status) {
+      case 'authRequired':
+        step = 'credentials';
+        authMessage = answer.message;
+        token = '';
+        queueMicrotask(() => usernameInput?.focus());
+        return;
+      case 'emptyRepository':
+        step = 'confirmInit';
+        return;
+      case 'cloned':
+      case 'oldLayout': {
+        token = '';
+        const notice = cloneNotice(answer);
+        onClose();
+        await loadVaults();
+        // An old-layout vault shows the migration dialog instead of opening.
+        await openVault(answer.vault.id);
+        if (notice) setError(notice);
+        return;
+      }
+    }
+  }
+
+  function back() {
+    if (busy) return;
+    step = 'form';
+    error = '';
+  }
+
+  onMount(() => {
+    urlInput?.focus();
+    function handleWindowKeydown(e: KeyboardEvent) {
+      e.stopPropagation();
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', handleWindowKeydown, true);
+    return () => window.removeEventListener('keydown', handleWindowKeydown, true);
+  });
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="modal-backdrop" onclick={() => !busy && onClose()} role="presentation">
+  <div
+    class="dialog-modal clone-vault"
+    onclick={(e) => e.stopPropagation()}
+    role="dialog"
+    aria-modal="true"
+    aria-label="Add vault from git"
+    tabindex="-1"
+    data-testid="clone-vault-dialog"
+  >
+    <div class="header">
+      <GitBranch size={18} class="icon" />
+      <span class="title">Add vault from git</span>
+    </div>
+
+    <form class="body" onsubmit={(e) => { e.preventDefault(); void run(); }}>
+      {#if step === 'confirmInit'}
+        <p data-testid="clone-empty-repository">
+          The repository is empty. Cerbo can create a new vault in <code>{path}</code>, with this repository as its
+          remote. Nothing is committed until you commit.
+        </p>
+      {:else}
+        <p class="hint">
+          Clone a vault repository into a folder that is missing or empty. Its attachments are downloaded too.
+        </p>
+        <label class="field">
+          <span class="field-label">Repository URL</span>
+          <input
+            type="text"
+            placeholder="https://forge.example/you/notes.git"
+            bind:value={url}
+            bind:this={urlInput}
+            disabled={busy || step === 'credentials'}
+            autocomplete="off"
+            spellcheck="false"
+            data-testid="clone-url"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Folder</span>
+          <div class="row">
+            <input
+              type="text"
+              placeholder="/home/you/notes"
+              bind:value={path}
+              disabled={busy || step === 'credentials'}
+              autocomplete="off"
+              spellcheck="false"
+              data-testid="clone-path"
+            />
+            <button type="button" class="secondary-btn" onclick={chooseFolder} disabled={busy || step === 'credentials'}>Choose…</button>
+          </div>
+        </label>
+        <label class="field">
+          <span class="field-label">Name</span>
+          <input
+            type="text"
+            value={shownName}
+            oninput={(e) => { name = (e.target as HTMLInputElement).value; nameEdited = true; }}
+            disabled={busy || step === 'credentials'}
+            autocomplete="off"
+            data-testid="clone-name"
+          />
+        </label>
+
+        {#if step === 'credentials'}
+          <div class="credentials" data-testid="clone-credentials">
+            <p class="hint">
+              {authMessage}
+            </p>
+            <label class="field">
+              <span class="field-label">User name</span>
+              <input type="text" bind:value={username} bind:this={usernameInput} disabled={busy} autocomplete="username" spellcheck="false" data-testid="clone-username" />
+            </label>
+            <label class="field">
+              <span class="field-label">Personal access token</span>
+              <input type="password" bind:value={token} disabled={busy} autocomplete="off" data-testid="clone-token" />
+            </label>
+            <p class="hint">Stored in the system credential store once the clone works.</p>
+          </div>
+        {/if}
+      {/if}
+
+      {#if busy}
+        <div class="message" role="status">Cloning…</div>
+      {/if}
+      {#if error}
+        <div class="error-msg" role="alert" data-testid="clone-error">{error}</div>
+      {/if}
+      <!-- Enter in a field submits the form. -->
+      <button type="submit" hidden aria-hidden="true" tabindex="-1"></button>
+    </form>
+
+    <div class="dialog-footer">
+      <div class="shortcuts"><span><kbd>esc</kbd> to cancel</span></div>
+      <div class="buttons">
+        {#if step === 'form'}
+          <button type="button" class="secondary-btn" onclick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" class="primary-btn" onclick={() => run()} disabled={!canSubmit} data-testid="clone-submit">Clone</button>
+        {:else if step === 'credentials'}
+          <button type="button" class="secondary-btn" onclick={back} disabled={busy}>Back</button>
+          <button type="button" class="primary-btn" onclick={() => run()} disabled={!canSubmit} data-testid="clone-submit">Sign in and clone</button>
+        {:else}
+          <button type="button" class="secondary-btn" onclick={back} disabled={busy}>Back</button>
+          <button type="button" class="primary-btn" onclick={() => run(true)} disabled={busy} data-testid="clone-init-confirm">Create vault</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 15vh 16px 0;
+    z-index: 1000;
+  }
+  .dialog-modal {
+    width: 100%;
+    max-width: 540px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+    gap: 0.75rem;
+    background: var(--sidebar-bg);
+    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
+  }
+  .header .title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .body {
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+  .body p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .hint {
+    font-size: 0.85rem;
+    color: var(--muted-foreground);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .field-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    text-transform: uppercase;
+  }
+  .row {
+    display: flex;
+    gap: 0.5rem;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+  }
+  .credentials {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+  }
+  .secondary-btn {
+    padding: 0.4rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  .secondary-btn:disabled,
+  .primary-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .message {
+    font-size: 0.85rem;
+  }
+  .error-msg {
+    font-size: 0.85rem;
+    color: #ef4444;
+    overflow-wrap: anywhere;
+  }
+  .dialog-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .buttons {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .shortcuts {
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+  }
+  .primary-btn {
+    padding: 0.4rem 1rem;
+    border: none;
+    border-radius: var(--radius, 8px);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+  }
+</style>

@@ -115,7 +115,7 @@ fn edit_call(vault: &str, page: &str, content: &str) -> Call {
 /// A page made by the person, for the agent to work on.
 fn seed_page(env: &Env, vault: &str, title: &str, content: &str) -> String {
     let root = cerbo_core::vault::get_vault_path(&env.ctx, vault).unwrap();
-    let ctx = CerboContext { config_dir: root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() };
+    let ctx = CerboContext { config_dir: root.clone(), cache_dir: env.ctx.cache_dir.clone() };
     let id = cerbo_core::page::page_create(&ctx, title.to_string()).unwrap();
     cerbo_core::page::page_write(&ctx, id.clone(), content.to_string()).unwrap();
     id
@@ -215,12 +215,12 @@ fn an_agent_delete_goes_to_the_trash() {
     let mut agent = env.agent("opencode", &id);
     agent.call(Call::PageTrash { vault: id.clone(), page: page.clone() }).unwrap();
 
-    let trash = std::fs::read_dir(root.join(".cerbo").join("trash")).unwrap().flatten().collect::<Vec<_>>();
+    let trash = std::fs::read_dir(cerbo_core::layout::trash_dir(&root)).unwrap().flatten().collect::<Vec<_>>();
     assert!(
         trash.iter().any(|e| e.file_name().to_string_lossy().contains(&page)),
         "the page must be recoverable from the trash"
     );
-    assert!(!root.join(".cerbo").join("objects").join(&page).exists());
+    assert!(!cerbo_core::layout::objects_dir(&root).join(&page).exists());
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn approve_waits_for_a_person_and_applies_only_after_approval() {
     let _daemon = env.start();
 
     let mut person = env.connect(ClientKind::App, "app");
-    person.call(Call::Subscribe { vault: None }).unwrap();
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
 
     let mut agent = env.agent("opencode", &id);
     let (vault, page_id) = (id.clone(), page.clone());
@@ -476,7 +476,7 @@ fn an_agent_that_hangs_up_cancels_what_it_left_pending() {
     let _daemon = env.start();
 
     let mut person = env.connect(ClientKind::App, "app");
-    person.call(Call::Subscribe { vault: None }).unwrap();
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
     let mut agent = env.agent("opencode", &id);
     agent.send(edit_call(&id, &page, "after\n")).unwrap();
     agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None }).unwrap();
@@ -728,7 +728,7 @@ fn an_agent_cannot_reach_a_vault_it_is_not_bound_to() {
             Call::Permission { vault: selector.clone() },
             edit_call(&selector, &page_b, "overwritten\n"),
             Call::PageCreate { vault: selector.clone(), title: "Planted".into(), content: None, path: None },
-            Call::Subscribe { vault: Some(selector.clone()) },
+            Call::Subscribe { vault: Some(selector.clone()), remote_changes: false },
         ] {
             let err = agent.call(call.clone()).unwrap_err();
             assert_eq!(err.code, CODE_FORBIDDEN, "{call:?}");
@@ -759,9 +759,9 @@ fn an_agent_subscription_carries_only_page_events_of_its_own_vault() {
     let _daemon = env.start();
 
     let mut person = env.connect(ClientKind::App, "app");
-    person.call(Call::Subscribe { vault: None }).unwrap();
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
     let mut watcher = env.agent("watcher", &a);
-    watcher.call(Call::Subscribe { vault: None }).unwrap();
+    watcher.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
 
     // Events the agent must not hear: a change in the other vault, a vault
     // added (VaultsChanged) and an approval request in its own vault.

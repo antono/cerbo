@@ -2,7 +2,11 @@
 
 `cerbo-desktop` is a Tauri 2 app with a Svelte 5 frontend and the Carta
 Markdown editor. It opens the vaults registered with `cerbo vault add` (or from
-its own vault selector) and edits the same `.cerbo/` store the CLI uses.
+its own vault selector) and edits the same vault files the CLI uses. A vault
+still in the old `.cerbo/` layout opens a migration dialog first. For a vault in
+a folder of its own with no git repository, the dialog also offers "Create
+repository and migrate": the old layout is committed first and the migration
+after, as `cerbo migrate --git` does.
 
 ## Layout
 
@@ -18,7 +22,8 @@ its own vault selector) and edits the same `.cerbo/` store the CLI uses.
   page here**, **New folder here**, **Rename folder** and, when it has no
   pages, **Delete folder** on a folder; right-click empty space for **New
   page** and **New folder**. The order and the empty folders are stored in
-  the vault (`.cerbo/tree.toml`), so `cerbo folder list` shows the same tree.
+  the vault (the "All notes" view object in `vault/`, synced with git), so
+  `cerbo folder list` shows the same tree.
   `J`/`K` move, `Tab` cycles, `Ctrl+P` searches by title.
   **Views**: the dropdown above the tree switches between the default tree
   ("All notes", every page, as described above) and the vault's views, which
@@ -51,6 +56,14 @@ in [links-and-annotations.md](links-and-annotations.md).
 knowledge graph. Page IRIs in the results show as titles and open the page.
 The last query is kept between runs. The prefixes and result formats are the
 same as for `cerbo sparql` ([cli.md](cli.md#query-with-sparql)).
+
+## Git credentials
+
+**Git credentials** in the `⋯` menu lists the remote hosts of your git-backed
+vaults and whether a token is stored for each, in the system credential
+store. **Forget** removes it (as `cerbo git logout <host>` does), so the next
+push or fetch asks again, for example with a new token. A host that no vault
+uses any more can be typed in. Tokens never reach the app's window.
 
 ## Window
 

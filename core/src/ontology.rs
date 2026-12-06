@@ -3,13 +3,13 @@
 //!
 //! A vault-owned ontology is an Ontology object in the vault's own namespace
 //! `cerbo:///<uuid>#`, marked `cerbo:vaultOwned`, with its prefix in
-//! `.cerbo/ontology-map.toml`. Its types are `rdfs:Class` declarations in the
+//! `cerbo.toml`. Its types are `rdfs:Class` declarations in the
 //! object's `meta.ttl`, the same shape the vault import writes. Bundled
 //! (Schema.org, FOAF) and imported ontologies never accept added types: a
 //! vendor vocabulary is not altered quietly.
 //!
 //! All functions take the vault's page context, whose `config_dir` is the
-//! vault's `.cerbo/`.
+//! vault root.
 
 use crate::object::{object_path, ObjectMeta, ObjectType};
 use crate::prefix_map::{self, PrefixMap};
@@ -179,6 +179,7 @@ pub fn create(ctx: &CerboContext, prefix: &str, title: Option<&str>) -> Result<V
         .map_err(|e| format!("page.md: {e}"))?;
     prefix_map::register_prefix(&ctx.config_dir, prefix, &namespace, Some(&uuid))?;
     crate::object::sync_index(ctx, &uuid);
+    crate::guide::after_structure_change(ctx);
     Ok(json!({"uuid": uuid, "prefix": prefix, "namespace": namespace, "title": title}))
 }
 
@@ -324,6 +325,7 @@ fn import_with(
         prefix_map::register_prefix(&ctx.config_dir, prefix, namespace, Some(&uuid))?;
     }
     crate::object::sync_index(ctx, &uuid);
+    crate::guide::after_structure_change(ctx);
     Ok(json!({ "uuid": uuid, "url": url, "prefix": registration.map(|r| r.0), "namespace": registration.map(|r| r.1) }))
 }
 
@@ -350,9 +352,9 @@ mod tests {
 
     fn ctx() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::tempdir().unwrap();
-        let cerbo = tmp.path().join(".cerbo");
-        std::fs::create_dir_all(cerbo.join("objects")).unwrap();
-        let ctx = CerboContext { config_dir: cerbo, cache_dir: tmp.path().join("cache") };
+        let root = tmp.path().join("v");
+        crate::layout::make_test_vault(&root);
+        let ctx = CerboContext { config_dir: root, cache_dir: tmp.path().join("cache") };
         (tmp, ctx)
     }
 
@@ -489,8 +491,8 @@ mod tests {
         let (_tmp, ctx) = ctx();
         let err = import_with(&ctx, "https://example.org/v", Some(("ex", "https://example.org/v#")), |_| Err("cannot fetch: 404".into()));
         assert!(err.is_err());
-        assert!(std::fs::read_dir(ctx.config_dir.join("objects")).unwrap().next().is_none());
-        assert!(!ctx.config_dir.join(prefix_map::MAP_FILE).exists());
+        assert!(std::fs::read_dir(crate::layout::objects_dir(&ctx.config_dir)).unwrap().next().is_none());
+        assert!(PrefixMap::load(&ctx.config_dir).unwrap().prefixes.is_empty());
     }
 
     #[test]

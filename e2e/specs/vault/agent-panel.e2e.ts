@@ -116,7 +116,7 @@ async function waitForEditorText(test: (text: string) => boolean, what: string, 
 
 /** The page on disk: the file the vault stores under its uuid. */
 function pageOnDisk(uuid: string): string {
-  return readFileSync(join(sessionVaultDir(), '.cerbo', 'objects', uuid, 'page.md'), 'utf8');
+  return readFileSync(join(sessionVaultDir(), 'vault', uuid, 'page.md'), 'utf8');
 }
 
 async function waitForApprovalCard() {

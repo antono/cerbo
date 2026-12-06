@@ -9,15 +9,20 @@ use tauri::AppHandle;
 /// lock's timeout while e.g. "Enable" holds it; on the main thread that wait
 /// would freeze the window (spec: the similar notes panel never blocks editing).
 /// The frontend sends these one at a time, so saves keep their order.
-async fn off_main<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+/// Guide-file warnings the change raises are shown in the window
+/// ([`crate::off_main_reporting`]).
+async fn off_main<T: Send + 'static>(
+    app: &AppHandle,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    crate::off_main_reporting(app.clone(), work).await
 }
 
 #[tauri::command]
 #[allow(non_snake_case)]
 pub async fn page_create(app: AppHandle, title: String, slug: Option<String>, virtualPath: Option<String>) -> Result<String, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::page::page_create_with_metadata(&ctx, title, slug, virtualPath)).await
+    off_main(&app, move || cerbo_core::page::page_create_with_metadata(&ctx, title, slug, virtualPath)).await
 }
 
 #[tauri::command]
@@ -35,7 +40,7 @@ pub async fn page_write(
     content: String,
 ) -> Result<String, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::page::page_write(&ctx, uuid, content)).await
+    off_main(&app, move || cerbo_core::page::page_write(&ctx, uuid, content)).await
 }
 
 #[tauri::command]
@@ -46,7 +51,7 @@ pub async fn page_update_title(
     newTitle: String,
 ) -> Result<(), String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::page::page_update_title(&ctx, uuid, newTitle)).await
+    off_main(&app, move || cerbo_core::page::page_update_title(&ctx, uuid, newTitle)).await
 }
 
 /// Set or clear a page's `cerbo:virtualPath` (spec `page-virtual-path`).
@@ -58,7 +63,7 @@ pub async fn page_move(
     virtualPath: Option<String>,
 ) -> Result<(), String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::page::page_update_virtual_path(&ctx, uuid, virtualPath)).await
+    off_main(&app, move || cerbo_core::page::page_update_virtual_path(&ctx, uuid, virtualPath)).await
 }
 
 /// Rename a folder prefix on every page under it; the report lists the pages
@@ -71,28 +76,29 @@ pub async fn folder_rename(
     newPrefix: String,
 ) -> Result<cerbo_core::page::FolderRenameReport, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::page::folder_rename(&ctx, &oldPrefix, &newPrefix)).await
+    off_main(&app, move || cerbo_core::page::folder_rename(&ctx, &oldPrefix, &newPrefix)).await
 }
 
-/// The vault's sidebar layout from `.cerbo/tree.toml` (spec `vault-tree-layout`).
+/// The vault's sidebar layout from the "All notes" default view object (specs
+/// `vault-tree-layout`, `vault-tree-view`).
 #[tauri::command]
 pub async fn tree_layout(app: AppHandle) -> Result<cerbo_core::tree::TreeLayout, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::tree::tree_layout(&ctx)).await
+    off_main(&app, move || cerbo_core::tree::tree_layout(&ctx)).await
 }
 
 /// Create an empty (pinned) folder.
 #[tauri::command]
 pub async fn folder_create(app: AppHandle, path: String) -> Result<(), String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::tree::folder_create(&ctx, &path)).await
+    off_main(&app, move || cerbo_core::tree::folder_create(&ctx, &path)).await
 }
 
 /// Delete a folder with no pages under it.
 #[tauri::command]
 pub async fn folder_delete(app: AppHandle, path: String) -> Result<(), String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::tree::folder_delete(&ctx, &path)).await
+    off_main(&app, move || cerbo_core::tree::folder_delete(&ctx, &path)).await
 }
 
 /// Store the order of a folder's children (`""` is the root); returns the
@@ -100,7 +106,7 @@ pub async fn folder_delete(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn folder_set_order(app: AppHandle, parent: String, entries: Vec<String>) -> Result<Vec<String>, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::tree::folder_set_order(&ctx, &parent, entries)).await
+    off_main(&app, move || cerbo_core::tree::folder_set_order(&ctx, &parent, entries)).await
 }
 
 /// Remember where editing a page ended (spec `editor-position-restore`).
@@ -119,7 +125,7 @@ pub async fn cursor_position_save(
 ) -> Result<(), String> {
     let ctx = crate::get_context(&app)?;
     let position = CursorPosition { line, column, scroll_top: scrollTop.unwrap_or(0.0) };
-    off_main(move || save_cursor(&ctx, &vaultId, &uuid, position)).await
+    off_main(&app, move || save_cursor(&ctx, &vaultId, &uuid, position)).await
 }
 
 #[tauri::command]
@@ -131,13 +137,13 @@ pub async fn cursor_position_load(
 ) -> Result<Option<CursorPosition>, String> {
     let ctx = crate::get_context(&app)?;
     // Off the main thread: it waits for the file lock of a running save.
-    off_main(move || cursor_positions::load_cursor_position(&ctx, &vaultId, &uuid)).await
+    off_main(&app, move || cursor_positions::load_cursor_position(&ctx, &vaultId, &uuid)).await
 }
 
 /// Save a position, dropping stored positions of the vault's deleted pages.
 /// An unknown vault keeps every entry.
 fn save_cursor(ctx: &CerboContext, vault_id: &str, uuid: &str, position: CursorPosition) -> Result<(), String> {
-    let objects = cerbo_core::vault::get_vault_path(ctx, vault_id).map(|p| p.join(".cerbo").join("objects"));
+    let objects = cerbo_core::vault::get_vault_path(ctx, vault_id).map(|p| cerbo_core::layout::objects_dir(&p));
     cursor_positions::save_cursor_position(ctx, vault_id, uuid, position, |page| {
         objects.as_ref().is_none_or(|dir| dir.join(page).exists())
     })
@@ -147,7 +153,7 @@ fn save_cursor(ctx: &CerboContext, vault_id: &str, uuid: &str, position: CursorP
 #[allow(non_snake_case)]
 pub async fn page_delete(app: AppHandle, uuid: String) -> Result<(), String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || cerbo_core::page::page_delete(&ctx, uuid)).await
+    off_main(&app, move || cerbo_core::page::page_delete(&ctx, uuid)).await
 }
 
 #[tauri::command]
@@ -175,7 +181,7 @@ pub async fn attachment_add(
     srcPath: std::path::PathBuf,
 ) -> Result<String, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || object::attachment_add(&ctx, &uuid, &srcPath)).await
+    off_main(&app, move || object::attachment_add(&ctx, &uuid, &srcPath)).await
 }
 
 /// Header carrying the percent-encoded file name of an `attachment_upload`;
@@ -202,7 +208,7 @@ pub async fn attachment_upload(app: AppHandle, request: tauri::ipc::Request<'_>)
         }
     };
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || object::attachment_add_bytes(&ctx, &name, &bytes)).await
+    off_main(&app, move || object::attachment_add_bytes(&ctx, &name, &bytes)).await
 }
 
 /// A web URL downloaded into a new Attachment object.
@@ -224,7 +230,7 @@ const FETCH_LIMIT: u64 = 256 * 1024 * 1024;
 #[allow(non_snake_case)]
 pub async fn attachment_fetch(app: AppHandle, url: String, fallbackName: String) -> Result<FetchedAttachment, String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || {
+    off_main(&app, move || {
         let (bytes, content_type) = download(&url)?;
         let name = fetched_file_name(&url, content_type.as_deref(), &fallbackName);
         let uuid = object::attachment_add_bytes(&ctx, &name, &bytes)?;
@@ -392,7 +398,7 @@ pub async fn attachment_delete(
     uuid: String,
 ) -> Result<(), String> {
     let ctx = get_vault_ctx(&app)?;
-    off_main(move || object::attachment_delete(&ctx, &uuid)).await
+    off_main(&app, move || object::attachment_delete(&ctx, &uuid)).await
 }
 
 #[tauri::command]
@@ -405,6 +411,11 @@ pub fn attachment_open(
     let ctx = get_vault_ctx(&app)?;
     // `uuid` is the attachment's own UUID; anything else is refused.
     let path = object::attachment_file_path(&ctx, &uuid)?;
+    // A file that holds only the LFS pointer is never opened as the
+    // attachment (spec `vault-git-lfs` "Missing attachment content").
+    if let Some(why) = object::not_downloaded_error(&ctx, &uuid) {
+        return Err(why);
+    }
     app.opener()
         .open_path(path.to_string_lossy(), None::<String>)
         .map_err(|e| e.to_string())
@@ -420,8 +431,8 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
         let vault = tmp.path().join("vault");
-        std::fs::create_dir_all(vault.join(".cerbo/objects/page-a")).unwrap();
-        std::fs::create_dir_all(vault.join(".cerbo/objects/page-b")).unwrap();
+        std::fs::create_dir_all(cerbo_core::layout::objects_dir(&vault).join("page-a")).unwrap();
+        std::fs::create_dir_all(cerbo_core::layout::objects_dir(&vault).join("page-b")).unwrap();
         let vault_id = cerbo_core::vault::vault_add(&ctx, "Vault".into(), vault.to_string_lossy().into_owned()).unwrap().id;
 
         let a = CursorPosition { line: 137, column: 3, scroll_top: 1370.0 };
@@ -432,8 +443,8 @@ mod tests {
         assert_eq!(cursor_positions::load_cursor_position(&ctx, &vault_id, "page-b").unwrap(), Some(b));
 
         // The next first save of a page drops the deleted page's entry.
-        std::fs::remove_dir_all(vault.join(".cerbo/objects/page-a")).unwrap();
-        std::fs::create_dir_all(vault.join(".cerbo/objects/page-c")).unwrap();
+        std::fs::remove_dir_all(cerbo_core::layout::objects_dir(&vault).join("page-a")).unwrap();
+        std::fs::create_dir_all(cerbo_core::layout::objects_dir(&vault).join("page-c")).unwrap();
         save_cursor(&ctx, &vault_id, "page-c", b).unwrap();
         assert_eq!(cursor_positions::load_cursor_position(&ctx, &vault_id, "page-a").unwrap(), None);
     }

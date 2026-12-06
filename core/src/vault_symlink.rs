@@ -1,7 +1,7 @@
 //! Vault symlink tree materialization (cerbo symlink).
 //!
 //! Builds a human-navigable directory tree at `<repo-root>/cerbo/`
-//! from the UUID-based object store at `<repo-root>/.cerbo/objects/`.
+//! from the UUID-based object store at `<repo-root>/vault/`.
 //! Every leaf symlink is relative so the repository stays portable.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,7 +76,7 @@ struct PlanEntry {
 ///
 /// Algorithm:
 /// 1. Clean stale `cerbo.tmp-*` / `cerbo.gc-*` siblings from prior crashes
-/// 2. Scan `.cerbo/objects/*/meta.ttl`, skip `:Ontology`
+/// 2. Scan `vault/*/meta.ttl`, skip `:Ontology`
 /// 3. Validate plan — abort on any collision, filesystem untouched
 /// 4. Safe-wipe check on existing `cerbo/`
 /// 5. Materialize into `cerbo.tmp-<pid>/` with relative symlinks
@@ -89,7 +89,7 @@ pub fn materialize(vault_root: &Path) -> Result<MaterializeReport, SymlinkError>
 
     validate_plan(&plan)?;
 
-    let cerbo_out = vault_root.join("cerbo");
+    let cerbo_out = crate::layout::symlink_dir(vault_root);
     if cerbo_out.exists() {
         safe_wipe_check(&cerbo_out, vault_root)?;
     }
@@ -125,7 +125,7 @@ pub fn materialize(vault_root: &Path) -> Result<MaterializeReport, SymlinkError>
         };
 
         let leaf_path = leaf_parent.join(format!("{}.md", entry.slug));
-        let page_file = vault_root.join(".cerbo").join("objects").join(&entry.uuid).join("page.md");
+        let page_file = crate::layout::object_dir(vault_root, &entry.uuid).join("page.md");
 
         let rel_target = pathdiff::diff_paths(&page_file, &leaf_parent)
             .ok_or_else(|| SymlinkError::Other(format!(
@@ -169,7 +169,7 @@ fn cleanup_stale_siblings(vault_root: &Path) -> Result<(), SymlinkError> {
 }
 
 fn build_plan(vault_root: &Path) -> Result<Vec<PlanEntry>, SymlinkError> {
-    let objects_dir = vault_root.join(".cerbo").join("objects");
+    let objects_dir = crate::layout::objects_dir(vault_root);
     if !objects_dir.exists() {
         return Ok(Vec::new());
     }
@@ -282,7 +282,7 @@ fn validate_plan(plan: &[PlanEntry]) -> Result<(), SymlinkError> {
 }
 
 fn safe_wipe_check(cerbo_dir: &Path, vault_root: &Path) -> Result<(), SymlinkError> {
-    let objects_root = vault_root.join(".cerbo").join("objects");
+    let objects_root = crate::layout::objects_dir(vault_root);
     let mut offenders = Vec::new();
     collect_unsafe_entries(cerbo_dir, &objects_root, &mut offenders);
     if !offenders.is_empty() {
@@ -375,12 +375,12 @@ mod tests {
 
     fn make_repo(temp: &TempDir) -> PathBuf {
         let root = temp.path().to_path_buf();
-        fs::create_dir_all(root.join(".cerbo").join("objects")).unwrap();
+        fs::create_dir_all(crate::layout::objects_dir(&root)).unwrap();
         root
     }
 
     fn make_object(repo: &Path, uuid: &str, title: &str, slug: Option<&str>, vpath: Option<&str>) {
-        let obj_dir = repo.join(".cerbo").join("objects").join(uuid);
+        let obj_dir = crate::layout::object_dir(repo, uuid);
         fs::create_dir_all(&obj_dir).unwrap();
         fs::write(obj_dir.join("page.md"), format!("# {}", title)).unwrap();
 
@@ -435,9 +435,7 @@ mod tests {
         make_object(&repo, "aaaa-1111", "Live Page", Some("live-page"), None);
 
         // A deleted object, sitting in the trash exactly as object_delete leaves it.
-        let trashed = repo
-            .join(".cerbo")
-            .join("trash")
+        let trashed = crate::layout::trash_dir(&repo)
             .join("20260904T000000.000000Z-bbbb-2222");
         fs::create_dir_all(&trashed).unwrap();
         fs::write(trashed.join("page.md"), "# Trashed Page").unwrap();
@@ -549,8 +547,43 @@ mod tests {
         assert!(matches!(err, SymlinkError::UnsafeWipe { .. }));
     }
 
+    /// Leaf targets are relative and point at `vault/<uuid>/page.md`.
+    #[test]
+    fn leaf_targets_point_into_vault_dir() {
+        let temp = TempDir::new().unwrap();
+        let repo = make_repo(&temp);
+        make_object(&repo, "aaaa-0137", "Home", Some("home"), None);
+        make_object(&repo, "bbbb-0137", "Ownership", Some("ownership"), Some("notes/rust"));
+
+        materialize(&repo).unwrap();
+
+        let root_leaf = fs::read_link(repo.join("cerbo").join("home.md")).unwrap();
+        assert_eq!(root_leaf, Path::new("../vault/aaaa-0137/page.md"));
+        let nested = fs::read_link(repo.join("cerbo/notes/rust/ownership.md")).unwrap();
+        assert_eq!(nested, Path::new("../../../vault/bbbb-0137/page.md"));
+    }
+
+    /// A symlink into another vault's `vault/` is foreign: the rebuild refuses
+    /// and leaves the tree as it was.
+    #[test]
+    fn safe_wipe_rejects_a_link_into_another_vaults_objects() {
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path().join("mine");
+        let other = temp.path().join("other");
+        fs::create_dir_all(crate::layout::objects_dir(&repo)).unwrap();
+        make_object(&other, "cccc-0137", "Foreign", Some("foreign"), None);
+        let cerbo_dir = repo.join("cerbo");
+        fs::create_dir_all(&cerbo_dir).unwrap();
+        let link = cerbo_dir.join("foreign.md");
+        create_symlink(&link, &crate::layout::object_dir(&other, "cccc-0137").join("page.md")).unwrap();
+
+        let err = materialize(&repo).unwrap_err();
+        assert!(matches!(err, SymlinkError::UnsafeWipe { .. }), "{err}");
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "tree left untouched");
+    }
+
     fn make_typed_object(repo: &Path, uuid: &str, object_type: ObjectType, slug: &str, with_page: bool) {
-        let obj_dir = repo.join(".cerbo").join("objects").join(uuid);
+        let obj_dir = crate::layout::object_dir(repo, uuid);
         fs::create_dir_all(&obj_dir).unwrap();
         if with_page {
             fs::write(obj_dir.join("page.md"), "content").unwrap();

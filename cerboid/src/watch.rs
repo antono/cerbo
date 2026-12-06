@@ -1,6 +1,6 @@
 //! File watching and change events (spec "Change events").
 //!
-//! One watcher per vault reports every change under `.cerbo/`, whoever made
+//! One watcher per vault reports every change under `vault/`, whoever made
 //! it. Events are debounced per object and labelled with their origin: a page
 //! the daemon just wrote for a client carries that client's kind, anything
 //! else is an outside edit.
@@ -62,7 +62,7 @@ pub fn object_of(objects_dir: &Path, path: &Path) -> Option<String> {
     uuid::Uuid::parse_str(first).ok().map(|u| u.hyphenated().to_string())
 }
 
-/// Watch `<root>/.cerbo/` and broadcast an [`Event::PageChanged`] for every
+/// Watch `<root>/vault/` and broadcast an [`Event::PageChanged`] for every
 /// object that changed, once per `quiet` period. The watcher stops when the
 /// returned value is dropped.
 pub fn start(
@@ -72,8 +72,11 @@ pub fn start(
     tracker: Arc<WriteTracker>,
     quiet: Duration,
 ) -> Result<notify::RecommendedWatcher, String> {
-    let cerbo_dir = root.join(".cerbo");
-    let objects_dir = cerbo_dir.join("objects");
+    let objects_dir = cerbo_core::layout::objects_dir(root);
+    // A vault needs only `cerbo.toml`; `vault/` may be missing (a fresh clone
+    // of a vault with no objects: git keeps no empty folders). The first page
+    // would create it anyway, and the watcher needs it to exist.
+    std::fs::create_dir_all(&objects_dir).map_err(|e| format!("cannot create {}: {e}", objects_dir.display()))?;
     let (tx, rx) = mpsc::channel::<String>();
 
     let filter_dir = objects_dir.clone();
@@ -88,10 +91,10 @@ pub fn start(
             }
         }
     })
-    .map_err(|e| format!("cannot watch {}: {e}", cerbo_dir.display()))?;
+    .map_err(|e| format!("cannot watch {}: {e}", objects_dir.display()))?;
     watcher
-        .watch(&cerbo_dir, RecursiveMode::Recursive)
-        .map_err(|e| format!("cannot watch {}: {e}", cerbo_dir.display()))?;
+        .watch(&objects_dir, RecursiveMode::Recursive)
+        .map_err(|e| format!("cannot watch {}: {e}", objects_dir.display()))?;
 
     // Ends when the watcher (and with it `tx`) is dropped.
     std::thread::spawn(move || {
@@ -122,7 +125,7 @@ mod tests {
 
     #[test]
     fn a_file_of_an_object_maps_to_the_object() {
-        let objects = PathBuf::from("/v/.cerbo/objects");
+        let objects = PathBuf::from("/v/vault");
         let page = objects.join(ID).join("page.md");
         assert_eq!(object_of(&objects, &page).as_deref(), Some(ID));
         assert_eq!(object_of(&objects, &objects.join(ID)).as_deref(), Some(ID));
@@ -130,13 +133,43 @@ mod tests {
 
     #[test]
     fn temp_files_and_strangers_are_not_objects() {
-        let objects = PathBuf::from("/v/.cerbo/objects");
+        let objects = PathBuf::from("/v/vault");
         let temp = objects.join(ID).join(".cerbo-tmp-abc");
         assert_eq!(object_of(&objects, &temp), None);
         assert_eq!(object_of(&objects, &objects.join(".cerbo-tmp-xyz").join("meta.ttl")), None);
         assert_eq!(object_of(&objects, &objects.join("not-a-uuid").join("page.md")), None);
-        assert_eq!(object_of(&objects, &PathBuf::from("/v/.cerbo/trash").join(ID)), None);
+        assert_eq!(object_of(&objects, &PathBuf::from("/v/trash").join(ID)), None);
         assert_eq!(object_of(&objects, &objects), None);
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)] // fixture writes, not vault code
+    fn a_vault_without_its_objects_folder_is_still_watched() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        // Only `cerbo.toml`: a fresh clone of a vault with no objects.
+        std::fs::write(cerbo_core::layout::config_file(root), format!("id = \"{ID}\"\n")).unwrap();
+        let (tx, mut rx) = broadcast::channel(16);
+        let _watcher = start(root, "v".into(), tx, Arc::default(), Duration::from_millis(50)).unwrap();
+
+        let page = cerbo_core::layout::object_dir(root, ID);
+        std::fs::create_dir_all(&page).unwrap();
+        std::fs::write(page.join("page.md"), "# Hi\n").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match rx.try_recv() {
+                Ok(Event::PageChanged { page, change, origin, .. }) => {
+                    assert_eq!(page, ID);
+                    assert_eq!(change, ChangeKind::Changed);
+                    assert_eq!(origin, Origin::External);
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                Err(e) => panic!("no PageChanged event: {e:?}"),
+            }
+        }
     }
 
     #[test]

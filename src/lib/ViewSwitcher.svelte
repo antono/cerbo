@@ -1,11 +1,17 @@
 <script lang="ts">
   /**
    * The sidebar's view selector (spec `desktop-view-switcher`): "All notes",
-   * the built-in default, then the vault's views by title. The choice is
+   * the default view, then the vault's views by title, all as `view_list`
+   * returns them (the default view first, with its real uuid; spec
+   * `vault-tree-view`). Choosing "All notes" shows the folder tree. The choice is
    * remembered per vault by the store. A native `<select>` keeps it usable by
    * touch and keyboard without extra code.
    */
   import { app, loadViews, setActiveView } from './stores.svelte';
+  import { defaultView } from './view-tree';
+
+  /** The default view's entry; a vault without an id has none, and gets a plain "All notes". */
+  const builtIn = $derived(defaultView(app.views));
 
   /** The list is refreshed when the selector is used: an agent may have added or removed a view. */
   async function refresh() {
@@ -23,12 +29,14 @@
   <select
     aria-label="Sidebar view"
     title="Sidebar view"
-    value={app.activeViewId ?? ''}
+    value={app.activeViewId ?? builtIn?.uuid ?? ''}
     onchange={onChange}
     onfocus={refresh}
     onmousedown={refresh}
   >
-    <option value="">All notes</option>
+    {#if !builtIn}
+      <option value="">All notes</option>
+    {/if}
     {#each app.views as view (view.uuid)}
       <option value={view.uuid}>{view.title}</option>
     {/each}

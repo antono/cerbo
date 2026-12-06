@@ -10,10 +10,11 @@
 //! - a small **pool** of call connections, used by the Tauri commands, so a
 //!   slow call (starting an agent) never holds up an approval answer.
 //!
-//! The webview hears two Tauri events: `agent-connection` (a
-//! [`ConnectionStatus`]) and `agent-event` (a daemon [`Event`] of the kinds
-//! `session`, `approval_requested`, `approval_resolved`, `resync`). Everything else the
-//! daemon says is of no interest to the Agent tab and is dropped here.
+//! The webview hears three Tauri events: `agent-connection` (a
+//! [`ConnectionStatus`]), `agent-event` (a daemon [`Event`] of the kinds
+//! `session`, `approval_requested`, `approval_resolved`, `resync`) and
+//! `git-event` (`remote_ahead`, `sync_conflict`: add-vault-git 9.3, 9.4).
+//! Everything else the daemon says is of no interest here and is dropped.
 
 use crate::get_context;
 use cerbo_core::agent as agent_registry;
@@ -25,6 +26,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::str::FromStr;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -33,6 +35,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub const CONNECTION_EVENT: &str = "agent-connection";
 /// Tauri event: the daemon sent a session or approval [`Event`].
 pub const EVENT_EVENT: &str = "agent-event";
+/// Tauri event: the daemon sent a git [`Event`] (`remote_ahead`,
+/// `sync_conflict`).
+pub const GIT_EVENT: &str = "git-event";
 
 /// The name the daemon logs and shows in approval prompts for this client.
 const CLIENT_NAME: &str = "cerbo-desktop";
@@ -105,6 +110,9 @@ struct Shared {
     pool: Mutex<Vec<Client>>,
     /// Wakes the event thread out of its backoff wait.
     wake: Mutex<Sender<()>>,
+    /// The window listens for remote changes ([`DaemonLink::show_remote_changes`]):
+    /// the event connection subscribes with `remote_changes` from then on.
+    remote_changes: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -128,6 +136,7 @@ impl DaemonLink {
             status: Mutex::new(ConnectionStatus::connecting()),
             pool: Mutex::new(Vec::new()),
             wake: Mutex::new(wake_tx),
+            remote_changes: AtomicBool::new(false),
         });
         let thread_shared = shared.clone();
         std::thread::Builder::new()
@@ -148,6 +157,7 @@ impl DaemonLink {
         let sink: Sink = Arc::new(move |notice| {
             let result = match &notice {
                 Notice::Connection(status) => handle.emit(CONNECTION_EVENT, status),
+                Notice::Event(event) if is_git_event(event) => handle.emit(GIT_EVENT, event),
                 Notice::Event(event) => handle.emit(EVENT_EVENT, event),
             };
             if let Err(e) = result {
@@ -161,10 +171,26 @@ impl DaemonLink {
         lock(&self.shared.status).clone()
     }
 
+    /// The window listens for `git-event` now, so it can show remote changes
+    /// (spec `vault-git` "Notify about remote changes"): the event connection
+    /// subscribes with `remote_changes`, within one tick. Until then the
+    /// daemon keeps a remote head unannounced, so none is lost to a window
+    /// that was not ready to show it.
+    pub fn show_remote_changes(&self) {
+        self.shared.remote_changes.store(true, Ordering::SeqCst);
+    }
+
     /// Skip the backoff wait: connect again now.
     pub fn retry(&self) {
         // A closed channel means the thread is gone, which only happens at exit.
         let _ = lock(&self.shared.wake).send(());
+    }
+
+    /// A connection of its own, outside the pool: for work that subscribes
+    /// to events or must not wait behind a pooled call (the commit-message
+    /// draft, the commit at exit).
+    pub fn connect_fresh(&self) -> Result<Client, RpcError> {
+        (self.shared.connect)(&self.shared.paths)
     }
 
     /// One call on a pooled connection (a new one when none is idle).
@@ -209,9 +235,16 @@ fn set_status(shared: &Shared, sink: &Sink, status: ConnectionStatus) {
     sink(Notice::Connection(status));
 }
 
-/// Whether the Agent tab wants to hear of `event`.
+/// Whether the window wants to hear of `event`: the Agent tab, or the git
+/// notifications ([`is_git_event`]).
 fn forwarded(event: &Event) -> bool {
     matches!(event, Event::Session { .. } | Event::ApprovalRequested { .. } | Event::ApprovalResolved { .. } | Event::Resync)
+        || is_git_event(event)
+}
+
+/// The events that go out as `git-event`.
+fn is_git_event(event: &Event) -> bool {
+    matches!(event, Event::RemoteAhead { .. } | Event::SyncConflict { .. })
 }
 
 fn event_loop(shared: Arc<Shared>, sink: Sink, wake: Receiver<()>, timing: Timing) {
@@ -254,9 +287,19 @@ impl ReasonOnly for Result<std::convert::Infallible, String> {
 
 fn pump(shared: &Shared, sink: &Sink, timing: &Timing) -> Result<std::convert::Infallible, String> {
     let mut client = (shared.connect)(&shared.paths).map_err(|e| e.message)?;
-    client.call(Call::Subscribe { vault: None }).map_err(|e| format!("subscribe: {}", e.message))?;
+    // `remote_changes` stays off until the window listens for remote changes
+    // (add-vault-git 9.3): a head is noted as announced once it reaches a
+    // client that asked for it, so it must not be taken before it can be shown.
+    let mut remote_changes = shared.remote_changes.load(Ordering::SeqCst);
+    client.call(Call::Subscribe { vault: None, remote_changes }).map_err(|e| format!("subscribe: {}", e.message))?;
     set_status(shared, sink, ConnectionStatus::connected(client.welcome().daemon_version.clone()));
     loop {
+        if !remote_changes && shared.remote_changes.load(Ordering::SeqCst) {
+            remote_changes = true;
+            client
+                .call(Call::Subscribe { vault: None, remote_changes })
+                .map_err(|e| format!("subscribe: {}", e.message))?;
+        }
         match client.next_event(timing.tick) {
             Ok(Some(event)) => {
                 if forwarded(&event) {
@@ -297,7 +340,7 @@ impl From<String> for CommandError {
     }
 }
 
-async fn call(link: State<'_, DaemonLink>, call: Call) -> Result<Value, CommandError> {
+pub(crate) async fn call(link: State<'_, DaemonLink>, call: Call) -> Result<Value, CommandError> {
     let link = link.inner().clone();
     tauri::async_runtime::spawn_blocking(move || link.call(call))
         .await
@@ -317,7 +360,7 @@ pub async fn session_create(
     agent: AgentKind,
     resume_from: Option<String>,
 ) -> Result<Value, CommandError> {
-    call(link, Call::SessionCreate { vault, agent, resume_from, ephemeral: false }).await
+    call(link, Call::SessionCreate { vault, agent, resume_from, ephemeral: false, text_only: false }).await
 }
 
 #[tauri::command]
@@ -646,7 +689,69 @@ mod tests {
     }
 
     #[test]
-    fn only_session_and_approval_events_are_forwarded() {
+    fn remote_changes_are_asked_for_once_the_window_listens() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DaemonPaths::in_dir(dir.path().to_path_buf());
+        let listener = UnixListener::bind(&paths.socket).unwrap();
+        let (seen_tx, seen_rx) = channel();
+        let seen_tx = Mutex::new(seen_tx);
+        recording_daemon(listener, move |call| {
+            if let Call::Subscribe { remote_changes, .. } = call {
+                let _ = lock(&seen_tx).send(remote_changes);
+            }
+        });
+        let connect: Connector =
+            Arc::new(|paths| Client::connect(&paths.socket, ClientKind::App, Some("test")).map_err(|e| RpcError::failed(e.to_string())));
+        let link = DaemonLink::spawn(paths, connect, Arc::new(|_| {}), fast());
+        assert!(!seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(), "asked before the window listens");
+        link.show_remote_changes();
+        assert!(seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(), "not asked once the window listens");
+    }
+
+    /// A daemon that welcomes each client and answers every call with null,
+    /// telling `seen` of each.
+    fn recording_daemon(listener: UnixListener, seen: impl Fn(Call) + Send + Sync + 'static) {
+        let seen = Arc::new(seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let seen = seen.clone();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    write_line(
+                        &mut stream,
+                        &ServerMessage::Welcome { protocol: PROTOCOL_VERSION, daemon_version: "fake".into(), pid: 1 },
+                    );
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let request: Request = serde_json::from_str(line.trim_end()).unwrap();
+                        write_line(&mut stream, &ServerMessage::ok(request.id, Value::Null));
+                        seen(request.call);
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn git_events_are_forwarded_on_their_own_channel() {
+        let ahead = Event::RemoteAhead { vault: "v".into(), branch: "main".into(), head: "h".into(), count: 3, subjects: vec![] };
+        let conflict = Event::SyncConflict { vault: "v".into(), branch: "main".into(), remote_commits: 1, conflicts: vec![] };
+        for event in [&ahead, &conflict] {
+            assert!(forwarded(event));
+            assert!(is_git_event(event));
+        }
+        assert!(!is_git_event(&session_event(1)));
+        assert!(!is_git_event(&Event::Resync));
+    }
+
+    #[test]
+    fn only_session_approval_and_git_events_are_forwarded() {
         assert!(forwarded(&session_event(1)));
         assert!(forwarded(&Event::ApprovalResolved { vault: "v".into(), approval: 137, outcome: ApprovalOutcome::Approved }));
         assert!(!forwarded(&Event::VaultsChanged));

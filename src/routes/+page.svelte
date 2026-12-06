@@ -100,6 +100,9 @@
     <button class="add-vault-btn" onclick={quickAddVault}>
       Add vault to begin
     </button>
+    <button class="add-vault-btn secondary" onclick={() => (app.showCloneVault = true)} data-testid="empty-clone-vault">
+      Add vault from git
+    </button>
   </div>
 {/if}
 
@@ -217,5 +220,16 @@
 
   .add-vault-btn:active {
     transform: translateY(1px);
+  }
+
+  .add-vault-btn.secondary {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+
+  .add-vault-btn.secondary:hover {
+    background: var(--sidebar-bg);
   }
 </style>

@@ -33,6 +33,8 @@ import {
   triggerRename,
   useRightPanelTab,
 } from './stores.svelte';
+import { gitState } from './git.svelte';
+import { runSync } from './git-sync.svelte';
 
 const DIALOG_FLAGS = {
   search: 'showSearch',
@@ -40,6 +42,9 @@ const DIALOG_FLAGS = {
   vaultSelector: 'showVaultSelector',
   help: 'showHelp',
   sparqlConsole: 'showSparqlConsole',
+  gitCredentials: 'showGitCredentials',
+  cloneVault: 'showCloneVault',
+  commit: 'showCommitDialog',
 } as const;
 
 /** The live app as an `ActionContext`: state getters read the store on each access. */
@@ -75,6 +80,9 @@ export const appActions: ActionContext = {
   },
   get zoom() {
     return app.zoom;
+  },
+  get gitBacked() {
+    return gitState.status !== null && gitState.vaultId === app.activeVaultId;
   },
 
   toggleDialog(dialog) {
@@ -147,6 +155,10 @@ export const appActions: ActionContext = {
     app.zoom = next;
     void applyZoom(next);
     void saveUiSettings();
+  },
+  syncVault() {
+    closeAllDialogs();
+    if (app.activeVaultId) void runSync(app.activeVaultId);
   },
   quit() {
     closeAllDialogs();

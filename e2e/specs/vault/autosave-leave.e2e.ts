@@ -90,10 +90,11 @@ describe('edits survive leaving the page before the autosave delay', () => {
     await $('[data-testid="toolbar-vault"]').click();
     const rows = $$('.vault-selector-modal .vault-item');
     await rows[1].waitForExist({ timeout: 10_000 });
-    // session.ts registers the second vault as a bare folder; make it a vault
-    // the app can open. The row's tooltip is its path.
+    // session.ts registers the second vault as a bare folder; give it a `vault/`
+    // folder so the listing writes its `cerbo.toml` and the app can open it.
+    // The row's tooltip is its path.
     const otherVault = await rows[1].getAttribute('title');
-    mkdirSync(join(otherVault, '.cerbo', 'objects'), { recursive: true });
+    mkdirSync(join(otherVault, 'vault'), { recursive: true });
     // The selector is open over the editor; edit and pick the other vault in one turn.
     await editAndClick(VAULT_MARKER, '.vault-selector-modal .vault-item:not(.selected)');
     await $('.vault-selector-modal').waitForExist({ reverse: true, timeout: 10_000 });

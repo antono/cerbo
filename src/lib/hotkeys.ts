@@ -36,6 +36,9 @@ export interface TransientState {
   renameUuid: string | null;
   confirmDeleteUuid: string | null;
   showSparqlConsole: boolean;
+  showGitCredentials?: boolean;
+  showCloneVault?: boolean;
+  showCommitDialog?: boolean;
   moveUuid: string | null;
   renameFolderPath: string | null;
   showNewFolder: boolean;
@@ -57,6 +60,9 @@ export function anyDialogOpen(s: TransientState): boolean {
     s.renameUuid !== null ||
     s.confirmDeleteUuid !== null ||
     s.showSparqlConsole ||
+    !!s.showGitCredentials ||
+    !!s.showCloneVault ||
+    !!s.showCommitDialog ||
     s.moveUuid !== null ||
     s.renameFolderPath !== null ||
     s.showNewFolder

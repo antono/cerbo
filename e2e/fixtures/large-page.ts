@@ -56,7 +56,7 @@ export function largePageMarkdown(bytes = LARGE_PAGE_BYTES): string {
 
 /** Writes the page as a cerbo object into `vaultDir` and returns its directory. */
 export function writeLargePage(vaultDir: string): string {
-  const dir = join(vaultDir, '.cerbo', 'objects', LARGE_PAGE_UUID);
+  const dir = join(vaultDir, 'vault', LARGE_PAGE_UUID);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'page.md'), largePageMarkdown());
   writeFileSync(join(dir, 'annotations.ttl'), '');

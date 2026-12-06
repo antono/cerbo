@@ -29,7 +29,30 @@ pub mod launch;
 /// 5: [`Event::Resync`] (a client that fell behind is told to read again; an
 ///    older client cannot parse an event kind it does not know) and the
 ///    `ephemeral` flag of [`Call::SessionCreate`].
-pub const PROTOCOL_VERSION: u32 = 5;
+/// 6: [`Call::GitCommit`]; an older daemon would answer it with a parse error.
+/// 7: [`Event::RemoteAhead`] (an older client cannot parse an event kind it
+///    does not know) and the `remote_changes` flag of [`Call::Subscribe`].
+/// 8: [`Call::GitSync`], [`Call::GitResolve`] and [`Call::GitAbort`]; an
+///    older daemon would answer them with a parse error. [`Event::SyncConflict`]
+///    (an older client cannot parse an event kind it does not know).
+/// 9: [`Call::GitStatus`], [`Call::GitLog`], [`Call::GitShow`] and
+///    [`Call::GitDraftRequest`]; an older daemon would answer them with a
+///    parse error. The [`Call::Permission`] answer gained `git`.
+/// 10: the `exit` flag of [`Call::GitCommit`]; an older daemon would ignore
+///    it and commit with `Cerbo-Trigger: user`.
+/// 11: `expected` and `deadline_ms` of [`Call::GitCommit`], the `fingerprint`
+///    of the [`Call::GitDraftRequest`] answer and `text_only` of
+///    [`Call::SessionCreate`]; an older daemon would ignore them and commit
+///    changes the person did not see, after the deadline, or let the drafting
+///    agent use its tools.
+/// 12: [`Call::GitConflicts`]; an older daemon would answer it with a parse
+///    error.
+/// 13: [`Call::VaultFetch`] and the [`CODE_NOT_FETCHED`] error; an older
+///    daemon would answer the call with a parse error.
+/// 14: the `auth` of [`Call::GitSync`] and [`Call::VaultFetch`] and the
+///    [`CODE_AUTH_REQUIRED`] error; an older daemon would ignore the
+///    credentials and fail without saying the remote needs them.
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -62,6 +85,35 @@ pub const CODE_CLIENT_TIMEOUT: &str = "client_timeout";
 /// Error code for a session call the daemon cannot serve (yet, or on this
 /// build).
 pub const CODE_UNAVAILABLE: &str = "unavailable";
+
+/// Error code for a call about a registered vault whose data is not fetched:
+/// an uninitialised submodule of a code project (spec `vault-git`,
+/// "Uninitialised submodule"). [`Call::VaultFetch`] fetches it.
+pub const CODE_NOT_FETCHED: &str = "not_fetched";
+
+/// Error code for a person's [`Call::GitSync`] or [`Call::VaultFetch`] whose
+/// remote wants a user name and token that were not given, or refused the
+/// ones given (spec `vault-git-credentials`, "Asking for credentials"). The
+/// desktop asks in a dialog and calls again with `auth`. Never given to an
+/// agent: an agent's sync fails with [`CODE_FAILED`] and nobody is asked.
+pub const CODE_AUTH_REQUIRED: &str = "auth_required";
+
+/// The user name and token a person typed after a [`CODE_AUTH_REQUIRED`]
+/// answer. The daemon uses them for this one call and stores them in the OS
+/// credential store only once the call succeeded with them. Never accepted
+/// from an agent ([`AGENT_GIT_ARGUMENTS`]); its `Debug` output never shows
+/// the token.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitAuth {
+    pub username: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for GitAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitAuth").field("username", &self.username).field("token", &"<redacted>").finish()
+    }
+}
 
 /// How many approval requests one agent connection may have waiting at once.
 pub const MAX_PENDING_PER_AGENT: usize = 137;
@@ -361,6 +413,42 @@ pub enum Event {
     /// the state again (`session_list`, `session_events` after the last `seq`
     /// held, `approval_list`). Sent to app and CLI connections only.
     Resync,
+    /// A background fetch found commits on the remote branch that the local
+    /// branch lacks (spec `vault-git` "Notify about remote changes"). Sent
+    /// once per new remote head, to app and CLI connections only.
+    RemoteAhead {
+        vault: String,
+        /// The vault branch.
+        branch: String,
+        /// The full id of the remote head announced.
+        head: String,
+        /// How many commits the local branch lacks.
+        count: usize,
+        /// Their subjects, newest first (at most
+        /// [`crate::git::fetch::MAX_SUBJECTS`]).
+        subjects: Vec<String>,
+    },
+    /// A sync stopped on conflicts (spec `vault-git` "Conflicts stop sync"),
+    /// whoever ran it (the desktop, the CLI or an agent), so a person sees
+    /// them. Sent to app and CLI connections only.
+    SyncConflict {
+        vault: String,
+        /// The vault branch.
+        branch: String,
+        /// How many remote commits the merge brings in.
+        remote_commits: usize,
+        /// The open conflicts.
+        conflicts: Vec<SyncConflictInfo>,
+    },
+}
+
+/// One open conflict of an [`Event::SyncConflict`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncConflictInfo {
+    /// The object's uuid, or the path of a vault file outside the objects.
+    pub object: String,
+    pub title: String,
+    pub kind: crate::git::ConflictKind,
 }
 
 impl Event {
@@ -369,7 +457,9 @@ impl Event {
         match self {
             Event::PageChanged { vault, .. }
             | Event::ApprovalResolved { vault, .. }
-            | Event::Session { vault, .. } => Some(vault),
+            | Event::Session { vault, .. }
+            | Event::RemoteAhead { vault, .. }
+            | Event::SyncConflict { vault, .. } => Some(vault),
             Event::ApprovalRequested { approval } => Some(&approval.vault),
             Event::VaultsChanged | Event::Resync => None,
         }
@@ -416,11 +506,29 @@ pub enum Call {
     Vaults,
     /// Stop after queued writes finish.
     Stop,
+    /// Fetch the data of a registered vault that is an uninitialised
+    /// submodule of a code project (spec `vault-git`, "Uninitialised
+    /// submodule"): only that submodule is initialised and checked out, its
+    /// attachments downloaded, and the vault is then served. `vault` is the
+    /// registered id or folder. Answers `{"vault": <id>, "path",
+    /// "not_downloaded": [...]}`; the id is the one in the fetched
+    /// `cerbo.toml`, which the registry now holds. Not for agent connections.
+    /// `auth` is what the person typed after a [`CODE_AUTH_REQUIRED`] answer.
+    VaultFetch {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<GitAuth>,
+    },
     /// Receive [`Event`]s on this connection, for one vault or all. An agent
     /// connection only gets the page events of its own vault.
     Subscribe {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vault: Option<String>,
+        /// The client shows [`Event::RemoteAhead`] to a person: only such a
+        /// connection gets it, and a remote head counts as announced only
+        /// once it was written to one. Ignored for agent connections.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        remote_changes: bool,
     },
 
     /// The pending approval requests, of one vault or all: a list of
@@ -605,6 +713,119 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<String>,
     },
+    /// Commit every uncommitted change to the vault's data (a git-backed
+    /// vault only), through the vault's write queue. `body` is the optional
+    /// message body; subject and trailers are Cerbo's. The trigger is `user`
+    /// for the app and the CLI and `agent` for an agent. Answers
+    /// `{"committed": false}` when there was nothing to commit, else
+    /// `{"committed": true, "commit", "branch", "subject", "message",
+    /// "objects", "files", "other_files"}`. With `exit`, the commit the
+    /// desktop makes while quitting (`Cerbo-Trigger: exit`, spec
+    /// `application-lifecycle`): a person's client only, agents cannot pass it.
+    ///
+    /// `expected` (a person's client only; ignored for agents) is the
+    /// `fingerprint` of the [`Call::GitDraftRequest`] answer the person saw:
+    /// when the uncommitted changes are not those any more, nothing is
+    /// committed and the answer is a [`CODE_CONFLICT`] error. `deadline_ms`
+    /// (milliseconds since the Unix epoch) is when the commit must have begun
+    /// writing by; past it nothing is committed and the answer is a
+    /// [`CODE_TIMED_OUT`] error.
+    GitCommit {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exit: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deadline_ms: Option<u64>,
+    },
+    /// Sync a git-backed vault with `origin` through the vault's write queue
+    /// (spec `vault-git` "Manual sync"): fetch, merge (fast-forward when
+    /// possible), push, fetching and merging once more when the push is
+    /// rejected; never forced. Refused while vault data has uncommitted
+    /// changes. A sync stopped on conflicts is resumed: its conflicts are
+    /// answered while any is open, else the merge commit is made and pushed.
+    /// With `merge_only`, only the local step runs (merge `origin/<branch>`
+    /// as already fetched), for a client that fetches and pushes itself with
+    /// its own credentials (the CLI); `start` is then the head its sync
+    /// started from. Answers a [`crate::git::SyncReport`] (or, with
+    /// `merge_only`, a [`crate::git::MergeStep`]): `{"status": "merged",
+    /// "outcome", "head", "remote_commits", "merge_commit"?, "needs_push",
+    /// "pushed"?, "retried"}` or `{"status": "conflicts", "conflicts": [...]}`.
+    /// A remote that wants credentials none of the stored ones satisfy is a
+    /// [`CODE_AUTH_REQUIRED`] error for a person's client, which may call
+    /// again with `auth` (the user name and token the person typed).
+    GitSync {
+        vault: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        merge_only: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<GitAuth>,
+    },
+    /// Resolve the open conflicts of `object` (a uuid, or a file's path) of a
+    /// sync that stopped on conflicts, through the vault's write queue:
+    /// `resolution` is `ours` or `theirs`, or `content` holds the page's new
+    /// text (a text conflict only). With `kind`, only the conflict of that
+    /// kind. Answers a [`crate::git::ResolveReport`] (`{"resolved",
+    /// "remaining"}`); once none remains, [`Call::GitSync`] makes the merge
+    /// commit and pushes.
+    GitResolve {
+        vault: String,
+        object: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolution: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<crate::git::ConflictKind>,
+    },
+    /// Abort a sync that stopped on conflicts, through the vault's write
+    /// queue: the working tree and the local branch go back to how they were
+    /// before sync started. Answers `{"branch", "head"}`.
+    GitAbort { vault: String },
+    /// Uncommitted changes of a git-backed vault in vault terms, and how its
+    /// branch stands against `origin` as last fetched (spec `agent-vault-git`
+    /// "Read tools"): `{"branch", "clean", "objects", "files", "other_files",
+    /// "has_remote", "ahead", "behind", "last_fetch"}`. Never a remote URL.
+    GitStatus { vault: String },
+    /// Commits reachable from HEAD, newest first, with subject, body and
+    /// parsed `Cerbo-*` trailers: a list of [`crate::git::LogEntry`]. With
+    /// `object` (a uuid), only the commits that changed it, each with that
+    /// object's `changes`. At most `limit` (default 50, at most 1000).
+    GitLog {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        object: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+    },
+    /// One commit (a hex id; HEAD when omitted) with its objects and the text
+    /// diff of each changed page: a [`crate::git::CommitShow`].
+    GitShow {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
+    /// The request to send an agent so it drafts the body of the commit a
+    /// person is about to make (spec `agent-vault-git` "Drafting a commit
+    /// message"): a [`crate::git::DraftRequest`] with a `fingerprint` of the
+    /// changes it describes (pass it back as `expected` of
+    /// [`Call::GitCommit`]), or `null` when there is nothing to commit. Reads
+    /// only; needs no write permission.
+    GitDraftRequest { vault: String },
+    /// The sync of a git-backed vault that stopped on conflicts, as a
+    /// person's conflict list shows it (spec `vault-git` "Conflicts stop
+    /// sync"): `null` when no sync is stopped, else `{"branch",
+    /// "remote_commits", "interrupted", "conflicts"}`, each open conflict with
+    /// `object`, `title`, `kind`, `deleted_on`? (`local` or `remote`),
+    /// `properties`?, its files' `base`, `local` and `remote` texts, and for
+    /// a text conflict the page's texts as `base`, `local`, `remote` and
+    /// `merged` (the page as it is now, with conflict markers). Reads only.
+    GitConflicts { vault: String },
 
     // Agent sessions. None of these are for agent connections.
     /// The agent CLIs and whether each can run: a list of [`AgentInfo`].
@@ -614,6 +835,9 @@ pub enum Call {
     /// told by `state` events (`idle`, or `failed` with the reason). With
     /// `resume_from`, continue that earlier session of the same vault. With
     /// `ephemeral`, the daemon ends the session when this connection closes.
+    /// With `text_only`, the agent only answers in text: it gets no `cerbo`
+    /// tools and every tool permission it asks for is refused without a card
+    /// (the commit message draft, whose prompt holds page text).
     SessionCreate {
         vault: String,
         agent: AgentKind,
@@ -621,6 +845,8 @@ pub enum Call {
         resume_from: Option<String>,
         #[serde(default, skip_serializing_if = "is_false")]
         ephemeral: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        text_only: bool,
     },
     /// Send a message to the agent; answers null once it is accepted. The
     /// turn's progress arrives as [`Event::Session`].
@@ -699,6 +925,34 @@ impl Call {
                 | Call::ViewCreate { .. }
                 | Call::ViewUpdate { .. }
                 | Call::ViewDelete { .. }
+                | Call::GitCommit { .. }
+                | Call::GitSync { .. }
+                | Call::GitResolve { .. }
+                | Call::GitAbort { .. }
+        )
+    }
+
+    /// True for the git calls that only a person's client may make: abort
+    /// puts the branch back, and no agent tool offers it (spec
+    /// `agent-vault-git`). Agents sync and resolve through `git_sync` and
+    /// `git_resolve`, judged by the vault permission.
+    pub fn is_person_only_git(&self) -> bool {
+        matches!(self, Call::GitAbort { .. })
+    }
+
+    /// True for the calls about a vault's git repository.
+    pub fn is_git(&self) -> bool {
+        matches!(
+            self,
+            Call::GitCommit { .. }
+                | Call::GitSync { .. }
+                | Call::GitResolve { .. }
+                | Call::GitAbort { .. }
+                | Call::GitStatus { .. }
+                | Call::GitLog { .. }
+                | Call::GitShow { .. }
+                | Call::GitDraftRequest { .. }
+                | Call::GitConflicts { .. }
         )
     }
 
@@ -730,6 +984,10 @@ impl Call {
             Call::ViewCreate { .. } => "view_create",
             Call::ViewUpdate { .. } => "view_update",
             Call::ViewDelete { .. } => "view_delete",
+            Call::GitCommit { .. } => "git_commit",
+            Call::GitSync { .. } => "git_sync",
+            Call::GitResolve { .. } => "git_resolve",
+            Call::GitAbort { .. } => "git_abort",
             _ => return None,
         })
     }
@@ -740,6 +998,7 @@ impl Call {
             Call::Ping
             | Call::Status
             | Call::Vaults
+            | Call::VaultFetch { .. }
             | Call::Stop
             | Call::Subscribe { .. }
             | Call::ApprovalList { .. }
@@ -787,7 +1046,16 @@ impl Call {
             | Call::OntologyList { vault }
             | Call::OntologyTypes { vault, .. }
             | Call::OntologyCreate { vault, .. }
-            | Call::OntologyAddType { vault, .. } => Some(vault),
+            | Call::OntologyAddType { vault, .. }
+            | Call::GitCommit { vault, .. }
+            | Call::GitSync { vault, .. }
+            | Call::GitResolve { vault, .. }
+            | Call::GitAbort { vault }
+            | Call::GitStatus { vault }
+            | Call::GitLog { vault, .. }
+            | Call::GitShow { vault, .. }
+            | Call::GitDraftRequest { vault }
+            | Call::GitConflicts { vault } => Some(vault),
         }
     }
 }
@@ -870,9 +1138,76 @@ pub fn check_protocol(peer_protocol: u32) -> Result<(), RpcError> {
     ))
 }
 
+/// The arguments an agent may give each git call (spec `agent-vault-git`
+/// "No credentials or raw git for agents"). None takes a remote URL, a
+/// refspec, a branch name or a force flag; `merge_only` and `start` of
+/// [`Call::GitSync`] are for a person's CLI, which fetches and pushes itself.
+pub const AGENT_GIT_ARGUMENTS: [(&str, &[&str]); 8] = [
+    ("git_status", &["vault"]),
+    ("git_log", &["vault", "object", "limit"]),
+    ("git_show", &["vault", "commit"]),
+    ("git_commit", &["vault", "body"]),
+    ("git_draft_request", &["vault"]),
+    ("git_sync", &["vault"]),
+    ("git_resolve", &["vault", "object", "resolution", "content", "kind"]),
+    ("git_abort", &["vault"]),
+];
+
+/// Check a request line from an agent before it is read as a [`Call`]: a git
+/// call with any argument it does not take is refused as an invalid argument
+/// (serde would silently drop it, and the call would run without it). Other
+/// methods pass.
+pub fn check_agent_git_arguments(request: &Value) -> Result<(), RpcError> {
+    let Some(method) = request.get("method").and_then(Value::as_str) else { return Ok(()) };
+    let Some((_, allowed)) = AGENT_GIT_ARGUMENTS.iter().find(|(m, _)| *m == method) else { return Ok(()) };
+    let Some(params) = request.get("params").and_then(Value::as_object) else { return Ok(()) };
+    let mut unknown: Vec<&str> = params.keys().map(String::as_str).filter(|k| !allowed.contains(k)).collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    unknown.sort_unstable();
+    Err(RpcError::new(
+        CODE_BAD_REQUEST,
+        format!(
+            "invalid argument for {method}: it does not take {}; it takes only {}. Git tools never take a remote \
+             URL, refspec, branch or force flag; nothing was done",
+            unknown.join(", "),
+            allowed.iter().filter(|a| **a != "vault").copied().collect::<Vec<_>>().join(", ")
+        ),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agents_git_calls_refuse_arguments_they_do_not_take() {
+        let ok = serde_json::json!({"id": 1, "method": "git_commit", "params": {"vault": "v", "body": "b"}});
+        assert!(check_agent_git_arguments(&ok).is_ok());
+        for (method, key) in [
+            ("git_sync", "remote"),
+            ("git_sync", "url"),
+            ("git_sync", "force"),
+            ("git_sync", "merge_only"),
+            ("git_commit", "branch"),
+            ("git_log", "refspec"),
+        ] {
+            let request = serde_json::json!({"id": 1, "method": method, "params": {"vault": "v", key: "x"}});
+            let err = check_agent_git_arguments(&request).unwrap_err();
+            assert_eq!(err.code, CODE_BAD_REQUEST);
+            assert!(err.message.contains("invalid argument") && err.message.contains(key), "{}", err.message);
+        }
+        // Other methods are not judged here.
+        let other = serde_json::json!({"id": 1, "method": "page_read", "params": {"vault": "v", "extra": 1}});
+        assert!(check_agent_git_arguments(&other).is_ok());
+        // Every agent git method is a real call.
+        for (method, _) in AGENT_GIT_ARGUMENTS {
+            let line = format!(r#"{{"id":1,"method":"{method}","params":{{"vault":"v","object":"o"}}}}"#);
+            let parsed = serde_json::from_str::<Request>(&line);
+            assert!(parsed.is_ok_and(|r| r.call.is_git()), "{method}");
+        }
+    }
 
     fn round_trip<T: Serialize + for<'de> Deserialize<'de> + PartialEq + std::fmt::Debug>(value: T) -> String {
         let line = serde_json::to_string(&value).unwrap();
@@ -909,7 +1244,9 @@ mod tests {
         });
         assert_eq!(line, r#"{"id":1,"method":"page_read","params":{"vault":"v","page":"p"}}"#);
 
-        round_trip(Request { id: 2, call: Call::Subscribe { vault: None } });
+        round_trip(Request { id: 2, call: Call::Subscribe { vault: None, remote_changes: false } });
+        let line = round_trip(Request { id: 4, call: Call::Subscribe { vault: None, remote_changes: true } });
+        assert_eq!(line, r#"{"id":4,"method":"subscribe","params":{"remote_changes":true}}"#);
         round_trip(Request {
             id: 3,
             call: Call::SearchSemantic {
@@ -994,12 +1331,12 @@ mod tests {
         assert_eq!(line, r#"{"id":1,"method":"agent_list","params":{}}"#);
         let line = round_trip(Request {
             id: 2,
-            call: Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false },
+            call: Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false },
         });
         assert_eq!(line, r#"{"id":2,"method":"session_create","params":{"vault":"v","agent":"claude"}}"#);
         round_trip(Request {
             id: 3,
-            call: Call::SessionCreate { vault: "v".into(), agent: AgentKind::Opencode, resume_from: Some("s1".into()), ephemeral: false },
+            call: Call::SessionCreate { vault: "v".into(), agent: AgentKind::Opencode, resume_from: Some("s1".into()), ephemeral: false, text_only: false },
         });
         let line = round_trip(Request {
             id: 4,
@@ -1042,7 +1379,7 @@ mod tests {
         assert_eq!(Call::SessionList { vault: Some("v".into()) }.vault(), Some("v"));
         assert_eq!(Call::SessionList { vault: None }.vault(), None);
         assert_eq!(
-            Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false }.vault(),
+            Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false }.vault(),
             Some("v")
         );
         assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![] }.is_write());
@@ -1231,6 +1568,29 @@ mod tests {
         round_trip(ServerMessage::Event { event: Event::VaultsChanged });
         let line = round_trip(ServerMessage::Event { event: Event::Resync });
         assert_eq!(line, r#"{"type":"event","event":{"kind":"resync"}}"#);
+        let ahead = Event::RemoteAhead {
+            vault: "v".into(),
+            branch: "main".into(),
+            head: "abc137".into(),
+            count: 137,
+            subjects: vec!["Edit \"Berlin trip\"".into()],
+        };
+        assert_eq!(ahead.vault(), Some("v"));
+        let line = round_trip(ServerMessage::Event { event: ahead });
+        assert!(line.contains(r#""kind":"remote_ahead""#), "{line}");
+        let conflict = Event::SyncConflict {
+            vault: "v".into(),
+            branch: "main".into(),
+            remote_commits: 137,
+            conflicts: vec![SyncConflictInfo {
+                object: "7f3a".into(),
+                title: "Berlin trip".into(),
+                kind: crate::git::ConflictKind::Text,
+            }],
+        };
+        assert_eq!(conflict.vault(), Some("v"));
+        let line = round_trip(ServerMessage::Event { event: conflict });
+        assert!(line.contains(r#""kind":"sync_conflict""#) && line.contains(r#""kind":"text""#), "{line}");
         round_trip(ServerMessage::Error { error: RpcError::new(CODE_BAD_REQUEST, "x") });
     }
 

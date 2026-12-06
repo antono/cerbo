@@ -22,8 +22,12 @@
     textTopAtOffset,
     usePlainInput,
   } from './editor-performance';
+  import { createUnknownObjectRefresher } from './object-refresh';
   import {
     wikilinkPlugin,
+    resolvePendingImages,
+    resolveDownloadedAttachments,
+    NOT_DOWNLOADED_TITLE,
     attachPreviewClickHandler,
     attachTaskListClickHandler,
     previewTaskListPlugin,
@@ -42,7 +46,7 @@
   import { createJumpHold, currentHeadingIndex, headingsFor, pairRenderedHeadings, type RenderedHeading } from './outline';
   import { setOutlineBridge } from './outline-bridge';
   import { attachEditorAttachments, type DropIndicator } from './editor-attachments';
-  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, pageMdPathToSlug, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange } from './page-sync';
+  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange } from './page-sync';
   import {
     app,
     activeVault,
@@ -131,6 +135,8 @@
         if (app.activeVaultId === loadedVaultId) void autosave.flush();
         loadedVaultId = app.activeVaultId;
         loadedUuid = currentUuid;
+        // A new page may name objects added since: let them ask again.
+        unknownObjects.reset();
         baselineContent = externalContent;
         content = externalContent;
         showConflictPrompt = false;
@@ -144,12 +150,14 @@
 
   onMount(() => {
     let unlisten: (() => void) | null = null;
-    void listen<{ vaultId: string; path: string }>('page-file-changed', (event) => {
+    // A page changed outside the editor, named by vault and uuid: the
+    // frontend never builds or parses object file paths.
+    void listen<{ vaultId: string; uuid: string }>('page-file-changed', (event) => {
       const vault = activeVault();
       const currentUuid = app.currentUuid;
       if (!vault || event.payload.vaultId !== vault.id || !currentUuid) return;
 
-      const conflictKey = pageChangeKey(event.payload.vaultId, event.payload.path);
+      const conflictKey = pageChangeKey(event.payload.vaultId, event.payload.uuid);
       if (shouldSkipExternalPageChange(conflictKey, suppressedConflictKey)) {
         suppressedConflictKey = null;
         return;
@@ -157,7 +165,7 @@
       if (showConflictPrompt && conflictKey === lastConflictKey) return;
       lastConflictKey = conflictKey;
 
-      const changedSlug = pageMdPathToSlug(vault.path, event.payload.path);
+      const changedSlug = event.payload.uuid || null;
       const action = decideExternalPageChange({
         currentSlug: currentUuid,
         changedSlug,
@@ -193,10 +201,24 @@
       unlisten = stop;
     });
 
-    return () => unlisten?.();
+    return () => {
+      unlisten?.();
+      unknownObjects.reset();
+    };
   });
 
   // ── Carta instance ──────────────────────────────────────────────────────────
+
+  // An Attachment the object list does not know yet (added by the CLI, an MCP
+  // agent or an import while the app is open): reload the list, then give the
+  // rendered images their file in place.
+  const unknownObjects = createUnknownObjectRefresher({
+    reload: () => loadVaultObjects(),
+    onReloaded: () => {
+      const surface = editorContainer?.querySelector('.carta-renderer');
+      if (surface) resolvePendingImages(surface, app.vaultObjects, notDownloadedPlaceholder);
+    },
+  });
 
   // Create a stable Carta instance that doesn't re-create on every uuid change.
   // The plugins use getters so they stay up to date with the latest props.
@@ -232,6 +254,7 @@
         getVaultPath: () => activeVault()?.path,
         getVaultId: () => app.activeVaultId,
         getSlug: () => uuid,
+        onUnknownObject: (objectUuid) => unknownObjects.miss(objectUuid),
         onOpenAsset: (filename) => {
           invoke('attachment_open', {
             vaultId: app.activeVaultId,
@@ -363,6 +386,36 @@
       if (!loadedUuid) return;
       if (!value && !app.currentContent) return;
       autosave.schedule(loadedUuid, value, value !== baselineContent);
+    });
+  });
+
+  /** The preview's placeholder for an attachment that is not downloaded (as the plugin renders it). */
+  function notDownloadedPlaceholder(label: string, alt: string, uuid: string): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cerbo-not-downloaded';
+    span.setAttribute('data-cerbo-not-downloaded', uuid);
+    span.setAttribute('data-cerbo-image', 'true');
+    span.setAttribute('data-alt', alt);
+    span.title = NOT_DOWNLOADED_TITLE;
+    span.textContent = label;
+    return span;
+  }
+
+  // Attachments shown as not downloaded get their image in place once the
+  // object list has their bytes (a sync downloaded them; spec
+  // `vault-git-lfs` "Missing attachment content"): the page text did not
+  // change, so the preview does not re-render by itself.
+  $effect(() => {
+    const objects = app.vaultObjects;
+    const surface = editorContainer?.querySelector('.carta-renderer');
+    if (!surface) return;
+    resolvePendingImages(surface, objects, notDownloadedPlaceholder);
+    resolveDownloadedAttachments(surface, objects, (src, alt, uuid) => {
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = alt;
+      img.setAttribute('data-cerbo-uuid', uuid);
+      return img;
     });
   });
 
@@ -855,14 +908,13 @@
     previewDiffFile = await loadPageDiffFile(
       () => invoke<string>('page_read', { uuid: app.currentUuid! }),
       content,
-      `${app.currentUuid}/page.md`,
     );
   }
 
   function suppressNextOwnPageChange() {
     const vault = activeVault();
     if (!vault) return;
-    suppressedConflictKey = pageChangeKey(vault.id, `${vault.path}/${uuid}/page.md`);
+    suppressedConflictKey = pageChangeKey(vault.id, uuid);
   }
 
   async function overwriteCurrentPage() {
@@ -1055,6 +1107,23 @@
   :global(.carta-renderer a.wikilink-broken) {
     color: #dc2626;
     border-bottom-color: #dc2626;
+  }
+
+  /* An attachment whose bytes were never downloaded (LFS): a muted box in
+     place of the image, a muted link; never the pointer as content. */
+  :global(.carta-renderer span.cerbo-not-downloaded) {
+    display: inline-block;
+    padding: 0.4em 0.75em;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 0.9em;
+    cursor: help;
+  }
+
+  :global(.carta-renderer a.cerbo-not-downloaded) {
+    color: var(--muted-foreground);
+    text-decoration: underline dotted;
   }
 
   /* Mentions are typed text, not links: a tint and a dotted underline, no link colour. */

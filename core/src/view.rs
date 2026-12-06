@@ -1,8 +1,14 @@
 //! Views: alternative sidebar trees over the vault's pages (spec `vault-views`,
 //! design D1-D6). A view is an object of type `View` (`schema:ItemList`) in
-//! `.cerbo/objects/<uuid>/`: `meta.ttl` holds its title and one `schema:hasPart`
+//! `vault/<uuid>/`: `meta.ttl` holds its title and one `schema:hasPart`
 //! per page it references, `view.toml` holds the tree. A view never moves or
 //! copies a page, and it has no `page.md`, so it is never listed as a page.
+//!
+//! The "All notes" default view is a view object too (spec `vault-tree-view`),
+//! but it has no nodes: it shows every page, and its `view.toml` holds the
+//! folder layout of [`crate::tree`]. The list returns it first, whether or not
+//! its object was written yet; it cannot be deleted, and its nodes cannot be
+//! edited here.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -44,14 +50,29 @@ pub enum ViewNode {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct ViewFile {
+    /// Only the default view's file has it; read here to refuse it.
+    #[serde(skip_serializing)]
+    all_pages: bool,
     node: Vec<ViewNode>,
 }
 
-/// A view in the list.
+/// Why the default view's uuid cannot be deleted or trashed.
+pub const DEFAULT_VIEW_DELETE_ERROR: &str = "the default view cannot be deleted";
+/// Why the default view's nodes cannot be read or replaced.
+pub const DEFAULT_VIEW_NODES_ERROR: &str = "the default view has no nodes";
+
+/// A view in the list. `default` is set on the "All notes" default view only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ViewMeta {
     pub uuid: String,
     pub title: String,
+    pub default: bool,
+}
+
+impl ViewMeta {
+    fn other(uuid: String, title: String) -> Self {
+        Self { uuid, title, default: false }
+    }
 }
 
 /// A node with its pages looked up, as `view_get` returns it.
@@ -116,6 +137,13 @@ fn read_tree(ctx: &CerboContext, uuid: &str) -> Result<Vec<ViewNode>, String> {
     let path = view_file_path(ctx, uuid);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let file: ViewFile = toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
+    if file.all_pages {
+        return Err(if file.node.is_empty() {
+            format!("cannot read {}: all_pages = true is only for the default view", path.display())
+        } else {
+            format!("cannot read {}: a view with all_pages = true cannot have nodes", path.display())
+        });
+    }
     Ok(file.node)
 }
 
@@ -191,7 +219,7 @@ fn write_view(ctx: &CerboContext, uuid: &str, meta: &ObjectMeta, nodes: &[ViewNo
     let dir = object::object_path(ctx, uuid);
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
 
-    let body = toml::to_string(&ViewFile { node: nodes.to_vec() }).map_err(|e| format!("cannot encode view: {e}"))?;
+    let body = toml::to_string(&ViewFile { all_pages: false, node: nodes.to_vec() }).map_err(|e| format!("cannot encode view: {e}"))?;
     crate::fsio::write_atomic_str(&view_file_path(ctx, uuid), &format!("{HEADER}{body}"))
         .map_err(|e| format!("cannot write {VIEW_FILE}: {e}"))?;
 
@@ -241,6 +269,7 @@ pub fn view_update(
     run: QueryRunner<'_>,
 ) -> Result<(), String> {
     let uuid = parse_uuid(uuid)?;
+    crate::tree::refuse_default_view(ctx, &uuid, DEFAULT_VIEW_NODES_ERROR)?;
     let mut meta = read_view_meta(ctx, &uuid)?;
     // Refuse before writing when the stored file is broken (spec "Broken file
     // is not overwritten").
@@ -261,32 +290,62 @@ pub fn view_update(
 /// Move a view to the trash. Pages are not touched.
 pub fn view_delete(ctx: &CerboContext, uuid: &str) -> Result<(), String> {
     let uuid = parse_uuid(uuid)?;
+    crate::tree::refuse_default_view(ctx, &uuid, DEFAULT_VIEW_DELETE_ERROR)?;
     read_view_meta(ctx, &uuid)?;
     object::object_delete(ctx, &uuid)
 }
 
 // ── Reading ──────────────────────────────────────────────────────────────────
 
-/// Every view, by title.
+/// Every view: the default view first, with its uuid whether or not its
+/// object exists (design D4), then the others by title. A vault without an
+/// id has no default view.
 pub fn view_list(ctx: &CerboContext) -> Result<Vec<ViewMeta>, String> {
-    let dir = object::objects_dir(ctx);
+    let default = crate::tree::default_view_uuid(ctx)?;
     let mut views = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Ok(views);
+    let Ok(entries) = std::fs::read_dir(object::objects_dir(ctx)) else {
+        return Ok(default.into_iter().map(default_meta).collect());
     };
     for entry in entries.flatten() {
         let uuid = entry.file_name().to_string_lossy().to_string();
         if crate::fsio::is_temp_name(&uuid) || !entry.path().is_dir() {
             continue;
         }
-        if let Ok(meta) = ObjectMeta::read_from_file(&entry.path().join("meta.ttl"))
+        if default.as_deref() == Some(uuid.as_str()) {
+            continue;
+        }
+        let meta_path = entry.path().join("meta.ttl");
+        if let Ok(meta) = ObjectMeta::read_from_file(&meta_path)
             && meta.object_type == ObjectType::View
+            // A default view of another vault id (a copy) is not a view of this one.
+            && !crate::tree::is_default_view_meta(&meta_path)
         {
-            views.push(ViewMeta { uuid, title: meta.title });
+            views.push(ViewMeta::other(uuid, meta.title));
         }
     }
     views.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.uuid.cmp(&b.uuid)));
-    Ok(views)
+    Ok(default.into_iter().map(default_meta).chain(views).collect())
+}
+
+fn default_meta(uuid: String) -> ViewMeta {
+    ViewMeta { uuid, title: crate::tree::DEFAULT_VIEW_TITLE.to_string(), default: true }
+}
+
+/// The default view's tree as view nodes: every page, by folder, in the
+/// layout's order.
+fn default_view_nodes(ctx: &CerboContext) -> Result<Vec<ResolvedNode>, String> {
+    fn convert(nodes: Vec<crate::tree::TreeNode>) -> Vec<ResolvedNode> {
+        nodes
+            .into_iter()
+            .map(|n| match n {
+                crate::tree::TreeNode::Folder { name, children, .. } => {
+                    ResolvedNode::Folder { name, children: convert(children) }
+                }
+                crate::tree::TreeNode::Page { uuid, title } => ResolvedNode::Page { uuid, title, missing: false },
+            })
+            .collect()
+    }
+    Ok(convert(crate::tree::folder_tree(ctx)?))
 }
 
 fn page_node(ctx: &CerboContext, uuid: &str) -> ResolvedNode {
@@ -327,27 +386,37 @@ fn resolve(ctx: &CerboContext, nodes: &[ViewNode], run: QueryRunner<'_>) -> Vec<
 /// A view's stored nodes, as `view.toml` holds them (for a change that keeps them).
 pub fn view_nodes(ctx: &CerboContext, uuid: &str) -> Result<Vec<ViewNode>, String> {
     let uuid = parse_uuid(uuid)?;
+    if crate::tree::is_default_view(ctx, &uuid) {
+        return Err(DEFAULT_VIEW_NODES_ERROR.into());
+    }
     read_view_meta(ctx, &uuid)?;
     read_tree(ctx, &uuid)
 }
 
 /// A view's tree with every page looked up and every query node evaluated. A
-/// query that fails fails only its node (spec "Query error is local").
+/// query that fails fails only its node (spec "Query error is local"). The
+/// default view reads as every page by folder, as the sidebar shows it.
 pub fn view_get(ctx: &CerboContext, uuid: &str, run: QueryRunner<'_>) -> Result<ViewTree, String> {
     let uuid = parse_uuid(uuid)?;
+    if crate::tree::is_default_view(ctx, &uuid) {
+        let title = crate::tree::DEFAULT_VIEW_TITLE.to_string();
+        return Ok(ViewTree { uuid, title, nodes: default_view_nodes(ctx)? });
+    }
     let meta = read_view_meta(ctx, &uuid)?;
     let nodes = read_tree(ctx, &uuid)?;
     Ok(ViewTree { uuid, title: meta.title, nodes: resolve(ctx, &nodes, run) })
 }
 
 #[cfg(test)]
+// Fixtures write files directly; the atomic-write rule guards vault code, not setup.
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
 
     fn test_context() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().to_path_buf();
-        std::fs::create_dir_all(dir.join("objects")).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(&dir)).unwrap();
         let ctx = CerboContext { config_dir: dir.clone(), cache_dir: dir.join("cache") };
         (tmp, ctx)
     }
@@ -370,7 +439,7 @@ mod tests {
         let p = page(&ctx, "Home");
         let v = view_create(&ctx, "Trip", &[page_node_of(&p)], &no_query).unwrap();
         assert_eq!(crate::page::page_list(&ctx).unwrap().len(), 1);
-        assert_eq!(view_list(&ctx).unwrap(), vec![ViewMeta { uuid: v, title: "Trip".into() }]);
+        assert_eq!(view_list(&ctx).unwrap(), vec![ViewMeta::other(v, "Trip".into())]);
     }
 
     #[test]
@@ -519,5 +588,117 @@ mod tests {
         let none = QueryOutput::Solutions { variables: vec!["x".into()], rows: vec![] };
         assert!(pages_from_output(&none).unwrap_err().contains("?page"));
         assert!(pages_from_output(&QueryOutput::Boolean(true)).unwrap_err().contains("SELECT"));
+    }
+
+    // ── Default view (spec `vault-tree-view`) ──
+
+    fn vault_context() -> (tempfile::TempDir, CerboContext) {
+        let (tmp, ctx) = test_context();
+        crate::layout::make_test_vault(&ctx.config_dir);
+        (tmp, ctx)
+    }
+
+    fn default_uuid(ctx: &CerboContext) -> String {
+        crate::tree::default_view_uuid(ctx).unwrap().unwrap()
+    }
+
+    #[test]
+    fn the_default_view_is_listed_first_before_its_object_exists() {
+        let (_tmp, ctx) = vault_context();
+        let d = default_uuid(&ctx);
+        let v = view_create(&ctx, "Aardvark", &[], &no_query).unwrap();
+        let expected = vec![
+            ViewMeta { uuid: d.clone(), title: "All notes".into(), default: true },
+            ViewMeta::other(v.clone(), "Aardvark".into()),
+        ];
+        assert_eq!(view_list(&ctx).unwrap(), expected);
+        assert!(!object::object_path(&ctx, &d).exists(), "listing writes nothing");
+        // Once written, it is still listed once, first.
+        crate::tree::folder_create(&ctx, "inbox").unwrap();
+        assert_eq!(view_list(&ctx).unwrap(), expected);
+    }
+
+    #[test]
+    fn the_default_view_cannot_be_deleted_or_trashed() {
+        // Spec "Delete refused".
+        let (_tmp, ctx) = vault_context();
+        let d = default_uuid(&ctx);
+        assert_eq!(view_delete(&ctx, &d).unwrap_err(), DEFAULT_VIEW_DELETE_ERROR);
+        crate::tree::folder_create(&ctx, "inbox").unwrap();
+        assert_eq!(view_delete(&ctx, &d.to_uppercase()).unwrap_err(), DEFAULT_VIEW_DELETE_ERROR);
+        assert_eq!(object::object_delete(&ctx, &d).unwrap_err(), DEFAULT_VIEW_DELETE_ERROR);
+        assert!(crate::page::page_delete(&ctx, d.clone()).is_err());
+        let trash = object::trash_dir(&ctx);
+        assert!(!trash.exists() || std::fs::read_dir(&trash).unwrap().count() == 0);
+        assert!(object::object_path(&ctx, &d).join(VIEW_FILE).is_file());
+        assert!(view_list(&ctx).unwrap()[0].default);
+    }
+
+    #[test]
+    fn the_default_view_stays_protected_when_cerbo_toml_is_broken() {
+        // A sync can leave conflict markers in the committed cerbo.toml; the
+        // guard must fail closed rather than trash the sidebar layout.
+        let (_tmp, ctx) = vault_context();
+        let d = default_uuid(&ctx);
+        crate::tree::folder_create(&ctx, "inbox").unwrap();
+        let file = object::object_path(&ctx, &d).join(VIEW_FILE);
+        let before = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(crate::layout::config_file(&ctx.config_dir), "<<<<<<< HEAD\nid = [\n").unwrap();
+        let err = object::object_delete(&ctx, &d).unwrap_err();
+        assert!(err.starts_with(DEFAULT_VIEW_DELETE_ERROR), "{err}");
+        assert!(view_delete(&ctx, &d).unwrap_err().starts_with(DEFAULT_VIEW_DELETE_ERROR));
+        assert!(crate::page::page_delete(&ctx, d.clone()).is_err());
+        let err = view_update(&ctx, &d, Some("Mine"), &[], &no_query).unwrap_err();
+        assert!(err.starts_with(DEFAULT_VIEW_NODES_ERROR), "{err}");
+        let trash = object::trash_dir(&ctx);
+        assert!(!trash.exists() || std::fs::read_dir(&trash).unwrap().count() == 0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn the_default_view_nodes_cannot_be_edited() {
+        let (_tmp, ctx) = vault_context();
+        let d = default_uuid(&ctx);
+        let p = page(&ctx, "Home");
+        crate::tree::folder_create(&ctx, "inbox").unwrap();
+        let file = object::object_path(&ctx, &d).join(VIEW_FILE);
+        let before = std::fs::read_to_string(&file).unwrap();
+        let err = view_update(&ctx, &d, Some("Mine"), &[page_node_of(&p)], &no_query).unwrap_err();
+        assert_eq!(err, DEFAULT_VIEW_NODES_ERROR);
+        assert_eq!(view_nodes(&ctx, &d).unwrap_err(), DEFAULT_VIEW_NODES_ERROR);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    }
+
+    #[test]
+    fn reading_the_default_view_shows_every_page_by_folder() {
+        let (_tmp, ctx) = vault_context();
+        let d = default_uuid(&ctx);
+        let p = page(&ctx, "Home");
+        crate::page::page_update_virtual_path(&ctx, p.clone(), Some("notes".into())).unwrap();
+        crate::tree::folder_create(&ctx, "inbox").unwrap();
+        let tree = view_get(&ctx, &d, &no_query).unwrap();
+        assert_eq!(tree.title, "All notes");
+        assert_eq!(
+            tree.nodes,
+            vec![
+                ResolvedNode::Folder { name: "inbox".into(), children: vec![] },
+                ResolvedNode::Folder {
+                    name: "notes".into(),
+                    children: vec![ResolvedNode::Page { uuid: p, title: "Home".into(), missing: false }],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_view_file_with_all_pages_is_an_error_naming_it() {
+        let (_tmp, ctx) = vault_context();
+        let v = view_create(&ctx, "V", &[], &no_query).unwrap();
+        let path = view_file_path(&ctx, &v);
+        std::fs::write(&path, "all_pages = true\n\n[[node]]\nkind = \"folder\"\nname = \"x\"\n").unwrap();
+        let err = view_get(&ctx, &v, &no_query).unwrap_err();
+        assert!(err.contains(&path.display().to_string()) && err.contains("nodes"), "{err}");
+        std::fs::write(&path, "all_pages = true\n").unwrap();
+        assert!(view_nodes(&ctx, &v).unwrap_err().contains(&path.display().to_string()));
     }
 }

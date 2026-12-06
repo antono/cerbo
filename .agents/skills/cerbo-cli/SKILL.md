@@ -6,8 +6,11 @@ description: "Use when the user wants to work with a Cerbo vault from the termin
 # Cerbo CLI
 
 `cerbo` is a local-first markdown wiki for humans and agents. Every page is an
-object stored by UUID under `<vault>/.cerbo/objects/<uuid>/` (`page.md`,
-`meta.ttl`, `annotations.ttl`). Pages link to each other with `cerbo:///<uuid>`
+object stored by UUID under `<vault>/vault/<uuid>/` (`page.md`,
+`meta.ttl`, `annotations.ttl`). The vault root also holds `cerbo.toml` (the
+vault id and `[prefixes.*]`), `trash/`, and the guide files
+`README.md` and `AGENTS.md` (Cerbo rewrites only the text between their
+`<!-- cerbo:begin -->` and `<!-- cerbo:end -->` markers). Pages link to each other with `cerbo:///<uuid>`
 (three slashes: this vault) and annotate text with HackMD syntax `[Text]{prefix:Type}` (for example
 `[Alice]{foaf:Person}`, `[Berlin]{schema:Place}`).
 
@@ -28,8 +31,10 @@ Below, `cerbo …` stands for whichever of these you use.
 
 ## How a vault is found
 
-Every command walks up from the current directory to a `.cerbo/` directory,
-like Git. Run commands from inside the vault and `--vault` is never needed.
+Every command walks up from the current directory to a folder holding
+`cerbo.toml`, like Git. A folder with the old `.cerbo/` layout stops the walk
+and every command except `cerbo migrate` fails there: run `cerbo migrate`
+once (ask the user first, it moves every object folder). Run commands from inside the vault and `--vault` is never needed.
 Resolution order: `--vault` flag, vault around the cwd, `cerbo vault active`,
 the single registered vault, else an error. An unregistered vault around the
 cwd is auto-registered silently and shows as `(auto)` in `cerbo vault list`.
@@ -38,13 +43,24 @@ cwd is auto-registered silently and shows as `(auto)` in `cerbo vault list`.
 
 | Command | What it does |
 | --- | --- |
-| `cerbo init` | Create `.cerbo/` in the cwd, bundle Schema.org and FOAF, add `/cerbo/` and `/.cerbo/trash/` to `.gitignore` |
+| `cerbo init` | Create `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md` in the cwd, bundle Schema.org and FOAF, add `/cerbo/` to `.gitignore` |
+| `cerbo migrate [PATH] [--git]` | Convert an old `.cerbo/` vault to the flat layout (resumable; `Nothing to migrate` on a flat vault); `--git` commits the old state first and the migration after, creating the vault's repository if needed |
+| `cerbo git init [--remote URL]` | Make the vault folder its own git repository on `main` and commit the vault data (other root files stay out); fails, changing nothing, when already a repo or when a repository around it tracks the vault. On a registered vault that is an uninitialised submodule it fetches only that submodule |
+| `cerbo git status [--json]` | Uncommitted changes as objects: kind, title, uuid and changes (`created`, `edited`, `renamed` with the old title, `moved`, `retyped`, `annotated`, `trashed`, `restored`, `deleted`); root files by path; other files listed as not vault data; the `origin` URL without any user name or token. Reads only |
+| `cerbo git commit [-m BODY] [--json]` | Commit every uncommitted change to vault data; Cerbo writes the subject and the `Cerbo-*` trailers, `BODY` is only the body (lines starting with `Cerbo-` or `Co-authored-by:` are dropped). Agents that wrote to an object are named with `by` and `Co-authored-by`. `Nothing to commit` makes no commit. Needs a git identity (`user.name`/`user.email`, or `[user]` in Cerbo's `git.toml`) |
+| `cerbo git log [--object UUID] [--limit N] [--json]` | History newest first with each commit's subject, body and parsed trailers (objects with kind, uuid, changes, title, old title, agents); `--object` keeps only commits that changed that object. Reads only |
+| `cerbo git sync [--json]` | Fetch `origin`, merge (fast-forward when possible; `meta.ttl`/`annotations.ttl` merged as triples) and push, retrying once when the remote moved; never forces. Refused with uncommitted changes (commit first). On conflicts it stops (exit 1), lists each object with its kind (`text`, `title`, `property`, `deleted`) and keeps the state in `cerbo-sync.toml` in the git directory; commit is refused until it is resolved or aborted |
+| `cerbo git resolve <UUID> ours\|theirs [--kind KIND]`, `cerbo git resolve <UUID> --content FILE` | Resolve a stopped sync's conflict on an object: keep this machine's side, take the remote's, or give new page text (text conflicts only). The last resolution finishes the sync (merge commit with `Cerbo-Resolved` trailers, push) |
+| `cerbo git abort [--json]` | Undo a sync that stopped on conflicts (or failed half-way while updating files): working tree and branch go back to how they were before sync started; commits made by others meanwhile are kept |
+| `cerbo git merge-ttl <BASE> <OURS> <THEIRS>` | Git merge driver for Cerbo's Turtle files (`git config merge.cerbo-ttl.driver "cerbo git merge-ttl %O %A %B"`); exit 0 clean, 1 conflict, 2 unreadable |
+| `cerbo git logout <HOST> [--json]` | Forget the user name and token stored for a git host (`forge.example`); the next push or fetch asks again. Tokens live in the system credential store only; headless runs give them with `CERBO_GIT_USERNAME` and `CERBO_GIT_TOKEN`. Never put a token in a remote URL |
 | `cerbo vault list\|add\|remove\|active\|approve` | Manage the vault registry (`add <NAME> <PATH>`, the others take a vault ID) |
+| `cerbo vault clone <URL> <PATH> [--name NAME]` | Clone a vault repository (https or a local path) into a missing or empty folder, download its LFS attachments and register it with the id from its `cerbo.toml`. An empty repository becomes a new, uncommitted vault; a repository without `cerbo.toml` or a vault already registered is refused and the folder left as it was; an old-layout clone is kept and needs `cerbo migrate --git <PATH>` |
 | `cerbo page list` | Header line, then `<uuid>: <title> [<virtual path>]` per page (`--json`: `uuid`, `title`, `virtualPath` or null); the bundled ontology objects (`Ontology: …`) are listed too |
 | `cerbo page create <TITLE>` | New page; prints `Created page with UUID: <uuid>` |
 | `cerbo page read <UUID>` | Print the page's markdown |
 | `cerbo page write <UUID> <CONTENT>` | Replace the **whole** page content; links and annotations are re-extracted |
-| `cerbo page delete <UUID>` | Move the page to `.cerbo/trash/<timestamp>-<uuid>/` (nothing is erased) |
+| `cerbo page delete <UUID>` | Move the page to `trash/<timestamp>-<uuid>/` (nothing is erased) |
 | `cerbo page backlinks <UUID>` | Pages linking to the object, `<uuid>: <title>` per line |
 | `cerbo page move <UUID> <PATH>` / `--root` | Set the page's folder in the virtual tree (`notes/rust`), or clear it; exactly one of the two |
 | `cerbo folder rename <OLD> <NEW>` | Move every page whose path is `OLD` or under `OLD/` to `NEW`; `0 pages` is not an error |
@@ -80,8 +96,8 @@ Every command above takes `--json`. `search`, `similar` take `--limit N`,
   or `cerbo search`; never invent one. A link to a missing object is saved but
   reported as broken on stderr.
 - **Deleting is safe but not an undo.** `page delete` moves the directory to
-  `.cerbo/trash/`; recover it by moving the directory back to
-  `.cerbo/objects/<uuid>/`. Imported Source objects cannot be deleted.
+  `trash/`; recover it by moving the directory back to
+  `vault/<uuid>/`. Imported Source objects cannot be deleted.
 - **Semantic search is opt-in and heavy.** The first `cerbo index --embeddings`
   (or the first `search`/`similar`) downloads a 490 MB model into
   `$XDG_CACHE_HOME/cerbo/models/`. Ask the user before triggering that in a
@@ -97,11 +113,20 @@ Every command above takes `--json`. `search`, `similar` take `--limit N`,
 - **Folders are paths, not objects.** `page move` and `folder rename` only
   rewrite `cerbo:virtualPath` in `meta.ttl`; a folder exists while a page is in
   it, or while it is pinned with `folder create`. Pins and the sidebar order
-  live in `.cerbo/tree.toml`. Paths are `a/b/c` with no leading or trailing slash and no `.`/`..`.
+  live in the "All notes" default view object (`vault/<uuid>/view.toml`,
+  uuid derived from the vault id), written on the first folder change. Paths are `a/b/c` with no leading or trailing slash and no `.`/`..`.
   Moving two pages with the same slug into one folder is allowed but makes
   `cerbo symlink` refuse until one slug or path changes.
 - **Don't edit `meta.ttl` / `annotations.ttl` by hand.** They are regenerated
   on save and by `cerbo index`.
+- **Don't edit the Cerbo blocks of `README.md` / `AGENTS.md`.** Cerbo rewrites
+  the text between the markers; text outside them is yours and kept as is.
+- **Git through `cerbo mcp` follows the vault's agent level.** An agent connected
+  through `cerbo mcp` gets `git_status`, `git_log` and `git_show` at any level
+  in a git-backed vault; `git_commit`, `git_sync` and `git_resolve` only at
+  `auto` or `approve`. At `auto`, `git_sync` pushes without asking; at
+  `approve` it asks once before the push and each `git_resolve` waits for
+  approval. No agent tool aborts a sync or takes a URL, branch or force flag.
 - A non-zero exit code always means failure; the message is on stderr (or in
   `{"error": true, "message": ...}` with `--json`).
 
@@ -119,7 +144,7 @@ cerbo page write <A> "# Trip to Berlin
 Went with [Alice](cerbo:///<B>) to [Berlin]{schema:Place} in May."
 cerbo page backlinks <B>                           # <A>: Trip to Berlin
 cerbo page move <A> travel/2026                    # folder in the tree; Moved <A> to travel/2026
-cerbo symlink                                      # notes/cerbo/travel/2026/trip-to-berlin.md -> ../../../.cerbo/objects/<A>/page.md
+cerbo symlink                                      # notes/cerbo/travel/2026/trip-to-berlin.md -> ../../../vault/<A>/page.md
 ```
 
 ### Edit an existing page
@@ -136,7 +161,7 @@ cerbo page write <UUID> "$(cat /tmp/page.md)"
 cerbo page list --json | jq '.[] | select(.title | test("berlin"; "i"))'
 cerbo sparql 'SELECT ?page ?title WHERE { ?page a schema:NoteDigitalDocument ; schema:name ?title } ORDER BY ?title'
 cerbo sparql 'SELECT ?page WHERE { ?page schema:mentions ?m . ?m a schema:Place ; schema:name "Berlin" }'
-cerbo sparql 'ASK { ?p schema:citation <cerbo://<VAULT>/<UUID>> }'   # graph IRIs are absolute; <VAULT> is in .cerbo/vault.toml
+cerbo sparql 'ASK { ?p schema:citation <cerbo://<VAULT>/<UUID>> }'   # graph IRIs are absolute; <VAULT> is the id in cerbo.toml
 cerbo index --embeddings                   # once per vault
 cerbo search "поездка в Берлин" --limit 5 --json
 cerbo search "city" --annotated schema:Place --type schema:NoteDigitalDocument
@@ -146,7 +171,7 @@ cerbo sparql 'SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }'
 
 Predeclared SPARQL prefixes: `cerbo:`, `schema:`, `foaf:`, `dcterms:`,
 `skos:`, `rdf:`, `rdfs:`, `owl:`, `xsd:` and every prefix registered in the
-vault's `.cerbo/ontology-map.toml`. Links appear as
+vault's `cerbo.toml` (`[prefixes.*]`). Links appear as
 `<page> schema:citation <target>`; annotations as
 `<page> schema:mentions [ a <type> ; schema:name "Text" ]`. Object classes:
 `schema:NoteDigitalDocument` (page), `schema:WebPage` (imported source),
@@ -211,7 +236,7 @@ A `cerbo index` run that exits 0 has fully rebuilt the vault's metadata.
 | Symptom | Cause / fix |
 | --- | --- |
 | `not inside a cerbo vault` | Run from inside the vault, pass `--vault`, or `cerbo vault active <ID>` |
-| `Object not found` | Wrong UUID, or the object is in `.cerbo/trash/` |
+| `Object not found` | Wrong UUID, or the object is in `trash/` |
 | `index busy` | Desktop app or another `cerbo` holds the index; retry |
 | `run cerbo index --embeddings` on `search`/`similar` | The vault has no embeddings yet |
 | `embedding model unavailable` | No network and no cached model; set `CERBO_MODEL_DIR` |

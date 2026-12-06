@@ -305,7 +305,7 @@ impl SemanticIndex {
 
     /// SPARQL patterns on `?page` for the `--type` and `--annotated` filters.
     fn filter_patterns(&self, options: &SearchOptions) -> Result<String, SemanticError> {
-        let map = PrefixMap::load(&self.cerbo_dir).unwrap_or_else(|e| {
+        let map = PrefixMap::load(&self.vault_root).unwrap_or_else(|e| {
             eprintln!("Warning: filtering without the vault's prefixes: {e}");
             PrefixMap::default()
         });
@@ -555,7 +555,7 @@ mod tests {
         fn new() -> Self {
             let tmp = TempDir::new().unwrap();
             let vault_path = tmp.path().join("vault");
-            fs::create_dir_all(vault_path.join(".cerbo").join("objects")).unwrap();
+            fs::create_dir_all(crate::layout::objects_dir(&vault_path)).unwrap();
             crate::vault_identity::write(&vault_path, &crate::vault_identity::new_id()).unwrap();
             let ctx = VaultContext {
                 vault_path,
@@ -587,7 +587,7 @@ mod tests {
             uuid
         }
 
-        /// The vault's id, from its `.cerbo/vault.toml`.
+        /// The vault's id, from its `cerbo.toml`.
         fn id(&self) -> String {
             crate::vault_identity::read(&self.ctx.vault_path).unwrap().unwrap()
         }
@@ -636,6 +636,33 @@ mod tests {
     }
 
     // ── 5.3 lazy refresh ───────────────────────────────────────
+
+    /// Spec `vault-guide-files`, "Guide files are not pages": a word that is
+    /// only in `README.md` or `AGENTS.md` is never embedded, found or in the graph.
+    #[test]
+    fn guide_files_are_not_searched_or_in_the_graph() {
+        let mut vault = Vault::new();
+        let bread = vault.page("Bread", "sourdough");
+        crate::guide::update_file(&vault.ctx.vault_path.join("README.md"), "zanzibar lighthouse\n").unwrap();
+        crate::guide::update_file(&vault.ctx.vault_path.join("AGENTS.md"), "zanzibar lighthouse\n").unwrap();
+        let mut mock = MockEmbedder::default();
+
+        assert_eq!(vault.refresh(&mut mock), EmbeddingRefresh { embedded: 1, removed: 0 });
+        let hits = search(&vault.ctx, "zanzibar", &SearchOptions::default(), &mut mock, IndexOptions::default()).unwrap();
+        assert_eq!(uuids(&hits), [bread.as_str()]);
+        assert!(hits[0].score <= 0.0, "only the unrelated page, with no similarity: {hits:?}");
+        assert!(!mock.embedded.iter().any(|t| t.starts_with("passage: ") && t.contains("zanzibar")), "{:?}", mock.embedded);
+
+        let QueryOutput::Boolean(found) = super::super::query(
+            &vault.ctx,
+            "ASK { ?s ?p ?o FILTER(CONTAINS(STR(?o), \"zanzibar\") || CONTAINS(STR(?s), \"README\")) }",
+            IndexOptions::default(),
+        )
+        .unwrap() else {
+            panic!("expected a boolean");
+        };
+        assert!(!found);
+    }
 
     #[test]
     fn second_refresh_embeds_only_the_edited_page() {

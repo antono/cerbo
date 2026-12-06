@@ -6,7 +6,7 @@ complete reference with every flag is the man page, `man cerbo`, whose source
 is [cli/man/cerbo.md](../cli/man/cerbo.md).
 
 Every command finds the vault Git-style, by walking up from the current
-directory to a `.cerbo/` directory, so `--vault` is rarely needed. Most
+directory to a folder holding `cerbo.toml`, so `--vault` is rarely needed. Most
 commands take `--json` for machine-readable output.
 
 ## Create a vault
@@ -15,8 +15,11 @@ commands take `--json` for machine-readable output.
 cerbo init
 ```
 
-Creates `.cerbo/` in the current directory, bundles the Schema.org and FOAF
-ontologies, and adds `/cerbo/` and `/.cerbo/trash/` to `.gitignore`.
+Creates `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md` in the
+current directory, bundles the Schema.org and FOAF ontologies, and adds
+`/cerbo/` to `.gitignore`. A vault made by an older Cerbo, with everything
+under `.cerbo/`, is converted once with `cerbo migrate` (`--git` commits the
+old state first and the migration after); no other command opens it.
 
 ## Pages
 
@@ -25,7 +28,7 @@ cerbo page create "My First Page"       # prints the new UUID
 cerbo page list
 cerbo page read  <uuid>
 cerbo page write <uuid> "New content"
-cerbo page delete <uuid>                # moves the object to .cerbo/trash/
+cerbo page delete <uuid>                # moves the object to trash/
 cerbo page backlinks <uuid>             # pages linking here (add --json for an array)
 cerbo page move <uuid> notes/rust       # put the page in a folder of the virtual tree
 cerbo page move <uuid> --root           # back to the root
@@ -41,7 +44,9 @@ cerbo view show <uuid>                  # the tree with pages looked up and quer
 A page's folder is its `cerbo:virtualPath`: it nests the page in the symlink
 tree and in the desktop sidebar. A folder exists while a page is in it or
 while it is pinned with `folder create`. The order of rows and the pinned
-folders live in `.cerbo/tree.toml`, shared with the desktop sidebar. `page list` shows the path after the title, and in `--json` as
+folders live in the "All notes" default view object (`vault/<uuid>/view.toml`,
+written on the first folder change and synced with git), shared with the
+desktop sidebar. `page list` shows the path after the title, and in `--json` as
 `virtualPath` (`null` at the root).
 
 Backlinks are answered from the semantic index in `$XDG_CACHE_HOME/cerbo/index/`.
@@ -104,9 +109,9 @@ Builds a human-readable tree of relative symlinks named by slug, nested by
 
 ```
 cerbo/
-├── my-notes.md          -> ../.cerbo/objects/<uuid>/page.md
+├── my-notes.md          -> ../vault/<uuid>/page.md
 └── research/
-    └── rust-ownership.md -> ../../.cerbo/objects/<uuid>/page.md
+    └── rust-ownership.md -> ../../vault/<uuid>/page.md
 ```
 
 The tree is derived and rebuilt atomically; pages without a `cerbo:slug` are
@@ -129,9 +134,31 @@ The last form registers `ex` so that `[Bob]{ex:Person}` resolves; see
 ```bash
 cerbo vault list                         # registered vaults; (auto) marks discovered ones
 cerbo vault add "Work Notes" /path/to/vault
+cerbo vault clone https://forge.example/u/notes.git ~/notes   # clone a vault repository and register it
 cerbo vault remove <vault-id>
 cerbo vault active <vault-id>
 cerbo vault approve <vault-id>           # promote an auto-registered vault
+```
+
+## Git
+
+A vault can be its own git repository, rooted at the vault folder and holding
+only vault data. Cerbo never touches a repository around the vault (a code
+project); there the vault is a submodule or a repository the project ignores.
+
+HTTPS remotes take your user name and a personal access token (read access
+to fetch, write access to push). Cerbo asks on the terminal and keeps them in
+the system credential store once they work; headless runs set
+`CERBO_GIT_USERNAME` and `CERBO_GIT_TOKEN` instead.
+
+```bash
+cerbo git init                                         # repository on main, first commit of the vault data
+cerbo git init --remote https://forge.example/u/notes.git
+cerbo git init --vault <vault-id>                      # fetch a vault that is an uninitialised submodule
+cerbo git status                                       # uncommitted changes as objects: page "Groceries" <uuid>: edited, renamed (was "Shopping")
+cerbo git commit -m "Packed for the trip."             # one commit of every change; Cerbo writes subject and trailers
+cerbo git log --object <uuid>                          # commits that changed one object, with their Cerbo-Object trailers
+cerbo git logout forge.example                         # forget the user name and token stored for a host
 ```
 
 ## Agents

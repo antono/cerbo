@@ -94,6 +94,19 @@ pub mod audit {
 /// as [`write_atomic`], for large files such as attachments. Returns the
 /// number of bytes copied.
 pub fn copy_atomic(src: &Path, dest: &Path) -> io::Result<u64> {
+    copy_atomic_if(src, dest, || Ok(true)).map(|copied| copied.unwrap_or(0))
+}
+
+/// [`copy_atomic`] that asks `still_wanted` right before the rename, after
+/// the (possibly long) copy into the temporary file: when it answers `false`
+/// `dest` is left as it is and `None` is returned. Lets a caller replace a
+/// file only while it still holds what the caller saw, so a write that
+/// landed during the copy is not overwritten.
+pub fn copy_atomic_if(
+    src: &Path,
+    dest: &Path,
+    still_wanted: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<Option<u64>> {
     let parent = dest.parent().unwrap_or(Path::new("."));
     let parent = if parent.as_os_str().is_empty() {
         Path::new(".")
@@ -109,13 +122,16 @@ pub fn copy_atomic(src: &Path, dest: &Path) -> io::Result<u64> {
     tmp.flush()?;
     preserve_mode(dest, tmp.as_file())?;
     tmp.as_file().sync_data()?;
+    if !still_wanted()? {
+        return Ok(None);
+    }
     tmp.persist(dest).map_err(|e| e.error)?;
     sync_dir(parent)?;
 
     #[cfg(test)]
     audit::record(dest);
 
-    Ok(copied)
+    Ok(Some(copied))
 }
 
 /// [`write_atomic`] for text content.

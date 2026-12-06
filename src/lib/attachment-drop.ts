@@ -233,11 +233,6 @@ export function attachmentFileName(title: string): string {
   return title === 'meta.ttl' || title === 'page.md' ? `attachment-${title}` : title;
 }
 
-/** Absolute path of an Attachment object's file inside the vault. */
-export function attachmentFilePath(vaultPath: string, uuid: string, title: string): string {
-  const base = vaultPath.replace(/[\\/]+$/, '');
-  return `${base}/.cerbo/objects/${uuid}/${attachmentFileName(title)}`;
-}
 
 /**
  * Tauri drag-drop position → CSS client pixels. Tauri labels the position

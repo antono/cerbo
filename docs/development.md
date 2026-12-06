@@ -86,7 +86,8 @@ and the frontend package does not see the crates.
 
 Each spec file gets temporary XDG config, cache, data and runtime
 directories, and its own daemon (`cerboid`) on a socket in them; specs under
-`e2e/specs/vault/` also get a fresh copy of `test-vault/`. Your own vaults,
+`e2e/specs/vault/` also get a fresh copy of `test-vault/`, and specs under
+`e2e/specs/migration/` an old-layout (`.cerbo/`) copy of it. Your own vaults,
 settings and daemon are never touched. Set `CERBO_DESKTOP_BIN` to test another
 binary, `CERBOID_BIN` and `CERBO_E2E_FAKE_AGENT` for the daemon and the fake
 agent (by default they are looked for beside the desktop binary, in
@@ -138,7 +139,7 @@ cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
 src-tauri/   cerbo-desktop: Tauri commands, window, icons
 src/         Svelte 5 frontend (Carta editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
-test-vault/  fixture vault copied by the e2e suite
+test-vault/  fixture vault (flat layout) copied by the e2e suite
 nix/         packages, dev shell, bun manifest
 docs/        this documentation
 openspec/    feature proposals, designs and specs (archived once shipped)
@@ -152,4 +153,4 @@ is not committed.
 
 Configuration lives in `$XDG_CONFIG_HOME/cerbo/`, caches in
 `$XDG_CACHE_HOME/cerbo/`; `cerbo info` prints both. The full layout, including
-what inside a vault's `.cerbo/` directory, is in [storage.md](storage.md).
+what sits in a vault (`cerbo.toml`, `vault/`, `trash/`), is in [storage.md](storage.md).

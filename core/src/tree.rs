@@ -1,23 +1,39 @@
-//! The vault's sidebar layout (spec `vault-tree-layout`, design D1-D4): the
-//! order of each folder's children and the folders that exist without pages,
-//! stored in `.cerbo/tree.toml`.
+//! The vault's sidebar layout (spec `vault-tree-layout`, design D1-D4 of
+//! `add-sidebar-ordering`): the order of each folder's children and the
+//! folders that exist without pages.
+//!
+//! It is stored in the "All notes" default view, a view object like any other
+//! (spec `vault-tree-view`, design D1-D4 of `tree-layout-as-view`): its uuid is
+//! the UUIDv5 of the vault id under [`DEFAULT_VIEW_NAMESPACE`], so every clone
+//! writes the same `vault/<uuid>/`. Its `meta.ttl` is a `schema:ItemList`
+//! named "All notes" with `cerbo:defaultView true` and no `schema:hasPart`;
+//! its `view.toml` holds `all_pages = true`, `pinned` and `order`.
 //!
 //! Folders are still derived from page paths; the layout only adds pinned
-//! folders and an order on top. A vault without the file looks as before.
+//! folders and an order on top. Reading never creates the object: a vault
+//! without it looks as before. The first layout write creates it.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::CerboContext;
+use crate::object::{ObjectMeta, ObjectType};
 use crate::page::{page_list, PageMeta};
 
-/// File name of the layout inside `.cerbo/`.
-pub const LAYOUT_FILE: &str = "tree.toml";
+/// The UUIDv5 namespace of default view uuids (design D1). Never change it:
+/// every existing vault's default view object is named by it.
+pub const DEFAULT_VIEW_NAMESPACE: Uuid = Uuid::from_u128(0xae690d5f_ea3b_42c9_8cbf_3050f86e6fc5);
+/// The default view's title.
+pub const DEFAULT_VIEW_TITLE: &str = "All notes";
+/// The `meta.ttl` predicate (`cerbo:defaultView true`) that marks the default view.
+pub const DEFAULT_VIEW_PREDICATE: &str = "defaultView";
 
-const HEADER: &str = "# Sidebar layout, written by Cerbo. Safe to edit by hand.\n\
+const HEADER: &str = "# Sidebar layout of All notes, written by Cerbo. Safe to edit by hand.\n\
+# all_pages: this view shows every page, placed by its virtualPath.\n\
 # pinned: folders that exist even with no page in them.\n\
 # order: per folder (\"\" is the root), its children in display order;\n\
 # a page is its UUID, a folder is its name followed by \"/\".\n\n";
@@ -29,6 +45,18 @@ pub struct TreeLayout {
     pub order: BTreeMap<String, Vec<String>>,
 }
 
+/// The default view's `view.toml` (design D2). `node` is read only to refuse
+/// it: the default view has no nodes.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct DefaultViewFile {
+    all_pages: bool,
+    pinned: Vec<String>,
+    order: BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing)]
+    node: Vec<toml::Value>,
+}
+
 /// One node of the ordered tree (D2), as `cerbo folder list --json` prints it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -37,18 +65,111 @@ pub enum TreeNode {
     Page { uuid: String, title: String },
 }
 
-pub fn layout_path(ctx: &CerboContext) -> PathBuf {
-    ctx.config_dir.join(LAYOUT_FILE)
+// ── The default view object ─────────────────────────────────────────────────
+
+/// The default view's uuid for the vault with id `vault_id`: UUIDv5 of the
+/// hyphenated id under [`DEFAULT_VIEW_NAMESPACE`] (design D1).
+pub fn default_view_uuid_for(vault_id: &str) -> String {
+    use sha1::{Digest, Sha1};
+    let id = Uuid::parse_str(vault_id).map(|u| u.hyphenated().to_string()).unwrap_or_else(|_| vault_id.to_string());
+    let mut hasher = Sha1::new();
+    hasher.update(DEFAULT_VIEW_NAMESPACE.as_bytes());
+    hasher.update(id.as_bytes());
+    let digest = hasher.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_sha1_bytes(bytes).into_uuid().hyphenated().to_string()
 }
 
-/// Read the layout. A missing file is an empty layout; a file that does not
-/// parse is an error naming it, and callers then write nothing.
+/// The default view's uuid of the vault at `ctx`, or `None` when its
+/// `cerbo.toml` has no id (no default view can exist there). A `cerbo.toml`
+/// that does not parse is an error naming it.
+pub fn default_view_uuid(ctx: &CerboContext) -> Result<Option<String>, String> {
+    let Some(file) = crate::cerbo_toml::CerboToml::read(&ctx.config_dir)? else { return Ok(None) };
+    Ok(file.id()?.map(|id| default_view_uuid_for(&id)))
+}
+
+/// [`default_view_uuid`] for a write, which needs the id.
+fn require_default_view_uuid(ctx: &CerboContext) -> Result<String, String> {
+    default_view_uuid(ctx)?.ok_or_else(|| {
+        format!(
+            "cannot store the sidebar layout: {} has no vault id",
+            crate::layout::config_file(&ctx.config_dir).display()
+        )
+    })
+}
+
+/// Whether `uuid` names the default view of the vault at `ctx`.
+pub fn is_default_view(ctx: &CerboContext, uuid: &str) -> bool {
+    let Ok(id) = Uuid::parse_str(uuid) else { return false };
+    matches!(default_view_uuid(ctx), Ok(Some(d)) if d == id.hyphenated().to_string())
+}
+
+/// Refuse a change to the default view, failing closed: when `cerbo.toml`
+/// cannot be read, an object whose `meta.ttl` carries `cerbo:defaultView true`
+/// is still refused (spec "Default view is protected"), with the read error.
+pub fn refuse_default_view(ctx: &CerboContext, uuid: &str, refusal: &str) -> Result<(), String> {
+    let Ok(id) = Uuid::parse_str(uuid) else { return Ok(()) };
+    let id = id.hyphenated().to_string();
+    match default_view_uuid(ctx) {
+        Ok(Some(d)) if d == id => Err(refusal.to_string()),
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let meta = crate::layout::object_dir(&ctx.config_dir, &id).join("meta.ttl");
+            if is_default_view_meta(&meta) { Err(format!("{refusal}: {e}")) } else { Ok(()) }
+        }
+    }
+}
+
+/// Whether the `meta.ttl` at `meta_path` carries `cerbo:defaultView true`
+/// (design D2), so a reader can tell a default view apart without the vault id.
+pub fn is_default_view_meta(meta_path: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(meta_path) else { return false };
+    let Ok(triples) = crate::rdf::parse(&text) else { return false };
+    let predicate = crate::rdf::cerbo(DEFAULT_VIEW_PREDICATE);
+    triples.iter().any(|t| {
+        t.predicate == predicate
+            && matches!(&t.object, oxrdf::Term::Literal(l) if l.value() == "true")
+    })
+}
+
+/// `vault/<uuid>/view.toml` of the default view, or `None` when the vault has no id.
+pub fn layout_path(ctx: &CerboContext) -> Result<Option<PathBuf>, String> {
+    Ok(default_view_uuid(ctx)?.map(|uuid| default_view_file(&ctx.config_dir, &uuid)))
+}
+
+fn default_view_file(root: &Path, uuid: &str) -> PathBuf {
+    crate::layout::object_dir(root, uuid).join(crate::layout::VIEW_FILE)
+}
+
+/// Read the layout. A missing object or `view.toml` is an empty layout, and
+/// nothing is written (spec "Written on first layout change"); a file that
+/// does not parse, or that has nodes, is an error naming it, and callers then
+/// write nothing.
 pub fn tree_layout(ctx: &CerboContext) -> Result<TreeLayout, String> {
-    let path = layout_path(ctx);
-    match std::fs::read_to_string(&path) {
+    let Some(path) = layout_path(ctx)? else { return Ok(TreeLayout::default()) };
+    read_layout_file(&path)
+}
+
+fn read_layout_file(path: &Path) -> Result<TreeLayout, String> {
+    match std::fs::read_to_string(path) {
         Ok(text) => {
-            let mut layout: TreeLayout =
+            let file: DefaultViewFile =
                 toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
+            if !file.node.is_empty() {
+                return Err(format!(
+                    "cannot read {}: the default view (all_pages = true) cannot have nodes",
+                    path.display()
+                ));
+            }
+            if !file.all_pages {
+                // Spec "Default view object": its view.toml holds all_pages = true.
+                return Err(format!(
+                    "cannot read {}: the default view must hold all_pages = true",
+                    path.display()
+                ));
+            }
+            let mut layout = TreeLayout { pinned: file.pinned, order: file.order };
             // Hand edits may leave paths no folder can have; skip them like stale entries.
             layout.pinned.retain(|p| validate_folder(p).is_ok());
             Ok(layout)
@@ -58,21 +179,92 @@ pub fn tree_layout(ctx: &CerboContext) -> Result<TreeLayout, String> {
     }
 }
 
-/// Write the layout atomically with pinned paths sorted and deduplicated,
-/// duplicate entries dropped (first one wins) and empty lists removed.
+/// Write the layout with pinned paths sorted and deduplicated, duplicate
+/// entries dropped (first one wins) and empty lists removed. The first write
+/// creates the default view object: `meta.ttl` first, then `view.toml`, each
+/// atomically (design D3). A layout left empty keeps the object.
 fn write_layout(ctx: &CerboContext, layout: &TreeLayout) -> Result<(), String> {
-    let mut clean = layout.clone();
-    clean.pinned.sort();
-    clean.pinned.dedup();
-    for list in clean.order.values_mut() {
+    let clean = cleaned(layout.clone());
+
+    let uuid = require_default_view_uuid(ctx)?;
+    if !ctx.config_dir.is_dir() {
+        return Err(format!("Vault is gone: {} does not exist", ctx.config_dir.display()));
+    }
+    write_default_view(&ctx.config_dir, &uuid, &clean)?;
+    crate::object::sync_index(ctx, &uuid);
+    Ok(())
+}
+
+/// Write `layout` as the default view object `uuid` of the vault at `root`:
+/// `meta.ttl` first when it is missing, then `view.toml`, each atomically
+/// (design D3). Writing the same layout twice gives the same files, so a
+/// rerun after a crash finishes the job. The semantic index is not touched.
+pub(crate) fn write_default_view(root: &Path, uuid: &str, layout: &TreeLayout) -> Result<(), String> {
+    let dir = crate::layout::object_dir(root, uuid);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let meta_path = dir.join(crate::layout::META_FILE);
+    if !meta_path.exists() {
+        write_default_view_meta(&meta_path, uuid)?;
+    }
+
+    let file = DefaultViewFile {
+        all_pages: true,
+        pinned: layout.pinned.clone(),
+        order: layout.order.clone(),
+        node: Vec::new(),
+    };
+    let body = toml::to_string(&file).map_err(|e| format!("cannot encode tree layout: {e}"))?;
+    let path = dir.join(crate::layout::VIEW_FILE);
+    crate::fsio::write_atomic_str(&path, &format!("{HEADER}{body}"))
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Read a `tree.toml` of earlier builds (`pinned` and `order`, the shape the
+/// default view's `view.toml` keeps). Only moving it into the default view
+/// reads it (spec "No tree.toml"). A file that does not parse is an error
+/// naming it; pinned paths no folder can have are dropped, as on every read.
+pub(crate) fn read_old_tree_file(path: &Path) -> Result<TreeLayout, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut layout: TreeLayout =
+        toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
+    layout.pinned.retain(|p| validate_folder(p).is_ok());
+    Ok(cleaned(layout))
+}
+
+/// `layout` with pinned paths sorted and deduplicated, duplicate entries
+/// dropped (first one wins) and empty lists removed.
+fn cleaned(mut layout: TreeLayout) -> TreeLayout {
+    layout.pinned.sort();
+    layout.pinned.dedup();
+    for list in layout.order.values_mut() {
         let mut seen = BTreeSet::new();
         list.retain(|e| seen.insert(e.clone()));
     }
-    clean.order.retain(|_, list| !list.is_empty());
-    let body = toml::to_string(&clean).map_err(|e| format!("cannot encode tree layout: {e}"))?;
-    let path = layout_path(ctx);
-    crate::fsio::write_atomic_str(&path, &format!("{HEADER}{body}"))
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+    layout.order.retain(|_, list| !list.is_empty());
+    layout
+}
+
+/// The default view's `meta.ttl`: `schema:ItemList`, "All notes",
+/// `cerbo:defaultView true`, no `schema:hasPart` (design D2).
+fn write_default_view_meta(meta_path: &Path, uuid: &str) -> Result<(), String> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let meta = ObjectMeta {
+        object_type: ObjectType::View,
+        title: DEFAULT_VIEW_TITLE.to_string(),
+        created: now.clone(),
+        modified: now,
+        original_url: None,
+        mime_type: None,
+        slug: None,
+        virtual_path: None,
+    };
+    let marker = oxrdf::Triple::new(
+        crate::rdf::object_iri(uuid),
+        crate::rdf::cerbo(DEFAULT_VIEW_PREDICATE),
+        oxrdf::Term::from(oxrdf::Literal::from(true)),
+    );
+    crate::fsio::write_atomic_str(meta_path, &meta.to_turtle_with(uuid, &[marker]))
+        .map_err(|e| format!("cannot write {}: {e}", meta_path.display()))
 }
 
 // ── Paths and entries ───────────────────────────────────────────────────────
@@ -382,8 +574,20 @@ mod tests {
     fn ctx() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().to_path_buf();
-        std::fs::create_dir_all(dir.join("objects")).unwrap();
+        crate::layout::make_test_vault(&dir);
         (tmp, CerboContext { config_dir: dir.clone(), cache_dir: dir.join("cache") })
+    }
+
+    /// `vault/<uuid>/view.toml` of the default view.
+    fn layout_file(ctx: &CerboContext) -> PathBuf {
+        layout_path(ctx).unwrap().unwrap()
+    }
+
+    /// Write the default view's `view.toml` by hand, as a user would.
+    fn write_layout_file(ctx: &CerboContext, text: &str) {
+        let path = layout_file(ctx);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
 
     fn page(ctx: &CerboContext, title: &str, path: Option<&str>) -> String {
@@ -418,6 +622,151 @@ mod tests {
     const Z: &str = "00000000-0000-4000-8000-00000000000f";
     const GONE: &str = "00000000-0000-4000-8000-000000000137";
 
+    // ── Default view object ──
+
+    const VAULT_ID: &str = "00000000-0000-4000-8000-000000000137";
+
+    #[test]
+    fn the_uuid_is_uuid_v5_of_the_vault_id() {
+        // The same SHA-1 construction as RFC 9562's v5 (checked on the DNS
+        // namespace vector), so another implementation can compute it.
+        let dns = Uuid::parse_str("6ba7b810-9dad-11d1-80b4-00c04fd430c8").unwrap();
+        use sha1::{Digest, Sha1};
+        let mut h = Sha1::new();
+        h.update(dns.as_bytes());
+        h.update(b"www.example.com");
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&h.finalize()[..16]);
+        assert_eq!(uuid::Builder::from_sha1_bytes(bytes).into_uuid().to_string(), "2ed6657d-e927-568b-95e1-2665a8aea6a2");
+
+        let uuid = default_view_uuid_for(VAULT_ID);
+        assert_eq!(Uuid::parse_str(&uuid).unwrap().get_version_num(), 5);
+        assert_eq!(uuid, default_view_uuid_for(VAULT_ID), "same vault id, same uuid");
+        assert_eq!(uuid, default_view_uuid_for(&VAULT_ID.to_uppercase()), "the id is normalised");
+        assert_ne!(uuid, default_view_uuid_for("00000000-0000-4000-8000-000000000138"));
+    }
+
+    #[test]
+    fn two_clones_write_the_same_object() {
+        // Spec "Same uuid on every clone".
+        let (_a, one) = ctx();
+        let (_b, two) = ctx();
+        folder_create(&one, "inbox").unwrap();
+        folder_create(&two, "projects").unwrap();
+        let rel = |c: &CerboContext| layout_file(c).strip_prefix(&c.config_dir).unwrap().to_path_buf();
+        assert_eq!(rel(&one), rel(&two));
+        assert!(layout_file(&one).is_file() && layout_file(&two).is_file());
+        assert_eq!(default_view_uuid(&one).unwrap().unwrap(), default_view_uuid_for(VAULT_ID));
+    }
+
+    #[test]
+    fn first_folder_writes_the_object_files() {
+        // Spec "File content".
+        let (_tmp, ctx) = ctx();
+        folder_create(&ctx, "projects/2026").unwrap();
+        let uuid = default_view_uuid(&ctx).unwrap().unwrap();
+        let dir = crate::layout::object_dir(&ctx.config_dir, &uuid);
+        let view = std::fs::read_to_string(dir.join("view.toml")).unwrap();
+        assert!(view.contains("all_pages = true"), "{view}");
+        assert!(view.contains("pinned = [\"projects/2026\"]"), "{view}");
+
+        let meta_path = dir.join("meta.ttl");
+        let meta = ObjectMeta::read_from_file(&meta_path).unwrap();
+        assert_eq!((meta.object_type, meta.title.as_str()), (ObjectType::View, "All notes"));
+        assert!(is_default_view_meta(&meta_path));
+        let ttl = std::fs::read_to_string(&meta_path).unwrap();
+        assert!(!ttl.contains("hasPart"), "{ttl}");
+        assert!(!dir.join("page.md").exists());
+        // Not a page, and no tree.toml anywhere.
+        assert!(page_list(&ctx).unwrap().is_empty());
+        assert!(!ctx.config_dir.join("tree.toml").exists());
+    }
+
+    #[test]
+    fn reading_writes_nothing() {
+        // Spec "Read-only vault stays unchanged".
+        let (_tmp, ctx) = ctx();
+        page(&ctx, "Own", Some("notes"));
+        let before: Vec<_> = walkdir::WalkDir::new(crate::layout::objects_dir(&ctx.config_dir))
+            .into_iter()
+            .map(|e| e.unwrap().path().to_path_buf())
+            .collect();
+        assert_eq!(tree_layout(&ctx).unwrap(), TreeLayout::default());
+        assert_eq!(labels(&folder_tree(&ctx).unwrap()), vec!["notes/", "  Own"]);
+        let after: Vec<_> = walkdir::WalkDir::new(crate::layout::objects_dir(&ctx.config_dir))
+            .into_iter()
+            .map(|e| e.unwrap().path().to_path_buf())
+            .collect();
+        assert_eq!(before, after);
+        assert!(!layout_file(&ctx).parent().unwrap().exists());
+    }
+
+    #[test]
+    fn an_empty_layout_keeps_the_object() {
+        let (_tmp, ctx) = ctx();
+        folder_create(&ctx, "inbox").unwrap();
+        folder_delete(&ctx, "inbox").unwrap();
+        assert!(layout_file(&ctx).is_file());
+        assert_eq!(tree_layout(&ctx).unwrap(), TreeLayout::default());
+    }
+
+    #[test]
+    fn a_later_write_keeps_meta_ttl() {
+        let (_tmp, ctx) = ctx();
+        folder_create(&ctx, "inbox").unwrap();
+        let meta_path = layout_file(&ctx).with_file_name("meta.ttl");
+        let before = std::fs::read_to_string(&meta_path).unwrap();
+        folder_create(&ctx, "later").unwrap();
+        assert_eq!(std::fs::read_to_string(&meta_path).unwrap(), before);
+    }
+
+    #[test]
+    fn nodes_in_the_default_view_are_an_error_naming_the_file() {
+        let (_tmp, ctx) = ctx();
+        write_layout_file(&ctx, "all_pages = true\n\n[[node]]\nkind = \"page\"\nuuid = \"x\"\n");
+        let err = tree_layout(&ctx).unwrap_err();
+        assert!(err.contains(&layout_file(&ctx).display().to_string()) && err.contains("nodes"), "{err}");
+        assert!(folder_create(&ctx, "inbox").is_err());
+    }
+
+    #[test]
+    fn a_default_view_without_all_pages_is_an_error_naming_the_file() {
+        for text in ["pinned = [\"inbox\"]\n", "all_pages = false\npinned = [\"inbox\"]\n"] {
+            let (_tmp, ctx) = ctx();
+            write_layout_file(&ctx, text);
+            let err = tree_layout(&ctx).unwrap_err();
+            assert!(err.contains(&layout_file(&ctx).display().to_string()) && err.contains("all_pages"), "{err}");
+            assert!(folder_create(&ctx, "other").is_err());
+            assert_eq!(std::fs::read_to_string(layout_file(&ctx)).unwrap(), text, "file unchanged");
+        }
+    }
+
+    #[test]
+    fn a_vault_without_an_id_reads_empty_and_refuses_writes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().to_path_buf();
+        std::fs::create_dir_all(crate::layout::objects_dir(&dir)).unwrap();
+        let ctx = CerboContext { config_dir: dir.clone(), cache_dir: dir.join("cache") };
+        assert_eq!(tree_layout(&ctx).unwrap(), TreeLayout::default());
+        assert!(folder_create(&ctx, "inbox").unwrap_err().contains("cerbo.toml"));
+        assert_eq!(std::fs::read_dir(crate::layout::objects_dir(&dir)).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn every_page_shows_whatever_the_order_lists_name() {
+        // Spec "Page not named in any order list".
+        let pages: Vec<PageMeta> = (0..137)
+            .map(|i| meta(&format!("00000000-0000-4000-8000-{i:012}"), &format!("Page {i}"), None))
+            .collect();
+        let layout = TreeLayout {
+            order: BTreeMap::from([(String::new(), vec![pages[5].uuid.clone(), pages[7].uuid.clone()])]),
+            ..Default::default()
+        };
+        let tree = build_tree(&pages, &layout);
+        assert_eq!(tree.len(), 137);
+        assert_eq!(labels(&tree)[..2], ["Page 5", "Page 7"]);
+    }
+
     // ── File ──
 
     #[test]
@@ -443,24 +792,25 @@ mod tests {
         assert_eq!(read.order.get("notes").unwrap(), &vec![A.to_string(), B.to_string()]);
         assert!(!read.order.contains_key("empty"));
         assert_eq!(read.order.get("").unwrap(), &vec!["notes/".to_string()]);
-        let text = std::fs::read_to_string(layout_path(&ctx)).unwrap();
-        assert!(text.starts_with("# Sidebar layout"), "{text}");
+        let text = std::fs::read_to_string(layout_file(&ctx)).unwrap();
+        assert!(text.starts_with("# Sidebar layout of All notes"), "{text}");
+        assert!(text.contains("all_pages = true"), "{text}");
     }
 
     #[test]
     fn broken_file_fails_and_is_left_unchanged() {
         let (_tmp, ctx) = ctx();
-        let path = layout_path(&ctx);
-        std::fs::write(&path, "order = [").unwrap();
+        let path = layout_file(&ctx);
+        write_layout_file(&ctx, "order = [");
         let err = folder_create(&ctx, "inbox").unwrap_err();
-        assert!(err.contains("tree.toml"), "{err}");
+        assert!(err.contains(&path.display().to_string()), "{err}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "order = [");
     }
 
     #[test]
     fn invalid_pinned_paths_are_skipped_on_read() {
         let (_tmp, ctx) = ctx();
-        std::fs::write(layout_path(&ctx), "pinned = [\"\", \"/x\", \"a//b\", \"a/\", \"ok\"]\n").unwrap();
+        write_layout_file(&ctx, "all_pages = true\npinned = [\"\", \"/x\", \"a//b\", \"a/\", \"ok\"]\n");
         assert_eq!(tree_layout(&ctx).unwrap().pinned, vec!["ok"]);
         assert_eq!(labels(&folder_tree(&ctx).unwrap()), vec!["ok/"]);
     }
@@ -565,7 +915,7 @@ mod tests {
         for bad in ["a//b", "/a", "a/", "", "a/./b"] {
             assert!(folder_create(&ctx, bad).is_err(), "{bad:?}");
         }
-        assert!(!layout_path(&ctx).exists());
+        assert!(!layout_file(&ctx).exists());
     }
 
     #[test]
@@ -592,9 +942,9 @@ mod tests {
             page(&ctx, t, Some("notes/deep"));
         }
         folder_create(&ctx, "inbox").unwrap();
-        let before = std::fs::read_to_string(layout_path(&ctx)).unwrap();
+        let before = std::fs::read_to_string(layout_file(&ctx)).unwrap();
         assert_eq!(folder_delete(&ctx, "notes").unwrap_err(), "folder is not empty: notes (3 pages)");
-        assert_eq!(std::fs::read_to_string(layout_path(&ctx)).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(layout_file(&ctx)).unwrap(), before);
     }
 
     #[test]
@@ -623,7 +973,7 @@ mod tests {
             let err = folder_set_order(&ctx, "", vec![bad.into()]).unwrap_err();
             assert!(err.starts_with("invalid order entry"), "{bad}: {err}");
         }
-        assert!(!layout_path(&ctx).exists());
+        assert!(!layout_file(&ctx).exists());
     }
 
     #[test]
@@ -700,8 +1050,9 @@ mod tests {
     fn folder_rename_with_a_broken_layout_writes_no_page() {
         let (_tmp, ctx) = ctx();
         let own = page(&ctx, "Own", Some("notes"));
-        std::fs::write(layout_path(&ctx), "pinned = 7").unwrap();
-        assert!(crate::page::folder_rename(&ctx, "notes", "journal").unwrap_err().contains("tree.toml"));
+        write_layout_file(&ctx, "pinned = 7");
+        let err = crate::page::folder_rename(&ctx, "notes", "journal").unwrap_err();
+        assert!(err.contains(&layout_file(&ctx).display().to_string()), "{err}");
         let pages = page_list(&ctx).unwrap();
         assert_eq!(pages.iter().find(|p| p.uuid == own).unwrap().virtual_path.as_deref(), Some("notes"));
     }

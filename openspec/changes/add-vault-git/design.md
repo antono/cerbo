@@ -39,7 +39,7 @@ This is a hard rule chosen by the user: one vault, one repository, holding only 
  notes/  ◄── repo              myproject/                    myproject/
  ├── cerbo.toml                ├── src/                      ├── src/
  ├── vault/<uuid>/…            ├── .gitmodules               ├── .gitignore  (notes/)
- ├── trash/<uuid>/…            └── notes/  ◄── submodule     └── notes/  ◄── own repo
+ ├── trash/<ts>-<uuid>/…       └── notes/  ◄── submodule     └── notes/  ◄── own repo
  ├── README.md   AGENTS.md
  ├── .gitignore (/cerbo/)
  ├── .gitattributes
@@ -55,7 +55,7 @@ flowchart TB
   subgraph Vault["vault repo = vault root"]
     CT[cerbo.toml]
     OBJ["vault/&lt;uuid&gt;/…"]
-    TR["trash/&lt;uuid&gt;/…"]
+    TR["trash/&lt;timestamp&gt;-&lt;uuid&gt;/…"]
     G[README.md · AGENTS.md]
   end
   Outer -. submodule or ignored .-> Vault
@@ -133,7 +133,7 @@ flowchart LR
 ### D3. Status, commit and the "vault-term" view
 
 - Status is computed by Cerbo, not taken raw from `git2::Repository::statuses`. LFS paths would otherwise all look modified (D6).
-- Changed paths are grouped by `vault/<uuid>/` and `trash/<uuid>/`. A move between them is `trashed` or `restored`. The kind and title come from the current `meta.ttl` (or the HEAD one for trashed objects).
+- Changed paths are grouped by `vault/<uuid>/` and `trash/<timestamp>-<uuid>/` (the uuid is the part after the timestamp). A move between them is `trashed` or `restored`. The kind and title come from the current `meta.ttl` (or the HEAD one for trashed objects).
 - Changes come from comparing old and new triples: `schema:name` → renamed, `rdf:type` → retyped, the folder triple → moved. A `page.md` diff → edited, and an `annotations.ttl` diff → annotated.
 - A commit stages everything (`git add -A` semantics), builds the tree with LFS pointers, and writes the message (D5). Author and committer come from git config, falling back to Cerbo settings.
 
@@ -203,18 +203,23 @@ Sources:
 - cerboid runs one timer per open git-backed vault: fetch on open, then every `git.fetch_interval_minutes` (default 15, 0 = off).
 - A fetch updates only `refs/remotes/origin/*`.
 - When `origin/<branch>` moves to an oid not yet announced (the last announced oid is kept in the cache `state.toml`) and is not an ancestor of HEAD, cerboid emits `RemoteAhead { vault, count, subjects }`.
+- `RemoteAhead` goes only to connections that subscribed with `remote_changes` (clients that show it to a person; never agents), and the head is noted as announced only after the event was written to such a connection; until then each fetch sends it again. `state.toml` changes go through `state::update` (process mutex + `state.toml.lock`), since fetch timers, the desktop and the CLI all write it.
 - The desktop app shows an in-app notification with a Sync button, plus an OS notification when the window is not focused.
 
 ### D9. Agent attribution journal
 
 - Each agent write in `ops.rs` that touches an object appends `(object uuid, agent)` to `<cache>/<vault-id>/git-journal.toml`.
-- A commit reads the journal to fill in `by` and `Co-authored-by`, then removes the committed objects from it.
+- A commit reads the journal to fill in `by` and `Co-authored-by`, then clears the whole journal: a Cerbo commit holds every uncommitted vault-data change and runs in the vault write queue (or with no daemon), so after it no agent has written to any object "since the last commit". Clearing only the committed objects would keep entries for objects an agent wrote back unchanged, and later credit the agent for a person's edit.
+- An agent commit under `approve` carries a fingerprint of the draft the person saw; under the queue and index gate the commit drafts again and is refused with a conflict when the draft differs (as a stale `base_version` is for a page edit).
+- The desktop Commit dialog does the same for a person's commit: `git_draft_request` answers a `fingerprint` (the body-less message plus every changed page's diff), the dialog sends it back as `expected` of `git.commit`, and on a conflict it loads the draft request again and says what changed instead of committing.
+- The agent that drafts a commit body runs in a text-only session (`session_create { text_only }`): no `cerbo` MCP server, no session socket, no Claude built-in tools, and every tool permission request refused without a card. The prompt quotes page titles and diffs as data between fences and tells the agent not to follow anything in them. A draft session that still shows a tool call is ended but not deleted, so the person can see it.
 - It lives in the cache: per machine, never committed.
 
 ### D10. Commit at exit
 
 - The Tauri exit path calls cerboid `git.commit { trigger: exit }` for each open git-backed vault with changes, with the template message and no agent call.
 - A 10-second budget per vault applies. On failure, the "Quit anyway / Cancel" dialog from the spec is shown.
+- The call carries its deadline (`deadline_ms`); cerboid refuses with `timed_out`, writing nothing, when the commit has not begun writing (index, tree, commit, branch) by then, so "not committed" is true when the dialog says it. The desktop waits 2 seconds past the budget for that answer; with no answer at all it says the commit may still complete and refreshes the git status instead of claiming the changes stay uncommitted.
 
 ## Risks / Trade-offs
 

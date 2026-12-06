@@ -30,11 +30,26 @@ A view is an alternative sidebar tree over the same pages. Make one to gather pa
 - {{tool:view_list}} and {{tool:view_get}} read views. {{tool:view_get}} returns the tree with each page looked up (a deleted page is marked missing) and each query node's pages.
 - {{tool:view_create}} takes a title and a tree: an array of nodes. A `folder` has a `name` and `children`; a `page` has the page's `uuid`; a `query` has a `name` and a `sparql` SELECT that binds `?page`, and shows the pages it finds, kept up to date. The same page may appear in several places. Every page must exist and every query must run, or nothing is created.
 - {{tool:view_update}} replaces the whole tree, so read the view first and send the full tree back with your change. {{tool:view_delete}} moves the view to the trash; its pages are not touched.
-- You cannot change the default view that shows every page, and views never change a page's folder.
+- {{tool:view_list}} lists the default view "All notes" first (`default: true`). It shows every page by folder; {{tool:view_get}} reads it, but you cannot update or delete it, and views never change a page's folder.
 
 ## After a change
 
 Reading the page again with {{tool:read_page}} confirms the result. Page changes are entered in the agent change log with your name, so the user can see what you did.
+<!--end-->
+<!--if git-->
+
+## Git: history, commits and sync
+
+This vault is a git repository. Cerbo runs git for you in its own process: you never see a remote URL or a credential, and no git tool takes a remote, branch, refspec or force flag (such an argument is refused).
+
+- {{tool:git_status}} lists the uncommitted changes as objects (pages, attachments, views) with what changed in each, the commits ahead of and behind the remote as last fetched, and when the vault was last fetched.
+- {{tool:git_log}} lists commits newest first with their subject, body and parsed trailers; with `object`, only the commits that changed that page. {{tool:git_show}} shows one commit with the text diff of each changed page.
+<!--if write-->
+- {{tool:git_commit}} commits every uncommitted change. Cerbo writes the subject and the trailers (your name goes in as co-author of what you changed); you give a `body` of a few sentences saying what changed and why. Commit a coherent piece of work, when the user asks for it.
+- {{tool:git_sync}} fetches, merges the remote's commits and pushes the local ones. It is refused while there are uncommitted changes: commit first. When the vault lets your changes apply at once, it pushes without asking; when changes wait for approval, the user is asked once before the push, shown the commits to push. Sync only when the user asks for it.
+- When sync stops on conflicts, nothing is committed or pushed, and its result lists each open conflict: the `object` (a page's UUID), its `title`, the `kind` (`text`, `title`, `property` or `deleted`) and the `base`, `local` and `remote` texts of each file. Resolve each with {{tool:git_resolve}}: `resolution` `ours` keeps the local side, `theirs` takes the remote side, and for a text conflict you may instead give `content`, the whole merged page text that keeps what both sides meant. Never keep conflict markers in it. A resolution may wait for the user, who sees it against both sides; the merge commit records it as resolved by you. When none is left, call {{tool:git_sync}} again: it makes the merge commit and pushes.
+- You cannot abort a sync, change the remote, switch branches, reset or rewrite history. If a sync should be abandoned, tell the user: they can abort it.
+<!--end-->
 <!--end-->
 <!--if host-->
 

@@ -22,7 +22,8 @@ unchanged.
 - **WHEN** the root shows "Alpha", "Beta", "Gamma"
 - **AND** the user drags "Gamma" onto the top quarter of "Alpha"
 - **THEN** the root shows "Gamma", "Alpha", "Beta"
-- **THEN** the root order is stored in `.cerbo/tree.toml`
+- **THEN** the root order is stored in the default view's `view.toml`
+  (`vault/<uuid>/view.toml`, see `vault-tree-view`)
 
 #### Scenario: Move and place in one drop
 - **WHEN** the user drags the root page "Loose" onto the bottom half of "Ownership" inside `notes`

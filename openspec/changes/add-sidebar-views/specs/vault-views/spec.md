@@ -9,7 +9,7 @@ vault as an object of type `View`. It never moves or copies a page.
 
 ### Requirement: View object
 
-A view SHALL be an object in `.cerbo/objects/<uuid>/` whose `meta.ttl` has the
+A view SHALL be an object in `vault/<uuid>/` whose `meta.ttl` has the
 class `schema:ItemList` and a title, and whose tree is the file `view.toml` in
 the same directory. A view SHALL be synced, indexed and trashed like any other
 object. A view SHALL NOT appear as a page in `page_list` or in any page tree.
@@ -54,14 +54,16 @@ title is empty.
 
 ### Requirement: Default view
 
-The vault SHALL always offer a built-in default view "All notes" that is not
-an object, cannot be edited through the view operations or deleted, and shows
-every page as the tree of `desktop-page-tree` does (`virtualPath` and
-`.cerbo/tree.toml`).
+The vault SHALL always offer the default view "All notes", the view object
+of `vault-tree-view`, listed first whether or not its object exists yet. It
+SHALL show every page as the tree of `desktop-page-tree` does (`virtualPath`
+and the layout of `vault-tree-layout`). It SHALL NOT be deleted or trashed,
+and its nodes SHALL NOT be edited through the view operations.
 
 #### Scenario: Default view cannot be deleted
-- **WHEN** deletion of the default view is requested
-- **THEN** it fails and the default view is still offered
+- **WHEN** deletion of the default view's uuid is requested
+- **THEN** it fails with "the default view cannot be deleted" and nothing moves to `trash/`
+- **THEN** the default view is still listed first
 
 ### Requirement: Dangling page references
 
@@ -92,7 +94,8 @@ reported. A query that fails SHALL fail only that node, with its error text.
 ### Requirement: Membership triples
 
 A view's `meta.ttl` SHALL record `schema:hasPart` for every page its
-`view.toml` references directly, kept in step on every write, so that "which
+`view.toml` references directly (the default view references none and has no
+`schema:hasPart` triples), kept in step on every write, so that "which
 views contain this page" is a SPARQL query.
 
 #### Scenario: Which views contain a page

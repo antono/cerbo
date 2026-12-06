@@ -87,6 +87,7 @@ pub fn page_update_title(ctx: &CerboContext, uuid: String, new_title: String) ->
             .map_err(|e| format!("page_update_title: write page.md: {e}"))?;
     }
 
+    crate::guide::after_structure_change(ctx);
     Ok(())
 }
 
@@ -103,6 +104,7 @@ pub fn page_update_virtual_path(
     let path = normalize_virtual_path(path)?;
     if set_virtual_path(ctx, &uuid, path)? {
         crate::object::sync_index(ctx, &uuid);
+        crate::guide::after_structure_change(ctx);
     }
     Ok(())
 }
@@ -164,6 +166,9 @@ pub fn folder_rename(
     {
         crate::semantic::sync_objects(&vault_ctx, &report.changed);
     }
+    if !report.changed.is_empty() {
+        crate::guide::after_structure_change(ctx);
+    }
     // Pins and order lists follow the folder (spec `vault-tree-layout`,
     // "Folder rename keeps the layout"); this also renames a pinned folder
     // that has no pages.
@@ -209,7 +214,7 @@ fn set_virtual_path(ctx: &CerboContext, uuid: &str, path: Option<String>) -> Res
     Ok(true)
 }
 
-/// List all pages by scanning .cerbo/objects/ for directories with page.md.
+/// List all pages by scanning vault/ for directories with page.md.
 pub fn page_list(ctx: &CerboContext) -> Result<Vec<PageMeta>, String> {
     let objects_dir = crate::object::objects_dir(ctx);
     let mut pages = Vec::new();
@@ -270,7 +275,7 @@ mod tests {
     fn test_context() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().to_path_buf();
-        std::fs::create_dir_all(dir.join("objects")).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(&dir)).unwrap();
         let ctx = CerboContext {
             config_dir: dir.clone(),
             cache_dir: dir.join("cache"),

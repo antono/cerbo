@@ -1,6 +1,9 @@
 mod agent;
 #[cfg(target_os = "android")]
 mod android;
+mod git;
+mod git_commit;
+mod git_sync;
 mod index;
 mod page;
 mod paths;
@@ -53,7 +56,7 @@ pub fn get_context(_app: &tauri::AppHandle) -> Result<CerboContext, String> {
     Ok(ctx)
 }
 
-/// Returns a CerboContext scoped to the active vault's .cerbo/ directory.
+/// Returns a CerboContext scoped to the active vault: its `config_dir` is the vault root.
 /// Page operations (create/read/write/delete/list) must use this so they
 /// operate on the current vault rather than the global config dir.
 pub fn get_vault_ctx(app: &tauri::AppHandle) -> Result<CerboContext, String> {
@@ -62,9 +65,38 @@ pub fn get_vault_ctx(app: &tauri::AppHandle) -> Result<CerboContext, String> {
     let lock = state.0.lock().map_err(|_| "vault state lock poisoned".to_string())?;
     let vault_path = lock.as_ref().ok_or("No vault is open")?;
     Ok(CerboContext {
-        config_dir: vault_path.join(".cerbo"),
+        config_dir: vault_path.clone(),
         cache_dir: global.cache_dir,
     })
+}
+
+/// The event that carries the guide-file warnings of a change (a `README.md`
+/// or `AGENTS.md` whose Cerbo markers are broken, spec `vault-guide-files`) to
+/// the window, as a list of messages naming the file.
+pub const GUIDE_WARNING_EVENT: &str = "guide-warning";
+
+/// Run a command that changes vault files off the main thread (see
+/// `page::off_main`), and show the window any guide-file warning the change
+/// raised: those go nowhere a user would see them otherwise.
+pub(crate) async fn off_main_reporting<T: Send + 'static>(
+    app: tauri::AppHandle,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (out, warnings) = cerbo_core::guide::collecting_warnings(work);
+        if !warnings.is_empty() {
+            for warning in &warnings {
+                eprintln!("Warning: {warning}");
+            }
+            use tauri::Emitter;
+            if let Err(e) = app.emit(GUIDE_WARNING_EVENT, &warnings) {
+                eprintln!("Warning: cannot show a guide-file warning: {e}");
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -161,6 +193,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(WatcherState::default())
         .manage(ActiveVaultState::default())
         .manage(IndexGate::default())
@@ -199,10 +232,31 @@ pub fn run() {
             agent::vault_agent_host_path_remove,
             agent::daemon_status,
             agent::daemon_retry,
+            // git credentials (settings)
+            git::git_credentials_overview,
+            git::git_logout,
+            git::vault_clone,
+            // git status, Commit dialog, commit at exit
+            git_commit::git_status,
+            git_commit::git_draft_request,
+            git_commit::git_draft_body,
+            git_commit::git_commit,
+            git_commit::git_exit_commit,
+            // remote changes, sync and its conflicts
+            git_sync::git_watch_remote_changes,
+            git_sync::git_remote_notification,
+            git_sync::git_sync,
+            git_sync::git_resolve,
+            git_sync::git_abort,
+            git_sync::git_conflicts,
+            git_sync::vault_fetch,
             // vault
             vault::vault_add,
             vault::vault_remove,
             vault::vault_list,
+            vault::vault_migration_check,
+            vault::vault_fetch_check,
+            vault::vault_migrate,
             vault::vault_set_active,
             vault::vault_relocate,
             vault::vault_update_last_page,
@@ -288,25 +342,40 @@ fn vault_open(
     let ctx = get_context(&app)?;
     let vault_path = cerbo_core::vault::get_vault_path(&ctx, &vaultId)
         .ok_or_else(|| format!("vault_open: vault not found: {}", vaultId))?;
+    // An old-layout vault is left untouched until `cerbo migrate`: starting the
+    // watcher would create `vault/` in it, and the next vault listing would
+    // then give it a `cerbo.toml` and hide its `.cerbo/objects/`.
+    cerbo_core::layout::require_vault(&vault_path)?;
+
+    // After a Cerbo upgrade the AGENTS block is replaced on open, so a vault
+    // that is only read still gets the new guide. Written only on change.
+    if let Some(warning) = cerbo_core::guide::refresh_on_open(&vault_path) {
+        eprintln!("Warning: {warning}");
+    }
 
     // Undo what an interrupted `cerbo import-vault` left live, before the page
     // list is read. A running import is left alone; a failure is only logged.
     let vault_ctx = cerbo_core::VaultContext { vault_path: vault_path.clone(), global: ctx.clone() };
+    // A `tree.toml` left at the root by an earlier build becomes the default
+    // view object (spec `vault-tree-view`, "No tree.toml"); only logged.
+    match cerbo_core::layout_migration::move_flat_tree_file(&vault_ctx.page_ctx()) {
+        Ok(None) => {}
+        Ok(Some(warning)) | Err(warning) => eprintln!("Warning: {warning}"),
+    }
     match cerbo_core::vault_import::finish_interrupted_import(&vault_ctx) {
         Ok(0) => {}
         Ok(n) => eprintln!("Took back {n} objects left by an interrupted import into {}", vault_path.display()),
         Err(e) => eprintln!("Warning: could not clean up an interrupted import into {}: {e}", vault_path.display()),
     }
 
-    // Record the active vault path so page commands use the right .cerbo/objects/ dir.
+    // Record the active vault path so page commands use the right vault/ dir.
     *active_vault.0.lock().map_err(|_| "vault state lock poisoned")? = Some(vault_path.clone());
 
-    // Attachment files live under the hidden `.cerbo/objects`, which the
-    // asset protocol's `**` scope does not match on Unix (dot components need
-    // a literal dot); allow it so the preview can show dropped images.
+    // Attachment files live under `vault/`; allow it so the preview can show
+    // dropped images even when the vault root itself sits below a dot folder.
     if let Err(e) = app
         .asset_protocol_scope()
-        .allow_directory(vault_path.join(".cerbo").join("objects"), true)
+        .allow_directory(cerbo_core::layout::objects_dir(&vault_path), true)
     {
         eprintln!("Warning: attachment images will not load in the preview: {e}");
     }

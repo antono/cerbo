@@ -3,28 +3,30 @@
 ## Purpose
 
 Stores the user's sidebar layout in the vault: the order of rows inside each
-folder and the folders that exist without pages. One optional file,
-`.cerbo/tree.toml`, shared by the desktop app and the CLI.
+folder and the folders that exist without pages. It is held by the "All
+notes" default view object (`vault/<uuid>/view.toml`, see `vault-tree-view`),
+shared by the desktop app and the CLI.
 
 ## ADDED Requirements
 
 ### Requirement: Tree layout file
 
-A vault MAY contain `.cerbo/tree.toml` with a `pinned` array of folder paths
-and an `order` table mapping a folder path (`""` for the root) to an array of
-entries. An entry is a page UUID or a child folder name followed by `/`. A
-missing file SHALL read as an empty layout. A file that does not parse SHALL
-be reported as an error naming the file and SHALL NOT be overwritten. Writes
-SHALL be atomic, with keys and pinned paths sorted and deduplicated.
+The tree layout SHALL be stored in the `view.toml` of the default view object
+of `vault-tree-view` (`vault/<uuid>/`): a `pinned` array of folder paths and
+an `order` table mapping a folder path (`""` for the root) to an array of
+entries, each a page UUID or a child folder name followed by `/`. A missing
+object SHALL read as an empty layout. A file that does not parse SHALL be
+reported naming it and SHALL NOT be overwritten. Writes SHALL be atomic,
+sorted and deduplicated.
 
-#### Scenario: Vault without the file
-- **WHEN** the vault has no `.cerbo/tree.toml`
+#### Scenario: Vault without the default view object
+- **WHEN** the vault has no default view object in `vault/`
 - **THEN** reading the layout returns no pinned folders and no order lists
 
 #### Scenario: Broken file is not overwritten
-- **WHEN** `.cerbo/tree.toml` contains `order = [`
+- **WHEN** the default view's `view.toml` contains `order = [`
 - **AND** the user creates a folder
-- **THEN** the operation fails with an error naming `.cerbo/tree.toml`
+- **THEN** the operation fails with an error naming that `view.toml`
 - **THEN** the file content is unchanged
 
 ### Requirement: Display order of a folder's children
@@ -67,7 +69,7 @@ that already exists (pinned or derived from page paths) SHALL fail with
 
 #### Scenario: Create an empty folder
 - **WHEN** the user creates the folder `projects/2026`
-- **THEN** `projects/2026` is pinned in `.cerbo/tree.toml`
+- **THEN** `projects/2026` is pinned in the default view's `view.toml`
 - **THEN** the tree shows `projects` containing an empty `2026`
 
 #### Scenario: Create an existing folder

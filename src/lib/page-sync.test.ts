@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildPageContentDiff, buildPageDiffData, buildPageDiffFile, decideExternalPageChange, loadPageDiffData, loadPageDiffFile, logPageContentDiff, pageMdPathToSlug, pageChangeKey, shouldSkipExternalPageChange, shouldIgnoreUnchangedPageChange } from './page-sync';
+import { buildPageContentDiff, buildPageDiffData, buildPageDiffFile, decideExternalPageChange, loadPageDiffData, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldSkipExternalPageChange, shouldIgnoreUnchangedPageChange } from './page-sync';
 
 describe('page-sync', () => {
-  it('derives a page slug from a page.md path', () => {
-    expect(pageMdPathToSlug('/vault', '/vault/notes/page.md')).toBe('notes');
-  });
-
   it('reloads preview changes but prompts for dirty write mode changes', () => {
     expect(
       decideExternalPageChange({
@@ -38,7 +34,7 @@ describe('page-sync', () => {
   });
 
   it('skips the next matching external change event after overwrite', () => {
-    const key = pageChangeKey('vault-1', '/vault/notes/page.md');
+    const key = pageChangeKey('vault-1', '0b5a4c6e-0000-4000-8000-000000000137');
     expect(shouldSkipExternalPageChange(key, key)).toBe(true);
     expect(shouldSkipExternalPageChange(key, null)).toBe(false);
   });

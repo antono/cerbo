@@ -622,6 +622,16 @@ pub fn claude_session_meta() -> Value {
     })
 }
 
+/// The `_meta` for a text-only session with Claude (the commit message
+/// draft): as [`claude_session_meta`], but with no built-in tool at all. The
+/// session also gets no MCP server, and the daemon refuses every permission
+/// request of it.
+pub fn claude_text_only_session_meta() -> Value {
+    let mut meta = claude_session_meta();
+    meta["claudeCode"]["options"]["tools"] = json!([]);
+    meta
+}
+
 /// The mode an agent that has modes (Claude's permission modes) is put in at
 /// the start of every session, whatever the files of the vault say.
 pub const START_MODE: &str = "default";
@@ -927,6 +937,11 @@ mod tests {
         // A vault's `.mcp.json` and settings cannot add servers or bypass permissions.
         assert_eq!(meta["claudeCode"]["options"]["strictMcpConfig"], json!(true));
         assert_eq!(meta["claudeCode"]["options"]["allowDangerouslySkipPermissions"], json!(false));
+        // The commit message draft gets no tool at all, and the same locks.
+        let text_only = claude_text_only_session_meta();
+        assert_eq!(text_only["claudeCode"]["options"]["tools"], json!([]));
+        assert_eq!(text_only["claudeCode"]["options"]["disallowedTools"], meta["claudeCode"]["options"]["disallowedTools"]);
+        assert_eq!(text_only["claudeCode"]["options"]["strictMcpConfig"], json!(true));
     }
 
     #[test]

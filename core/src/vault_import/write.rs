@@ -1,6 +1,6 @@
 //! Writing a plan into a vault: stage → commit → prefix map → index (design
-//! D1). Objects are written in full under `.cerbo/import-staging/<id>/` and
-//! then renamed into `.cerbo/objects/` one by one, so no half-written object
+//! D1). Objects are written in full under `.cerbo-import-staging/<id>/` and
+//! then renamed into `vault/` one by one, so no half-written object
 //! is ever visible. A `manifest.json` written before the first rename lets the
 //! next run take back what an interrupted commit left live.
 
@@ -16,7 +16,6 @@ use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::{Component, Path, PathBuf};
 
-const STAGING_DIR: &str = "import-staging";
 const MANIFEST: &str = "manifest.json";
 
 /// How to run an import.
@@ -52,15 +51,12 @@ thread_local! {
 }
 
 fn staging_root(vault: &VaultContext) -> PathBuf {
-    vault.cerbo_dir().join(STAGING_DIR)
+    crate::layout::import_staging_dir(&vault.vault_path)
 }
 
 /// The context `object.rs` writes through for this vault.
 fn object_ctx(vault: &VaultContext) -> CerboContext {
-    CerboContext {
-        config_dir: vault.cerbo_dir(),
-        cache_dir: vault.global.cache_dir.clone(),
-    }
+    vault.page_ctx()
 }
 
 /// `file://` URL of a local path, percent-encoded so it is a valid IRI.
@@ -204,12 +200,7 @@ fn run_import_inner(
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<ImportReport, String> {
     check_target_outside_source(&plan.source, &vault.vault_path)?;
-    if !vault.cerbo_dir().is_dir() {
-        return Err(format!(
-            "Not a Cerbo vault (no .cerbo/ directory): {}",
-            vault.vault_path.display()
-        ));
-    }
+    crate::layout::require_vault(&vault.vault_path)?;
     let _lock = import_lock(vault)?;
     if !options.force {
         check_repeat(vault, plan)?;
@@ -279,6 +270,8 @@ fn run_import_inner(
         path: vault.vault_path.to_string_lossy().into_owned(),
     });
     report.warnings.extend(warnings);
+    // The new pages go into README.md once, not once per page.
+    report.warnings.extend(crate::guide::refresh(&vault.vault_path));
     on_progress(Progress { phase: "indexing", done: 0, total: 1 });
     if let Err(e) = refresh_index(vault) {
         report
@@ -626,7 +619,7 @@ fn commit(
             return Err("simulated registration failure".to_string());
         }
         map.register(&prefix, &plan.namespace, Some(&plan.ontology_uuid));
-        map.save(&vault.cerbo_dir())?;
+        map.save(&vault.vault_path)?;
         Ok(prefix)
     });
     let prefix = registered.map_err(|error| Commit::Failed { error, renamed })?;

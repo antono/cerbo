@@ -22,6 +22,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     canGoBack: true,
     canGoForward: true,
     zoom: 1,
+    gitBacked: true,
     toggleDialog: vi.fn(),
     openSearch: vi.fn(),
     toggleSearch: vi.fn(),
@@ -43,6 +44,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     revealPage: vi.fn(),
     newFolder: vi.fn(),
     setZoom: vi.fn(),
+    syncVault: vi.fn(),
     quit: vi.fn(),
     ...state,
   };
@@ -74,6 +76,21 @@ describe('matching', () => {
     const listed = ids('>');
     expect(listed).not.toContain('search.commands');
     expect(listed).toEqual(ACTIONS.filter((a) => !a.hideInCommands).map((a) => a.id));
+  });
+
+  it('offers Commit changes only in a git-backed vault (add-vault-git 9.2)', () => {
+    expect(ids('>commit')).toContain('git.commit');
+    expect(ids('>commit', context({ gitBacked: false }))).not.toContain('git.commit');
+    expect(ids('>commit', context({ gitBacked: undefined }))).not.toContain('git.commit');
+  });
+
+  it('offers Sync with remote only in a git-backed vault and runs it (add-vault-git 9.3)', () => {
+    expect(ids('>sync')).toContain('git.sync');
+    expect(ids('>pull')).toContain('git.sync');
+    expect(ids('>sync', context({ gitBacked: false }))).not.toContain('git.sync');
+    const ctx = context();
+    ACTIONS.find((a) => a.id === 'git.sync')!.run(ctx);
+    expect(ctx.syncVault).toHaveBeenCalledOnce();
   });
 
   it('matches a substring of the label, ignoring case', () => {

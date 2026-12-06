@@ -163,7 +163,7 @@ fn with_index<T>(
     }
     let full_scan_needed = Arc::clone(&*watcher_state.full_scan_needed.lock().map_err(|_| poisoned())?);
 
-    let vault_path = ctx.config_dir.parent().unwrap_or(&ctx.config_dir).to_path_buf();
+    let vault_path = ctx.config_dir.clone();
     let vault_ctx = VaultContext { vault_path, global: crate::get_context(app)? };
     // Behind this process's other index work, e.g. "Enable" (see IndexGate).
     let gate = app.state::<IndexGate>();
@@ -357,11 +357,11 @@ mod tests {
 
     #[test]
     fn object_uuid_names_the_object_directory() {
-        let objects = Path::new("/vault/.cerbo/objects");
+        let objects = Path::new("/v/vault");
         let uuid = "a1b2c3d4-0000-4000-8000-000000000137";
         assert_eq!(object_uuid(objects, &objects.join(uuid).join("page.md")), Some(uuid.to_string()));
         assert_eq!(object_uuid(objects, &objects.join(uuid)), Some(uuid.to_string()));
-        assert_eq!(object_uuid(objects, Path::new("/vault/.cerbo/trash/x")), None);
+        assert_eq!(object_uuid(objects, Path::new("/v/trash/x")), None);
     }
 
     #[test]

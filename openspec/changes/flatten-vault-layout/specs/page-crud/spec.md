@@ -11,8 +11,9 @@ directory, and writing `page.md` with the title as H1 heading. The system SHALL 
 `untitled-<first-8-of-uuid>` for empty results). Callers MAY optionally supply an initial
 `cerbo:virtualPath`; if omitted, the predicate SHALL NOT be written (equivalent to placing
 the page at the symlink-tree root). The UI SHALL provide a focused modal dialog for this
-operation. Page creation SHALL NOT write to any vault-wide index file, and its cost SHALL NOT
-grow with the number of pages already in the vault.
+operation. Page creation SHALL NOT write to any vault-wide index file, and no existing
+object's files SHALL be rewritten. The only file outside the new object's directory that a
+create MAY write is the Cerbo block of `README.md` (see `vault-guide-files`).
 
 #### Scenario: Create page with valid title
 - **WHEN** the user creates a page with title "Rust Ownership" via the New Page dialog
@@ -44,7 +45,7 @@ grow with the number of pages already in the vault.
 
 #### Scenario: Create page in a large vault
 - **WHEN** the user creates a page in a vault that already contains 137 pages
-- **THEN** the operation SHALL write only files inside the new object's own directory
+- **THEN** the operation SHALL write only files inside the new object's own directory, plus the Cerbo block of `README.md`
 - **THEN** no existing object's files SHALL be rewritten
 
 ### Requirement: Read page

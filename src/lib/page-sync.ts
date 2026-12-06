@@ -18,18 +18,6 @@ export type PageDiffData = {
 
 export type PageDiffFile = InstanceType<typeof DiffFile>;
 
-export function pageMdPathToSlug(vaultPath: string, changedPath: string): string | null {
-  const normalizedVault = vaultPath.replace(/\\/g, '/').replace(/\/$/, '');
-  const normalizedChanged = changedPath.replace(/\\/g, '/');
-
-  if (!normalizedChanged.startsWith(normalizedVault + '/')) return null;
-
-  const relative = normalizedChanged.slice(normalizedVault.length + 1);
-  const parts = relative.split('/');
-  if (parts.length !== 2 || parts[1] !== 'page.md') return null;
-  return parts[0] || null;
-}
-
 export function decideExternalPageChange(input: {
   currentSlug: string | null;
   changedSlug: string | null;
@@ -42,8 +30,9 @@ export function decideExternalPageChange(input: {
   return 'prompt';
 }
 
-export function pageChangeKey(vaultId: string, path: string): string {
-  return `${vaultId}:${path}`;
+/** Key of a change to one page: the vault and the page's uuid, never a file path. */
+export function pageChangeKey(vaultId: string, uuid: string): string {
+  return `${vaultId}:${uuid}`;
 }
 
 export function shouldSkipExternalPageChange(eventKey: string, suppressedKey: string | null): boolean {

@@ -64,31 +64,67 @@ pub fn page_read(vault: &VaultHandle, id: &str) -> OpResult {
 }
 
 pub fn attachment_list(vault: &VaultHandle, page: Option<&str>) -> OpResult {
+    let git = cerbo_core::git::is_git_backed(&vault.root);
     if let Some(page) = page {
         let id = existing(vault, page)?;
         let infos = object::attachment_infos(&vault.page_ctx, &id).map_err(failed)?;
-        return serde_json::to_value(infos).map_err(failed);
+        let mut value = serde_json::to_value(infos).map_err(failed)?;
+        if let Some(items) = value.as_array_mut() {
+            for item in items {
+                let uuid = item["uuid"].as_str().unwrap_or_default().to_string();
+                mark_not_downloaded(vault, git, &uuid, item);
+            }
+        }
+        return Ok(value);
     }
     let objects = cerbo_core::vault::list_vault_objects(&vault.page_ctx, &vault.root).map_err(failed)?;
     let mut attachments: Vec<Value> = Vec::new();
     for o in objects.into_iter().filter(|o| o.object_type == ObjectType::Attachment.as_str()) {
         let mime = meta_of(vault, &o.uuid).ok().and_then(|m| m.mime_type);
-        attachments.push(json!({ "uuid": o.uuid, "title": o.title, "mime_type": mime }));
+        let mut item = json!({ "uuid": o.uuid, "title": o.title, "mime_type": mime });
+        mark_not_downloaded(vault, git, &o.uuid, &mut item);
+        attachments.push(item);
     }
     attachments.sort_by(|a, b| a["title"].as_str().cmp(&b["title"].as_str()));
     Ok(Value::Array(attachments))
+}
+
+/// In a git-backed vault, mark an attachment whose bytes were never
+/// downloaded (its file still holds the LFS pointer) as `"state": "not
+/// downloaded"` (spec `vault-git-lfs` "Missing attachment content"), so an
+/// agent never takes the pointer for its content.
+fn mark_not_downloaded(vault: &VaultHandle, git: bool, uuid: &str, item: &mut Value) -> bool {
+    if !git {
+        return false;
+    }
+    let Ok(path) = object::attachment_file_path(&vault.page_ctx, uuid) else { return false };
+    if !cerbo_core::git::lfs::is_not_downloaded(&path) {
+        return false;
+    }
+    item["state"] = json!("not downloaded");
+    item["not_downloaded"] = Value::Bool(true);
+    item["note"] = json!(
+        "The attachment's bytes were not downloaded from the LFS server yet; the file holds only a pointer, not its \
+         content. A later sync downloads it."
+    );
+    true
 }
 
 pub fn attachment_info(vault: &VaultHandle, id: &str) -> OpResult {
     let id = page_id(id)?;
     let path = object::attachment_file_path(&vault.page_ctx, &id).map_err(failed)?;
     let meta = meta_of(vault, &id)?;
-    Ok(json!({
+    let mut value = json!({
         "uuid": id,
         "title": meta.title,
         "mime_type": meta.mime_type,
-        "path": path.to_string_lossy(),
-    }))
+    });
+    // The path of a file that holds only a pointer is not given: reading it
+    // would give the pointer as if it were the attachment.
+    if !mark_not_downloaded(vault, cerbo_core::git::is_git_backed(&vault.root), &id, &mut value) {
+        value["path"] = json!(path.to_string_lossy());
+    }
+    Ok(value)
 }
 
 /// The live `cerbo://` targets of `content`, each once, in order.
@@ -569,6 +605,642 @@ pub fn ontology_add_type(
     }
 }
 
+// ── Git ──────────────────────────────────────────────────────────────────────
+
+/// The vault's agent attribution journal (design D9), in the cache.
+pub fn git_journal_path(vault: &VaultHandle) -> std::path::PathBuf {
+    cerbo_core::git::journal::journal_path(&vault.vault_ctx.global.cache_dir, &vault.info.id)
+}
+
+/// Note in the agent journal that `agent` wrote to the object `object`
+/// (design D9), so the next commit names it. Only for git-backed vaults and
+/// object ids; a failure is logged, never fails the write that was made.
+pub fn record_agent_write(vault: &VaultHandle, object: &str, agent: &str) {
+    let Ok(uuid) = page_id(object) else { return };
+    if !cerbo_core::git::is_git_backed(&vault.root) {
+        return;
+    }
+    if let Err(e) = cerbo_core::git::journal::record_agent_write(&git_journal_path(vault), &uuid, agent) {
+        eprintln!("cerboid: cannot record an agent write for git: {e}");
+    }
+}
+
+/// Commit every uncommitted change of the vault (spec `vault-git` "Commit on
+/// request"), run from the vault's write queue so no page write lands in the
+/// middle of it.
+///
+/// With `expected`, the [`git_commit_draft_fingerprint`] of the changes a
+/// person saw (an agent's commit they approved, or the Commit dialog's draft
+/// request), the commit is refused with a conflict when the changes are not
+/// those any more: such a commit never holds changes the person did not see.
+///
+/// With `deadline`, a commit that has not begun writing by then is refused
+/// with [`cerbo_core::rpc::CODE_TIMED_OUT`] and commits nothing (the commit
+/// at exit, design D10: its caller stops waiting at that time).
+pub fn git_commit(
+    vault: &VaultHandle,
+    body: Option<&str>,
+    trigger: cerbo_core::git::Trigger,
+    expected: Option<u64>,
+    deadline: Option<std::time::SystemTime>,
+) -> Written {
+    use cerbo_core::git::{self, CommitOutcome, CommitRequest};
+    let _gate = vault.index_guard();
+    let missed = || {
+        refused(RpcError::new(
+            cerbo_core::rpc::CODE_TIMED_OUT,
+            "the commit did not start before its deadline, so nothing was committed",
+        ))
+    };
+    if deadline.is_some_and(|d| std::time::SystemTime::now() >= d) {
+        return missed();
+    }
+    if let Some(expected) = expected
+        && git_commit_draft_fingerprint(vault, trigger) != expected
+    {
+        let message = match trigger {
+            git::Trigger::Agent => {
+                "the vault changed after this commit was approved, so nothing was committed; ask for the commit again"
+            }
+            _ => "the vault changed after these changes were shown, so nothing was committed; look at them again and commit",
+        };
+        return refused(RpcError::new(cerbo_core::rpc::CODE_CONFLICT, message));
+    }
+    let journal = git_journal_path(vault);
+    let fallback = git::cerbo_identity(&vault.vault_ctx.global.config_dir);
+    let request = CommitRequest {
+        trigger,
+        body,
+        journal: Some(&journal),
+        fallback_identity: fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())),
+        deadline,
+    };
+    match git::commit(&vault.root, &request) {
+        Ok(CommitOutcome::NothingToCommit { other_files }) => Written {
+            page: None,
+            result: Ok(json!({ "committed": false, "other_files": other_files })),
+        },
+        Ok(CommitOutcome::Committed(report)) => {
+            let mut value = serde_json::to_value(&report).unwrap_or_default();
+            value["committed"] = Value::Bool(true);
+            Written { page: None, result: Ok(value) }
+        }
+        Err(git::GitError::DeadlinePassed) => missed(),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+/// A git failure as an error for a client or an agent; its text never holds
+/// a credential.
+fn git_failed(e: impl std::fmt::Display) -> RpcError {
+    RpcError::failed(cerbo_core::git::redact_credentials(&e.to_string()))
+}
+
+/// The vault's repository for a read tool, or the error to give.
+fn git_repo(vault: &VaultHandle) -> Result<cerbo_core::git::VaultRepo, RpcError> {
+    if !cerbo_core::git::is_git_backed(&vault.root) {
+        return Err(RpcError::failed(format!("the vault \"{}\" is not git-backed", vault.info.name)));
+    }
+    cerbo_core::git::open(&vault.root).map_err(git_failed)
+}
+
+/// Uncommitted changes in vault terms, how the branch stands against
+/// `origin`, and when the vault was last fetched (spec `agent-vault-git`
+/// "Read tools"). Never the remote URL.
+pub fn git_status(vault: &VaultHandle) -> OpResult {
+    let repo = git_repo(vault)?;
+    let status = repo.status().map_err(git_failed)?;
+    let counts = repo.remote_counts().map_err(git_failed)?;
+    let mut value = serde_json::to_value(&status).map_err(failed)?;
+    value["clean"] = Value::Bool(status.is_clean());
+    value["branch"] = json!(counts.branch);
+    value["has_remote"] = Value::Bool(counts.has_remote);
+    value["ahead"] = json!(counts.ahead);
+    value["behind"] = json!(counts.behind);
+    value["last_fetch"] = json!(cerbo_core::git::fetch::last_fetched(&vault.vault_ctx.global, &vault.info.id));
+    Ok(value)
+}
+
+/// The most commits one `git_log` call lists.
+const GIT_LOG_MAX: usize = 1000;
+
+/// History newest first; with `object`, only the commits that changed it,
+/// each with that object's `changes` (spec `agent-vault-git` "History of a
+/// page").
+pub fn git_log(vault: &VaultHandle, object: Option<&str>, limit: Option<usize>) -> OpResult {
+    let object = match object.map(str::trim).filter(|o| !o.is_empty()) {
+        Some(given) => Some(
+            cerbo_core::git::canonical_uuid(given)
+                .ok_or_else(|| RpcError::failed(format!("not an object uuid: {given:?}")))?,
+        ),
+        None => None,
+    };
+    let limit = limit.unwrap_or(50).clamp(1, GIT_LOG_MAX);
+    let entries = git_repo(vault)?.log(object.as_deref(), limit).map_err(git_failed)?;
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let changes = object.as_ref().map(|uuid| {
+            let mut changes: Vec<String> = entry
+                .trailers
+                .objects
+                .iter()
+                .filter(|o| o.uuid.eq_ignore_ascii_case(uuid))
+                .flat_map(|o| o.changes.iter().cloned())
+                .collect();
+            for r in entry.trailers.resolved.iter().filter(|r| r.uuid.eq_ignore_ascii_case(uuid)) {
+                changes.push(format!("resolved {} {}", r.kind, r.outcome));
+            }
+            changes
+        });
+        let mut value = serde_json::to_value(&entry).map_err(failed)?;
+        if let Some(changes) = changes {
+            value["changes"] = json!(changes);
+        }
+        out.push(value);
+    }
+    Ok(Value::Array(out))
+}
+
+/// One commit with its objects and the text diff of each changed page.
+pub fn git_show(vault: &VaultHandle, commit: Option<&str>) -> OpResult {
+    let show = git_repo(vault)?.show(commit).map_err(git_failed)?;
+    serde_json::to_value(&show).map_err(failed)
+}
+
+/// The request an agent gets to draft the body of the commit a person is
+/// about to make: subject, trailers and page diffs up to 64 KiB, with the
+/// pages left out named (spec `agent-vault-git` "Drafting a commit message").
+/// `null` when there is nothing to commit. Commits nothing.
+///
+/// The answer carries the `fingerprint` of the changes it describes
+/// ([`git_commit_draft_fingerprint`], as a version text): the Commit dialog
+/// sends it back with its commit, so changes made while the dialog was open
+/// are not committed under a message built for the earlier ones.
+pub fn git_draft_request(vault: &VaultHandle) -> OpResult {
+    git_repo(vault)?;
+    let Some((message, diffs)) = git_commit_snapshot(vault, cerbo_core::git::Trigger::User).map_err(git_failed)? else {
+        return Ok(Value::Null);
+    };
+    let print = snapshot_fingerprint(&message, &diffs);
+    let request = cerbo_core::git::build_draft_request(
+        message.subject.clone(),
+        message.trailers(),
+        diffs,
+        cerbo_core::git::DRAFT_DIFF_LIMIT,
+    );
+    let mut value = serde_json::to_value(&request).map_err(failed)?;
+    value["fingerprint"] = json!(version_text(print));
+    Ok(value)
+}
+
+/// Cerbo's own identity for commits, when git config has none.
+fn git_fallback_identity(vault: &VaultHandle) -> Option<(String, String)> {
+    cerbo_core::git::cerbo_identity(&vault.vault_ctx.global.config_dir)
+}
+
+/// Sync the vault with `origin` (spec `vault-git` "Manual sync"), run from
+/// the vault's write queue, so a page write requested meanwhile lands after
+/// the merge and stays uncommitted (spec "Git operations do not race vault
+/// writes"). The daemon cannot ask anyone itself: the stored credentials or
+/// its environment's serve an https remote, else a person's client gets a
+/// [`CODE_AUTH_REQUIRED`](cerbo_core::rpc::CODE_AUTH_REQUIRED) error, asks
+/// the person, and calls again with `given` (spec `vault-git-credentials`,
+/// "Asking for credentials"). With `merge_only`, only the local step (the
+/// CLI fetches and pushes itself, with its own credentials).
+///
+/// For an agent (`agent`), a sync that stops on conflicts lists each open
+/// conflict with the base, local and remote texts ([`agent_conflicts`]); an
+/// agent is never given credentials and its sync fails without asking.
+pub fn git_sync(
+    vault: &VaultHandle,
+    merge_only: bool,
+    start: Option<&str>,
+    agent: bool,
+    given: Option<cerbo_core::git::BasicAuth>,
+    events: &tokio::sync::broadcast::Sender<cerbo_core::rpc::Event>,
+) -> Written {
+    use cerbo_core::git::{self, sync};
+    let _gate = vault.index_guard();
+    let fallback = git_fallback_identity(vault);
+    let fallback = fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
+    let result = (|| -> Result<Value, git::GitError> {
+        if merge_only {
+            let start = match start {
+                Some(text) => Some(
+                    git::git2::Oid::from_str(text)
+                        .map_err(|_| git::GitError::Other(format!("not a commit id: {text}")))?,
+                ),
+                None => None,
+            };
+            let repo = git::open(&vault.root)?;
+            let url = repo.remote_url()?;
+            let auth = url.as_deref().and_then(|u| sync::unattended_credentials(Some(u)).lookup(u));
+            let step = repo.merge_remote(start, fallback, auth.as_ref())?;
+            announce_conflicts(vault, &step, events);
+            return Ok(serde_json::to_value(&step).unwrap_or_default());
+        }
+        let url = git::open(&vault.root)?.remote_url()?;
+        let given = if agent { None } else { given };
+        let mut creds = person_credentials(url.as_deref(), given);
+        // Typed credentials are stored only once the whole sync worked with
+        // them: a token that may fetch but not push is not remembered.
+        creds.hold();
+        let report = match sync::sync(&vault.root, &mut creds, fallback, sync::SyncHooks::default()) {
+            Ok(report) => {
+                creds.store_held();
+                report
+            }
+            Err(e) => {
+                creds.drop_held();
+                return Err(e);
+            }
+        };
+        announce_conflicts(vault, &report.step, events);
+        let mut value = serde_json::to_value(&report).unwrap_or_default();
+        if !creds.notes().is_empty() {
+            value["notes"] = json!(creds.notes());
+        }
+        if agent {
+            for_agent(vault, &report.step, &mut value);
+        }
+        Ok(value)
+    })();
+    match result {
+        Ok(value) => Written { page: None, result: Ok(value) },
+        Err(e) => refused(git_error(e, !agent)),
+    }
+}
+
+/// The error a failed git operation gives: for a person's client
+/// (`person`), an authentication failure is
+/// [`CODE_AUTH_REQUIRED`](cerbo_core::rpc::CODE_AUTH_REQUIRED), so it asks
+/// for a user name and token; anything else, and every agent's error, is a
+/// plain failure. The message never holds a credential.
+pub(crate) fn git_error(e: cerbo_core::git::GitError, person: bool) -> RpcError {
+    if person && e.is_auth() {
+        return RpcError::new(
+            cerbo_core::rpc::CODE_AUTH_REQUIRED,
+            cerbo_core::git::redact_credentials(&e.to_string()),
+        );
+    }
+    git_failed(e)
+}
+
+/// The credentials of a person's sync or fetch through the daemon: with no
+/// `given` ones, the stored ones or the environment's, never asking; with
+/// `given` (what the person typed after an auth-required answer), the stored
+/// ones first and then those, which are stored once the operation worked.
+/// The environment's are left out then: they were refused already.
+pub(crate) fn person_credentials(
+    remote_url: Option<&str>,
+    given: Option<cerbo_core::git::BasicAuth>,
+) -> cerbo_core::git::Credentials {
+    use cerbo_core::git::{credentials, sync, Credentials};
+    match given {
+        None => sync::unattended_credentials(remote_url),
+        Some(auth) => Credentials::new(credentials::os_store()).with_prompt(Box::new(GivenOnce(Some(auth)))),
+    }
+}
+
+/// The credentials a person typed, handed to the first question and then no
+/// more: refused ones end the operation with an auth error.
+struct GivenOnce(Option<cerbo_core::git::BasicAuth>);
+
+impl cerbo_core::git::credentials::Prompt for GivenOnce {
+    fn ask(&mut self, _request: &cerbo_core::git::credentials::PromptRequest) -> Option<cerbo_core::git::BasicAuth> {
+        self.0.take()
+    }
+}
+
+/// Tell people's clients that a sync of `vault` stopped on conflicts
+/// ([`cerbo_core::rpc::Event::SyncConflict`]), whoever ran it. Nobody
+/// listening is fine: the conflicts stay in the sync state.
+fn announce_conflicts(
+    vault: &VaultHandle,
+    step: &cerbo_core::git::MergeStep,
+    events: &tokio::sync::broadcast::Sender<cerbo_core::rpc::Event>,
+) {
+    use cerbo_core::rpc::{Event, SyncConflictInfo};
+    let cerbo_core::git::MergeStep::Conflicts { branch, remote_commits, conflicts } = step else { return };
+    let conflicts: Vec<SyncConflictInfo> = conflicts
+        .iter()
+        .filter(|c| c.is_open())
+        .map(|c| SyncConflictInfo { object: c.object.clone(), title: c.title.clone(), kind: c.kind })
+        .collect();
+    let _ = events.send(Event::SyncConflict {
+        vault: vault.info.id.clone(),
+        branch: branch.clone(),
+        remote_commits: *remote_commits,
+        conflicts,
+    });
+}
+
+/// Resolve the open conflicts of `object` in a sync that stopped on them,
+/// from the vault's write queue. `resolution` is `ours` or `theirs`, or
+/// `content` is the page's new text.
+///
+/// `by` names the agent that resolves (recorded in `Cerbo-Resolved`); with
+/// `expected`, the [`git_resolve_fingerprint`] of what a person approved, the
+/// resolution is refused with a conflict when the conflict is not that any
+/// more.
+pub fn git_resolve(
+    vault: &VaultHandle,
+    object: &str,
+    resolution: Option<&str>,
+    content: Option<String>,
+    kind: Option<cerbo_core::git::ConflictKind>,
+    by: Option<&str>,
+    expected: Option<u64>,
+) -> Written {
+    use cerbo_core::git;
+    let _gate = vault.index_guard();
+    if let Some(expected) = expected
+        && git_resolve_fingerprint(vault, object, resolution, content.as_deref(), kind) != expected
+    {
+        return refused(RpcError::new(
+            cerbo_core::rpc::CODE_CONFLICT,
+            "the conflict changed after this resolution was approved, so nothing was resolved; read the conflicts \
+             again with git_sync",
+        ));
+    }
+    let choice = match resolve_choice(resolution, content) {
+        Ok(choice) => choice,
+        Err(e) => return refused(e),
+    };
+    match git::open(&vault.root).and_then(|repo| repo.resolve(object, kind, &choice, by)) {
+        Ok(report) => Written { page: None, result: Ok(serde_json::to_value(&report).unwrap_or_default()) },
+        Err(e) => refused(failed(e)),
+    }
+}
+
+/// The resolution a client gave: `ours`, `theirs`, or new content.
+fn resolve_choice(resolution: Option<&str>, content: Option<String>) -> Result<cerbo_core::git::Choice, RpcError> {
+    use cerbo_core::git::Choice;
+    match (resolution, content) {
+        (None | Some("edited") | Some("content"), Some(text)) => Ok(Choice::Content(text)),
+        (Some("ours"), None) => Ok(Choice::Ours),
+        (Some("theirs"), None) => Ok(Choice::Theirs),
+        _ => Err(RpcError::new(
+            cerbo_core::rpc::CODE_BAD_REQUEST,
+            "give a resolution, ours or theirs, or the new content (not both)",
+        )),
+    }
+}
+
+/// A fingerprint of what resolving `object` this way would write now and
+/// over what: the conflicts it resolves, every file's result, and what each
+/// of those files holds on disk now (a person may edit the page while the
+/// approval waits, and the resolution must not write over that edit), or the
+/// error it meets.
+pub fn git_resolve_fingerprint(
+    vault: &VaultHandle,
+    object: &str,
+    resolution: Option<&str>,
+    content: Option<&str>,
+    kind: Option<cerbo_core::git::ConflictKind>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let state = resolve_choice(resolution, content.map(str::to_string)).and_then(|choice| {
+        let repo = cerbo_core::git::open(&vault.root).map_err(git_failed)?;
+        let previews = repo.resolution_preview(object, kind, &choice).map_err(git_failed)?;
+        let mut on_disk = Vec::new();
+        for file in previews.iter().flat_map(|p| &p.files) {
+            on_disk.push(repo.worktree_bytes(&file.path).map_err(git_failed)?);
+        }
+        Ok((previews, on_disk))
+    });
+    match state {
+        Ok((previews, on_disk)) => {
+            let mut hasher = std::hash::DefaultHasher::new();
+            format!("{previews:?}").hash(&mut hasher);
+            on_disk.hash(&mut hasher);
+            hasher.finish()
+        }
+        Err(e) => fingerprint(&format!("error\n{}", e.message)),
+    }
+}
+
+/// The sync that stopped on conflicts, for a person's conflict list
+/// ([`cerbo_core::rpc::Call::GitConflicts`]): `null` when none is stopped.
+/// Each open conflict as [`agent_conflicts`] lists it; a text conflict also
+/// carries `merged`, the page as it is now (with conflict markers until it is
+/// resolved), which the Edit field starts from. Never an attachment's bytes.
+pub fn git_conflicts(vault: &VaultHandle) -> OpResult {
+    let repo = git_repo(vault)?;
+    let Some(state) = repo.sync_state().map_err(git_failed)? else { return Ok(Value::Null) };
+    let mut conflicts = agent_conflicts(vault, &state.conflicts);
+    if let Value::Array(list) = &mut conflicts {
+        for entry in list.iter_mut() {
+            if entry["kind"] != json!("text") {
+                continue;
+            }
+            let page = entry["files"].as_array().and_then(|files| {
+                files.iter().find_map(|f| {
+                    f["path"].as_str().filter(|p| p.ends_with(&format!("/{}", cerbo_core::layout::PAGE_FILE))).map(str::to_string)
+                })
+            });
+            if let Some(path) = page {
+                let merged = repo
+                    .worktree_bytes(&path)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+                entry["merged"] = json!(merged);
+            }
+        }
+    }
+    Ok(json!({
+        "branch": state.branch,
+        "remote_commits": state.remote_commits,
+        "interrupted": state.updating,
+        "conflicts": conflicts,
+    }))
+}
+
+/// What an agent is told about a sync step: the open conflicts with their
+/// texts, and what to do next (spec `agent-vault-git` "Conflicts reported to
+/// the agent"). A merged step is left as it is.
+fn for_agent(vault: &VaultHandle, step: &cerbo_core::git::MergeStep, value: &mut Value) {
+    let cerbo_core::git::MergeStep::Conflicts { conflicts, .. } = step else { return };
+    value["conflicts"] = agent_conflicts(vault, conflicts);
+    value["next"] = json!(
+        "Nothing was committed or pushed. Resolve each conflict with git_resolve: `ours` keeps the local side, \
+         `theirs` takes the remote side, and for a text conflict `content` gives the merged page text. Then call \
+         git_sync again: it makes the merge commit and pushes."
+    );
+}
+
+/// The open conflicts, each with its files' base, local and remote texts;
+/// for a text conflict, the page's texts also as `base`, `local` and
+/// `remote`. Never an attachment's bytes or pointer.
+pub fn agent_conflicts(vault: &VaultHandle, conflicts: &[cerbo_core::git::Conflict]) -> Value {
+    let repo = cerbo_core::git::open(&vault.root).ok();
+    let mut out = Vec::new();
+    for c in conflicts.iter().filter(|c| c.is_open()) {
+        let files = repo.as_ref().and_then(|r| r.conflict_files(c).ok()).unwrap_or_default();
+        let mut entry = json!({ "object": c.object, "title": c.title, "kind": c.kind });
+        if let Some(side) = c.deleted_on {
+            entry["deleted_on"] = json!(match side {
+                cerbo_core::git::Side::Ours => "local",
+                cerbo_core::git::Side::Theirs => "remote",
+            });
+        }
+        if !c.properties.is_empty() {
+            entry["properties"] = json!(c.properties);
+        }
+        if c.kind == cerbo_core::git::ConflictKind::Text
+            && let Some(page) = files.iter().find(|f| f.path.ends_with(&format!("/{}", cerbo_core::layout::PAGE_FILE)))
+        {
+            entry["base"] = json!(page.base);
+            entry["local"] = json!(page.local);
+            entry["remote"] = json!(page.remote);
+        }
+        entry["files"] = serde_json::to_value(&files).unwrap_or_default();
+        out.push(entry);
+    }
+    Value::Array(out)
+}
+
+/// What the local step of an agent's sync under `approve` left to do.
+pub struct SyncPlan {
+    /// The result so far (merged, or stopped on conflicts).
+    pub report: Value,
+    /// The push that waits for a person, when the branch has commits the
+    /// remote lacks.
+    pub push: Option<PushPlan>,
+}
+
+/// A push a person is asked about: exactly these commits, up to `head`.
+pub struct PushPlan {
+    pub branch: String,
+    pub head: String,
+    pub commits: Vec<cerbo_core::git::UnpushedCommit>,
+    /// The remote, without user info.
+    pub remote: Option<String>,
+}
+
+/// The local part of an agent's sync under `approve`, from the vault's write
+/// queue: refuse uncommitted changes, fetch, merge (or resume a stopped
+/// sync). Nothing is pushed: the caller asks a person first, showing the
+/// commits that would be pushed.
+pub fn git_sync_local(
+    vault: &VaultHandle,
+    events: &tokio::sync::broadcast::Sender<cerbo_core::rpc::Event>,
+) -> Result<SyncPlan, RpcError> {
+    use cerbo_core::git::{self, sync, MergeStep};
+    let _gate = vault.index_guard();
+    let fallback = git_fallback_identity(vault);
+    let fallback = fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
+    let repo = git::open(&vault.root).map_err(git_failed)?;
+    let start = repo.sync_precheck().map_err(git_failed)?;
+    let url = repo.remote_url().map_err(git_failed)?;
+    let mut creds = sync::unattended_credentials(url.as_deref());
+    git::fetch::fetch_with(&vault.root, &mut creds).map_err(git_failed)?;
+    let repo = git::open(&vault.root).map_err(git_failed)?;
+    let auth = url.as_deref().and_then(|u| creds.lookup(u));
+    let step = repo.merge_remote(start, fallback, auth.as_ref()).map_err(git_failed)?;
+    announce_conflicts(vault, &step, events);
+    let mut report = serde_json::to_value(&step).map_err(failed)?;
+    report["retried"] = Value::Bool(false);
+    for_agent(vault, &step, &mut report);
+    let push = match &step {
+        MergeStep::Merged { branch, head, needs_push: true, .. } => Some(PushPlan {
+            branch: branch.clone(),
+            head: head.clone(),
+            commits: repo.unpushed_commits().map_err(git_failed)?,
+            remote: repo.remote_url_shown().map_err(git_failed)?,
+        }),
+        _ => None,
+    };
+    Ok(SyncPlan { report, push })
+}
+
+/// Push the approved commits of an agent's sync, from the vault's write
+/// queue: only while the branch still ends at `head`, the commit the person
+/// approved. Never forced; a remote that moved on meanwhile is reported and
+/// nothing is pushed.
+pub fn git_push_approved(vault: &VaultHandle, head: &str) -> OpResult {
+    use cerbo_core::git::{self, sync, GitError};
+    let _gate = vault.index_guard();
+    let repo = git::open(&vault.root).map_err(git_failed)?;
+    let current = repo
+        .repository()
+        .head()
+        .ok()
+        .and_then(|h| h.peel_to_commit().ok())
+        .map(|c| c.id().to_string());
+    if current.as_deref() != Some(head) || repo.sync_state().map_err(git_failed)?.is_some() {
+        return Err(RpcError::new(
+            cerbo_core::rpc::CODE_CONFLICT,
+            "the branch changed after the push was approved, so nothing was pushed; call git_sync again",
+        ));
+    }
+    let url = repo.remote_url().map_err(git_failed)?;
+    let mut creds = sync::unattended_credentials(url.as_deref());
+    match repo.push_with(&mut creds) {
+        Ok(report) => serde_json::to_value(&report).map_err(failed),
+        Err(GitError::PushRejected(why)) => Err(git_failed(format!(
+            "the push was rejected ({why}): the remote moved on while the push waited for approval. Nothing was \
+             pushed or forced, and the local commits are kept; call git_sync again to merge and ask again"
+        ))),
+        Err(e) => Err(git_failed(e)),
+    }
+}
+
+/// Abort a sync that stopped on conflicts, from the vault's write queue.
+pub fn git_abort(vault: &VaultHandle) -> Written {
+    let _gate = vault.index_guard();
+    match cerbo_core::git::open(&vault.root).and_then(|repo| repo.abort_sync()) {
+        Ok(report) => Written { page: None, result: Ok(serde_json::to_value(&report).unwrap_or_default()) },
+        Err(e) => refused(failed(e)),
+    }
+}
+
+/// The message a commit of `vault` would carry now; `None` when there is
+/// nothing to commit.
+fn git_commit_draft(
+    vault: &VaultHandle,
+    body: Option<&str>,
+    trigger: cerbo_core::git::Trigger,
+) -> Result<Option<cerbo_core::git::Message>, cerbo_core::git::GitError> {
+    let agents = cerbo_core::git::journal::read_journal(&git_journal_path(vault))?;
+    cerbo_core::git::open(&vault.root)?.draft_message(trigger, body, &agents)
+}
+
+/// What a commit of `vault` would hold now: its message without a body
+/// (which names every changed object, file and agent) and the text diff of
+/// each changed page; `None` when there is nothing to commit.
+fn git_commit_snapshot(
+    vault: &VaultHandle,
+    trigger: cerbo_core::git::Trigger,
+) -> Result<Option<(cerbo_core::git::Message, Vec<cerbo_core::git::PageDiff>)>, cerbo_core::git::GitError> {
+    let agents = cerbo_core::git::journal::read_journal(&git_journal_path(vault))?;
+    let repo = cerbo_core::git::open(&vault.root)?;
+    let Some(message) = repo.draft_message(trigger, None, &agents)? else { return Ok(None) };
+    let diffs = repo.working_page_diffs(&message.objects)?;
+    Ok(Some((message, diffs)))
+}
+
+fn snapshot_fingerprint(message: &cerbo_core::git::Message, diffs: &[cerbo_core::git::PageDiff]) -> u64 {
+    let mut text = format!("draft\n{}", message.render());
+    for diff in diffs {
+        text.push_str(&format!("\0{}\0{}", diff.uuid, diff.diff));
+    }
+    fingerprint(&text)
+}
+
+/// A fingerprint of what a commit of `vault` would hold now (the body aside,
+/// which the commit call itself carries): its drafted message and the text
+/// of every changed page, or that there is nothing to commit, or the error a
+/// draft meets.
+pub fn git_commit_draft_fingerprint(vault: &VaultHandle, trigger: cerbo_core::git::Trigger) -> u64 {
+    match git_commit_snapshot(vault, trigger) {
+        Ok(Some((message, diffs))) => snapshot_fingerprint(&message, &diffs),
+        Ok(None) => fingerprint("nothing"),
+        Err(e) => fingerprint(&format!("error\n{e}")),
+    }
+}
+
 // ── Previews for approval ────────────────────────────────────────────────────
 
 /// What a write would do, in words and (for text) as a diff.
@@ -705,6 +1377,92 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
             summary: format!("Restore the page {page} from the trash"),
             diff: None,
         },
+        Call::GitCommit { body, .. } => {
+            match git_commit_draft(vault, body.as_deref(), cerbo_core::git::Trigger::Agent) {
+                Ok(Some(message)) => Preview {
+                    page: None,
+                    summary: format!("Commit {} changed objects: {}", message.objects.len(), message.subject),
+                    diff: Some(message.render()),
+                },
+                Ok(None) => Preview { page: None, summary: "Commit (nothing to commit)".to_string(), diff: None },
+                Err(e) => Preview { page: None, summary: format!("Commit ({e})"), diff: None },
+            }
+        }
+        Call::GitResolve { object, resolution, content, kind, .. } => {
+            resolve_preview(vault, object, resolution.as_deref(), content.clone(), *kind)
+        }
         other => Preview { page: None, summary: format!("{other:?}"), diff: None },
+    }
+}
+
+/// A unified diff with a header naming both texts; empty when they are equal.
+fn labelled_diff(old: &str, new: &str, from: &str, to: &str) -> String {
+    if old == new {
+        return String::new();
+    }
+    similar::TextDiff::from_lines(old, new).unified_diff().context_radius(3).header(from, to).to_string()
+}
+
+/// An agent's resolution of a sync conflict for a person to approve: what
+/// each file of each conflict becomes, as a diff against the local side and
+/// one against the remote side (spec `agent-vault-git` "Resolve conflict
+/// tool").
+fn resolve_preview(
+    vault: &VaultHandle,
+    object: &str,
+    resolution: Option<&str>,
+    content: Option<String>,
+    kind: Option<cerbo_core::git::ConflictKind>,
+) -> Preview {
+    let how = match (resolution, content.is_some()) {
+        (Some("ours"), false) => "by keeping the local side",
+        (Some("theirs"), false) => "by taking the remote side",
+        _ => "with new content",
+    };
+    let previews = resolve_choice(resolution, content).and_then(|choice| {
+        cerbo_core::git::open(&vault.root)
+            .and_then(|repo| repo.resolution_preview(object, kind, &choice))
+            .map_err(git_failed)
+    });
+    let previews = match previews {
+        Ok(previews) => previews,
+        Err(e) => {
+            return Preview { page: None, summary: format!("Resolve the conflict on {object} ({})", e.message), diff: None };
+        }
+    };
+    let page = previews.first().map(|p| p.conflict.object.clone()).filter(|o| page_id(o).is_ok());
+    let title = previews.first().map(|p| p.conflict.title.clone()).unwrap_or_else(|| object.to_string());
+    let kinds: Vec<&str> = previews.iter().map(|p| p.conflict.kind.as_str()).collect();
+    let mut diff = String::new();
+    for preview in &previews {
+        for file in &preview.files {
+            if file.attachment {
+                let side = if resolution == Some("theirs") { "the remote file" } else { "the local file" };
+                diff.push_str(&format!("{}: an attachment; it takes {side}\n\n", file.path));
+                continue;
+            }
+            let result = file.result.as_deref();
+            let shown = |side: Option<&str>, name: &str| match (side, result) {
+                (None, None) => format!("Against the {name} side: the file is absent on both\n"),
+                (Some(_), None) => format!("Against the {name} side: the file is removed\n"),
+                (side, Some(new)) => {
+                    let d = labelled_diff(side.unwrap_or(""), new, &format!("{name}/{}", file.path), &format!("resolved/{}", file.path));
+                    if d.is_empty() {
+                        format!("Against the {name} side: the same as the {name} side\n")
+                    } else {
+                        format!("Against the {name} side:\n{d}")
+                    }
+                }
+            };
+            diff.push_str(&format!("{}\n", file.path));
+            diff.push_str(&shown(file.local.as_deref(), "local"));
+            diff.push_str(&shown(file.remote.as_deref(), "remote"));
+            diff.push('\n');
+        }
+    }
+    Preview {
+        page,
+        summary: format!("Resolve the {} conflict on \"{title}\" {how}", kinds.join(" and ")),
+        diff: Some(diff.trim_end().to_string() + "\n"),
     }
 }

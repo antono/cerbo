@@ -6,7 +6,10 @@ in
 pkgs.mkShell {
   buildInputs = tauri-deps ++ dev-deps ++ [ gtk3 pkgs.gtk4 gschema pkgs.adwaita-icon-theme pkgs.glib pkgs.mandown ]
     # e2e: webkitgtk_4_1 (in tauri-deps) ships WebKitWebDriver matching the app.
-    ++ [ tauri-driver pkgs.xvfb-run ];
+    ++ [ tauri-driver pkgs.xvfb-run ]
+    # The vault git CLI tests read Cerbo's commits back with the git program;
+    # the LFS interop test also needs git-lfs.
+    ++ [ pkgs.git pkgs.git-lfs ];
   # oxigraph builds its bundled RocksDB through bindgen, which needs libclang.
   nativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
 

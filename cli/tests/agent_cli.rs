@@ -101,14 +101,14 @@ impl Env {
     }
 
     fn page(&self, root: &Path, title: &str, content: &str) -> String {
-        let ctx = CerboContext { config_dir: root.join(".cerbo"), cache_dir: self.ctx.cache_dir.clone() };
+        let ctx = CerboContext { config_dir: root.to_path_buf(), cache_dir: self.ctx.cache_dir.clone() };
         let id = cerbo_core::page::page_create(&ctx, title.to_string()).unwrap();
         cerbo_core::page::page_write(&ctx, id.clone(), content.to_string()).unwrap();
         id
     }
 
     fn content(&self, root: &Path, page: &str) -> String {
-        let ctx = CerboContext { config_dir: root.join(".cerbo"), cache_dir: self.ctx.cache_dir.clone() };
+        let ctx = CerboContext { config_dir: root.to_path_buf(), cache_dir: self.ctx.cache_dir.clone() };
         cerbo_core::page::page_read(&ctx, page.to_string()).unwrap()
     }
 
@@ -380,7 +380,7 @@ fn list_and_stop_show_and_end_a_running_session() {
     assert!(out(&none).contains("No running agent sessions"), "{}", out(&none));
 
     let info: SessionInfo =
-        serde_json::from_value(c.call(Call::SessionCreate { vault: id.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false }).unwrap()).unwrap();
+        serde_json::from_value(c.call(Call::SessionCreate { vault: id.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false }).unwrap()).unwrap();
     wait_for(&mut c, &info.id, |s| s != SessionState::Starting);
     c.call(Call::SessionSend { session: info.id.clone(), text: "work".into(), context: vec![] }).unwrap();
 
@@ -477,13 +477,13 @@ fn real_opencode_smoke_starts_a_sandboxed_session_without_a_prompt() {
     let agents = c.call(Call::AgentList {}).unwrap();
     eprintln!("agent_list: {agents}");
     // Without a login the daemon refuses before it starts anything.
-    let refused = c.call(Call::SessionCreate { vault: id.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false }).unwrap_err();
+    let refused = c.call(Call::SessionCreate { vault: id.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false }).unwrap_err();
     eprintln!("without a login: {refused:?}");
     assert!(refused.message.contains("not signed in"), "{refused:?}");
     // A placeholder login file in the isolated data directory (never the real
     // one): the daemon binds it into the sandbox and starts the agent.
     std::fs::write(env.xdg.path().join("data/opencode/auth.json"), "{}").unwrap();
-    let created = c.call(Call::SessionCreate { vault: id, agent: AgentKind::Opencode, resume_from: None, ephemeral: false });
+    let created = c.call(Call::SessionCreate { vault: id, agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false });
     // Creating answers at once; the start finishes in the background.
     if let Ok(started) = &created {
         let started: SessionInfo = serde_json::from_value(started.clone()).unwrap();

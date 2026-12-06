@@ -37,7 +37,7 @@ view title and the node count. At `auto` they run without a card.
 ### Requirement: Agents cannot touch the default view or placement
 
 No agent tool SHALL change the default view, any page's `virtualPath` or
-`.cerbo/tree.toml` as a side effect of a view operation. The default view
+the tree layout as a side effect of a view operation. The default view
 SHALL be rejected as a target of `view_update` and `view_delete`.
 
 #### Scenario: Default view target

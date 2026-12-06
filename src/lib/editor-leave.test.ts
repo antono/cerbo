@@ -54,7 +54,8 @@ describe('editor leave hooks', () => {
       return slowHook('saved')();
     });
     await openVault('vault-137');
-    expect(calls.slice(0, 3)).toEqual(['hook loading=false', 'saved', 'invoke vault_open']);
+    // A flat vault (no migration needed) opens right after the checks (migration, then data not fetched).
+    expect(calls.slice(0, 4)).toEqual(['hook loading=false', 'saved', 'invoke vault_migration_check', 'invoke vault_fetch_check']);
     stop();
   });
 

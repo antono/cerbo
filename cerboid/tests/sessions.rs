@@ -108,7 +108,7 @@ impl Env {
     /// A person's connection that hears every event.
     fn viewer(&self) -> Client {
         let mut client = self.person();
-        client.call(Call::Subscribe { vault: None }).unwrap();
+        client.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
         client
     }
 
@@ -154,7 +154,7 @@ fn settle(client: &mut Client, id: &str) -> SessionInfo {
 }
 
 fn create(client: &mut Client, vault: &str) -> SessionInfo {
-    let value = client.call(Call::SessionCreate { vault: vault.into(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false }).unwrap();
+    let value = client.call(Call::SessionCreate { vault: vault.into(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false }).unwrap();
     let created: SessionInfo = serde_json::from_value(value).unwrap();
     assert_eq!(created.state, SessionState::Starting, "creating answers before the agent is ready");
     settle(client, &created.id)
@@ -211,7 +211,7 @@ fn state_of(client: &mut Client, session: &str) -> SessionState {
 
 fn seed_page(env: &Env, vault: &str, title: &str, content: &str) -> String {
     let root = cerbo_core::vault::get_vault_path(&env.ctx, vault).unwrap();
-    let ctx = CerboContext { config_dir: root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() };
+    let ctx = CerboContext { config_dir: root.clone(), cache_dir: env.ctx.cache_dir.clone() };
     let id = cerbo_core::page::page_create(&ctx, title.to_string()).unwrap();
     cerbo_core::page::page_write(&ctx, id.clone(), content.to_string()).unwrap();
     id
@@ -247,14 +247,14 @@ fn an_unavailable_or_signed_out_agent_makes_no_session() {
     let (vault, _) = env.add_vault("Notes");
     let _daemon = env.start();
     let mut person = env.person();
-    let err = person.call(Call::SessionCreate { vault: vault.clone(), agent: AgentKind::Claude, resume_from: None, ephemeral: false }).unwrap_err();
+    let err = person.call(Call::SessionCreate { vault: vault.clone(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false }).unwrap_err();
     assert_eq!(err.code, CODE_FAILED);
     assert!(err.message.contains("not available") && err.message.contains("claude-agent-acp"), "{}", err.message);
 
     std::fs::remove_file(env.data.join("opencode/auth.json")).unwrap();
     // The registry looks again after its time to live; ask for the list to refresh it.
     person.call(Call::AgentList {}).unwrap();
-    let err = person.call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: None, ephemeral: false }).unwrap_err();
+    let err = person.call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false }).unwrap_err();
     assert!(err.message.contains("not signed in") && err.message.contains("opencode auth login"), "{}", err.message);
     let list: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: None }).unwrap()).unwrap();
     assert!(list.is_empty(), "nothing is left behind");
@@ -553,6 +553,40 @@ fn auto_allows_the_cerbo_tools_without_a_card_but_approve_asks() {
     collect(&mut viewer, &info.id, turn_ended);
 }
 
+/// The commit message draft runs text-only: page text in its prompt may hold
+/// planted instructions, so its agent gets no `cerbo` tools and every tool it
+/// asks for is refused without a card, even under `auto`.
+#[test]
+fn a_text_only_session_uses_no_tools() {
+    let env = env();
+    env.script(json!({"turns": [[
+        {"do": "permission", "title": "cerbo_edit_page", "allow": [{"do": "text", "text": "edited"}], "reject": [{"do": "text", "text": "refused"}]},
+        {"do": "mcp_call", "server": "cerbo", "tool": "list_pages"},
+        {"do": "text", "text": "Planned 137 days."}
+    ]]}));
+    let (vault, _) = env.add_vault("Notes");
+    env.set(&vault, AgentPermission::Auto);
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let value = person
+        .call(Call::SessionCreate { vault: vault.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: true, text_only: true })
+        .unwrap();
+    let created: SessionInfo = serde_json::from_value(value).unwrap();
+    let info = settle(&mut person, &created.id);
+    assert_eq!(info.state, SessionState::Idle, "{info:?}");
+    assert!(env.session_dir(&info.id).is_dir(), "the sandbox binds the socket directory");
+    assert!(!env.agent_socket(&info.id).exists(), "a text-only session has no socket");
+
+    send(&mut person, &info.id, "draft");
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let text = texts(&events);
+    assert!(text.contains("refused") && !text.contains("edited"), "{events:?}");
+    assert!(text.contains("no mcpServers entry named `cerbo`"), "{events:?}");
+    assert!(text.contains("Planned 137 days."), "{events:?}");
+    assert!(!events.iter().any(|e| matches!(e, SessionEventBody::ApprovalRequested { .. })), "no card: {events:?}");
+}
+
 #[test]
 fn an_unanswered_tool_card_is_rejected_at_the_deadline() {
     let env = env();
@@ -693,7 +727,7 @@ fn resuming_without_load_session_sends_the_transcript_as_context() {
     collect(&mut viewer, &info.id, turn_ended);
     person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
 
-    let value = person.call(Call::SessionCreate { vault: vault.clone(), agent: AgentKind::Opencode, resume_from: Some(info.id.clone()), ephemeral: false }).unwrap();
+    let value = person.call(Call::SessionCreate { vault: vault.clone(), agent: AgentKind::Opencode, resume_from: Some(info.id.clone()), ephemeral: false, text_only: false }).unwrap();
     let resumed: SessionInfo = serde_json::from_value(value).unwrap();
     assert_eq!(resumed.id, info.id, "the same session continues");
     assert_eq!(settle(&mut person, &info.id).state, SessionState::Idle);
@@ -706,7 +740,7 @@ fn resuming_without_load_session_sends_the_transcript_as_context() {
     assert!(text.contains("User: remember seven") && text.contains("what did I say"), "{text}");
 
     // Still running sessions cannot be resumed; another vault's cannot either.
-    let err = person.call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: Some(info.id.clone()), ephemeral: false }).unwrap_err();
+    let err = person.call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: Some(info.id.clone()), ephemeral: false, text_only: false }).unwrap_err();
     assert!(err.message.contains("still running"), "{}", err.message);
 }
 
@@ -729,7 +763,7 @@ fn resuming_with_load_session_loads_the_agents_own_session_and_keeps_the_feed() 
     person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
     let before = replay(&mut person, &info.id).len();
 
-    person.call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: Some(info.id.clone()), ephemeral: false }).unwrap();
+    person.call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: Some(info.id.clone()), ephemeral: false, text_only: false }).unwrap();
     settle(&mut person, &info.id);
     let feed = replay(&mut person, &info.id);
     assert!(feed.iter().any(|e| matches!(&e.body, SessionEventBody::Resumed { how: ResumeHow::Load })), "{feed:?}");
@@ -779,7 +813,7 @@ fn start_tweaked(env: &Env, tweak: impl FnOnce(&mut Config)) -> Running {
 
 fn raw_create(client: &mut Client, vault: &str, resume: Option<&str>, ephemeral: bool) -> Result<SessionInfo, cerbo_core::rpc::RpcError> {
     client
-        .call(Call::SessionCreate { vault: vault.into(), agent: AgentKind::Opencode, resume_from: resume.map(str::to_string), ephemeral })
+        .call(Call::SessionCreate { vault: vault.into(), agent: AgentKind::Opencode, resume_from: resume.map(str::to_string), ephemeral, text_only: false })
         .map(|v| serde_json::from_value(v).unwrap())
 }
 

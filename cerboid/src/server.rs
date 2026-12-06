@@ -11,6 +11,7 @@ use crate::watch::WriteTracker;
 use cerbo_core::app_lock::AppLock;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::agent::{self, AgentPermission, ChangeEntry};
+use cerbo_core::git::fetch;
 use cerbo_core::host_access::{self, Action as HostAction, Decision as HostDecision};
 use cerbo_core::rpc::{
     self, AdminAction, AdminInfo, AdminReply, AdminRequest, ApprovalOutcome, Call, ClientHello, ClientKind, Event, Hello, Origin, Request, RpcError, ServerMessage,
@@ -20,7 +21,7 @@ use cerbo_core::CerboContext;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -60,6 +61,10 @@ pub struct Config {
     /// What the agent session manager looks at: the user's environment, the
     /// bubblewrap and the `cerbo` binary. Tests give their own.
     pub agents: sessions::Settings,
+    /// How often git-backed vaults are fetched in the background: by default
+    /// each vault's own setting (`[git] fetch_interval_minutes` in its
+    /// `cerbo.toml`, default 15 minutes).
+    pub git_fetch: crate::fetch::Interval,
 }
 
 impl Config {
@@ -75,6 +80,7 @@ impl Config {
             max_pending_per_agent: MAX_PENDING_PER_AGENT,
             before_write: None,
             agents,
+            git_fetch: crate::fetch::Interval::from_env(),
         }
     }
 }
@@ -155,6 +161,8 @@ impl Drop for InflightGuard {
 }
 
 type Fut = Pin<Box<dyn Future<Output = OpResult> + Send>>;
+/// A queued job's result, once it ran.
+type JobFut<T> = Pin<Box<dyn Future<Output = Result<T, RpcError>> + Send>>;
 
 fn ready(result: OpResult) -> Fut {
     Box::pin(async move { result })
@@ -238,7 +246,12 @@ async fn serve(
     let tracker = Arc::new(WriteTracker::default());
     let registry = Registry::new(
         config.ctx.clone(),
-        WatchSettings { events: events.clone(), tracker: Arc::clone(&tracker), quiet: config.event_quiet },
+        WatchSettings {
+            events: events.clone(),
+            tracker: Arc::clone(&tracker),
+            quiet: config.event_quiet,
+            fetch: config.git_fetch,
+        },
     )?;
     // Under systemd socket activation the socket already exists and belongs
     // to systemd: use it as it is, never unlink and rebind it.
@@ -305,6 +318,19 @@ async fn serve(
     Ok(())
 }
 
+/// Clears a vault's "being fetched" mark ([`Registry::begin_fetch`]) when
+/// the fetch is over, also when it panicked.
+struct FetchGuard {
+    shared: Arc<Shared>,
+    root: PathBuf,
+}
+
+impl Drop for FetchGuard {
+    fn drop(&mut self) {
+        self.shared.registry.end_fetch(&self.root);
+    }
+}
+
 async fn poll_registry(shared: Arc<Shared>, every: Duration) {
     loop {
         tokio::time::sleep(every).await;
@@ -352,12 +378,13 @@ async fn wait_closing(rx: &mut watch::Receiver<bool>) {
 struct Writer(Arc<Mutex<OwnedWriteHalf>>);
 
 impl Writer {
-    async fn send(&self, message: &ServerMessage) {
-        let Ok(mut line) = serde_json::to_vec(message) else { return };
+    /// Write `message`; whether it was written. A client that went away is
+    /// not an error worth reporting.
+    async fn send(&self, message: &ServerMessage) -> bool {
+        let Ok(mut line) = serde_json::to_vec(message) else { return false };
         line.push(b'\n');
         let mut half = self.0.lock().await;
-        // A client that went away is not an error worth reporting.
-        let _ = half.write_all(&line).await;
+        half.write_all(&line).await.is_ok()
     }
 }
 
@@ -539,6 +566,24 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
         if text.is_empty() {
             continue;
         }
+        // An agent's git call with an argument it does not take (a remote
+        // URL, a refspec, a branch, a force flag) is refused before it is
+        // read, since reading would silently drop the argument.
+        let agent_check = if conn.hello.client == ClientKind::Agent {
+            serde_json::from_str::<Value>(&text).ok().and_then(|v| {
+                rpc::check_agent_git_arguments(&v).err().map(|e| (v["id"].as_u64(), e))
+            })
+        } else {
+            None
+        };
+        if let Some((id, error)) = agent_check {
+            let message = match id {
+                Some(id) => ServerMessage::err(id, error),
+                None => ServerMessage::Error { error },
+            };
+            writer.send(&message).await;
+            continue;
+        }
         let request = match serde_json::from_str::<Request>(&text) {
             Ok(request) => request,
             Err(e) => {
@@ -562,8 +607,8 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
             // and only touches the vault it is bound to: the person decides
             // what the agent may do.
             _ if refusal.is_some() => Err(refusal.expect("just checked")),
-            Call::Subscribe { vault } => {
-                subscribe(&shared, &writer, vault, conn.bound.as_deref(), &mut subscription)
+            Call::Subscribe { vault, remote_changes } => {
+                subscribe(&shared, &writer, vault, remote_changes, conn.bound.as_deref(), &mut subscription)
             }
             Call::Stop => {
                 // The guard is held until the answer is written, and the stop
@@ -604,15 +649,22 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
 
 /// Start (or retarget) this connection's event stream. The receiver exists
 /// before the answer goes out, so no event after the answer is missed.
+///
+/// [`Event::RemoteAhead`] goes only to a connection that asked for it with
+/// `remote_changes` (never an agent's), and its remote head is noted as
+/// announced once it was written to one (spec `vault-git`, "Notify about
+/// remote changes"): a connection that would drop it does not use it up.
 fn subscribe(
     shared: &Arc<Shared>,
     writer: &Writer,
     vault: Option<String>,
+    remote_changes: bool,
     agent_vault: Option<&str>,
     subscription: &mut Option<tokio::task::JoinHandle<()>>,
 ) -> Result<Fut, RpcError> {
     // An agent hears the page events of its own vault and nothing else.
     let page_events_only = agent_vault.is_some();
+    let remote_changes = remote_changes && !page_events_only;
     let vault = agent_vault.map(str::to_string).or(vault);
     let wanted = match vault {
         Some(selector) => Some(
@@ -630,19 +682,60 @@ fn subscribe(
         old.abort();
     }
     let mut events = shared.events.subscribe();
+    if remote_changes {
+        // A head fetched before this client listened (the fetch on open) is
+        // announced now: the receiver above already exists, so it hears it.
+        let vaults: Vec<(String, std::path::PathBuf)> = shared
+            .registry
+            .list()
+            .iter()
+            .filter(|v| wanted.as_ref().is_none_or(|w| *w == v.info.id))
+            .map(|v| (v.info.id.clone(), v.root.clone()))
+            .collect();
+        let ctx = shared.ctx.clone();
+        let sender = shared.events.clone();
+        tokio::task::spawn_blocking(move || {
+            for (id, root) in vaults {
+                crate::fetch::announce_pending(&ctx, &id, &root, &sender);
+            }
+        });
+    }
     let writer = writer.clone();
+    let ctx = shared.ctx.clone();
     let mut close = shared.close_connections.subscribe();
     *subscription = Some(tokio::spawn(async move {
+        // The remote head last written to this client per vault. A fetch and
+        // the announcement on subscribe can both send the same head before
+        // either is noted as announced; this client is told once.
+        let mut shown: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         loop {
             tokio::select! {
                 event = events.recv() => match event {
                     Ok(event) => {
-                        let wanted_here = match (&wanted, event.vault()) {
+                        let repeated = match &event {
+                            Event::RemoteAhead { vault, head, .. } => shown.get(vault) == Some(head),
+                            _ => false,
+                        };
+                        let wanted_here = !repeated && match (&wanted, event.vault()) {
                             (Some(wanted), Some(vault)) => wanted == vault,
                             _ => true,
-                        } && (!page_events_only || matches!(event, Event::PageChanged { .. }));
+                        } && (!page_events_only || matches!(event, Event::PageChanged { .. }))
+                            && (remote_changes || !matches!(event, Event::RemoteAhead { .. }));
                         if wanted_here {
-                            writer.send(&ServerMessage::Event { event }).await;
+                            let announced = match &event {
+                                Event::RemoteAhead { vault, head, .. } => Some((vault.clone(), head.clone())),
+                                _ => None,
+                            };
+                            let written = writer.send(&ServerMessage::Event { event }).await;
+                            if written && let Some((vault, head)) = announced {
+                                shown.insert(vault.clone(), head.clone());
+                                let ctx = ctx.clone();
+                                tokio::task::spawn_blocking(move || {
+                                    if let Err(e) = fetch::record_announced(&ctx, &vault, &head) {
+                                        eprintln!("cerboid: cannot note the announced remote head of vault {vault}: {e}");
+                                    }
+                                });
+                            }
                         }
                     }
                     // Events were dropped for this connection: it cannot know
@@ -683,7 +776,7 @@ impl Shared {
                 let sessions = Arc::clone(&self.sessions);
                 Ok(Box::pin(async move { sessions.agent_list().await }))
             }
-            Call::SessionCreate { vault, agent, resume_from, ephemeral } => {
+            Call::SessionCreate { vault, agent, resume_from, ephemeral, text_only } => {
                 let handle = self.resolve(&vault)?;
                 let vault = VaultRef { id: handle.info.id.clone(), name: handle.info.name.clone(), root: handle.root.clone() };
                 let this = Arc::clone(self);
@@ -694,7 +787,7 @@ impl Shared {
                         let this = Arc::clone(&this);
                         Arc::new(move |session: &str, vault: &str, dir: &Path| this.open_session_socket(session, vault, dir))
                     };
-                    let info = this.sessions.create(vault, agent, resume_from, opener).await?;
+                    let info = this.sessions.create(vault, agent, resume_from, text_only, opener).await?;
                     if ephemeral {
                         // The session belongs to this connection: it ends with
                         // it. A connection that closed meanwhile ends it now.
@@ -744,6 +837,7 @@ impl Shared {
             Call::ApprovalAnswer { approval, approve } => {
                 Ok(ready(self.approvals.answer(approval, approve).map(|()| Value::Null)))
             }
+            Call::VaultFetch { vault, auth } => self.begin_vault_fetch(vault, auth),
             call => {
                 let selector = call.vault().expect("every other call names a vault").to_string();
                 let vault = self.resolve(&selector)?;
@@ -756,6 +850,8 @@ impl Shared {
                             "permission": level.as_str(),
                             "approval_timeout_secs": wait.as_secs(),
                             "host": host,
+                            // Git tools are offered only in a git-backed vault.
+                            "git": cerbo_core::git::is_git_backed(&vault.root),
                         }))));
                     }
                     c if c.is_host() => return self.begin_host(vault, call, conn),
@@ -824,12 +920,17 @@ impl Shared {
         }
         if matches!(
             call,
-            Call::Stop | Call::Status | Call::ApprovalList { .. } | Call::ApprovalAnswer { .. } | Call::AgentChanges { .. }
+            Call::Stop
+                | Call::Status
+                | Call::ApprovalList { .. }
+                | Call::ApprovalAnswer { .. }
+                | Call::AgentChanges { .. }
+                | Call::VaultFetch { .. }
         ) {
             return Some(forbidden("agent connections cannot make this call"));
         }
         let named = match call {
-            Call::Subscribe { vault } => vault.as_deref(),
+            Call::Subscribe { vault, .. } => vault.as_deref(),
             other => other.vault(),
         };
         let named = named?;
@@ -839,10 +940,72 @@ impl Shared {
         }
     }
 
+    /// The served vault `selector` names. A registered vault that is not
+    /// served because its data is not fetched (an uninitialised submodule)
+    /// is refused with [`rpc::CODE_NOT_FETCHED`], saying so and how to fetch
+    /// it (spec `vault-git`, "Uninitialised submodule").
     fn resolve(&self, selector: &str) -> Result<Arc<VaultHandle>, RpcError> {
-        self.registry
-            .resolve(selector)
-            .ok_or_else(|| RpcError::new(rpc::CODE_UNKNOWN_VAULT, format!("unknown vault: {selector}")))
+        if let Some(found) = self.registry.resolve(selector) {
+            return Ok(found);
+        }
+        if let Some((_, root)) = self.registry.registered_entry(selector)
+            && let Some(why) = cerbo_core::layout::not_fetched_message(&root)
+        {
+            return Err(RpcError::new(rpc::CODE_NOT_FETCHED, why));
+        }
+        Err(RpcError::new(rpc::CODE_UNKNOWN_VAULT, format!("unknown vault: {selector}")))
+    }
+
+    /// [`Call::VaultFetch`]: fetch a registered vault that is an
+    /// uninitialised submodule, with the stored credentials, or `auth` (what
+    /// the person typed after a [`rpc::CODE_AUTH_REQUIRED`] answer, stored
+    /// once the fetch worked), then serve it. The vault is not served
+    /// before, so no write queue holds it: the fetch runs on its own blocking
+    /// task.
+    fn begin_vault_fetch(self: &Arc<Self>, selector: String, auth: Option<rpc::GitAuth>) -> Result<Fut, RpcError> {
+        if self.shutdown.is_triggered() {
+            return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping"));
+        }
+        if let Some(served) = self.registry.resolve(&selector) {
+            return Err(RpcError::failed(format!(
+                "the vault data at {} is already fetched; nothing changed",
+                served.root.display()
+            )));
+        }
+        let (_, root) = self
+            .registry
+            .registered_entry(&selector)
+            .ok_or_else(|| RpcError::new(rpc::CODE_UNKNOWN_VAULT, format!("unknown vault: {selector}")))?;
+        // Not served while it is fetched, and one fetch of it at a time.
+        self.registry.begin_fetch(&root).map_err(RpcError::failed)?;
+        let guard = FetchGuard { shared: Arc::clone(self), root: root.clone() };
+        let this = Arc::clone(self);
+        let task = tokio::task::spawn_blocking(move || -> OpResult {
+            use cerbo_core::git;
+            let given = auth.map(|a| git::BasicAuth { username: a.username, password: a.token });
+            let fetched = (|| {
+                let url = git::submodule_url(&root)?;
+                let mut creds = ops::person_credentials(url.as_deref(), given);
+                creds.hold();
+                let fetched = git::fetch_submodule(&root, &mut creds);
+                match &fetched {
+                    Ok(_) => creds.store_held(),
+                    Err(_) => creds.drop_held(),
+                }
+                fetched
+            })();
+            drop(guard);
+            let fetched = fetched.map_err(|e| ops::git_error(e, true))?;
+            // Serve it now; the registry takes the id from its `cerbo.toml`.
+            this.registry.refresh().map_err(RpcError::failed)?;
+            let id = cerbo_core::vault_identity::read(&root).ok().flatten();
+            Ok(json!({
+                "vault": id,
+                "path": root.to_string_lossy(),
+                "not_downloaded": fetched.lfs.not_downloaded,
+            }))
+        });
+        Ok(Box::pin(async move { task.await.unwrap_or_else(|_| Err(RpcError::failed("the fetch crashed"))) }))
     }
 
     fn vault_infos(&self) -> Vec<VaultInfo> {
@@ -873,7 +1036,15 @@ impl Shared {
         if let Some(claude) = claude {
             protected.push(claude.join(".credentials.json"));
         }
-        let others = self.registry.list().iter().filter(|v| v.info.id != vault.info.id).map(|v| v.root.clone()).collect();
+        // Every registered vault, not just the served ones: one that still
+        // needs `cerbo migrate` is not served, yet its data is guarded too.
+        let others = self
+            .registry
+            .registered()
+            .into_iter()
+            .filter(|(id, root)| *id != vault.info.id && *root != vault.root)
+            .map(|(_, root)| root)
+            .collect();
         agent::host_guard(vault.root.clone(), others, protected)
     }
 
@@ -1049,7 +1220,32 @@ impl Shared {
             _ => None,
         };
         if client.client != ClientKind::Agent {
+            // The changes a person's Commit dialog showed (an agent's
+            // `expected` is never taken: its approved base is computed here).
+            let given = match &call {
+                Call::GitCommit { expected: Some(print), .. } => Some(ops::parse_version(print).ok_or_else(|| {
+                    RpcError::new(
+                        rpc::CODE_BAD_REQUEST,
+                        "expected is not a fingerprint: pass the `fingerprint` that git_draft_request returned",
+                    )
+                })?),
+                _ => given,
+            };
             return self.queue_write(vault, call, client.client.into(), None, given, None);
+        }
+        if call.is_person_only_git() {
+            return Err(RpcError::new(
+                rpc::CODE_FORBIDDEN,
+                "abort is not offered to agents: ask the user to abort the sync",
+            ));
+        }
+        // The local step alone and its start are for a person's CLI, which
+        // fetches and pushes itself.
+        if matches!(&call, Call::GitSync { merge_only, start, .. } if *merge_only || start.is_some()) {
+            return Err(RpcError::new(
+                rpc::CODE_BAD_REQUEST,
+                "invalid argument for git_sync: it takes no arguments; nothing was done",
+            ));
         }
         let agent_name = client.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "agent".to_string());
         // A call that reaches outside the machine asks a person even at `auto`.
@@ -1059,6 +1255,11 @@ impl Shared {
         };
         match level {
             AgentPermission::Read => Err(read_only(&vault)),
+            // Sync under `approve` merges at once and asks once, before the
+            // push, showing the commits to push (spec `agent-vault-git`).
+            AgentPermission::Approve if matches!(call, Call::GitSync { .. }) => {
+                self.agent_sync_with_approval(vault, conn, agent_name)
+            }
             AgentPermission::Auto => {
                 let closed = Some(conn.closed.clone());
                 let log = AgentLog::new(agent_name, false, conn.session.clone());
@@ -1084,8 +1285,20 @@ impl Shared {
                 // What the page was when the agent read it, if it said; else
                 // when it asked: the approved edit replaces the whole page, so
                 // it must not land on another text.
+                // Likewise an approved commit must hold what the person saw.
                 let base = given.or_else(|| match &call {
                     Call::PageEdit { page, .. } => ops::page_fingerprint(&vault, page),
+                    Call::GitCommit { .. } => {
+                        Some(ops::git_commit_draft_fingerprint(&vault, cerbo_core::git::Trigger::Agent))
+                    }
+                    // An approved resolution must write what the person saw.
+                    Call::GitResolve { object, resolution, content, kind, .. } => Some(ops::git_resolve_fingerprint(
+                        &vault,
+                        object,
+                        resolution.as_deref(),
+                        content.as_deref(),
+                        *kind,
+                    )),
                     _ => None,
                 });
                 let mut closed = conn.closed.clone();
@@ -1153,6 +1366,131 @@ impl Shared {
         }
     }
 
+    /// Run `job` on the vault's write queue, alone, like a write; refused
+    /// there when the requester hung up meanwhile.
+    fn queue_job<T: Send + 'static>(
+        &self,
+        vault: Arc<VaultHandle>,
+        closed: Option<watch::Receiver<bool>>,
+        job: impl FnOnce(&VaultHandle, &broadcast::Sender<Event>) -> Result<T, RpcError> + Send + 'static,
+    ) -> Result<JobFut<T>, RpcError> {
+        let before_write = self.before_write.clone();
+        let events = self.events.clone();
+        let job_vault = Arc::clone(&vault);
+        let queued = vault.queue.submit(move || {
+            if let Some(hook) = &before_write {
+                hook();
+            }
+            if closed.is_some_and(|closed| *closed.borrow()) {
+                return Err(RpcError::new(
+                    rpc::CODE_SHUTTING_DOWN,
+                    "the agent went away before the change was applied, so it was not applied",
+                ));
+            }
+            job(&job_vault, &events)
+        });
+        let done = queued
+            .map_err(|_| RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping and takes no more writes"))?;
+        Ok(Box::pin(async move { done.await.unwrap_or_else(|_| Err(RpcError::failed("the write crashed"))) }))
+    }
+
+    /// An agent's `git_sync` under `approve` (spec `agent-vault-git` "Sync
+    /// tool"): fetch and merge (or resume a stopped sync) on the write queue,
+    /// then, when the branch has commits the remote lacks, ask a person once,
+    /// showing them, and push only those after the approval. Conflicts are
+    /// answered at once, with their texts; nothing is pushed then.
+    fn agent_sync_with_approval(
+        self: &Arc<Self>,
+        vault: Arc<VaultHandle>,
+        conn: &Conn,
+        agent_name: String,
+    ) -> Result<Fut, RpcError> {
+        let (key, whose) = match &conn.session {
+            Some(session) => (format!("session:{session}"), "this session"),
+            None => (format!("vault:{}", vault.info.id), "this vault"),
+        };
+        let slot = PendingSlot::take(&self.pending, key, self.max_pending_per_agent).ok_or_else(|| {
+            RpcError::new(
+                rpc::CODE_TOO_MANY_PENDING,
+                format!(
+                    "{whose} already has {} changes waiting for approval, the most it may have; \
+                     wait until some are answered",
+                    self.max_pending_per_agent
+                ),
+            )
+        })?;
+        let local = self.queue_job(Arc::clone(&vault), Some(conn.closed.clone()), ops::git_sync_local)?;
+        let this = Arc::clone(self);
+        let mut closed = conn.closed.clone();
+        let session = conn.session.clone();
+        Ok(Box::pin(async move {
+            let _slot = slot;
+            let ops::SyncPlan { mut report, push } = local.await?;
+            let Some(plan) = push else { return Ok(report) };
+            let count = plan.commits.len();
+            let mut summary = format!(
+                "Push {count} commit{} to the remote branch {}",
+                if count == 1 { "" } else { "s" },
+                plan.branch
+            );
+            if let Some(remote) = &plan.remote {
+                summary.push_str(&format!(" of {remote}"));
+            }
+            let list: String = plan.commits.iter().map(|c| format!("{} {}\n", &c.commit[..c.commit.len().min(10)], c.subject)).collect();
+            let timeout = this.approval_timeout.unwrap_or_else(|| agent::approval_timeout(&this.ctx));
+            let (id, rx) = this.approvals.request(
+                approvals::Request {
+                    vault: vault.info.id.clone(),
+                    vault_name: vault.info.name.clone(),
+                    agent: agent_name,
+                    action: "git_sync".to_string(),
+                    page: None,
+                    summary,
+                    diff: Some(list),
+                    session,
+                    tool_title: None,
+                    tool_kind: None,
+                },
+                timeout,
+            );
+            let outcome = tokio::select! {
+                outcome = this.approvals.wait(id, rx, timeout) => outcome,
+                () = wait_closing(&mut closed) => {
+                    this.approvals.cancel(id);
+                    ApprovalOutcome::Cancelled
+                }
+            };
+            let kept = "the merge stays local and nothing was pushed";
+            match outcome {
+                ApprovalOutcome::Approved => {
+                    if *closed.borrow() {
+                        return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the agent went away before the push"));
+                    }
+                    if !agent::get_permission(&this.ctx, &vault.info.id).can_write() {
+                        return Err(read_only(&vault));
+                    }
+                    let head = plan.head.clone();
+                    let pushed = this
+                        .queue_job(vault, Some(closed), move |v, _| ops::git_push_approved(v, &head))?
+                        .await?;
+                    report["pushed"] = pushed;
+                    Ok(report)
+                }
+                ApprovalOutcome::Rejected => {
+                    Err(RpcError::new(rpc::CODE_REJECTED, format!("the push was rejected by the user; {kept}")))
+                }
+                ApprovalOutcome::TimedOut => Err(RpcError::new(
+                    rpc::CODE_TIMED_OUT,
+                    format!("nobody answered the approval request in time, so it counts as rejected; {kept}"),
+                )),
+                ApprovalOutcome::Cancelled => Err(RpcError::new(
+                    rpc::CODE_SHUTTING_DOWN,
+                    format!("the push was cancelled before it was approved (the daemon stopped or the agent went away); {kept}"),
+                )),
+            }
+        }))
+    }
+
     /// Put a write on its vault's queue. With `log`, an applied change is
     /// appended to the agent change log from the queue, right after it ran.
     fn queue_write(
@@ -1169,6 +1507,7 @@ impl Shared {
         let job_vault = Arc::clone(&vault);
         let before_write = self.before_write.clone();
         let sessions = Arc::clone(&self.sessions);
+        let events = self.events.clone();
         let queued = vault.queue.submit(move || {
             if let Some(hook) = &before_write {
                 hook();
@@ -1188,10 +1527,18 @@ impl Shared {
             if let Some(page) = target_page(&call) {
                 tracker.note(&id, &page, origin);
             }
-            let Written { page, result } = write(&job_vault, call, base);
+            let agent = log.as_ref().map(|l| l.agent.clone());
+            let (Written { page, result }, warnings) = cerbo_core::guide::collecting_warnings(|| {
+                write(&job_vault, call, base, origin, agent.as_deref(), &events)
+            });
+            let result = with_warnings(result, warnings);
             if let Some(page) = &page {
                 tracker.note(&id, page, origin);
                 if let Some(log) = &log {
+                    // The next commit names the agent (design D9). A page
+                    // made by a write that then failed half-way is noted too:
+                    // its files changed.
+                    ops::record_agent_write(&job_vault, page, &log.agent);
                     let entry = ChangeEntry {
                         time: approvals::now_secs(),
                         vault: id.clone(),
@@ -1323,12 +1670,67 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::TrashList { .. } => ops::trash_list(vault),
         Call::OntologyList { .. } => ops::ontology_list(vault),
         Call::OntologyTypes { prefix, .. } => ops::ontology_types(vault, &prefix),
+        Call::GitStatus { .. } => ops::git_status(vault),
+        Call::GitLog { object, limit, .. } => ops::git_log(vault, object.as_deref(), limit),
+        Call::GitShow { commit, .. } => ops::git_show(vault, commit.as_deref()),
+        Call::GitDraftRequest { .. } => ops::git_draft_request(vault),
+        Call::GitConflicts { .. } => ops::git_conflicts(vault),
         other => Err(RpcError::failed(format!("not a read: {other:?}"))),
     }
 }
 
-fn write(vault: &VaultHandle, call: Call, base: Option<u64>) -> Written {
+/// A write's result with the guide-file warnings it raised (a `README.md` or
+/// `AGENTS.md` whose Cerbo markers are broken, spec `vault-guide-files`) in a
+/// `warnings` field, so the agent is told. A result that is not an object, or
+/// a failed write, keeps its shape; its warnings go to the daemon's log.
+fn with_warnings(result: OpResult, warnings: Vec<String>) -> OpResult {
+    if warnings.is_empty() {
+        return result;
+    }
+    match result {
+        Ok(serde_json::Value::Object(mut fields)) => {
+            fields.insert("warnings".to_string(), serde_json::json!(warnings));
+            Ok(serde_json::Value::Object(fields))
+        }
+        other => {
+            for warning in &warnings {
+                eprintln!("cerboid: Warning: {warning}");
+            }
+            other
+        }
+    }
+}
+
+/// Run one write. `agent` names the agent that asked, if one did.
+fn write(
+    vault: &VaultHandle,
+    call: Call,
+    base: Option<u64>,
+    origin: Origin,
+    agent: Option<&str>,
+    events: &broadcast::Sender<Event>,
+) -> Written {
     match call {
+        Call::GitCommit { body, exit, deadline_ms, .. } => {
+            // An agent's commit is always `agent`: `exit` is a person's
+            // client quitting (agents' arguments never carry it).
+            let trigger = match (origin == Origin::Agent, exit) {
+                (true, _) => cerbo_core::git::Trigger::Agent,
+                (false, true) => cerbo_core::git::Trigger::Exit,
+                (false, false) => cerbo_core::git::Trigger::User,
+            };
+            let deadline = deadline_ms.map(|ms| std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms));
+            ops::git_commit(vault, body.as_deref(), trigger, base, deadline)
+        }
+        Call::GitSync { merge_only, start, auth, .. } => {
+            let given = auth.map(|a| cerbo_core::git::BasicAuth { username: a.username, password: a.token });
+            ops::git_sync(vault, merge_only, start.as_deref(), origin == Origin::Agent, given, events)
+        }
+        Call::GitResolve { object, resolution, content, kind, .. } => {
+            let by = if origin == Origin::Agent { Some(agent.unwrap_or("agent")) } else { None };
+            ops::git_resolve(vault, &object, resolution.as_deref(), content, kind, by, base)
+        }
+        Call::GitAbort { .. } => ops::git_abort(vault),
         Call::PageCreate { title, content, path, .. } => ops::page_create(vault, title, content, path),
         Call::PageEdit { page, content, .. } => ops::page_edit_if(vault, &page, content, base),
         Call::PageRename { page, title, .. } => ops::page_rename(vault, &page, title),

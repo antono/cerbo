@@ -8,7 +8,8 @@ The sidebar SHALL render the tree of the active view (see
 `desktop-view-switcher`). In the default view "All notes" it SHALL render
 pages as before: each segment of a page's `virtualPath` is a folder row, the
 page is a leaf under the last segment, pinned folders render even when empty,
-and order follows `.cerbo/tree.toml` then the default name order. In any other
+and order follows the tree layout (the default view's `view.toml`, see
+`vault-tree-view`) then the default name order. In any other
 view it SHALL render that view's nodes in file order. Both build the same row
 model, so keyboard navigation and drag behave identically.
 

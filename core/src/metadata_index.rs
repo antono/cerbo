@@ -38,6 +38,13 @@ pub fn index_all_pages(global_ctx: &crate::CerboContext, options: IndexOptions<'
 pub fn index_vault(vault_ctx: &VaultContext, options: IndexOptions<'_>) -> Result<IndexStats, String> {
     let mut stats = IndexStats::default();
 
+    // A full reindex also brings the AGENTS block up to this Cerbo's text
+    // (written only on change); a guide file is not a page, so a failure is a
+    // warning, not an index error.
+    if let Some(warning) = crate::guide::refresh_on_open(&vault_ctx.vault_path) {
+        eprintln!("Warning: {warning}");
+    }
+
     // Phase 1: the live pages, excluding :Ontology objects. Ontologies contain
     // raw RDF/TTL content — backlink and annotation indexing is not meaningful
     // for them, and they are also excluded from cerbo symlink. An object whose
@@ -377,13 +384,8 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let vault_path = temp.path().to_path_buf();
 
-        // Create .cerbo/objects/ structure
-        let cerbo_dir = vault_path.join(".cerbo");
-        let objects_dir = cerbo_dir.join("objects");
-        fs::create_dir_all(&objects_dir).unwrap();
-
-        // An empty prefix map
-        fs::write(cerbo_dir.join(crate::prefix_map::MAP_FILE), "").unwrap();
+        // `vault/` and a `cerbo.toml` with an id and an empty prefix map
+        crate::layout::make_test_vault(&vault_path);
 
         let global = CerboContext {
             config_dir: temp.path().to_path_buf(),
@@ -459,11 +461,8 @@ mod tests {
     #[test]
     fn test_index_page_resolves_prefixes_with_the_vault_map() {
         let (_temp, vault_ctx) = setup_test_vault();
-        fs::write(
-            vault_ctx.cerbo_dir().join(crate::prefix_map::MAP_FILE),
-            "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\n",
-        )
-        .unwrap();
+        crate::prefix_map::register_prefix(&vault_ctx.vault_path, "ex", "https://example.org/vocab#", None)
+            .unwrap();
 
         let page_uuid = "aaaaaaaa-aaaa-aaaa-aaaa-000000000137";
         create_test_page(&vault_ctx, page_uuid, "[Alice]{ex:Person} and [Thing]{zz:Widget}");
@@ -543,9 +542,7 @@ mod tests {
         create_test_page(&vault_ctx, live, "# Live");
 
         let trashed = vault_ctx
-            .vault_path
-            .join(".cerbo")
-            .join("trash")
+            .trash_dir()
             .join("20260904T000000.000000Z-99999999-9999-9999-9999-999999999999");
         std::fs::create_dir_all(&trashed).unwrap();
         std::fs::write(trashed.join("page.md"), "# Trashed [x]{schema:Thing}").unwrap();
@@ -556,6 +553,16 @@ mod tests {
         assert_eq!(stats.pages_processed, 1, "only live pages are indexed");
         assert!(stats.errors.is_empty(), "trash must not be reported: {:?}", stats.errors);
         assert!(!trashed.join("annotations.ttl").exists(), "nothing derived from trash");
+    }
+
+    /// `cerbo index` replaces an AGENTS block left by an older Cerbo.
+    #[test]
+    fn reindex_brings_the_agents_block_up_to_date() {
+        let (_temp, vault_ctx) = setup_test_vault();
+        let agents = vault_ctx.vault_path.join(crate::layout::AGENTS_FILE);
+        std::fs::write(&agents, format!("{}\nold guide\n{}\n", crate::guide::BEGIN, crate::guide::END)).unwrap();
+        index_vault(&vault_ctx, IndexOptions::default()).unwrap();
+        assert!(std::fs::read_to_string(&agents).unwrap().contains(crate::guide::AGENTS_BLOCK));
     }
 
     /// Leftover `backrefs.ttl` of every live object goes, the trash keeps its
@@ -571,7 +578,7 @@ mod tests {
         for uuid in [page, other] {
             fs::write(vault_ctx.object_path(uuid).join("backrefs.ttl"), "# legacy").unwrap();
         }
-        let trashed = vault_ctx.cerbo_dir().join("trash").join("20260904T000000.000000Z-x");
+        let trashed = vault_ctx.trash_dir().join("20260904T000000.000000Z-x");
         fs::create_dir_all(&trashed).unwrap();
         fs::write(trashed.join("backrefs.ttl"), "# legacy").unwrap();
 

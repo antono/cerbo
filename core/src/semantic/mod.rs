@@ -41,7 +41,7 @@ pub use vectors::{FlatVectors, VectorIndex};
 pub use graph::{link_targets, ObjectGraph, OxigraphIndex};
 pub use lock::IndexLock;
 pub use query::{query_prefixes, QueryOutput};
-pub use session::{query, set_sync_watched, sync_objects, BuildProgress, CatchUp, IndexOptions, Progress, SemanticIndex};
+pub use session::{mark_stale, query, set_sync_watched, sync_objects, BuildProgress, CatchUp, IndexOptions, Progress, SemanticIndex};
 
 use oxigraph::model::Triple;
 use serde::{Deserialize, Serialize};
@@ -160,7 +160,7 @@ pub struct IndexLocation {
     pub dir: PathBuf,
     /// The vault's canonical path, which the key is derived from.
     pub vault_path: PathBuf,
-    /// The vault's own id (`.cerbo/vault.toml`): every IRI in the index is
+    /// The vault's own id (`cerbo.toml`): every IRI in the index is
     /// `cerbo://<vault_id>/…`.
     pub vault_id: String,
 }
@@ -175,7 +175,7 @@ impl IndexLocation {
         let dir = cache_dir.join("index").join(vault_key(&vault_path));
         let vault_id = crate::vault_identity::ensure(&vault_path, crate::vault_identity::new_id)
             .map_err(SemanticError::Io)?
-            .ok_or_else(|| SemanticError::Io(format!("not a vault (no .cerbo/): {}", vault_path.display())))?;
+            .ok_or_else(|| SemanticError::Io(format!("not a vault (no cerbo.toml): {}", vault_path.display())))?;
         Ok(Self { dir, vault_path, vault_id })
     }
 
@@ -292,7 +292,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let vault = tmp.path().join("vault");
         std::fs::create_dir_all(vault.join("sub")).unwrap();
-        std::fs::create_dir_all(vault.join(".cerbo")).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(&vault)).unwrap();
         let cache = tmp.path().join("cache");
 
         let location = IndexLocation::for_vault(&cache, &vault).unwrap();
@@ -315,10 +315,10 @@ mod tests {
         assert_eq!(crate::vault_identity::read(&vault).unwrap().as_deref(), Some(location.vault_id.as_str()));
 
         let other = tmp.path().join("other");
-        std::fs::create_dir_all(other.join(".cerbo")).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(&other)).unwrap();
         assert_ne!(IndexLocation::for_vault(&cache, &other).unwrap().dir, location.dir);
 
-        // A folder without `.cerbo/` is not a vault.
+        // A folder without `vault/` or `cerbo.toml` is not a vault.
         let plain = tmp.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         assert!(IndexLocation::for_vault(&cache, &plain).unwrap_err().to_string().contains("not a vault"));
@@ -336,7 +336,7 @@ mod tests {
     fn key_collision_is_detected_through_vault_path() {
         let tmp = tempfile::tempdir().unwrap();
         let vault = tmp.path().join("vault");
-        std::fs::create_dir_all(vault.join(".cerbo")).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(&vault)).unwrap();
         let location = IndexLocation::for_vault(&tmp.path().join("cache"), &vault).unwrap();
 
         assert!(IndexState::new(location.vault_path.clone(), location.vault_id.clone()).matches(&location));

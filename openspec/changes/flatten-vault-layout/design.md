@@ -31,7 +31,7 @@ See proposal.md for why the layout changes.
 <vault root>/
 ├── cerbo.toml        id, [prefixes.*]
 ├── vault/<uuid>/     page.md, meta.ttl, annotations.ttl, view.toml, attachments
-├── trash/<uuid>/     same shape, committed
+├── trash/<timestamp>-<uuid>/  one folder per deletion, committed
 ├── README.md         user text + <!-- cerbo:begin --> index <!-- cerbo:end -->
 ├── AGENTS.md         user text + <!-- cerbo:begin --> agent guide <!-- cerbo:end -->
 ├── .gitignore        /cerbo/
@@ -77,7 +77,9 @@ ontology = "<uuid>"
 
 - Parsing works by lines: exactly one `<!-- cerbo:begin -->` line followed later by one `<!-- cerbo:end -->` line. Any other shape means the file is not written and a warning is shown.
 - A write replaces only the lines between the markers and goes through the existing atomic write.
-- The README block is rendered from the metadata index (titles and folders), at most 1000 entries. It is re-rendered after page create, rename, move, trash and restore, and written only when its text changed.
+- The README block is rendered from the page metadata (titles and folders in each live object's `meta.ttl`, the same read as the page list), at most 1000 entries. It is re-rendered after page create, rename, move, trash and restore, and written only when its text changed.
+- It is not rendered from the semantic index: that index lives in a per-machine cache that may be missing, stale or busy, and the README is committed, so rendering from it would make clones disagree. The read costs one small file per page; a create in a vault of 1137 pages, README included, takes about 70 ms in a debug build (test `create_in_a_vault_of_1137_pages_refreshes_the_readme_quickly`).
+- The AGENTS block is also brought up to date when a vault is opened (desktop, daemon) and on `cerbo index`, so a vault that is only read after a Cerbo upgrade gets the new text.
 - The AGENTS block is a template compiled into the binary, versioned with Cerbo.
 
 ### D5. Resumable migration
@@ -113,7 +115,8 @@ open vault ──► detect(root)
 ### D7. Trash is committed
 
 - `trash/` is no longer ignored. A page trashed on one machine arrives trashed on another, and can be restored there.
-- A trash move shows in git as a rename from `vault/<uuid>/` to `trash/<uuid>/`. Edit-versus-trash conflicts are handled by `add-vault-git`'s object-level conflict rule.
+- Trash entries keep their `<timestamp>-<uuid>` names: the requirement "Trash entries are uniquely named and identifiable" in `object-trash` (not changed here) needs every deletion of an object kept as its own entry, with the name saying when it happened. Migration moves old entries unchanged.
+- A trash move shows in git as a rename from `vault/<uuid>/` to `trash/<timestamp>-<uuid>/` (git pairs the files by content, so the rename is detected). The object's UUID is the part of the entry name after the timestamp. Edit-versus-trash conflicts are handled by `add-vault-git`'s object-level conflict rule.
 
 ## Risks / Trade-offs
 

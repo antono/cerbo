@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The tools that change the vault. Not listed at `read`.
-pub(crate) const WRITE_TOOLS: [&str; 14] = [
+pub(crate) const WRITE_TOOLS: [&str; 17] = [
     "create_page",
     "edit_page",
     "rename_page",
@@ -40,11 +40,19 @@ pub(crate) const WRITE_TOOLS: [&str; 14] = [
     "view_create",
     "view_update",
     "view_delete",
+    "git_commit",
+    "git_sync",
+    "git_resolve",
 ];
 
 /// The tools that reach files outside the vault. Listed only while the vault's
 /// host access is on.
 pub(crate) const HOST_TOOLS: [&str; 3] = ["host_list", "host_read", "host_write"];
+
+/// The git tools (spec `agent-vault-git`). Listed only in a git-backed vault;
+/// `git_commit`, `git_sync` and `git_resolve` also only when the agent may
+/// write.
+pub(crate) const GIT_TOOLS: [&str; 6] = ["git_status", "git_log", "git_show", "git_commit", "git_sync", "git_resolve"];
 
 /// What a write that waits for approval gets on top of the approval time
 /// limit before the shim gives up on the daemon's answer: the write queue may
@@ -61,6 +69,23 @@ const DEFAULT_APPROVAL_SECS: u64 = 600;
 fn write_wait(approval_secs: Option<u64>) -> Duration {
     Duration::from_secs(approval_secs.unwrap_or(DEFAULT_APPROVAL_SECS)) + APPROVAL_MARGIN
 }
+
+/// How long the shim waits for the daemon's answer to `call`, a write or host
+/// call, given the approval time limit the daemon reported. A `git_sync` talks
+/// to the remote before and after its approval (fetch and merge with the LFS
+/// downloads, then the approved push with its uploads), and those network
+/// steps have no time limit of the daemon's, so no wait of the shim's could
+/// cover them: it waits until the daemon answers or the connection closes,
+/// never reporting a sync as failed while its push still goes through.
+fn call_wait(call: &Call, approval_secs: Option<u64>) -> Duration {
+    match call {
+        Call::GitSync { .. } => SYNC_WAIT,
+        _ => write_wait(approval_secs),
+    }
+}
+
+/// A wait with no practical end (the socket read timeout saturates).
+const SYNC_WAIT: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
 
 /// What the agent is told when the daemon did not answer in time.
 const TIMEOUT_MESSAGE: &str = "the daemon did not answer in time. The connection was closed, so a change that was \
@@ -133,7 +158,8 @@ impl Link {
                 .call(Call::Permission { vault: self.vault.clone() })
                 .ok()
                 .and_then(|v| v["approval_timeout_secs"].as_u64());
-            client.call_with_timeout(call.clone(), write_wait(secs))
+            let wait = call_wait(&call, secs);
+            client.call_with_timeout(call.clone(), wait)
         } else {
             client.call(call.clone())
         };
@@ -171,16 +197,18 @@ impl Link {
             .unwrap_or_else(|_| Err(RpcError::failed("the call crashed")))
     }
 
-    /// The vault's permission and whether its host access is on. When the
-    /// daemon cannot say: `read` and off, the safe answer.
-    async fn state(self: &Arc<Self>) -> (AgentPermission, bool) {
+    /// The vault's permission, whether its host access is on and whether it
+    /// is git-backed. When the daemon cannot say: `read`, off and no git, the
+    /// safe answer.
+    async fn state(self: &Arc<Self>) -> (AgentPermission, bool, bool) {
         let answer = self.call(Call::Permission { vault: self.vault.clone() }).await.ok();
         let permission = answer
             .as_ref()
             .and_then(|v| v["permission"].as_str().and_then(|s| s.parse().ok()))
             .unwrap_or_default();
         let host = answer.as_ref().and_then(|v| v["host"].as_bool()).unwrap_or(false);
-        (permission, host)
+        let git = answer.as_ref().and_then(|v| v["git"].as_bool()).unwrap_or(false);
+        (permission, host, git)
     }
 }
 
@@ -352,6 +380,49 @@ struct ViewUpdateParams {
     nodes: Vec<Value>,
 }
 
+/// No arguments. Any argument given is refused: git tools never take a
+/// remote URL, refspec, branch name or force flag.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NoParams {}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GitLogParams {
+    /// UUID of a page or other object: only the commits that changed it, each with its `changes`.
+    object: Option<String>,
+    /// Return at most this many commits, newest first (default 50, at most 1000).
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GitShowParams {
+    /// The commit id from git_log (full, or at least 4 hex digits). Omit for the latest commit.
+    commit: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GitCommitParams {
+    /// The body of the commit message: a few sentences saying what changed and why. Cerbo writes the
+    /// subject and trailers itself.
+    body: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GitResolveParams {
+    /// The `object` of a conflict git_sync listed: a page's UUID, or a file's path.
+    object: String,
+    /// `ours` keeps the local side, `theirs` takes the remote side. Omit it when you give `content`.
+    resolution: Option<String>,
+    /// For a text conflict: the whole merged text of the page. Omit it when you give `resolution`.
+    content: Option<String>,
+    /// Only the conflict of this kind (`text`, `title`, `property` or `deleted`) when the object has several.
+    kind: Option<String>,
+}
+
 /// The tree an agent sent, or the error to hand back to it.
 fn view_nodes(nodes: Vec<Value>) -> Result<Vec<cerbo_core::view::ViewNode>, RpcError> {
     serde_json::from_value(Value::Array(nodes))
@@ -402,8 +473,8 @@ impl VaultServer {
                 crate::mcp_guide::ids()
             ))]));
         };
-        let (permission, host) = self.link.state().await;
-        Ok(CallToolResult::success(vec![ContentBlock::text(topic.render(permission.can_write(), host))]))
+        let (permission, host, git) = self.link.state().await;
+        Ok(CallToolResult::success(vec![ContentBlock::text(topic.render(permission.can_write(), host, git))]))
     }
 
     #[tool(description = "List every page of the vault as {uuid, title, virtualPath}.")]
@@ -665,6 +736,79 @@ impl VaultServer {
         answer(self.link.call(Call::PageTrash { vault: self.vault(), page: p.page }).await)
     }
 
+    #[tool(
+        description = "Show the vault's uncommitted changes as objects (pages, attachments, views) with what \
+                       changed in each, commits ahead of and behind the remote as last fetched, and when it was \
+                       last fetched. Takes no arguments."
+    )]
+    async fn git_status(&self, Parameters(_): Parameters<NoParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::GitStatus { vault: self.vault() }).await)
+    }
+
+    #[tool(
+        description = "List commits newest first with subject, body and parsed Cerbo trailers (objects and their \
+                       changes, trigger, resolved conflicts, co-authors). With `object`, only the commits that \
+                       changed that page or object, each with its `changes`."
+    )]
+    async fn git_log(&self, Parameters(p): Parameters<GitLogParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::GitLog { vault: self.vault(), object: p.object, limit: p.limit }).await)
+    }
+
+    #[tool(
+        description = "Show one commit: its message, the objects it changed and the text diff of each changed \
+                       page, labelled by page title. `commit` is an id from git_log; omit it for the latest."
+    )]
+    async fn git_show(&self, Parameters(p): Parameters<GitShowParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::GitShow { vault: self.vault(), commit: p.commit }).await)
+    }
+
+    #[tool(
+        description = "Commit every uncommitted change of the vault. Cerbo writes the subject and trailers; you \
+                       give the `body`. Returns the commit id and subject, or `committed: false` when there was \
+                       nothing to commit. May wait for the user's approval, which shows the full message."
+    )]
+    async fn git_commit(&self, Parameters(p): Parameters<GitCommitParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::GitCommit { vault: self.vault(), body: Some(p.body), exit: false, expected: None, deadline_ms: None }).await)
+    }
+
+    #[tool(
+        description = "Sync the vault with its remote: fetch, merge the remote's commits, and push the local ones. \
+                       Refused while there are uncommitted changes: commit them with git_commit first. Takes no \
+                       arguments. If the merge stops on conflicts, the result lists each one with its kind and the \
+                       base, local and remote texts: resolve each with git_resolve, then call git_sync again to \
+                       make the merge commit and push. The push may wait for the user's approval."
+    )]
+    async fn git_sync(&self, Parameters(_): Parameters<NoParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::GitSync { vault: self.vault(), merge_only: false, start: None, auth: None }).await)
+    }
+
+    #[tool(
+        description = "Resolve a conflict that git_sync reported: `resolution` `ours` (keep the local side) or \
+                       `theirs` (take the remote side), or, for a text conflict, `content` with the whole merged \
+                       page text. Recorded in the merge commit as resolved by you. Returns the conflicts still \
+                       open; when none is left, call git_sync. May wait for the user's approval, which shows the \
+                       result against both sides."
+    )]
+    async fn git_resolve(&self, Parameters(p): Parameters<GitResolveParams>) -> Result<CallToolResult, ErrorData> {
+        let kind = match p.kind.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            None => None,
+            Some(text) => match serde_json::from_value::<cerbo_core::git::ConflictKind>(Value::String(text.to_string())) {
+                Ok(kind) => Some(kind),
+                Err(_) => {
+                    return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                        "invalid argument for git_resolve: kind {text:?} is not text, title, property or deleted"
+                    ))]));
+                }
+            },
+        };
+        let resolution = p.resolution.map(|r| r.trim().to_ascii_lowercase()).filter(|r| !r.is_empty());
+        answer(
+            self.link
+                .call(Call::GitResolve { vault: self.vault(), object: p.object, resolution, content: p.content, kind })
+                .await,
+        )
+    }
+
     #[tool(description = "Append a link to page `to` at the end of page `from`. May wait for the user's approval.")]
     async fn link_pages(&self, Parameters(p): Parameters<LinkParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::LinkAdd { vault: self.vault(), from: p.from, to: p.to }).await)
@@ -704,7 +848,12 @@ impl ServerHandler for VaultServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let mut router = Self::tool_router();
-        let (permission, host) = self.link.state().await;
+        let (permission, host, git) = self.link.state().await;
+        if !git {
+            for name in GIT_TOOLS {
+                router.disable_route(name);
+            }
+        }
         if !permission.can_write() {
             for name in WRITE_TOOLS {
                 router.disable_route(name);
@@ -748,8 +897,8 @@ impl ServerHandler for VaultServer {
         let Some(topic) = crate::mcp_guide::topic_of_uri(&request.uri) else {
             return Err(ErrorData::resource_not_found(format!("no such resource: {}", request.uri), None));
         };
-        let (permission, host) = self.link.state().await;
-        let text = topic.render(permission.can_write(), host);
+        let (permission, host, git) = self.link.state().await;
+        let text = topic.render(permission.can_write(), host, git);
         Ok(ReadResourceResult::new(vec![
             ResourceContents::text(text, request.uri.clone()).with_mime_type("text/markdown"),
         ])
@@ -806,7 +955,7 @@ where
     loop {
         tokio::time::sleep(PERMISSION_POLL).await;
         let now = link.state().await;
-        let changed = now.0.can_write() != last.0.can_write() || now.1 != last.1;
+        let changed = now.0.can_write() != last.0.can_write() || now.1 != last.1 || now.2 != last.2;
         if changed && !notify().await {
             return;
         }
@@ -895,6 +1044,17 @@ mod tests {
         assert_eq!(write_wait(Some(137)), Duration::from_secs(137) + APPROVAL_MARGIN);
         assert!(write_wait(Some(1)) > Duration::from_secs(1));
         assert!(write_wait(Some(3600)) >= Duration::from_secs(3600 + 1));
+    }
+
+    #[test]
+    fn a_sync_waits_past_its_network_steps() {
+        // A git_sync's fetch and push run outside the approval window, so its
+        // wait is not bounded by the approval limit and margin.
+        let sync = Call::GitSync { vault: "v".into(), merge_only: false, start: None, auth: None };
+        assert_eq!(call_wait(&sync, Some(137)), SYNC_WAIT);
+        assert!(call_wait(&sync, Some(137)) > write_wait(Some(137)) * 1000);
+        let commit = Call::GitCommit { vault: "v".into(), body: None, exit: false, expected: None, deadline_ms: None };
+        assert_eq!(call_wait(&commit, Some(137)), write_wait(Some(137)));
     }
 
     use cerbo_core::rpc::{Request, ServerMessage, CODE_CLIENT_TIMEOUT as TIMEOUT, PROTOCOL_VERSION};

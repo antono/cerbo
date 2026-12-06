@@ -165,7 +165,7 @@ pub enum SparqlResult {
 /// The open vault, for the core semantic functions.
 fn vault_context(app: &AppHandle) -> Result<VaultContext, SemanticCommandError> {
     let ctx = get_vault_ctx(app)?;
-    let vault_path = ctx.config_dir.parent().unwrap_or(&ctx.config_dir).to_path_buf();
+    let vault_path = ctx.config_dir;
     Ok(VaultContext { vault_path, global: get_context(app)? })
 }
 
@@ -295,7 +295,7 @@ pub async fn embeddings_refresh(app: AppHandle) -> Result<EmbeddingRefresh, Sema
 }
 
 /// The open vault's prefixes as `prefix → namespace`: `cerbo:`, the built-ins
-/// and `ontology-map.toml`, a vault entry winning over a built-in (design D3).
+/// and the `cerbo.toml` prefixes, a vault entry winning over a built-in (design D3).
 /// Vault-owned namespaces come back absolute (`cerbo://<vault>/<uuid>#`), as
 /// in query results.
 #[tauri::command]

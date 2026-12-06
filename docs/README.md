@@ -9,7 +9,7 @@ build it. These pages go deeper.
 | [cli.md](cli.md) | The `cerbo` command line: vaults, pages, backlinks, SPARQL, search, indexing, symlinks, imports |
 | [desktop.md](desktop.md) | The desktop app: panels, mentions, SPARQL console, window, shortcuts |
 | [links-and-annotations.md](links-and-annotations.md) | `cerbo://` links and HackMD-style `[Text]{prefix:Type}` annotations |
-| [storage.md](storage.md) | On-disk layout: the vault's `.cerbo/` store, the symlink projection, file formats, the user cache and config, older vault formats |
+| [storage.md](storage.md) | On-disk layout: the vault's `cerbo.toml`, `vault/` and `trash/`, the symlink projection, file formats, the user cache and config, older vault formats |
 
 The full command reference is the man page, written in
 [cli/man/cerbo.md](../cli/man/cerbo.md) and installed as `man cerbo` with the

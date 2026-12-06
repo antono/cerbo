@@ -155,7 +155,7 @@ describe('drop and paste into the editor', () => {
     expect(ref.image).toBe(true);
     await expectSavedAndListed(page, `![fixture.png](cerbo:///${ref.uuid})`, ref.uuid);
 
-    // The preview shows the image from the object's file under `.cerbo/`.
+    // The preview shows the image from the object's file under `vault/`.
     await $('[data-testid="floating-mode"]').click();
     await browser.waitUntil(
       async () =>

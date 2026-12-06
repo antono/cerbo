@@ -11,7 +11,7 @@ Check out [this page](cerbo:///123e4567-e89b-12d3-a456-426614174000) for details
 
 The three slashes mean "an object of this vault" (an empty authority, as in
 `file:///`). Outside the vault's files, objects have absolute names,
-`cerbo://<vault>/<uuid>`, where `<vault>` is the id in `.cerbo/vault.toml`:
+`cerbo://<vault>/<uuid>`, where `<vault>` is the id in `cerbo.toml`:
 the semantic index, `cerbo sparql` and the MCP tools use them, and a page saved
 with such a link to its own vault gets it rewritten to `cerbo:///<uuid>`. A
 link to another vault is kept as written; the desktop app shows it but cannot
@@ -50,7 +50,7 @@ _:m0 schema:name "Bob" ;
   `xsd` are built in.
 - Other prefixes are registered per vault with
   `cerbo import-ontology <url> --prefix ex --namespace <iri>`; they are stored
-  in the vault's `.cerbo/ontology-map.toml`.
+  in the `[prefixes.*]` tables of the vault's `cerbo.toml`.
 - An annotation with an unknown prefix (or no prefix, as in `[X]{Product}`) is
   kept as `cerbo:unresolvedType "prefix:Type"` and reported as a warning. Once
   the prefix is registered, `cerbo index` turns it into a real type.

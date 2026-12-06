@@ -484,6 +484,11 @@ describe('right panel tabs', () => {
     });
 
     it('marks the heading scrolled into in preview mode', async () => {
+      // The jump above settles two frames after its scroll; a script scroll
+      // before that would land where the jump is taken to have settled.
+      await browser.execute(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))),
+      );
       await browser.execute(() => {
         const h = Array.from(document.querySelectorAll('.carta-renderer h2')).find((e) => e.textContent === 'Section 10')!;
         h.scrollIntoView({ block: 'start' });

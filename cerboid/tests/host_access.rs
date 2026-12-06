@@ -215,9 +215,42 @@ fn the_vault_and_other_vaults_are_refused_before_any_card_is_shown() {
     assert!(err.message.contains("vault tools"), "{}", err.message);
     assert_eq!(std::fs::read_to_string(&own).unwrap(), "x");
 
-    let err = agent.call(read(&env, &other_path.join(".cerbo"))).unwrap_err();
+    let err = agent.call(read(&env, &cerbo_core::layout::objects_dir(&other_path))).unwrap_err();
     assert_eq!(err.code, CODE_FORBIDDEN);
     assert!(err.message.contains("another vault"), "{}", err.message);
+
+    let mut person = env.person();
+    wait_queue(&mut person, 0);
+}
+
+/// A registered vault that still has the old `.cerbo/` layout is not served
+/// until `cerbo migrate`, yet its data stays out of another vault's reach.
+#[test]
+fn an_unmigrated_other_vault_is_refused_too() {
+    let env = env();
+    env.host_on();
+    let root = env.tmp.path().canonicalize().unwrap();
+    agent::add_host_path(&env.ctx, &env.vault, root.clone(), true).unwrap();
+    let other = root.join("vaults/old");
+    let (made, _) = cerbo_core::vault::vault_create(&env.ctx, &other, "old".to_string(), false).unwrap();
+    // Turn it back into the old layout.
+    let objects = cerbo_core::layout::old::objects_dir(&other);
+    std::fs::create_dir_all(objects.join("137")).unwrap();
+    std::fs::write(objects.join("137/page.md"), "# Old\n").unwrap();
+    std::fs::write(cerbo_core::layout::old::vault_file(&other), format!("id = \"{}\"\n", made.id)).unwrap();
+    std::fs::remove_file(cerbo_core::layout::config_file(&other)).unwrap();
+    assert_eq!(cerbo_core::layout::detect(&other), cerbo_core::layout::Layout::Old);
+    let _daemon = env.start(None);
+    let mut agent = env.agent();
+
+    let page = objects.join("137/page.md");
+    let err = agent.call(read(&env, &page)).unwrap_err();
+    assert_eq!(err.code, CODE_FORBIDDEN, "{}", err.message);
+    assert!(err.message.contains("another vault"), "{}", err.message);
+    let err = agent.call(write(&env, &objects.join("137/new.md"), "x")).unwrap_err();
+    assert_eq!(err.code, CODE_FORBIDDEN, "{}", err.message);
+    assert!(!objects.join("137/new.md").exists());
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), "# Old\n");
 
     let mut person = env.person();
     wait_queue(&mut person, 0);

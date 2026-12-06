@@ -58,7 +58,7 @@
     type TreeRow,
   } from './page-tree';
   import { dropPlacement, dropZone, passedThreshold, rootPlacement, type DropZone } from './tree-drag';
-  import { canMoveAt } from './view-tree';
+  import { addableViews, canMoveAt } from './view-tree';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import ViewSwitcher from './ViewSwitcher.svelte';
 
@@ -154,8 +154,7 @@
 
   /** "Add to view" entries for a page, one per view it is not already standing in at the top. */
   function addToViewItems(uuid: string): RowMenuItem[] {
-    return app.views
-      .filter((v) => v.uuid !== app.activeViewId)
+    return addableViews(app.views, app.activeViewId)
       .map((v) => ({ label: `Add to view: ${v.title}`, icon: FilePlus, onSelect: () => void addPageToView(v.uuid, uuid) }));
   }
 

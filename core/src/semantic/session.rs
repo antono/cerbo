@@ -67,7 +67,7 @@ pub struct CatchUp {
 pub struct SemanticIndex {
     pub(super) location: IndexLocation,
     pub(super) objects_dir: PathBuf,
-    pub(super) cerbo_dir: PathBuf,
+    pub(super) vault_root: PathBuf,
     pub(super) state: IndexState,
     pub(super) fingerprints: Fingerprints,
     graph: Option<OxigraphIndex>,
@@ -117,7 +117,7 @@ impl SemanticIndex {
         let mut index = Self {
             state: IndexState::new(location.vault_path.clone(), location.vault_id.clone()),
             objects_dir: vault_ctx.objects_dir(),
-            cerbo_dir: vault_ctx.cerbo_dir(),
+            vault_root: vault_ctx.vault_path.clone(),
             location,
             fingerprints: Fingerprints::new(),
             graph: None,
@@ -370,7 +370,7 @@ impl SemanticIndex {
 
     /// Run a read-only SPARQL query with the vault's prefixes predeclared.
     pub fn query(&self, sparql: &str) -> Result<QueryOutput, SemanticError> {
-        let map = PrefixMap::load(&self.cerbo_dir).unwrap_or_else(|e| {
+        let map = PrefixMap::load(&self.vault_root).unwrap_or_else(|e| {
             eprintln!("Warning: querying without the vault's prefixes: {e}");
             PrefixMap::default()
         });
@@ -528,7 +528,7 @@ fn sync_objects_waiting(vault_ctx: &VaultContext, uuids: &[String], lock_timeout
 /// rewritten here, so a generation the holder switched to meanwhile, and its
 /// embeddings, stay live. A holder that is rebuilding took the marker before
 /// its scan, so the marker set now survives it (design D10, D12).
-fn mark_stale(vault_ctx: &VaultContext) {
+pub fn mark_stale(vault_ctx: &VaultContext) {
     match IndexLocation::for_vault(&vault_ctx.global.cache_dir, &vault_ctx.vault_path) {
         // A vault without an index has nothing to repair.
         Ok(location) if location.state_path().exists() => set_stale_marker(&location),
@@ -564,13 +564,13 @@ mod tests {
         fn new() -> Self {
             let tmp = TempDir::new().unwrap();
             let vault_path = tmp.path().join("vault");
-            fs::create_dir_all(vault_path.join(".cerbo").join("objects")).unwrap();
+            fs::create_dir_all(crate::layout::objects_dir(&vault_path)).unwrap();
             crate::vault_identity::write(&vault_path, &crate::vault_identity::new_id()).unwrap();
             let ctx = vault_at(&tmp, vault_path);
             Self { tmp, ctx }
         }
 
-        /// The vault's id, from its `.cerbo/vault.toml`.
+        /// The vault's id, from its `cerbo.toml`.
         fn id(&self) -> String {
             crate::vault_identity::read(&self.ctx.vault_path).unwrap().unwrap()
         }
@@ -580,9 +580,9 @@ mod tests {
             crate::uri::absolute(&self.id(), uuid)
         }
 
-        /// The context object.rs writes through: config_dir is `.cerbo/`.
+        /// The context object.rs writes through: config_dir is the vault root.
         fn cerbo(&self) -> CerboContext {
-            CerboContext { config_dir: self.ctx.cerbo_dir(), cache_dir: self.ctx.global.cache_dir.clone() }
+            self.ctx.page_ctx()
         }
 
         fn page(&self, title: &str, body: &str) -> String {
@@ -1044,7 +1044,7 @@ mod tests {
         let mut map = PrefixMap::default();
         map.register("ex", "https://example.org/vocab#", None);
         map.register("foaf", "https://example.org/my-foaf#", None);
-        map.save(&vault.ctx.cerbo_dir()).unwrap();
+        map.save(&vault.ctx.vault_path).unwrap();
 
         assert!(ask(&vault, "ASK { FILTER(ex:Person = <https://example.org/vocab#Person>) }"));
         assert!(ask(&vault, "ASK { FILTER(foaf:Person = <https://example.org/my-foaf#Person>) }"));

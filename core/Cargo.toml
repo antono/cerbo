@@ -24,16 +24,36 @@ pathdiff = "0.2"
 # Local text embeddings (semantic search). ONNX Runtime is loaded at run time
 # from ORT_DYLIB_PATH, so nothing is downloaded at build time.
 fastembed = { version = "7.5", default-features = false, features = ["ort-load-dynamic"], optional = true }
-ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+# HTTP client: model downloads (embeddings) and the Git LFS batch API.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Index directory key (always) and model checksums (embeddings).
 sha2 = "0.10"
+# Default view uuid (UUIDv5 of the vault id, `core::tree`).
+sha1 = "0.10"
 serde-saphyr = "2.1.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2", "vendored-openssl", "https"] }
+# Git remote tokens live in the OS credential store (spec
+# `vault-git-credentials`): keyring-core plus one store crate per platform.
+keyring-core = "1.1"
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+# Secret Service over D-Bus, pure Rust (zbus), so no libdbus to link.
+zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2.0"
 
 [features]
 # Mock embedder for the CLI integration tests.
 test-utils = []
-embeddings = ["dep:fastembed", "dep:ureq"]
+embeddings = ["dep:fastembed"]
 
 [dev-dependencies]
 tempfile = "3"

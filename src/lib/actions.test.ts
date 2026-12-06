@@ -57,6 +57,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     revealPage: vi.fn(),
     newFolder: vi.fn(),
     setZoom: vi.fn(),
+    syncVault: vi.fn(),
     quit: vi.fn(),
   };
   return {

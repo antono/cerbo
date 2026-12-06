@@ -26,6 +26,7 @@
   import { activeVault, app, closeAllDialogs, revealFolder } from './stores.svelte';
   import { controlTitle, overflowMenuIds, pathSegments, shouldOpenMenu } from './toolbar';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
+  import GitStatusIndicator from './GitStatusIndicator.svelte';
 
   const vaultSwitch = actionById('vault.switch');
   const vaultAdd = actionById('vault.add');
@@ -253,6 +254,11 @@
       <span class="search-placeholder">Search pages or &gt; command</span>
       {#if search.hotkey}<kbd class="search-kbd">{hotkeyText(search.hotkey)}</kbd>{/if}
     </button>
+  {/if}
+
+  <!-- Git status of a git-backed vault (add-vault-git 9.1); opens Commit. -->
+  {#if vault}
+    <GitStatusIndicator compact={narrow || medium} />
   {/if}
 
   <!-- Narrow: new page is in the drawer and the right panel toggle is in ⋯.

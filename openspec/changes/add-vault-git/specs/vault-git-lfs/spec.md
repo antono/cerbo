@@ -7,7 +7,7 @@ Keeps attachment files out of git history by storing them in Git LFS. Cerbo hand
 ## ADDED Requirements
 
 ### Requirement: Which files go to LFS
-Every file inside `vault/<uuid>/` or `trash/<uuid>/` SHALL be stored in LFS, except Cerbo's text files: `page.md`, `meta.ttl`, `annotations.ttl` and `view.toml`. Files outside these folders SHALL NOT be stored in LFS. There SHALL be no size threshold.
+Every file inside `vault/<uuid>/` or `trash/<timestamp>-<uuid>/` SHALL be stored in LFS, except Cerbo's text files: `page.md`, `meta.ttl`, `annotations.ttl` and `view.toml`. Files outside these folders SHALL NOT be stored in LFS. There SHALL be no size threshold.
 
 #### Scenario: Image attachment
 - **WHEN** attachment `map.png` is added to a git-backed vault and committed

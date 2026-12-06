@@ -58,7 +58,7 @@ mod tests {
     fn create_test_context() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().to_path_buf();
-        fs::create_dir_all(dir.join("objects")).unwrap();
+        fs::create_dir_all(crate::layout::objects_dir(&dir)).unwrap();
         let ctx = CerboContext {
             config_dir: dir.clone(),
             cache_dir: dir.join("cache"),

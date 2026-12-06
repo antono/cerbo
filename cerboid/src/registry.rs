@@ -4,6 +4,7 @@
 //! vaults). It is re-read when its files change, so `cerbo vault add` and
 //! `vault remove` take effect without a restart.
 
+use crate::fetch::{self, FetchTimer};
 use crate::queue::WriteQueue;
 use crate::watch::{self, WriteTracker};
 use cerbo_core::rpc::{Event, VaultInfo};
@@ -18,7 +19,7 @@ pub struct VaultHandle {
     pub info: VaultInfo,
     pub root: PathBuf,
     /// The context object and page functions take: `config_dir` is the
-    /// vault's `.cerbo/`.
+    /// vault root.
     pub page_ctx: CerboContext,
     pub vault_ctx: VaultContext,
     pub queue: WriteQueue,
@@ -26,6 +27,8 @@ pub struct VaultHandle {
     /// and its writer never fight over the index lock.
     pub index_gate: Mutex<()>,
     _watcher: Option<notify::RecommendedWatcher>,
+    /// The background fetch timer; it stops when the handle is dropped.
+    _fetcher: FetchTimer,
 }
 
 impl VaultHandle {
@@ -41,6 +44,8 @@ pub struct WatchSettings {
     pub events: broadcast::Sender<Event>,
     pub tracker: Arc<WriteTracker>,
     pub quiet: Duration,
+    /// How often git-backed vaults are fetched in the background.
+    pub fetch: fetch::Interval,
 }
 
 type Stamp = [Option<(SystemTime, u64)>; 2];
@@ -54,6 +59,15 @@ struct Inner {
     retry: bool,
     /// Vaults already reported as not served, so a retry does not repeat it.
     reported: Vec<(String, PathBuf)>,
+    /// Every registered vault (id, root), served or not. Host access guards
+    /// the data of all of them, also of a vault not served because it still
+    /// has the old layout.
+    registered: Vec<(String, PathBuf)>,
+    /// Roots whose vault data is being fetched (an uninitialised submodule,
+    /// [`Registry::begin_fetch`]): not served until the fetch is over, so a
+    /// half-checked-out vault is never served, and a failed fetch that
+    /// empties the folder again leaves nothing served behind.
+    fetching: Vec<PathBuf>,
 }
 
 pub struct Registry {
@@ -65,7 +79,7 @@ pub struct Registry {
 impl Registry {
     /// Load the vault list and start serving it.
     pub fn new(ctx: CerboContext, watch: WatchSettings) -> Result<Self, String> {
-        let registry = Self { ctx, watch, inner: Mutex::new(Inner { vaults: Vec::new(), stamp: [None, None], retry: false, reported: Vec::new() }) };
+        let registry = Self { ctx, watch, inner: Mutex::new(Inner { vaults: Vec::new(), stamp: [None, None], retry: false, reported: Vec::new(), registered: Vec::new(), fetching: Vec::new() }) };
         registry.refresh()?;
         Ok(registry)
     }
@@ -79,26 +93,34 @@ impl Registry {
         }
         let listed = cerbo_core::vault::vault_list(&self.ctx)?.vaults;
         inner.stamp = stamp;
+        inner.registered = listed.iter().map(|v| (v.id.clone(), v.path.clone())).collect();
 
         let mut next: Vec<Arc<VaultHandle>> = Vec::new();
         let mut changed = false;
         let mut skipped = false;
         for vault in &listed {
-            let kept = inner.vaults.iter().find(|h| h.info.id == vault.id && h.root == vault.path);
+            if inner.fetching.contains(&vault.path) {
+                // Served once its fetch is over; look again then.
+                skipped = true;
+                continue;
+            }
+            let kept = inner
+                .vaults
+                .iter()
+                .find(|h| h.info.id == vault.id && h.root == vault.path)
+                // A folder that no longer holds vault data at all (emptied,
+                // say) is not served any more; it is looked at again below.
+                .filter(|h| holds_vault_data(&h.root));
             match kept {
                 Some(handle) => next.push(Arc::clone(handle)),
                 None => {
                     // Skip a vault whose directory is gone, and look again at
                     // every check until it reappears (an unmounted disk).
-                    if !vault.path.join(".cerbo").is_dir() {
+                    if let Err(why) = cerbo_core::layout::require_vault(&vault.path) {
                         skipped = true;
                         let key = (vault.id.clone(), vault.path.clone());
                         if !inner.reported.contains(&key) {
-                            eprintln!(
-                                "cerboid: not serving vault {}: {} is not a vault; will look again",
-                                vault.name,
-                                vault.path.display()
-                            );
+                            eprintln!("cerboid: not serving vault {}: {why}; will look again", vault.name);
                             inner.reported.push(key);
                         }
                         continue;
@@ -126,10 +148,46 @@ impl Registry {
         Ok(changed)
     }
 
+    /// Mark `root` as being fetched until [`Self::end_fetch`] (spec
+    /// "Uninitialised submodule": the fetch can be retried). Refused when the
+    /// vault there is served already or another fetch of it runs.
+    pub fn begin_fetch(&self, root: &Path) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(served) = inner.vaults.iter().find(|h| h.root == root) {
+            return Err(format!("the vault data at {} is already fetched; nothing changed", served.root.display()));
+        }
+        if inner.fetching.iter().any(|r| r == root) {
+            return Err(format!("the vault data at {} is being fetched already", root.display()));
+        }
+        inner.fetching.push(root.to_path_buf());
+        Ok(())
+    }
+
+    /// The fetch of `root` is over, done or failed: serve it at the next
+    /// check if its data is there.
+    pub fn end_fetch(&self, root: &Path) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.fetching.retain(|r| r != root);
+        inner.retry = true;
+    }
+
     fn open(&self, vault: &cerbo_core::vault::Vault) -> VaultHandle {
         let root = vault.path.clone();
-        let page_ctx = CerboContext { config_dir: root.join(".cerbo"), cache_dir: self.ctx.cache_dir.clone() };
         let vault_ctx = VaultContext { vault_path: root.clone(), global: self.ctx.clone() };
+        let page_ctx = vault_ctx.page_ctx();
+        // After a Cerbo upgrade the AGENTS block is replaced when the daemon
+        // starts serving the vault, before its watcher runs. Written only on
+        // change.
+        if let Some(warning) = cerbo_core::guide::refresh_on_open(&root) {
+            eprintln!("cerboid: {warning}");
+        }
+        // A `tree.toml` left at the root by an earlier build becomes the
+        // default view object before the watcher runs (spec `vault-tree-view`,
+        // "No tree.toml").
+        match cerbo_core::layout_migration::move_flat_tree_file(&page_ctx) {
+            Ok(None) => {}
+            Ok(Some(warning)) | Err(warning) => eprintln!("cerboid: {warning}"),
+        }
         let watcher = match watch::start(
             &root,
             vault.id.clone(),
@@ -143,6 +201,16 @@ impl Registry {
                 None
             }
         };
+        let fetcher = fetch::start(
+            fetch::Target {
+                root: root.clone(),
+                vault_id: vault.id.clone(),
+                vault_name: vault.name.clone(),
+                ctx: self.ctx.clone(),
+            },
+            self.watch.fetch,
+            self.watch.events.clone(),
+        );
         VaultHandle {
             info: VaultInfo {
                 id: vault.id.clone(),
@@ -155,6 +223,7 @@ impl Registry {
             queue: WriteQueue::new(),
             index_gate: Mutex::new(()),
             _watcher: watcher,
+            _fetcher: fetcher,
         }
     }
 
@@ -172,6 +241,23 @@ impl Registry {
     /// The vaults served now.
     pub fn list(&self) -> Vec<Arc<VaultHandle>> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).vaults.clone()
+    }
+
+    /// Every registered vault as (id, root), served or not: a vault that
+    /// still needs `cerbo migrate` is listed here but not in [`Self::list`].
+    pub fn registered(&self) -> Vec<(String, PathBuf)> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).registered.clone()
+    }
+
+    /// A registered vault by id or folder, served or not, as (id, root).
+    pub fn registered_entry(&self, selector: &str) -> Option<(String, PathBuf)> {
+        let wanted = canonical(Path::new(selector));
+        let registered = self.registered();
+        registered
+            .iter()
+            .find(|(id, _)| id == selector)
+            .or_else(|| registered.iter().find(|(_, root)| canonical(root) == wanted))
+            .cloned()
     }
 
     /// Find a vault by id, name or path. A vault added a moment ago is found
@@ -205,4 +291,11 @@ impl Registry {
 
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether a served vault's folder still holds vault data: its `cerbo.toml`
+/// or its objects folder. Only a folder with neither (emptied by a failed
+/// fetch, say) stops being served; a file rewritten by a sync keeps it.
+fn holds_vault_data(root: &Path) -> bool {
+    cerbo_core::layout::config_file(root).exists() || cerbo_core::layout::objects_dir(root).is_dir()
 }

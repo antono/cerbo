@@ -83,6 +83,21 @@ function usableBwrap(): string | undefined {
   }
 }
 
+/**
+ * Write the fixture vault's objects in the old `.cerbo/` layout at `vaultDir`,
+ * whichever layout `test-vault/` itself has.
+ */
+export function writeOldLayoutVault(vaultDir: string): void {
+  const fixture = join(repoRoot, 'test-vault');
+  const objects = firstExisting([join(fixture, 'vault'), join(fixture, '.cerbo', 'objects')]);
+  if (!objects) throw new Error(`no objects in ${fixture}`);
+  const cerboDir = join(vaultDir, '.cerbo');
+  mkdirSync(cerboDir, { recursive: true });
+  cpSync(objects, join(cerboDir, 'objects'), { recursive: true });
+  writeFileSync(join(cerboDir, 'vault.toml'), `id = "${FIXTURE_VAULT_ID}"\n`);
+  writeFileSync(join(vaultDir, '.gitignore'), '/cerbo/\n/.cerbo/trash/\n');
+}
+
 export interface Session {
   root: string;
   launcher: string;
@@ -121,6 +136,87 @@ export function writeAgentScript(script: unknown): void {
   writeFileSync(join(home, 'fake-acp-script.json'), JSON.stringify(script));
 }
 
+/** Make `dir` its own repository, its files committed, on a detached HEAD no branch claims alone. */
+function detachedOwnRepository(dir: string): void {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', ...args], {
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+      stdio: 'ignore',
+    });
+  git('init', '--quiet', '--initial-branch=notes');
+  git('add', '--all');
+  git('commit', '--quiet', '--message=my notes');
+  git('branch', 'drafts');
+  git('checkout', '--quiet', '--detach');
+}
+
+/**
+ * `vault-git-*` specs (change `add-vault-git`, group 9): the session's copy of
+ * the fixture vault is its own repository on `main`, every file committed.
+ */
+export const VAULT_GIT_SPEC = 'vault-git-';
+
+/** Make `dir` a repository of its own on `main`, its files committed. */
+function committedRepository(dir: string): void {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', ...args], {
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+      stdio: 'ignore',
+    });
+  git('init', '--quiet', '--initial-branch=main');
+  git('add', '--all');
+  git('commit', '--quiet', '--message=vault');
+}
+
+/** The id of the vault the `*submodule*` specs fetch (its own `cerbo.toml` holds it). */
+export const SUBMODULE_VAULT_ID = '00000000-0000-4000-8000-000000000139';
+export const SUBMODULE_VAULT_NAME = 'Project Notes';
+
+/** The code project's checkout of a `*submodule*` spec: cloned without `--recursive`. */
+export function submoduleCheckoutDir(): string {
+  return join(sessionRoot(), 'checkout');
+}
+
+/**
+ * `*submodule*` specs (change `add-vault-git`, task 9.6): a copy of the
+ * fixture vault, with its own id, committed as a bare repository; a code
+ * project holding it as the submodule `notes/`; and a clone of the project
+ * made without `--recursive`, so `notes/` is empty. Answers that folder.
+ */
+function projectWithUnfetchedSubmodule(root: string): string {
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', '-c', 'protocol.file.allow=always', ...args], {
+      env,
+      stdio: 'ignore',
+    });
+  const src = join(root, 'notes-src');
+  cpSync(join(repoRoot, 'test-vault'), src, { recursive: true });
+  const toml = join(src, 'cerbo.toml');
+  writeFileSync(toml, readFileSync(toml, 'utf8').replace(FIXTURE_VAULT_ID, SUBMODULE_VAULT_ID));
+  committedRepository(src);
+  const bare = join(root, 'srv', 'notes.git');
+  mkdirSync(dirname(bare), { recursive: true });
+  execFileSync('git', ['clone', '--quiet', '--bare', src, bare], { env, stdio: 'ignore' });
+  const project = join(root, 'project');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'main.rs'), 'fn main() {}\n');
+  git(project, 'init', '--quiet', '--initial-branch=main');
+  git(project, 'add', '--all');
+  git(project, 'commit', '--quiet', '--message=Start the project');
+  git(project, 'submodule', '--quiet', 'add', bare, 'notes');
+  git(project, 'commit', '--quiet', '--message=Add notes submodule');
+  const checkout = join(root, 'checkout');
+  execFileSync('git', ['clone', '--quiet', project, checkout], { env, stdio: 'ignore' });
+  const notes = join(checkout, 'notes');
+  mkdirSync(notes, { recursive: true });
+  return notes;
+}
+
+/** `*leftover-tree*` specs: the vault copy has a `<root>/tree.toml` pinning `archive/2025`. */
+export const LEFTOVER_TREE_SPEC = 'leftover-tree';
+export const LEFTOVER_TREE_TOML = 'pinned = ["archive/2025"]\n';
+
 export function createSession(specs: string[]): Session {
   const root = mkdtempSync(join(tmpdir(), 'cerbo-e2e-'));
   const configDir = join(root, 'config');
@@ -132,18 +228,52 @@ export function createSession(specs: string[]): Session {
   writeFileSync(join(configDir, 'cerbo', 'ui.toml'), '[windowBounds]\nwidth = 1200.0\nheight = 760.0\n');
 
   const inDir = (dir: string) => specs.some((s) => s.includes(`${sep}specs${sep}${dir}${sep}`));
+  const vaultGit = specs.some((s) => basename(s).startsWith(VAULT_GIT_SPEC));
+  if (inDir('migration')) {
+    // An old-layout copy of the fixture vault (spec `vault-layout-migration`):
+    // its objects under `.cerbo/objects/`, its id in `.cerbo/vault.toml`.
+    const vaultDir = join(root, 'vault');
+    writeOldLayoutVault(vaultDir);
+    // `*shared*` specs: a vault that shares its folder with other files.
+    if (specs.some((s) => basename(s).includes('shared'))) writeFileSync(join(vaultDir, 'notes.txt'), 'not a vault file\n');
+    // `*own-repo*` specs: the vault is its own repository, with the old
+    // layout committed and HEAD detached among two branches, so Cerbo cannot
+    // put it back on a branch (as in a submodule checkout) and cannot commit.
+    if (specs.some((s) => basename(s).includes('own-repo'))) detachedOwnRepository(vaultDir);
+    // A commit author in Cerbo's own settings, so "Create repository and
+    // migrate" works whatever the user's git config holds.
+    writeFileSync(join(configDir, 'cerbo', 'git.toml'), '[user]\nname = "E2E User"\nemail = "e2e@example.com"\n');
+    writeFileSync(
+      join(configDir, 'cerbo', 'vaults.toml'),
+      `[[vaults]]\nid = "${FIXTURE_VAULT_ID}"\nname = "${FIXTURE_VAULT_NAME}"\npath = "${vaultDir}"\nisAuto = false\n`,
+    );
+  }
   if (inDir('vault') || inDir('editor')) {
     const vaultDir = join(root, 'vault');
     cpSync(join(repoRoot, 'test-vault'), vaultDir, { recursive: true });
     if (inDir('editor')) writeLargePage(vaultDir);
+    // `*leftover-tree*` specs (change `tree-layout-as-view`, task 3.2): a flat
+    // vault from an earlier build, its sidebar layout still in `<root>/tree.toml`.
+    if (specs.some((s) => basename(s).includes(LEFTOVER_TREE_SPEC))) {
+      writeFileSync(join(vaultDir, 'tree.toml'), LEFTOVER_TREE_TOML);
+    }
+    if (vaultGit) {
+      committedRepository(vaultDir);
+      mkdirSync(join(root, 'home'), { recursive: true });
+    }
     const longVaultDir = join(root, ...Array.from({ length: 6 }, (_, i) => `nested-archive-folder-${i}`), LONG_PATH_VAULT_DIR);
     mkdirSync(longVaultDir, { recursive: true });
     // The fixture vault comes first so it stays the active one.
     const entry = (id: string, path: string) =>
       `[[vaults]]\nid = "${id}"\nname = "${FIXTURE_VAULT_NAME}"\npath = "${path}"\nisAuto = false\n`;
+    // `*submodule*` specs: the empty submodule vault comes first, so the app
+    // opens it at start.
+    const submodule = vaultGit && specs.some((s) => basename(s).includes('submodule'))
+      ? `[[vaults]]\nid = "${SUBMODULE_VAULT_ID}"\nname = "${SUBMODULE_VAULT_NAME}"\npath = "${projectWithUnfetchedSubmodule(root)}"\nisAuto = false\n\n`
+      : '';
     writeFileSync(
       join(configDir, 'cerbo', 'vaults.toml'),
-      entry(FIXTURE_VAULT_ID, vaultDir) + '\n' + entry(LONG_PATH_VAULT_ID, longVaultDir),
+      submodule + entry(FIXTURE_VAULT_ID, vaultDir) + '\n' + entry(LONG_PATH_VAULT_ID, longVaultDir),
     );
   }
 
@@ -179,6 +309,13 @@ export function createSession(specs: string[]): Session {
     [
       '#!/bin/sh',
       "export CERBO_TEST_MOCK_EMBEDDER=1",
+      // Git specs: no commit identity from the user's own git config; a spec
+      // gives Cerbo one in its settings (`git.toml`) when it wants one.
+      // A background fetch every second instead of every 15 minutes, so the
+      // remote-changes spec (vault-git-sync) does not wait for it.
+      ...(vaultGit
+        ? [`export HOME='${join(root, 'home')}'`, 'export GIT_CONFIG_NOSYSTEM=1', 'export CERBO_TEST_FETCH_INTERVAL_MS=1000']
+        : []),
       ...(bwrap ? [`export CERBO_BWRAP='${bwrap}'`] : []),
       // A `cerbo` beside a cargo-built daemon is the agents' MCP shim; the
       // Nix package of the daemon knows its own.

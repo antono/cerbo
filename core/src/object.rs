@@ -312,7 +312,7 @@ fn single_class(classes: &[ObjectType], uuid: Option<&str>) -> Result<ObjectType
 /// The subject a parsed `meta.ttl` describes the object under: the IRI of the
 /// directory's UUID when the file uses it, otherwise the first subject in the
 /// object store (a copied object keeps its old IRI until its next write).
-fn own_subject(triples: &[oxrdf::Triple], dir_uuid: Option<&str>) -> Option<oxrdf::NamedOrBlankNode> {
+pub(crate) fn own_subject(triples: &[oxrdf::Triple], dir_uuid: Option<&str>) -> Option<oxrdf::NamedOrBlankNode> {
     use oxrdf::NamedOrBlankNode;
 
     if let Some(uuid) = dir_uuid {
@@ -352,17 +352,18 @@ fn is_modelled(triple: &oxrdf::Triple) -> bool {
 
 // ── Core Functions ────────────────────────────────────────────
 
+/// The objects folder of the vault whose root is `ctx.config_dir`.
 pub fn objects_dir(ctx: &CerboContext) -> PathBuf {
-    ctx.config_dir.join("objects")
+    crate::layout::objects_dir(&ctx.config_dir)
 }
 
 pub fn object_path(ctx: &CerboContext, uuid: &str) -> PathBuf {
-    objects_dir(ctx).join(uuid)
+    crate::layout::object_dir(&ctx.config_dir, uuid)
 }
 
-/// Fail when the vault's `.cerbo/` folder is gone, so a writer that outlives
-/// its vault (a long-running `cerbo mcp --vault`, say) cannot bring a deleted
-/// vault back as a stray `.cerbo/` with one page in it.
+/// Fail when the vault's root folder is gone, so a writer that outlives its
+/// vault (a long-running `cerbo mcp --vault`, say) cannot bring a deleted
+/// vault back as a stray `vault/` with one page in it.
 fn require_vault_dir(ctx: &CerboContext) -> Result<(), String> {
     if ctx.config_dir.is_dir() {
         Ok(())
@@ -422,6 +423,9 @@ pub fn object_create(
     }
 
     sync_index(ctx, &uuid);
+    if !matches!(obj_type, ObjectType::Attachment) {
+        crate::guide::after_structure_change(ctx);
+    }
     Ok(uuid)
 }
 
@@ -476,21 +480,26 @@ pub fn object_create_with_metadata(
     }
 
     sync_index(ctx, &uuid);
+    if !matches!(obj_type, ObjectType::Attachment) {
+        crate::guide::after_structure_change(ctx);
+    }
     Ok(uuid)
 }
 
 /// Where deleted objects are kept. Nothing prunes it: emptying the trash is the
 /// user's call, never Cerbo's.
 pub fn trash_dir(ctx: &CerboContext) -> PathBuf {
-    ctx.config_dir.join("trash")
+    crate::layout::trash_dir(&ctx.config_dir)
 }
 
 /// Delete an object by UUID. Fails if type is Source (read-only).
 ///
-/// The object's directory is moved into `.cerbo/trash/` rather than destroyed,
+/// The object's directory is moved into `trash/` rather than destroyed,
 /// so a mistaken delete is recoverable from the vault itself. Every file inside
 /// it is preserved byte-for-byte — the move is a rename, not a copy.
 pub fn object_delete(ctx: &CerboContext, uuid: &str) -> Result<(), String> {
+    // The default view holds the sidebar layout (spec `vault-tree-view`).
+    crate::tree::refuse_default_view(ctx, uuid, crate::view::DEFAULT_VIEW_DELETE_ERROR)?;
     let obj_dir = object_path(ctx, uuid);
 
     if !obj_dir.exists() {
@@ -516,6 +525,7 @@ pub fn object_delete(ctx: &CerboContext, uuid: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to move object to trash: {}", e))?;
 
     sync_index(ctx, uuid);
+    crate::guide::after_structure_change(ctx);
     Ok(())
 }
 
@@ -574,6 +584,7 @@ pub fn object_import(ctx: &CerboContext, url: &str) -> Result<String, String> {
         .map_err(|e| format!("Failed to write page.md: {}", e))?;
 
     sync_index(ctx, &uuid);
+    crate::guide::after_structure_change(ctx);
     Ok(uuid)
 }
 
@@ -581,7 +592,7 @@ pub fn object_import(ctx: &CerboContext, url: &str) -> Result<String, String> {
 /// Fetches content and creates an Ontology object (`rdf:type schema:DefinedTermSet`)
 ///
 /// With `registration = Some((prefix, namespace))`, the vault's
-/// `ontology-map.toml` (in `ctx.config_dir`) then maps `prefix` to `namespace`
+/// `cerbo.toml` (in `ctx.config_dir`) then maps `prefix` to `namespace`
 /// and the new object's UUID. Without it the map is left alone. The prefix and
 /// namespace are checked before anything is fetched or created.
 pub fn object_import_ontology(
@@ -629,6 +640,7 @@ pub fn object_import_ontology(
     }
 
     sync_index(ctx, &uuid);
+    crate::guide::after_structure_change(ctx);
     Ok(uuid)
 }
 
@@ -689,7 +701,7 @@ pub(crate) fn write_page_content(ctx: &CerboContext, uuid: &str, content: &str) 
     // Links into this vault are stored in its own form, `cerbo:///<uuid>`, so
     // the file never carries the vault's id (an agent may paste the absolute
     // IRI a query returned).
-    let content = match crate::vault_identity::read_in(&ctx.config_dir) {
+    let content = match crate::vault_identity::read(&ctx.config_dir) {
         Ok(Some(vault)) => crate::uri::relativize_text(content, &vault),
         _ => content.to_string(),
     };
@@ -740,15 +752,15 @@ pub fn broken_links(ctx: &CerboContext, content: &str) -> Vec<String> {
 
 // ── Semantic index sync ──────────────────────────────────────
 
-/// The vault that `ctx` writes objects into: its `config_dir` is the vault's
-/// `.cerbo/`. Any other context (the global XDG config, a bare test directory)
-/// has no semantic index.
+/// The vault that `ctx` writes objects into: its `config_dir` is the vault
+/// root, holding `cerbo.toml`. Any other context (the global XDG config, a
+/// bare test directory) has no semantic index.
 pub(crate) fn vault_of(ctx: &CerboContext) -> Option<crate::VaultContext> {
-    if ctx.config_dir.file_name()? != ".cerbo" {
+    if !crate::layout::is_vault(&ctx.config_dir) {
         return None;
     }
     Some(crate::VaultContext {
-        vault_path: ctx.config_dir.parent()?.to_path_buf(),
+        vault_path: ctx.config_dir.clone(),
         // The index reads only `cache_dir` from the global context.
         global: ctx.clone(),
     })
@@ -892,6 +904,30 @@ pub fn attachment_file_path(ctx: &CerboContext, attachment_uuid: &str) -> Result
     Ok(object_path(ctx, attachment_uuid).join(attachment_file_name(&meta.title)))
 }
 
+/// Whether the attachment `attachment_uuid` of a git-backed vault was never
+/// downloaded: its file still holds the LFS pointer (spec `vault-git-lfs`
+/// "Missing attachment content"). Such a file is never served as the
+/// attachment's content.
+pub fn attachment_not_downloaded(ctx: &CerboContext, attachment_uuid: &str) -> bool {
+    match attachment_file_path(ctx, attachment_uuid) {
+        Ok(path) => crate::git::lfs::is_not_downloaded(&path) && crate::git::is_git_backed(&ctx.config_dir),
+        Err(_) => false,
+    }
+}
+
+/// When the attachment `attachment_uuid` is [not
+/// downloaded](attachment_not_downloaded), the error to give instead of its
+/// content.
+pub fn not_downloaded_error(ctx: &CerboContext, attachment_uuid: &str) -> Option<String> {
+    if !attachment_not_downloaded(ctx, attachment_uuid) {
+        return None;
+    }
+    let title = attachment_meta(ctx, attachment_uuid).map(|m| m.title).unwrap_or_else(|_| attachment_uuid.to_string());
+    Some(format!(
+        "{title} is not downloaded: its bytes are still on the vault's LFS server; the next sync downloads it"
+    ))
+}
+
 /// What the desktop shows for one attachment of a page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AttachmentInfo {
@@ -899,6 +935,8 @@ pub struct AttachmentInfo {
     /// The file's original name.
     pub title: String,
     pub mime_type: Option<String>,
+    /// Its bytes were never downloaded ([`attachment_not_downloaded`]).
+    pub not_downloaded: bool,
 }
 
 /// List the attachments a page uses: the `cerbo://` links in its `page.md`
@@ -918,6 +956,7 @@ pub fn attachment_infos(ctx: &CerboContext, page_uuid: &str) -> Result<Vec<Attac
     };
 
     let mut attachments: Vec<AttachmentInfo> = Vec::new();
+    let mut git_backed: Option<bool> = None;
     for target in crate::links::extract_cerbo_links(&content) {
         if attachments.iter().any(|a| a.uuid == target) || !crate::links::is_live_target(ctx, &target) {
             continue;
@@ -925,7 +964,10 @@ pub fn attachment_infos(ctx: &CerboContext, page_uuid: &str) -> Result<Vec<Attac
         let meta_path = object_path(ctx, &target).join("meta.ttl");
         match ObjectMeta::read_from_file(&meta_path) {
             Ok(meta) if meta.object_type == ObjectType::Attachment => {
-                attachments.push(AttachmentInfo { uuid: target, title: meta.title, mime_type: meta.mime_type })
+                let file = object_path(ctx, &target).join(attachment_file_name(&meta.title));
+                let not_downloaded = crate::git::lfs::is_not_downloaded(&file)
+                    && *git_backed.get_or_insert_with(|| crate::git::is_git_backed(&ctx.config_dir));
+                attachments.push(AttachmentInfo { uuid: target, title: meta.title, mime_type: meta.mime_type, not_downloaded })
             }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -972,7 +1014,7 @@ mod tests {
     fn create_test_context() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path().to_path_buf();
-        fs::create_dir_all(dir.join("objects")).unwrap();
+        fs::create_dir_all(crate::layout::objects_dir(&dir)).unwrap();
         let ctx = CerboContext {
             config_dir: dir.clone(),
             cache_dir: dir.join("cache"),
@@ -983,7 +1025,7 @@ mod tests {
     #[test]
     fn create_refuses_a_vault_whose_cerbo_folder_is_gone() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let gone = tmp.path().join("vault").join(".cerbo");
+        let gone = tmp.path().join("deleted-vault");
         let ctx = CerboContext { config_dir: gone.clone(), cache_dir: tmp.path().join("cache") };
         let err = object_create(&ctx, None, ObjectType::Product, "Index".into()).unwrap_err();
         assert!(err.contains("Vault is gone"), "{err}");
@@ -1316,6 +1358,7 @@ mod tests {
                 uuid: attachment.clone(),
                 title: "photo.png".into(),
                 mime_type: Some("image/png".into()),
+                not_downloaded: false,
             }]
         );
         assert_eq!(
@@ -1500,7 +1543,7 @@ mod tests {
         assert_eq!(broken_links(&ctx, &format!("cerbo:///{target}")), vec![target.clone()]);
         assert!(
             !object_path(&ctx, &target).exists(),
-            "the trashed object was recreated under .cerbo/objects/"
+            "the trashed object was recreated under vault/"
         );
     }
 

@@ -18,10 +18,22 @@ impl TestContext {
     }
 }
 
+/// Make `root` a vault by hand: `vault/` and a `cerbo.toml` with a fresh id
+/// followed by `extra` (prefix tables, say).
+fn write_vault(root: &Path, extra: &str) {
+    std::fs::create_dir_all(cerbo_core::layout::objects_dir(root)).unwrap();
+    std::fs::write(
+        cerbo_core::layout::config_file(root),
+        format!("id = \"{}\"\n{extra}", cerbo_core::vault_identity::new_id()),
+    )
+    .unwrap();
+}
+
 fn setup() -> TestContext {
     let tmp_dir = TempDir::new().unwrap();
     let xdg_dir = TempDir::new().unwrap();
-    let config_dir = tmp_dir.path().join(".cerbo");
+    // The vault root: the folder holding `cerbo.toml`, `vault/` and `trash/`.
+    let config_dir = tmp_dir.path().to_path_buf();
 
     // Cargo builds the binary for us and hands us its path, so this works in any
     // checkout and inside the Nix sandbox.
@@ -46,11 +58,33 @@ fn test_init_creates_cerbo_directory() {
         .unwrap();
 
     assert!(output.status.success());
-    assert!(ctx.config_dir.exists());
-    assert!(ctx.config_dir.join("objects").exists());
+    assert!(cerbo_core::layout::objects_dir(&ctx.config_dir).is_dir());
+    assert!(!ctx.config_dir.join(".cerbo").exists(), "init makes no .cerbo/");
     assert!(!ctx.config_dir.join("index.json").exists(), "index.json is no longer part of a vault");
     assert!(ctx.config_dir.join(MAP_FILE).is_file(), "init writes the prefix map");
     PrefixMap::load(&ctx.config_dir).expect("the prefix map is valid TOML");
+    // Spec `vault-init`: README.md and AGENTS.md, each with a Cerbo block.
+    for guide in ["README.md", "AGENTS.md"] {
+        let text = std::fs::read_to_string(ctx.config_dir.join(guide)).unwrap();
+        assert!(text.starts_with("<!-- cerbo:begin -->\n") && text.ends_with("<!-- cerbo:end -->\n"), "{guide}: {text}");
+    }
+    let agents = std::fs::read_to_string(ctx.config_dir.join("AGENTS.md")).unwrap();
+    assert!(agents.contains("cerbo:///<uuid>") && agents.contains("vault/<uuid>/"), "{agents}");
+}
+
+#[test]
+fn test_init_warns_about_broken_guide_markers_and_leaves_the_file() {
+    let ctx = setup();
+    let broken = "My notes\n<!-- cerbo:begin -->\nno end\n";
+    std::fs::write(ctx.config_dir.join("README.md"), broken).unwrap();
+
+    let output = ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap();
+
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("README.md"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(ctx.config_dir.join("README.md")).unwrap(), broken);
+    assert!(ctx.config_dir.join("AGENTS.md").is_file());
 }
 
 #[test]
@@ -103,7 +137,7 @@ fn test_page_create_and_read() {
         .trim()
         .to_string();
     assert!(!uuid.is_empty());
-    assert!(ctx.config_dir.join("objects").join(&uuid).exists());
+    assert!(cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid).exists());
 
     // Read page
     let output = ctx.cmd()
@@ -194,7 +228,7 @@ fn test_page_delete() {
         .unwrap();
 
     assert!(output.status.success());
-    assert!(!ctx.config_dir.join("objects").join(&uuid).exists());
+    assert!(!cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid).exists());
 }
 
 #[test]
@@ -468,7 +502,7 @@ fn test_import_url_creates_source() {
         .to_string();
 
     // Verify it's type: Source (read-only)
-    let obj_dir = ctx.config_dir.join("objects").join(&uuid);
+    let obj_dir = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid);
     assert!(obj_dir.exists());
     let meta_path = obj_dir.join("meta.ttl");
     let meta_content = std::fs::read_to_string(&meta_path).unwrap();
@@ -516,12 +550,7 @@ fn test_import_ontology() {
 /// plus a local ontology document reachable through a `file://` URL.
 fn setup_offline_vault() -> (TestContext, String) {
     let ctx = setup();
-    std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
-    std::fs::write(
-        ctx.config_dir.join(MAP_FILE),
-        "",
-    )
-    .unwrap();
+    write_vault(&ctx.config_dir, "");
     let doc = ctx.tmp_dir.path().join("vocab.ttl");
     std::fs::write(&doc, "@prefix ex: <https://example.org/vocab#> .\nex:Person a <http://www.w3.org/2000/01/rdf-schema#Class> .\n").unwrap();
     let url = format!("file://{}", doc.display());
@@ -529,7 +558,7 @@ fn setup_offline_vault() -> (TestContext, String) {
 }
 
 fn object_count(ctx: &TestContext) -> usize {
-    std::fs::read_dir(ctx.config_dir.join("objects")).unwrap().count()
+    std::fs::read_dir(cerbo_core::layout::objects_dir(&ctx.config_dir)).unwrap().count()
 }
 
 #[test]
@@ -551,7 +580,7 @@ fn test_import_ontology_registers_prefix_and_namespace() {
 
     // A page that uses the prefix now resolves to the full IRI.
     let page_uuid = "aaaaaaaa-0000-0000-0000-000000000137";
-    let page_dir = ctx.config_dir.join("objects").join(page_uuid);
+    let page_dir = cerbo_core::layout::objects_dir(&ctx.config_dir).join(page_uuid);
     std::fs::create_dir_all(&page_dir).unwrap();
     std::fs::write(page_dir.join("page.md"), "[Alice]{ex:Person}").unwrap();
     std::fs::write(
@@ -635,7 +664,7 @@ fn test_old_vault_not_compatible() {
     std::fs::create_dir_all(&old_slug_dir).unwrap();
     std::fs::write(old_slug_dir.join("page.md"), "# Old Style Page\n\nThis is old.\n").unwrap();
 
-    // Try to init in the same directory - should create .cerbo/ but NOT recognize old pages
+    // Try to init in the same directory - should create the vault but NOT recognize old pages
     let _ = ctx.cmd()
         .arg("init")
         .current_dir(ctx.tmp_dir.path())
@@ -651,7 +680,7 @@ fn test_old_vault_not_compatible() {
     let output_str = String::from_utf8(output.stdout).unwrap();
     assert!(!output_str.contains("old-style-page"));
 
-    // The old page.md is NOT in .cerbo/objects/
+    // The old page.md is NOT in vault/
     // This demonstrates the breaking change
 }
 
@@ -685,7 +714,7 @@ fn test_index_full_vault_rebuild() {
 
     // Write content with link from page1 to page2
     let content = format!("Link to [page2](cerbo:///{})", uuid2);
-    let page1_path = ctx.config_dir.join("objects").join(&uuid1).join("page.md");
+    let page1_path = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid1).join("page.md");
     std::fs::write(&page1_path, content).unwrap();
 
     // Run index
@@ -701,7 +730,7 @@ fn test_index_full_vault_rebuild() {
     assert!(output_str.contains("Found 1 links"));
 
     // The link target gets no file: backlinks come from the semantic index.
-    let target_dir = ctx.config_dir.join("objects").join(&uuid2);
+    let target_dir = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid2);
     let mut target_files: Vec<_> = std::fs::read_dir(&target_dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -718,7 +747,7 @@ fn test_index_full_vault_rebuild() {
     assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("{uuid1}: Page 1\n"));
 }
 
-/// The id of the vault at `root` (`.cerbo/vault.toml`), written the way Cerbo
+/// The id of the vault at `root` (`cerbo.toml`), written the way Cerbo
 /// does on first use when it is still missing.
 fn vault_id_of(root: &Path) -> String {
     cerbo_core::vault_identity::ensure(root, cerbo_core::vault_identity::new_id).unwrap().expect("not a vault")
@@ -732,8 +761,7 @@ fn object_iri_in(root: &Path, uuid: &str) -> String {
 /// A vault with no network-fetched ontologies, so the test runs offline.
 fn setup_empty_vault() -> TestContext {
     let ctx = setup();
-    std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
-    std::fs::write(ctx.config_dir.join(MAP_FILE), "").unwrap();
+    write_vault(&ctx.config_dir, "");
     ctx
 }
 
@@ -784,11 +812,13 @@ fn test_page_backlinks_as_json() {
 
     // The index lives in the user cache, never in the vault.
     assert!(ctx.xdg_dir.path().join("cache").join("cerbo").join("index").is_dir());
-    let vault_entries: Vec<_> = std::fs::read_dir(ctx.tmp_dir.path())
+    let mut vault_entries: Vec<_> = std::fs::read_dir(ctx.tmp_dir.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(vault_entries, [".cerbo"], "something besides .cerbo/ was written into the vault");
+    vault_entries.sort();
+    // Page creates bring the guide files up to date; nothing else is written.
+    assert_eq!(vault_entries, ["AGENTS.md", "README.md", "cerbo.toml", "vault"], "something else was written into the vault");
 
     // A page with no backlinks is an empty array.
     let output = ctx.cmd()
@@ -835,7 +865,7 @@ fn test_index_single_page_incremental() {
     let uuid = extract_uuid(&output.stdout);
 
     // Write content with annotation
-    let page_path = ctx.config_dir.join("objects").join(&uuid).join("page.md");
+    let page_path = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid).join("page.md");
     std::fs::write(&page_path, "Some [knowledge]{schema:Thing} here").unwrap();
 
     // Run incremental index on single page
@@ -851,7 +881,7 @@ fn test_index_single_page_incremental() {
     assert!(output_str.contains("1 annotations"));
 
     // Verify annotations.ttl was created
-    let annotations_path = ctx.config_dir.join("objects").join(&uuid).join("annotations.ttl");
+    let annotations_path = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid).join("annotations.ttl");
     assert!(annotations_path.exists());
     let annotations = std::fs::read_to_string(&annotations_path).unwrap();
     assert!(annotations.contains("knowledge"));
@@ -1269,7 +1299,7 @@ fn test_no_vault_no_active_returns_error() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
 
-    // Use a plain dir with NO .cerbo/ and an empty global config
+    // Use a plain dir with NO cerbo.toml and an empty global config
     let plain_dir = TempDir::new().unwrap();
 
     let list_out = cerbo_cmd(&ctx.bin_path, xdg.path())
@@ -1289,7 +1319,7 @@ fn test_no_vault_no_active_returns_error() {
 // ── legacy metadata ───────────────────────────────────────────────────────────
 
 fn meta_of(root: &Path, uuid: &str) -> String {
-    std::fs::read_to_string(root.join(".cerbo/objects").join(uuid).join("meta.ttl")).unwrap()
+    std::fs::read_to_string(cerbo_core::layout::objects_dir(root).join(uuid).join("meta.ttl")).unwrap()
 }
 
 /// `cerbo page list --json` run from inside `root`: a command that only reads.
@@ -1315,7 +1345,7 @@ fn test_a_pre_turtle_meta_is_an_error_naming_the_object() {
     let root = ctx.tmp_dir.path();
     ctx.cmd().arg("init").current_dir(root).output().unwrap();
     let legacy = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
-    let dir = root.join(".cerbo/objects").join(legacy);
+    let dir = cerbo_core::layout::objects_dir(root).join(legacy);
     std::fs::create_dir_all(&dir).unwrap();
     let old = concat!(
         "@prefix : <cerbo://ontology/> .\n",
@@ -1346,7 +1376,7 @@ fn page_write_refreshes_annotations_without_an_index_run() {
         .output()
         .unwrap();
     let uuid = extract_uuid(&output.stdout);
-    let annotations = ctx.config_dir.join("objects").join(&uuid).join("annotations.ttl");
+    let annotations = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid).join("annotations.ttl");
 
     let write = |content: &str| {
         let output = ctx.cmd()
@@ -1378,7 +1408,7 @@ fn index_names_an_object_with_two_classes_and_fails() {
             .unwrap();
         uuids.push(extract_uuid(&output.stdout));
     }
-    let both_dir = ctx.config_dir.join("objects").join(&uuids[1]);
+    let both_dir = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuids[1]);
     std::fs::write(
         both_dir.join("meta.ttl"),
         format!(
@@ -1427,7 +1457,7 @@ fn index_json(ctx: &TestContext, extra: &[&str]) -> serde_json::Value {
 
 /// Write a page's files directly, as git or a sync tool would.
 fn plant_page(ctx: &TestContext, uuid: &str, title: &str, body: &str) {
-    let dir = ctx.config_dir.join("objects").join(uuid);
+    let dir = cerbo_core::layout::objects_dir(&ctx.config_dir).join(uuid);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("meta.ttl"),
@@ -1441,11 +1471,11 @@ fn plant_page(ctx: &TestContext, uuid: &str, title: &str, body: &str) {
 }
 
 fn page_md(ctx: &TestContext, uuid: &str) -> std::path::PathBuf {
-    ctx.config_dir.join("objects").join(uuid).join("page.md")
+    cerbo_core::layout::objects_dir(&ctx.config_dir).join(uuid).join("page.md")
 }
 
 fn backrefs_files(ctx: &TestContext) -> usize {
-    std::fs::read_dir(ctx.config_dir.join("objects"))
+    std::fs::read_dir(cerbo_core::layout::objects_dir(&ctx.config_dir))
         .unwrap()
         .filter(|e| e.as_ref().unwrap().path().join("backrefs.ttl").exists())
         .count()
@@ -1460,7 +1490,7 @@ fn test_index_removes_137_legacy_backrefs_files() {
         let uuid = format!("13700000-0000-4000-8000-{n:012}");
         plant_page(&ctx, &uuid, &format!("Page {n}"), &format!("[Hub](cerbo:///{hub})"));
     }
-    let objects = ctx.config_dir.join("objects");
+    let objects = cerbo_core::layout::objects_dir(&ctx.config_dir);
     for entry in std::fs::read_dir(&objects).unwrap() {
         std::fs::write(entry.unwrap().path().join("backrefs.ttl"), "# written by an older Cerbo\n").unwrap();
     }
@@ -1470,7 +1500,7 @@ fn test_index_removes_137_legacy_backrefs_files() {
 
     assert_eq!(summary["legacy_backrefs_removed"], 137, "{summary}");
     assert!(summary["triples"].as_u64().unwrap() > 0, "{summary}");
-    assert_eq!(backrefs_files(&ctx), 0, "no backrefs.ttl may remain under .cerbo/objects/");
+    assert_eq!(backrefs_files(&ctx), 0, "no backrefs.ttl may remain under vault/");
 
     let text = run_ok(&ctx, &["index"]);
     assert!(text.contains("triples"), "{text}");
@@ -1489,7 +1519,7 @@ fn test_leftover_backrefs_file_is_ignored() {
     plant_page(&ctx, target, "Target", "# Target");
     plant_page(&ctx, former, "Former", "# Former, no longer linking");
     std::fs::write(
-        ctx.config_dir.join("objects").join(target).join("backrefs.ttl"),
+        cerbo_core::layout::objects_dir(&ctx.config_dir).join(target).join("backrefs.ttl"),
         format!(
             "<cerbo:///{target}> <cerbo://system/ontology/hasBacklink> <cerbo:///{former}> .\n"
         ),
@@ -1549,7 +1579,7 @@ fn test_index_twice_gives_identical_files_and_answers() {
     let target = create_page(&ctx, "Target");
     let source = create_page(&ctx, "Source");
     std::fs::write(page_md(&ctx, &source), format!("[T](cerbo:///{target}) [Alice]{{schema:Person}}")).unwrap();
-    let annotations = ctx.config_dir.join("objects").join(&source).join("annotations.ttl");
+    let annotations = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&source).join("annotations.ttl");
     let query = "SELECT ?s ?p ?o WHERE { ?s ?p ?o } ORDER BY ?s ?p ?o";
 
     let first = index_json(&ctx, &[]);
@@ -1601,12 +1631,7 @@ fn test_index_json_summary_has_semantic_fields() {
 /// the vault's own `ex:` vocabulary.
 fn sparql_vault() -> (TestContext, String) {
     let ctx = setup();
-    std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
-    std::fs::write(
-        ctx.config_dir.join(MAP_FILE),
-        "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\n",
-    )
-    .unwrap();
+    write_vault(&ctx.config_dir, "[prefixes.ex]\nnamespace = \"https://example.org/vocab#\"\n");
     let index = create_page(&ctx, "Index");
     create_page(&ctx, "Second page");
     write_page(&ctx, &index, "# Index\n\n[Berlin]{schema:Place} and [Alice]{ex:Person}");
@@ -2155,8 +2180,7 @@ fn test_index_without_arguments_indexes_every_vault() {
     let ctx = setup_empty_vault();
     let first = create_page(&ctx, "First");
     let other = TempDir::new().unwrap();
-    std::fs::create_dir_all(other.path().join(".cerbo").join("objects")).unwrap();
-    std::fs::write(other.path().join(".cerbo").join(MAP_FILE), "").unwrap();
+    write_vault(other.path(), "");
     let output = ctx.cmd().args(["page", "create", "Second"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let second = extract_uuid(&output.stdout);
@@ -2186,8 +2210,7 @@ fn test_index_continues_past_a_failing_vault() {
     let ctx = setup_empty_vault();
     create_page(&ctx, "Held");
     let other = TempDir::new().unwrap();
-    std::fs::create_dir_all(other.path().join(".cerbo").join("objects")).unwrap();
-    std::fs::write(other.path().join(".cerbo").join(MAP_FILE), "").unwrap();
+    write_vault(other.path(), "");
     let output = ctx.cmd().args(["page", "create", "Free"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let free = extract_uuid(&output.stdout);
@@ -2271,7 +2294,7 @@ fn test_index_busy_exits_non_zero() {
         assert!(stderr.contains("index busy"), "{args:?}: {stderr}");
     }
     // `cerbo index` still wrote the files.
-    assert!(ctx.config_dir.join("objects").join(&uuid).join("annotations.ttl").exists());
+    assert!(cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid).join("annotations.ttl").exists());
 }
 
 #[test]
@@ -2298,8 +2321,11 @@ fn ok_stdout(output: &std::process::Output) -> String {
     String::from_utf8_lossy(&output.stdout).to_string()
 }
 
+/// The default view's `view.toml` (spec `vault-tree-view`), where the layout lives.
 fn layout_of(root: &Path) -> String {
-    std::fs::read_to_string(root.join(".cerbo").join("tree.toml")).unwrap_or_default()
+    let ctx = cerbo_core::CerboContext { config_dir: root.to_path_buf(), cache_dir: root.join("cache") };
+    let path = cerbo_core::tree::layout_path(&ctx).unwrap().expect("vault has an id");
+    std::fs::read_to_string(path).unwrap_or_default()
 }
 
 #[test]
@@ -2331,6 +2357,34 @@ fn test_folder_list_prints_the_stored_order() {
     assert_eq!(json[1]["children"][0]["title"], "Ownership");
 }
 
+/// Spec `vault-tree-view`, "No tree.toml": a flat vault from an earlier
+/// build keeps its sidebar layout in `<root>/tree.toml`; the next command
+/// that resolves the vault moves it into the default view object. A second
+/// file next to the object is left alone with a warning naming it.
+#[test]
+#[allow(clippy::disallowed_methods)] // the fixture writes the old file directly
+fn test_leftover_tree_toml_moves_on_vault_resolution() {
+    let ctx = setup();
+    let root = ctx.tmp_dir.path();
+    vp_init(&ctx, root);
+    let file = root.join("tree.toml");
+    std::fs::write(&file, "pinned = [\"inbox\"]\n").unwrap();
+
+    let out = ok_stdout(&vp_run(&ctx, root, &["folder", "list"]));
+    assert!(out.lines().any(|l| l == "inbox/"), "{out}");
+    assert!(!file.exists(), "the file is moved");
+    assert!(layout_of(root).contains("pinned = [\"inbox\"]"), "{}", layout_of(root));
+
+    std::fs::write(&file, "pinned = [\"stale\"]\n").unwrap();
+    let both = vp_run(&ctx, root, &["folder", "list"]);
+    assert!(both.status.success());
+    let stderr = String::from_utf8_lossy(&both.stderr);
+    assert!(stderr.contains("Warning:") && stderr.contains(&file.display().to_string()), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "pinned = [\"stale\"]\n", "left unchanged");
+    let out = String::from_utf8_lossy(&both.stdout).into_owned();
+    assert!(out.lines().any(|l| l == "inbox/") && !out.lines().any(|l| l == "stale/"), "the object wins: {out}");
+}
+
 #[test]
 fn test_folder_create_and_delete() {
     let ctx = setup();
@@ -2339,6 +2393,8 @@ fn test_folder_create_and_delete() {
 
     assert_eq!(ok_stdout(&vp_run(&ctx, root, &["folder", "create", "inbox"])).trim(), "Created folder inbox");
     assert!(layout_of(root).contains("\"inbox\""), "{}", layout_of(root));
+    assert!(layout_of(root).contains("all_pages = true"), "{}", layout_of(root));
+    assert!(!root.join("tree.toml").exists());
     assert!(ok_stdout(&vp_run(&ctx, root, &["folder", "list"])).lines().any(|l| l == "inbox/"));
 
     let again = vp_run(&ctx, root, &["folder", "create", "inbox"]);
@@ -2397,4 +2453,221 @@ fn test_folder_rename_keeps_the_layout() {
     let out = ok_stdout(&vp_run(&ctx, root, &["folder", "list"]));
     let folders: Vec<&str> = out.lines().filter(|l| l.ends_with('/')).collect();
     assert_eq!(folders, vec!["journal/", "inbox/"]);
+}
+
+/// Inside an old-layout vault, a command that works on the current vault must
+/// point to `cerbo migrate`, not fall through to the active or only
+/// registered vault.
+#[test]
+fn test_old_layout_cwd_does_not_fall_through_to_another_vault() {
+    let ctx = setup();
+    let xdg = TempDir::new().unwrap();
+
+    let flat = TempDir::new().unwrap();
+    let init = cerbo_cmd(&ctx.bin_path, xdg.path()).arg("init").current_dir(flat.path()).output().unwrap();
+    assert!(init.status.success(), "init failed: {}", String::from_utf8_lossy(&init.stderr));
+    let add = cerbo_cmd(&ctx.bin_path, xdg.path())
+        .args(["vault", "add", "Flat", flat.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(add.status.success(), "vault add failed: {}", String::from_utf8_lossy(&add.stderr));
+    let objects = || std::fs::read_dir(cerbo_core::layout::objects_dir(flat.path())).unwrap().count();
+    let before = objects();
+
+    let old = TempDir::new().unwrap();
+    std::fs::create_dir_all(cerbo_core::layout::old::objects_dir(old.path())).unwrap();
+    std::fs::write(cerbo_core::layout::old::vault_file(old.path()), "id = \"00000000-0000-4000-8000-000000000137\"\n")
+        .unwrap();
+    let sub = old.path().join("notes");
+    std::fs::create_dir_all(&sub).unwrap();
+
+    let out = cerbo_cmd(&ctx.bin_path, xdg.path())
+        .args(["page", "create", "Wrong Vault"])
+        .current_dir(&sub)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "page create must fail in an old vault");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cerbo migrate"), "stderr: {stderr}");
+    assert_eq!(objects(), before, "the registered flat vault must be left alone");
+    assert!(!cerbo_core::layout::config_file(old.path()).exists(), "the old vault must not get a cerbo.toml");
+
+    let list = cerbo_cmd(&ctx.bin_path, xdg.path()).args(["vault", "list", "--json"]).output().unwrap();
+    assert!(list.status.success());
+    let vaults: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(vaults.as_array().unwrap().len(), 1, "the old vault must not be auto-registered: {vaults}");
+}
+
+// ── flatten-vault-layout: discovery, init, identity ─────────────────────────
+
+/// A folder with the old `.cerbo/` layout and no `cerbo.toml`.
+fn write_old_vault(root: &Path) {
+    std::fs::create_dir_all(cerbo_core::layout::old::objects_dir(root)).unwrap();
+    std::fs::write(cerbo_core::layout::old::vault_file(root), "id = \"00000000-0000-4000-8000-000000000137\"\n").unwrap();
+}
+
+/// Every path under `root`, relative and sorted.
+fn tree_of(root: &Path) -> Vec<std::path::PathBuf> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            out.push(path.strip_prefix(root).unwrap().to_path_buf());
+            if path.is_dir() {
+                walk(&path, root, out);
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    walk(root, root, &mut paths);
+    paths.sort();
+    paths
+}
+
+#[test]
+fn test_init_writes_the_flat_layout_and_gitignore() {
+    let ctx = setup();
+    let out = ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let root = ctx.tmp_dir.path();
+    let id = cerbo_core::vault_identity::read(root).unwrap().expect("init writes an id");
+    assert_eq!(id.as_bytes()[14], b'4', "a v4 UUID: {id}");
+    assert!(cerbo_core::layout::trash_dir(root).is_dir());
+    assert!(!root.join(".cerbo").exists());
+    assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), "/cerbo/\n");
+}
+
+#[test]
+fn test_init_on_the_old_layout_points_to_migrate_and_changes_nothing() {
+    let ctx = setup();
+    let root = ctx.tmp_dir.path();
+    write_old_vault(root);
+    let before = tree_of(root);
+    let out = ctx.cmd().arg("init").current_dir(root).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cerbo migrate"), "stderr: {stderr}");
+    assert_eq!(tree_of(root), before);
+}
+
+#[test]
+fn test_vault_add_of_the_old_layout_points_to_migrate() {
+    let ctx = setup();
+    let old = TempDir::new().unwrap();
+    write_old_vault(old.path());
+    let out = ctx.cmd().args(["vault", "add", "Old", old.path().to_str().unwrap()]).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cerbo migrate"));
+    assert!(!cerbo_core::layout::config_file(old.path()).exists());
+}
+
+#[test]
+fn test_vault_list_inside_an_old_layout_warns_about_migrate() {
+    let ctx = setup();
+    let root = ctx.tmp_dir.path();
+    write_old_vault(root);
+    let out = ctx.cmd().args(["vault", "list"]).current_dir(root.join(".cerbo")).output().unwrap();
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cerbo migrate"), "stderr: {stderr}");
+}
+
+#[test]
+fn test_discovery_finds_cerbo_toml_from_a_subfolder_and_auto_registers_it_silently() {
+    let ctx = setup();
+    let root = ctx.tmp_dir.path();
+    write_vault(root, "");
+    let id = cerbo_core::vault_identity::read(root).unwrap().unwrap();
+    let deep = root.join("notes").join("projects");
+    std::fs::create_dir_all(&deep).unwrap();
+
+    let out = ctx.cmd().args(["page", "create", "Deep"]).current_dir(&deep).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.stderr.is_empty(), "auto-registration is silent: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_dir(cerbo_core::layout::objects_dir(root)).unwrap().count(), 1);
+
+    let list = ctx.cmd().args(["vault", "list", "--json"]).current_dir(&deep).output().unwrap();
+    let vaults: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    let vaults = vaults.as_array().unwrap();
+    assert_eq!(vaults.len(), 1);
+    assert_eq!(vaults[0]["id"], id.as_str(), "the registry id is the vault's own id");
+}
+
+#[test]
+fn test_a_broken_cerbo_toml_is_an_error_naming_it() {
+    let ctx = setup();
+    let root = ctx.tmp_dir.path();
+    std::fs::create_dir_all(cerbo_core::layout::objects_dir(root)).unwrap();
+    std::fs::write(cerbo_core::layout::config_file(root), "id = [\n").unwrap();
+    let out = ctx.cmd().args(["page", "list"]).current_dir(root).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cerbo.toml"), "stderr: {stderr}");
+}
+
+#[test]
+fn test_a_copy_of_a_registered_vault_is_not_auto_registered() {
+    let ctx = setup();
+    let original = ctx.tmp_dir.path().join("original");
+    let copy = ctx.tmp_dir.path().join("copy");
+    write_vault(&original, "");
+    std::fs::create_dir_all(cerbo_core::layout::objects_dir(&copy)).unwrap();
+    std::fs::copy(cerbo_core::layout::config_file(&original), cerbo_core::layout::config_file(&copy)).unwrap();
+    let add = ctx.cmd().args(["vault", "add", "Original", original.to_str().unwrap()]).output().unwrap();
+    assert!(add.status.success(), "{}", String::from_utf8_lossy(&add.stderr));
+
+    let out = ctx.cmd().args(["vault", "list", "--json"]).current_dir(&copy).output().unwrap();
+    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("is not registered"), "stderr: {stderr}");
+    assert!(stderr.contains(&*copy.to_string_lossy()) && stderr.contains(&*original.to_string_lossy()), "stderr: {stderr}");
+    let vaults: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(vaults.as_array().unwrap().len(), 1);
+
+    // The unregistered copy is not used: the command falls through to the
+    // single registered vault (the original).
+    let create = ctx.cmd().args(["page", "create", "From the copy"]).current_dir(&copy).output().unwrap();
+    assert!(create.status.success(), "{}", String::from_utf8_lossy(&create.stderr));
+    let stderr = String::from_utf8_lossy(&create.stderr);
+    assert!(stderr.contains("is not registered"), "stderr: {stderr}");
+    let count = |root: &std::path::Path| std::fs::read_dir(cerbo_core::layout::objects_dir(root)).unwrap().count();
+    assert_eq!(count(&original), 1, "the page lands in the registered vault");
+    assert_eq!(count(&copy), 0, "the unregistered copy is left alone");
+
+    let add = ctx.cmd().args(["vault", "add", "Copy", copy.to_str().unwrap()]).output().unwrap();
+    assert!(!add.status.success());
+}
+
+/// `cerbo symlink` run outside any vault fails with the spec's message.
+#[test]
+fn test_symlink_outside_any_vault_fails() {
+    let ctx = setup();
+    let empty = TempDir::new().unwrap();
+    let out = ctx.cmd().arg("symlink").current_dir(empty.path()).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("not a cerbo vault (or any parent up to mount point)"), "stderr: {stderr}");
+    assert!(!cerbo_core::layout::symlink_dir(empty.path()).exists());
+}
+
+/// `cerbo symlink` run from a folder nested in the vault finds `cerbo.toml`
+/// above it and links `cerbo/<slug>.md` to `../vault/<uuid>/page.md`.
+#[test]
+fn test_symlink_from_nested_dir_links_into_vault_dir() {
+    let ctx = setup();
+    assert!(ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap().status.success());
+    let created = ctx.cmd().args(["page", "create", "Note 137"]).current_dir(ctx.tmp_dir.path()).output().unwrap();
+    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+
+    let nested = ctx.tmp_dir.path().join("notes").join("rust");
+    std::fs::create_dir_all(&nested).unwrap();
+    let out = ctx.cmd().arg("symlink").current_dir(&nested).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let tree = cerbo_core::layout::symlink_dir(&ctx.config_dir);
+    let leaves: Vec<_> = std::fs::read_dir(&tree).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(leaves.len(), 1, "{leaves:?}");
+    let target = std::fs::read_link(&leaves[0]).unwrap();
+    let target = target.to_string_lossy();
+    assert!(target.starts_with("../vault/") && target.ends_with("/page.md"), "{target}");
+    assert!(leaves[0].is_file(), "the link resolves");
 }

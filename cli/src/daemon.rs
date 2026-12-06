@@ -76,7 +76,16 @@ pub fn vault_call(
     };
     let selector = std::fs::canonicalize(vault_root).unwrap_or_else(|_| vault_root.to_path_buf());
     match client.call(build(selector.to_string_lossy().into_owned())) {
-        Ok(value) => Some(Ok(value)),
+        Ok(value) => {
+            // A write the daemon made may not have updated a guide file
+            // (`README.md`, `AGENTS.md`); say so, as a direct write would.
+            for warning in value.get("warnings").and_then(Value::as_array).into_iter().flatten() {
+                if let Some(warning) = warning.as_str() {
+                    eprintln!("Warning: {warning}");
+                }
+            }
+            Some(Ok(value))
+        }
         Err(e) if e.code == CODE_UNKNOWN_VAULT => None,
         Err(e) => Some(Err(e.message)),
     }

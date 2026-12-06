@@ -229,11 +229,11 @@ pub fn run(ctx: &CerboContext, options: RunOptions) -> Result<i32, String> {
     let mut client = connect(ctx)?;
     catch_signals();
     // Listen before anything starts, so no event of the turn is missed.
-    client.call(Call::Subscribe { vault: Some(vault.id.clone()) }).map_err(|e| e.message)?;
+    client.call(Call::Subscribe { vault: Some(vault.id.clone()), remote_changes: false }).map_err(|e| e.message)?;
     // `ephemeral`: the daemon ends the session when this connection closes, so
     // even a command that is killed outright leaves no agent running.
     let value = client
-        .call(Call::SessionCreate { vault: vault.id.clone(), agent: options.agent, resume_from: None, ephemeral: true })
+        .call(Call::SessionCreate { vault: vault.id.clone(), agent: options.agent, resume_from: None, ephemeral: true, text_only: false })
         .map_err(|e| e.message)?;
     let info: SessionInfo = serde_json::from_value(value).map_err(|e| e.to_string())?;
     let mut guard = EndOnExit { ctx, session: Some(info.id.clone()) };

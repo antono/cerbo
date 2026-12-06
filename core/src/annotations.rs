@@ -54,7 +54,7 @@ pub fn extract_annotations(content: &str) -> Vec<Annotation> {
 // ── Annotations.ttl Management ────────────────────────────────────
 
 /// Write annotations.ttl for an object (legacy API). `ctx.config_dir` is the
-/// vault's `.cerbo/` directory, as for every other `CerboContext` object call.
+/// vault root, as for every other `CerboContext` object call.
 ///
 /// Returns one warning per annotation whose prefix could not be resolved.
 pub fn annotations_write(ctx: &CerboContext, uuid: &str, annotations: &[Annotation]) -> Result<Vec<String>, String> {
@@ -64,7 +64,7 @@ pub fn annotations_write(ctx: &CerboContext, uuid: &str, annotations: &[Annotati
 }
 
 /// Write annotations.ttl (vault-aware), resolving prefixes with this vault's
-/// own `.cerbo/ontology-map.toml`.
+/// own `cerbo.toml`.
 ///
 /// Returns one warning per annotation whose prefix could not be resolved.
 pub fn annotations_write_vault(vault_ctx: &VaultContext, uuid: &str, annotations: &[Annotation]) -> Result<Vec<String>, String> {
@@ -271,13 +271,16 @@ mod tests {
         assert_eq!((annotations[1].line, annotations[1].column), (2, 8));
     }
 
-    /// A vault in a temp dir with the given `ontology-map.toml` and one page
-    /// directory. The global config dir points elsewhere on purpose.
+    /// A vault in a temp dir whose `cerbo.toml` holds an id and the given
+    /// prefix tables, with one page directory. The global config dir points
+    /// elsewhere on purpose.
     fn vault_with_map(map_toml: &str) -> (tempfile::TempDir, VaultContext) {
         let tmp = tempfile::TempDir::new().unwrap();
-        let cerbo_dir = tmp.path().join(".cerbo");
-        std::fs::create_dir_all(cerbo_dir.join("objects").join(PAGE)).unwrap();
-        std::fs::write(cerbo_dir.join(crate::prefix_map::MAP_FILE), map_toml).unwrap();
+        crate::layout::make_test_vault(tmp.path());
+        std::fs::create_dir_all(crate::layout::object_dir(tmp.path(), PAGE)).unwrap();
+        let config = crate::layout::config_file(tmp.path());
+        let id_line = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, format!("{id_line}{map_toml}")).unwrap();
         let ctx = VaultContext {
             vault_path: tmp.path().to_path_buf(),
             global: crate::CerboContext {
@@ -425,7 +428,7 @@ mod tests {
         let (_, before, _) = save(&ctx, content);
         assert!(before.contains("unresolvedType"));
 
-        crate::prefix_map::register_prefix(&ctx.cerbo_dir(), "zz", "https://zz.example/#", None).unwrap();
+        crate::prefix_map::register_prefix(&ctx.vault_path, "zz", "https://zz.example/#", None).unwrap();
         let (triples, after, warnings) = save(&ctx, content);
         assert!(warnings.is_empty());
         assert!(!after.contains("unresolvedType"), "{after}");

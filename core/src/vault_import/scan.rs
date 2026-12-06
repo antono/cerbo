@@ -24,7 +24,7 @@ pub fn detect(source: &Path, from: Option<Format>) -> Result<Detection, String> 
     if !source.is_dir() {
         return Err(format!("Source is not a folder: {}", source.display()));
     }
-    if source.join(".cerbo").exists() {
+    if crate::layout::detect(source) != crate::layout::Layout::None {
         return Err(format!(
             "{} is a Cerbo vault; import-vault reads Obsidian or Tolaria vaults",
             source.display()
@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn cerbo_vault_is_refused_even_with_from() {
         let tmp = TempDir::new().unwrap();
-        fs::create_dir_all(tmp.path().join(".cerbo/objects")).unwrap();
+        crate::layout::make_test_vault(tmp.path());
         fs::create_dir_all(tmp.path().join(".obsidian")).unwrap();
         assert!(
             detect(tmp.path(), None)

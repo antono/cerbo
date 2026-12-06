@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attachmentFilePath,
+  attachmentFileName,
   attachmentReference,
   baseName,
   classifyDrop,
@@ -165,9 +165,10 @@ describe('classifyPaste', () => {
 });
 
 describe('paths and URLs', () => {
-  it('builds the file path of an Attachment object', () => {
-    expect(attachmentFilePath('/v/', UUID, 'photo.png')).toBe(`/v/.cerbo/objects/${UUID}/photo.png`);
-    expect(attachmentFilePath('/v', UUID, 'meta.ttl')).toBe(`/v/.cerbo/objects/${UUID}/attachment-meta.ttl`);
+  it('names the stored file of an Attachment object (the path comes from the backend)', () => {
+    expect(attachmentFileName('photo.png')).toBe('photo.png');
+    expect(attachmentFileName('meta.ttl')).toBe('attachment-meta.ttl');
+    expect(attachmentFileName('page.md')).toBe('attachment-page.md');
   });
 
   it('takes the last path component', () => {

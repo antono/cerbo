@@ -18,6 +18,7 @@ Pick the search that fits the question. Do not read every page.
 - You need a structured answer ("all people mentioned", "pages about places"): `sparql_query`. Page titles are `schema:name`. An annotation is stored as `?page schema:mentions [ a <Type> ; schema:name "Text" ]`. Example: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`. The query is read-only. Pages come back as `cerbo://<vault>/<uuid>`: the UUID is the last part, and it is what the page tools take. In a page, link to it as `cerbo:///<uuid>`; a pasted `cerbo://<vault>/<uuid>` of this vault is rewritten to that form when the page is saved. The `ontology` guide has more recipes.
 - You have one page and want its neighbourhood: `backlinks` (who links here), `outgoing_links` (what it links to).
 - You want to see what exists: `list_pages` gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. `list_attachments` lists files attached to a page or to the whole vault.
+- An attachment marked `"state": "not downloaded"` has not been fetched from the git LFS server yet: its file holds only a pointer, not the content. Say so instead of guessing what it holds; a later sync downloads it.
 
 A good order: meaning search to find candidates, `read_page` on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
 

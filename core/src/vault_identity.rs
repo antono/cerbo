@@ -1,66 +1,53 @@
-//! A vault's own id, kept in `.cerbo/vault.toml` so it travels with the vault
-//! (git sync, another machine) instead of being minted by each local registry.
+//! A vault's own id, kept as `id` in its `cerbo.toml` so it travels with the
+//! vault (git sync, another machine) instead of being minted by each local
+//! registry.
 //!
 //! ```toml
 //! id = "b2c3bff2-312f-4636-b26b-ff2d8352b55c"
 //! ```
 
-use serde::{Deserialize, Serialize};
+use crate::cerbo_toml::CerboToml;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-/// File name inside `.cerbo/`.
-pub const FILE_NAME: &str = "vault.toml";
+/// File name of the vault's own file, at its root.
+pub const FILE_NAME: &str = crate::layout::CONFIG_FILE;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct VaultFile {
-    id: String,
-}
-
-/// `<root>/.cerbo/vault.toml`.
+/// `<root>/cerbo.toml`.
 pub fn file_path(root: &Path) -> PathBuf {
-    root.join(".cerbo").join(FILE_NAME)
+    crate::layout::config_file(root)
 }
 
 /// The id stored in the vault at `root`, or `None` when there is no
-/// `vault.toml`. A file that does not parse, or whose id is not a UUID, is an
-/// error: guessing a new id would silently split the vault's identity.
+/// `cerbo.toml`. A file that does not parse, has no id, or whose id is not a
+/// UUID is an error naming it: guessing a new id would silently split the
+/// vault's identity.
 pub fn read(root: &Path) -> Result<Option<String>, String> {
-    read_in(&root.join(".cerbo"))
-}
-
-/// [`read`] given the vault's `.cerbo/` directory itself.
-pub fn read_in(cerbo_dir: &Path) -> Result<Option<String>, String> {
-    let path = cerbo_dir.join(FILE_NAME);
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
-    };
-    let file: VaultFile = toml::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
-    let id = Uuid::parse_str(file.id.trim())
-        .map_err(|e| format!("{}: id {:?} is not a UUID: {e}", path.display(), file.id))?;
-    Ok(Some(id.hyphenated().to_string()))
-}
-
-/// Write `id` as the vault's id. `.cerbo/` must exist.
-pub fn write(root: &Path, id: &str) -> Result<(), String> {
-    let id = Uuid::parse_str(id).map_err(|e| format!("vault id {id:?} is not a UUID: {e}"))?;
-    let raw = toml::to_string(&VaultFile { id: id.hyphenated().to_string() })
-        .map_err(|e| format!("vault.toml serialize: {e}"))?;
-    let path = file_path(root);
-    crate::fsio::write_atomic_str(&path, &raw).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-/// The vault's id: the stored one, or — when `.cerbo/vault.toml` is missing —
-/// `fallback()` written to it. Returns `None` for a folder without `.cerbo/`,
-/// which is not a vault yet and is left untouched.
-pub fn ensure(root: &Path, fallback: impl FnOnce() -> String) -> Result<Option<String>, String> {
-    if !root.join(".cerbo").is_dir() {
-        return Ok(None);
+    match CerboToml::read(root)? {
+        Some(file) => file.require_id().map(Some),
+        None => Ok(None),
     }
-    if let Some(id) = read(root)? {
-        return Ok(Some(id));
+}
+
+/// Write `id` as the vault's id, keeping everything else in `cerbo.toml`.
+pub fn write(root: &Path, id: &str) -> Result<(), String> {
+    let mut file = CerboToml::read_or_new(root)?;
+    file.set_id(id)?;
+    file.write()
+}
+
+/// The vault's id: the stored one, or — when a folder with `vault/` has no
+/// `cerbo.toml` — `fallback()` written to a new one. Returns `None` for a
+/// folder that has neither, which is not a vault yet and is left untouched.
+pub fn ensure(root: &Path, fallback: impl FnOnce() -> String) -> Result<Option<String>, String> {
+    if file_path(root).exists() {
+        return read(root);
+    }
+    // Only a vault in the current layout gets a `cerbo.toml`: writing one into
+    // an old-layout vault (say one that has gained a `vault/` folder) would
+    // make it look flat and hide its `.cerbo/objects/` from the migration.
+    if !crate::layout::objects_dir(root).is_dir() || crate::layout::detect(root) == crate::layout::Layout::Old {
+        return Ok(None);
     }
     let id = fallback();
     write(root, &id)?;
@@ -80,7 +67,7 @@ mod tests {
 
     fn vault() -> TempDir {
         let tmp = TempDir::new().unwrap();
-        std::fs::create_dir_all(tmp.path().join(".cerbo")).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(tmp.path())).unwrap();
         tmp
     }
 
@@ -118,7 +105,7 @@ mod tests {
     fn ensure_leaves_a_plain_folder_alone() {
         let tmp = TempDir::new().unwrap();
         assert_eq!(ensure(tmp.path(), new_id).unwrap(), None);
-        assert!(!tmp.path().join(".cerbo").exists());
+        assert!(!file_path(tmp.path()).exists());
     }
 
     #[test]
@@ -127,6 +114,36 @@ mod tests {
         std::fs::write(file_path(v.path()), "id = \"not-a-uuid\"\n").unwrap();
         assert!(read(v.path()).unwrap_err().contains("not a UUID"));
         std::fs::write(file_path(v.path()), "id = [\n").unwrap();
-        assert!(read(v.path()).is_err());
+        assert!(read(v.path()).unwrap_err().contains("cerbo.toml"));
+        std::fs::write(file_path(v.path()), "[prefixes]\n").unwrap();
+        assert!(read(v.path()).unwrap_err().contains("no id"));
+    }
+
+    #[test]
+    fn write_keeps_the_prefixes() {
+        let v = vault();
+        std::fs::write(file_path(v.path()), "[prefixes.ex]\nnamespace = \"https://example.org/#\"\n").unwrap();
+        write(v.path(), "00000000-0000-4000-8000-000000000137").unwrap();
+        let file = CerboToml::read(v.path()).unwrap().unwrap();
+        assert_eq!(file.prefixes().unwrap()["ex"].namespace.as_deref(), Some("https://example.org/#"));
+        assert_eq!(read(v.path()).unwrap().as_deref(), Some("00000000-0000-4000-8000-000000000137"));
+    }
+
+    #[test]
+    fn ensure_leaves_an_old_layout_alone() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::create_dir_all(crate::layout::old::objects_dir(tmp.path())).unwrap();
+        assert_eq!(ensure(tmp.path(), new_id).unwrap(), None);
+        assert!(!file_path(tmp.path()).exists());
+    }
+
+    #[test]
+    fn ensure_leaves_an_old_layout_with_a_vault_folder_alone() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::create_dir_all(crate::layout::old::objects_dir(tmp.path())).unwrap();
+        std::fs::create_dir_all(crate::layout::objects_dir(tmp.path())).unwrap();
+        assert_eq!(ensure(tmp.path(), new_id).unwrap(), None);
+        assert!(!file_path(tmp.path()).exists());
+        assert_eq!(crate::layout::detect(tmp.path()), crate::layout::Layout::Old);
     }
 }

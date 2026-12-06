@@ -11,7 +11,7 @@ A vault's git repository SHALL be rooted at the vault root, the folder holding `
 
 #### Scenario: Layout of a vault repository
 - **WHEN** a vault with git enabled is pushed to a remote
-- **THEN** the remote repository's root SHALL show `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md`
+- **THEN** the remote repository's root SHALL show `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md`, where `vault/` and `trash/` show once they hold an object (git keeps no empty folders, and Cerbo commits no placeholder files)
 
 #### Scenario: Vault files tracked by an outer repository
 - **WHEN** the vault root is not a repository root, but its files are tracked by a repository around it (for example a code project)

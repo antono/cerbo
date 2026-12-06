@@ -119,6 +119,20 @@ impl SocketGuard {
     pub fn new(dir: PathBuf, task: JoinHandle<()>, close: watch::Sender<bool>) -> Self {
         Self { dir, task, close }
     }
+
+    /// The socket directory of a text-only session: made (mode 0700) like a
+    /// real one, since the sandbox binds it, but with no socket in it.
+    fn empty(dir: &Path) -> Result<Self, String> {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+        if let Some(parent) = dir.parent() {
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| err(parent, e))?;
+            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700)).map_err(|e| err(parent, e))?;
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::DirBuilder::new().mode(0o700).create(dir).map_err(|e| err(dir, e))?;
+        Ok(Self::new(dir.to_path_buf(), tokio::spawn(async {}), watch::channel(false).0))
+    }
 }
 
 impl Drop for SocketGuard {
@@ -177,6 +191,9 @@ struct Live {
     caps: AgentCapabilities,
     /// The agent runs under bwrap: its shell cannot reach the user's files.
     sandboxed: bool,
+    /// The agent only answers in text (`text_only` of `session_create`): it
+    /// has no `cerbo` tools and every tool permission it asks for is refused.
+    text_only: bool,
     socket: Mutex<Option<SocketGuard>>,
     /// Tool permission cards of this session that wait for a person.
     tool_approvals: Mutex<HashSet<u64>>,
@@ -509,11 +526,16 @@ impl Manager {
     /// events). A session that cannot be tried at all (agent missing or not
     /// signed in, no sandbox, a resume of a session that runs) is an error and
     /// leaves nothing behind.
+    ///
+    /// With `text_only`, the agent gets no `cerbo` MCP server (and the session
+    /// no socket), Claude no built-in tools, and every tool permission the
+    /// agent asks for is refused without a card: it can only answer in text.
     pub async fn create(
         self: &Arc<Self>,
         vault: VaultRef,
         agent: AgentKind,
         resume_from: Option<String>,
+        text_only: bool,
         open_socket: SocketOpener,
     ) -> Result<SessionInfo, RpcError> {
         if self.stopping.load(Ordering::SeqCst) {
@@ -596,7 +618,7 @@ impl Manager {
         let manager = Arc::clone(self);
         tokio::spawn(async move {
             let _reservation = reservation;
-            let result = manager.start(&session, &launch, &confinement, &vault_root, &cerbo_bin, &socket_dir, &open_socket, resume).await;
+            let result = manager.start(&session, &launch, &confinement, &vault_root, &cerbo_bin, &socket_dir, &open_socket, resume, text_only).await;
             if let Err(failure) = result
                 && !failure.aborted
                 && !manager.start_cancelled(&session)
@@ -754,8 +776,16 @@ impl Manager {
         socket_dir: &Path,
         open_socket: &SocketOpener,
         resume: bool,
+        text_only: bool,
     ) -> Result<(), StartFailure> {
-        let guard = open_socket(&session.id, &session.vault, socket_dir).map_err(|e| StartFailure::plain(format!("cannot open the session socket: {e}")))?;
+        // A text-only session has no tools that reach the vault: its socket
+        // directory (which the sandbox binds) holds no socket.
+        let guard = if text_only {
+            SocketGuard::empty(socket_dir)
+        } else {
+            open_socket(&session.id, &session.vault, socket_dir)
+        }
+        .map_err(|e| StartFailure::plain(format!("cannot open the session socket: {e}")))?;
         let command = tokio::process::Command::from(launch.command());
         let (client, mut events) = AcpClient::spawn(command, ClientOptions::default()).map_err(|e| StartFailure::of(&e, None))?;
         let client = Arc::new(client);
@@ -778,7 +808,10 @@ impl Manager {
             vec!["mcp".into(), "--vault".into(), vault_root.to_string_lossy().into_owned()],
             vec![("CERBO_SOCKET".into(), socket_path.to_string_lossy().into_owned())],
         );
-        let meta = (session.agent == AgentKind::Claude).then(sandbox::claude_session_meta);
+        let meta = (session.agent == AgentKind::Claude).then(|| {
+            if text_only { sandbox::claude_text_only_session_meta() } else { sandbox::claude_session_meta() }
+        });
+        let mcp_servers: &[McpServer] = if text_only { &[] } else { std::slice::from_ref(&mcp) };
 
         let stored_acp = session.lock().meta.acp_session_id.clone();
         let mut context = None;
@@ -786,7 +819,7 @@ impl Manager {
         let mut acp_session = None;
         let mut modes = None;
         if resume && caps.load_session && let Some(old_id) = stored_acp {
-            match client.load_session_with_meta(&old_id, vault_root, std::slice::from_ref(&mcp), meta.as_ref()).await {
+            match client.load_session_with_meta(&old_id, vault_root, mcp_servers, meta.as_ref()).await {
                 Ok(loaded) => {
                     modes = loaded.modes;
                     // The agent replays its history as updates: it is in the
@@ -805,7 +838,7 @@ impl Manager {
             Some(id) => id,
             None => {
                 let created = client
-                    .new_session_with_meta(vault_root, std::slice::from_ref(&mcp), meta.as_ref())
+                    .new_session_with_meta(vault_root, mcp_servers, meta.as_ref())
                     .await
                     .map_err(|e| StartFailure::of(&e, Some(&client)))?;
                 if resume {
@@ -835,6 +868,7 @@ impl Manager {
             acp_session,
             caps,
             sandboxed: matches!(confinement, Confinement::Bwrap(_)),
+            text_only,
             socket: Mutex::new(Some(guard)),
             tool_approvals: Mutex::new(HashSet::new()),
             context: Mutex::new(context),
@@ -1028,6 +1062,16 @@ impl Manager {
             // Another session's, or of a turn that was cancelled while this
             // waited in the queue: answered `cancelled`, no card.
             request.cancel();
+            return;
+        }
+        // A text-only session uses no tool at all: refused, no card.
+        if live.text_only {
+            match permission::option_for(ApprovalOutcome::Rejected, &request.options) {
+                Some(option) => {
+                    let _ = request.select(&option);
+                }
+                None => request.cancel(),
+            }
             return;
         }
         let mode = agent::get_permission(&self.ctx, &session.vault);
