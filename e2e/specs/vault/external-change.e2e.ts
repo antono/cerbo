@@ -4,17 +4,16 @@ import { join } from 'node:path';
 import { sessionVaultDir } from '../../session.ts';
 
 // A page changed on disk while it is open (by an agent, the CLI, a sync):
-// in write mode the editor asks (Preview diff, Load changes, Overwrite;
-// Escape overwrites), in preview mode it reloads without asking.
+// with unsaved edits the editor asks (Preview diff, Load changes, Overwrite;
+// Escape overwrites); with none it reloads without asking, in either mode.
+//
+// Edits are typed right before the outside write, while their autosave is
+// still waiting (800 ms), so the editor holds them unsaved when the change
+// is reported.
 //
 // The spec edits the fixture "Index" page's file in the session's copy of the
 // vault. WebKitWebDriver reports no rendered text, so the assertions read the DOM.
-//
-// SKIPPED: nothing emits `page-file-changed` any more. The file watcher that
-// sent it was removed in c0236b6 ("remove watcher for now") and never came
-// back, so PageEditor's listener and ExternalChangeDialog are unreachable and
-// an outside change shows only after the page is opened again. Enable this
-// spec when the desktop app (or cerboid) reports page file changes again.
+
 
 const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
 const pageFile = () => join(sessionVaultDir(), 'vault', INDEX_UUID, 'page.md');
@@ -40,12 +39,19 @@ async function toMode(target: 'write' | 'preview') {
   else await $('.carta-renderer').waitForExist({ timeout: 10_000 });
 }
 
+/** Type `text` at the end of the page in the editor. */
+async function typeAtEnd(text: string) {
+  await textarea().click();
+  await browser.keys(['Control', 'End']);
+  await browser.keys(text.split(''));
+}
+
 /** Wait until the page file on disk holds `text` (autosave or an overwrite reached it). */
 async function waitForDisk(predicate: (content: string) => boolean, msg: string) {
   await browser.waitUntil(async () => predicate(readPage()), { timeout: 15_000, timeoutMsg: msg });
 }
 
-describe.skip('external page changes', () => {
+describe('external page changes', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
     await browser.execute(() => document.querySelector<HTMLElement>('.page-list .page-btn')!.click());
@@ -56,7 +62,8 @@ describe.skip('external page changes', () => {
     await toMode('write');
   });
 
-  it('asks in write mode when the open page changes on disk', async () => {
+  it('asks when the open page changes on disk while it has unsaved edits', async () => {
+    await typeAtEnd('\nLocal 137');
     writeFileSync(pageFile(), '# Index\n\nExternal one 137\n');
     await dialog().waitForDisplayed({ timeout: 15_000 });
     expect(await browser.execute(() => document.querySelector('.confirm-modal h3')?.textContent)).toBe(
@@ -92,12 +99,8 @@ describe.skip('external page changes', () => {
   });
 
   it('overwrites the file with the draft', async () => {
-    await textarea().click();
-    await browser.keys(['Control', 'End']);
-    await browser.keys('\nDraft 137'.split(''));
-    await waitForDisk((c) => c.includes('Draft 137'), 'autosave never wrote the draft');
+    await typeAtEnd('\nDraft 137');
     const draft = await editorValue();
-
     writeFileSync(pageFile(), '# Index\n\nExternal two\n');
     await dialog().waitForDisplayed({ timeout: 15_000 });
     await button('Overwrite').click();
@@ -111,11 +114,26 @@ describe.skip('external page changes', () => {
   });
 
   it('overwrites on Escape', async () => {
+    await typeAtEnd('\nMore 137');
     writeFileSync(pageFile(), '# Index\n\nExternal three\n');
     await dialog().waitForDisplayed({ timeout: 15_000 });
     await browser.keys('Escape');
     await dialog().waitForExist({ reverse: true, timeout: 10_000 });
-    await waitForDisk((c) => !c.includes('External three') && c.includes('Draft 137'), 'Escape did not overwrite the file');
+    await waitForDisk((c) => !c.includes('External three') && c.includes('More 137'), 'Escape did not overwrite the file');
+  });
+
+  it('reloads without asking in write mode when nothing is unsaved', async () => {
+    // Let the overwrite's own change event pass.
+    await browser.pause(1_000);
+    writeFileSync(pageFile(), '# Index\n\nExternal clean 137\n');
+    await browser.waitUntil(async () => (await editorValue()).includes('External clean 137'), {
+      timeout: 15_000,
+      timeoutMsg: 'the editor did not reload',
+    });
+    await expect(dialog()).not.toExist();
+    // Reloading wrote nothing back over the change.
+    await browser.pause(1_500);
+    expect(readPage()).toBe('# Index\n\nExternal clean 137\n');
   });
 
   it('reloads without asking in preview mode', async () => {

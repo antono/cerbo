@@ -27,6 +27,22 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 /// succeeds after a failed one (e.g. the CLI held the index). A panel that
 /// shows a loading, busy or error state loads again.
 pub const INDEX_READY_EVENT: &str = "semantic-index-ready";
+/// Emitted when an object's `page.md` in the opened vault changed on disk,
+/// whoever wrote it (the CLI, an MCP agent, a git sync, or the app itself,
+/// which the editor tells apart), with [`PageFileChanged`] as payload. Pages
+/// are named by vault and UUID: the frontend never sees file paths.
+pub const PAGE_FILE_CHANGED_EVENT: &str = "page-file-changed";
+/// Quiet time per vault before page changes are reported, so an atomic save
+/// (temp file, rename) or a burst of writes becomes one event per page.
+const PAGE_CHANGE_DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// Payload of [`PAGE_FILE_CHANGED_EVENT`].
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PageFileChanged {
+    pub vault_id: String,
+    pub uuid: String,
+}
 
 /// The active vault's file watcher, which keeps its semantic index current
 /// (design D12, hybrid): one full catch-up when the vault opens, then only the
@@ -183,7 +199,7 @@ fn with_index<T>(
 
 pub fn start_watcher(
     app: &AppHandle,
-    _vault_id: &str,
+    vault_id: &str,
     vault_path: PathBuf,
     watcher_state: &State<WatcherState>,
 ) -> Result<(), String> {
@@ -199,9 +215,17 @@ pub fn start_watcher(
     // such save.
     cerbo_core::semantic::set_sync_watched(true);
     let (tx, rx) = mpsc::channel();
+    let (page_tx, page_rx) = mpsc::channel::<String>();
 
     let watched = objects_dir.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if let Ok(event) = &res {
+            if matches!(event.kind, notify::EventKind::Create(_) | notify::EventKind::Modify(_)) {
+                for uuid in event.paths.iter().filter_map(|p| page_file_uuid(&watched, p)) {
+                    let _ = page_tx.send(uuid);
+                }
+            }
+        }
         let events: Vec<IndexEvent> = match res {
             Ok(event) if event.need_rescan() => vec![IndexEvent::Rescan],
             Ok(event) => event
@@ -232,6 +256,10 @@ pub fn start_watcher(
     let worker_status = Arc::clone(&status);
     let worker_app = app.clone();
     std::thread::spawn(move || index_worker(worker_app, vault_ctx, rx, worker_flag, worker_status));
+    let page_app = app.clone();
+    let page_vault = vault_id.to_string();
+    let page_dir = objects_dir.clone();
+    std::thread::spawn(move || page_change_worker(page_app, page_vault, page_dir, page_rx));
 
     let poisoned = "watcher state lock poisoned".to_string();
     *watcher_state.full_scan_needed.lock().map_err(|_| poisoned.clone())? = full_scan_needed;
@@ -245,6 +273,50 @@ pub fn start_watcher(
 fn object_uuid(objects_dir: &Path, path: &Path) -> Option<String> {
     let first = path.strip_prefix(objects_dir).ok()?.components().next()?;
     first.as_os_str().to_str().map(str::to_string)
+}
+
+/// The UUID of the object whose `page.md` `path` is: exactly
+/// `<objects_dir>/<uuid>/page.md`. Temp files of atomic writes, attachments and
+/// other object files are not page changes.
+fn page_file_uuid(objects_dir: &Path, path: &Path) -> Option<String> {
+    let mut parts = path.strip_prefix(objects_dir).ok()?.components();
+    let uuid = parts.next()?.as_os_str().to_str()?;
+    if parts.next()?.as_os_str() != "page.md" || parts.next().is_some() {
+        return None;
+    }
+    // Object directories are named by a hyphenated UUID.
+    let is_uuid = uuid.len() == 36
+        && uuid.char_indices().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() });
+    is_uuid.then(|| uuid.to_string())
+}
+
+/// Report changed pages as [`PAGE_FILE_CHANGED_EVENT`], debounced: once the
+/// vault has been quiet for [`PAGE_CHANGE_DEBOUNCE`], one event per page that
+/// still exists. Ends when the watcher (and with it the sender) is dropped.
+fn page_change_worker(app: AppHandle, vault_id: String, objects_dir: PathBuf, rx: mpsc::Receiver<String>) {
+    while let Ok(first) = rx.recv() {
+        let mut changed = vec![first];
+        loop {
+            match rx.recv_timeout(PAGE_CHANGE_DEBOUNCE) {
+                Ok(uuid) => {
+                    if !changed.contains(&uuid) {
+                        changed.push(uuid);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        for uuid in changed {
+            if !objects_dir.join(&uuid).join("page.md").is_file() {
+                continue;
+            }
+            let payload = PageFileChanged { vault_id: vault_id.clone(), uuid };
+            if let Err(e) = app.emit(PAGE_FILE_CHANGED_EVENT, &payload) {
+                eprintln!("Warning: could not report a page change: {e}");
+            }
+        }
+    }
 }
 
 /// Apply watcher events to the index until the watcher is dropped. Events are
@@ -354,6 +426,20 @@ fn collect(event: IndexEvent, pending: &mut Vec<String>, full_scan_needed: &Atom
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_page_files_are_page_changes() {
+        let objects = Path::new("/v/vault");
+        let id = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
+        let obj = objects.join(id);
+        assert_eq!(page_file_uuid(objects, &obj.join("page.md")).as_deref(), Some(id));
+        assert_eq!(page_file_uuid(objects, &obj.join("meta.ttl")), None);
+        assert_eq!(page_file_uuid(objects, &obj.join(".cerbo-tmp-abc")), None);
+        assert_eq!(page_file_uuid(objects, &obj), None);
+        assert_eq!(page_file_uuid(objects, &obj.join("page.md").join("x")), None);
+        assert_eq!(page_file_uuid(objects, &objects.join("not-a-uuid").join("page.md")), None);
+        assert_eq!(page_file_uuid(objects, Path::new("/v/trash").join(id).join("page.md").as_path()), None);
+    }
 
     #[test]
     fn object_uuid_names_the_object_directory() {

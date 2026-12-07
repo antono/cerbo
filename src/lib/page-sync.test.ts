@@ -2,41 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { buildPageContentDiff, buildPageDiffData, buildPageDiffFile, decideExternalPageChange, loadPageDiffData, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldSkipExternalPageChange, shouldIgnoreUnchangedPageChange } from './page-sync';
 
 describe('page-sync', () => {
-  it('reloads preview changes but prompts for dirty write mode changes', () => {
-    expect(
-      decideExternalPageChange({
-        currentSlug: 'notes',
-        changedSlug: 'notes',
-        editorTab: 'preview',
-        dirty: false,
-      }),
-    ).toBe('reload');
-
-    expect(
-      decideExternalPageChange({
-        currentSlug: 'notes',
-        changedSlug: 'notes',
-        editorTab: 'write',
-        dirty: true,
-      }),
-    ).toBe('prompt');
+  it('reloads when nothing is unsaved and prompts for unsaved edits, in either mode', () => {
+    for (const editorTab of ['write', 'preview'] as const) {
+      expect(decideExternalPageChange({ currentSlug: 'notes', changedSlug: 'notes', editorTab, dirty: false })).toBe('reload');
+      expect(decideExternalPageChange({ currentSlug: 'notes', changedSlug: 'notes', editorTab, dirty: true })).toBe('prompt');
+    }
   });
 
-  it('prompts in write mode even when the buffer is clean', () => {
-    expect(
-      decideExternalPageChange({
-        currentSlug: 'notes',
-        changedSlug: 'notes',
-        editorTab: 'write',
-        dirty: false,
-      }),
-    ).toBe('prompt');
+  it('ignores changes to other pages', () => {
+    expect(decideExternalPageChange({ currentSlug: 'notes', changedSlug: 'other', editorTab: 'write', dirty: true })).toBe('ignore');
+    expect(decideExternalPageChange({ currentSlug: null, changedSlug: 'notes', editorTab: 'write', dirty: true })).toBe('ignore');
   });
 
-  it('skips the next matching external change event after overwrite', () => {
+  it('skips a change event only while the file holds what the editor wrote', () => {
     const key = pageChangeKey('vault-1', '0b5a4c6e-0000-4000-8000-000000000137');
-    expect(shouldSkipExternalPageChange(key, key)).toBe(true);
-    expect(shouldSkipExternalPageChange(key, null)).toBe(false);
+    const other = pageChangeKey('vault-1', '0b5a4c6e-0000-4000-8000-000000000138');
+    const ownWrite = { key, content: 'draft 137' };
+    expect(shouldSkipExternalPageChange(key, 'draft 137', ownWrite)).toBe(true);
+    // Every later event of the same write is skipped too, not only the next one.
+    expect(shouldSkipExternalPageChange(key, 'draft 137', ownWrite)).toBe(true);
+    // An outside write that came in the same debounced event is not.
+    expect(shouldSkipExternalPageChange(key, 'outside 137', ownWrite)).toBe(false);
+    expect(shouldSkipExternalPageChange(other, 'draft 137', ownWrite)).toBe(false);
+    expect(shouldSkipExternalPageChange(key, 'draft 137', null)).toBe(false);
   });
 
   it('ignores filesystem events when disk content matches the editor', () => {

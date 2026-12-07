@@ -46,7 +46,7 @@
   import { createJumpHold, currentHeadingIndex, headingsFor, pairRenderedHeadings, type RenderedHeading } from './outline';
   import { setOutlineBridge } from './outline-bridge';
   import { attachEditorAttachments, type DropIndicator } from './editor-attachments';
-  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange } from './page-sync';
+  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange, type OwnPageWrite } from './page-sync';
   import {
     app,
     activeVault,
@@ -93,7 +93,9 @@
   let showConflictPrompt = $state(false);
   let previewDiffFile = $state<ReturnType<typeof buildPageDiffFile> | null>(null);
   let lastConflictKey = '';
-  let suppressedConflictKey: string | null = null;
+  // What the editor last wrote to the open page, so the change events of its
+  // own saves do not ask.
+  let ownWrite: OwnPageWrite | null = null;
   // Set while something is dragged over the editor: where the reference would go.
   let dropIndicator = $state<DropIndicator | null>(null);
   // A reference to a new Attachment was inserted; reload the panel after the next save.
@@ -158,12 +160,7 @@
       if (!vault || event.payload.vaultId !== vault.id || !currentUuid) return;
 
       const conflictKey = pageChangeKey(event.payload.vaultId, event.payload.uuid);
-      if (shouldSkipExternalPageChange(conflictKey, suppressedConflictKey)) {
-        suppressedConflictKey = null;
-        return;
-      }
       if (showConflictPrompt && conflictKey === lastConflictKey) return;
-      lastConflictKey = conflictKey;
 
       const changedSlug = event.payload.uuid || null;
       const action = decideExternalPageChange({
@@ -172,28 +169,39 @@
         editorTab: app.editorTab,
         dirty: isDirty,
       });
-
-      const readCurrentDiskContent = async () => {
-        const nextContent = await invoke<string>('page_read', { uuid: currentUuid });
-        return nextContent;
-      };
-
       if (action === 'ignore') return;
+
+      // A save still waiting on its timer would write the editor's text over
+      // an outside change (the editor also schedules one when a page only
+      // loads) before the user chose; the edits stay in the editor, and the
+      // save is put back when the change turns out to be nothing new.
+      const heldSave = autosave.cancel(currentUuid);
+      const resumeSave = () => {
+        if (heldSave && app.currentUuid === currentUuid) autosave.schedule(currentUuid, content, content !== baselineContent);
+      };
       void (async () => {
-        const nextContent = await readCurrentDiskContent();
+        const nextContent = await invoke<string>('page_read', { uuid: currentUuid });
         if (shouldIgnoreUnchangedPageChange(content, nextContent)) {
+          // The file already holds the editor's text: nothing left to save.
+          app.currentContent = nextContent;
+          baselineContent = nextContent;
           return;
         }
+        if (shouldSkipExternalPageChange(conflictKey, nextContent, ownWrite)) {
+          resumeSave();
+          return;
+        }
+        lastConflictKey = conflictKey;
 
         logPageContentDiff(`[page-change-diff] ${currentUuid}`, content, nextContent);
 
         if (action === 'reload') {
-          app.currentContent = nextContent;
-          baselineContent = nextContent;
-          content = nextContent;
+          await showDiskContent(currentUuid, nextContent);
           return;
         }
 
+        // An edit typed while the file was read may have scheduled a save.
+        autosave.cancel(currentUuid);
         showConflictPrompt = true;
         previewDiffFile = null;
       })();
@@ -347,7 +355,7 @@
     saving = true;
     try {
       // Not for a page being left: the editor already shows another one.
-      if (target === app.currentUuid) suppressNextOwnPageChange();
+      if (target === app.currentUuid) noteOwnWrite(target, value);
       const finalContent = await savePage(target, value);
       // The save failed and the error is shown: the edits stay unsaved.
       if (finalContent === undefined) return;
@@ -893,12 +901,23 @@
 
     const nextContent = await invoke<string>('page_read', { uuid: app.currentUuid });
     logPageContentDiff(`[page-change-diff] ${app.currentUuid}`, content, nextContent);
-    app.currentContent = nextContent;
-    baselineContent = nextContent;
-    content = nextContent;
     showConflictPrompt = false;
     previewDiffFile = null;
     lastConflictKey = '';
+    await showDiskContent(app.currentUuid, nextContent);
+  }
+
+  /**
+   * Show the page's text as read from its file. The save the editor schedules
+   * for every new text is dropped: writing the file's own text back would only
+   * touch the object again (its metadata too) after a sync or an agent's edit.
+   */
+  async function showDiskContent(target: string, diskContent: string) {
+    app.currentContent = diskContent;
+    baselineContent = diskContent;
+    content = diskContent;
+    await tick();
+    if (content === baselineContent) autosave.cancel(target);
   }
 
   async function previewCurrentPageDiff() {
@@ -911,14 +930,14 @@
     );
   }
 
-  function suppressNextOwnPageChange() {
+  function noteOwnWrite(target: string, value: string) {
     const vault = activeVault();
     if (!vault) return;
-    suppressedConflictKey = pageChangeKey(vault.id, uuid);
+    ownWrite = { key: pageChangeKey(vault.id, target), content: value };
   }
 
   async function overwriteCurrentPage() {
-    suppressNextOwnPageChange();
+    noteOwnWrite(uuid, content);
     showConflictPrompt = false;
     previewDiffFile = null;
     lastConflictKey = '';

@@ -26,8 +26,9 @@ export function decideExternalPageChange(input: {
 }): ExternalPageChangeAction {
   if (!input.currentSlug || !input.changedSlug) return 'ignore';
   if (input.currentSlug !== input.changedSlug) return 'ignore';
-  if (input.editorTab === 'preview') return 'reload';
-  return 'prompt';
+  // Only unsaved edits are worth asking about: without them the file's text
+  // simply replaces the editor's, so a sync or an agent's edit never asks.
+  return input.dirty ? 'prompt' : 'reload';
 }
 
 /** Key of a change to one page: the vault and the page's uuid, never a file path. */
@@ -35,8 +36,21 @@ export function pageChangeKey(vaultId: string, uuid: string): string {
   return `${vaultId}:${uuid}`;
 }
 
-export function shouldSkipExternalPageChange(eventKey: string, suppressedKey: string | null): boolean {
-  return suppressedKey !== null && suppressedKey === eventKey;
+/** What the editor itself last wrote to a page: the page's change key and the text. */
+export interface OwnPageWrite {
+  key: string;
+  content: string;
+}
+
+/**
+ * Whether a change event is the editor's own write: the file still holds the
+ * text it wrote, so the event says nothing new even when the editor has more
+ * edits since. Checked by content, not by counting events, because the watcher
+ * reports changes debounced: an outside write that lands right after the
+ * editor's own save comes in the same event and must still be seen.
+ */
+export function shouldSkipExternalPageChange(eventKey: string, diskContent: string, ownWrite: OwnPageWrite | null): boolean {
+  return ownWrite !== null && ownWrite.key === eventKey && ownWrite.content === diskContent;
 }
 
 export function shouldIgnoreUnchangedPageChange(currentContent: string, diskContent: string): boolean {

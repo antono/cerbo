@@ -16,8 +16,8 @@ export interface Autosave<K> {
   schedule(key: K, value: string, dirty: boolean): void;
   /** Run a waiting dirty save now, then wait for every save still running. Never rejects. */
   flush(): Promise<void>;
-  /** Drop the waiting save; with a key, only when it is waiting under that key. */
-  cancel(key?: K): void;
+  /** Drop the waiting save; with a key, only when it is waiting under that key. Whether one was dropped. */
+  cancel(key?: K): boolean;
 }
 
 export function createAutosave<K>(delayMs: number, save: (key: K, value: string) => Promise<void>): Autosave<K> {
@@ -53,9 +53,10 @@ export function createAutosave<K>(delayMs: number, save: (key: K, value: string)
       while (running.size > 0) await Promise.all([...running]);
     },
     cancel(key) {
-      if (!waiting || (key !== undefined && waiting.key !== key)) return;
+      if (!waiting || (key !== undefined && waiting.key !== key)) return false;
       clearTimeout(waiting.timer);
       waiting = null;
+      return true;
     },
   };
 }
