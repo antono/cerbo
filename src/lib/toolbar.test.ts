@@ -26,6 +26,10 @@ describe('toolbar path', () => {
 });
 
 describe('toolbar tooltips', () => {
+  it('leaves the hotkey out in a mobile build', () => {
+    expect(controlTitle('New page', actionById('page.new').hotkey, false, true)).toBe('New page');
+  });
+
   it('names the action and its hotkey', () => {
     expect(controlTitle('New page', actionById('page.new').hotkey, false)).toBe('New page (Ctrl+N)');
     expect(controlTitle('Hide page tree', actionById('panel.left').hotkey, false)).toBe('Hide page tree (Ctrl+\\)');

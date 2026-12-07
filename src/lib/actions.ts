@@ -43,6 +43,7 @@ import {
 import { isMac } from './hotkeys';
 import { RIGHT_PANELS, type RightPanelId } from './right-panels';
 import { ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, zoomIn, zoomOut, zoomPercent } from './zoom';
+import { IS_MOBILE } from './platform';
 
 export type ActionIcon = typeof Search;
 
@@ -137,6 +138,8 @@ export interface Action {
   hideInCommands?: boolean;
   /** Help text in the shortcuts help, when it differs from the label. */
   helpLabel?: string;
+  /** Not offered in a mobile build (`IS_MOBILE`): needs a desktop. */
+  desktopOnly?: boolean;
 }
 
 const hasPage = (ctx: ActionContext) => ctx.currentUuid !== null;
@@ -188,6 +191,8 @@ export const ACTIONS: readonly Action[] = [
     icon: Import,
     synonyms: ['obsidian', 'tolaria', 'import notes', 'import obsidian vault'],
     run: (ctx) => ctx.importVault(),
+    // Picks a folder of the other app's vault; mobile has no folder picker.
+    desktopOnly: true,
   },
 
   // ── Panels and mode ─────────────────────────────────────────────────────
@@ -404,6 +409,7 @@ export const ACTIONS: readonly Action[] = [
     synonyms: ['help', 'hotkeys', 'keys'],
     run: (ctx) => ctx.toggleDialog('help'),
     helpLabel: 'Show this help',
+    desktopOnly: true,
   },
   {
     id: 'app.quit',
@@ -413,6 +419,8 @@ export const ACTIONS: readonly Action[] = [
     synonyms: ['exit', 'close', 'quit cerbo'],
     run: (ctx) => ctx.quit(),
     helpLabel: 'Quit application',
+    // Android and iOS apps do not quit themselves.
+    desktopOnly: true,
   },
 ];
 
@@ -469,7 +477,8 @@ export function actionIcon(action: Action, ctx: ActionContext): ActionIcon {
 }
 
 /** True when the action applies to the current state. */
-export function actionAvailable(action: Action, ctx: ActionContext): boolean {
+export function actionAvailable(action: Action, ctx: ActionContext, mobile = IS_MOBILE): boolean {
+  if (action.desktopOnly && mobile) return false;
   return action.when ? action.when(ctx) : true;
 }
 

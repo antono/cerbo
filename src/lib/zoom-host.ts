@@ -11,12 +11,12 @@
  * fails.
  */
 
-import { IS_ANDROID } from './platform';
+import { IS_MOBILE } from './platform';
 import { clampZoom } from './zoom';
 
 export async function applyZoom(zoom: number): Promise<void> {
   const factor = clampZoom(zoom);
-  if (IS_ANDROID) {
+  if (IS_MOBILE) {
     setCssZoom(factor, document.documentElement);
     return;
   }

@@ -5,6 +5,7 @@ import {
   HELP_NAVIGATION,
   OVERFLOW_MENU,
   PAGE_MENU,
+  actionAvailable,
   actionById,
   actionForKey,
   actionIcon,
@@ -127,6 +128,15 @@ describe('action registry', () => {
     expect(conditional.length).toBeGreaterThan(0);
     for (const action of conditional) expect(action.when!(empty), action.id).toBe(false);
     expect(availableActions(empty).every((a) => !a.when)).toBe(true);
+  });
+
+  it('leaves desktop-only actions out of a mobile build', () => {
+    const ctx = context();
+    for (const id of ['vault.import', 'help.shortcuts', 'app.quit']) {
+      expect(actionAvailable(actionById(id), ctx, true), id).toBe(false);
+      expect(actionAvailable(actionById(id), ctx, false), id).toBe(true);
+    }
+    expect(actionAvailable(actionById('vault.add'), ctx, true)).toBe(true);
   });
 
   it('hides page actions in an open vault with no page, and keeps vault actions', () => {

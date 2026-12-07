@@ -5,6 +5,7 @@
 
 import { hotkeyText, type Hotkey } from './actions';
 import { isMac } from './hotkeys';
+import { IS_MOBILE } from './platform';
 
 /** One folder segment of the open page's path; `path` is the folder it reveals. */
 export interface PathSegment {
@@ -31,9 +32,10 @@ export function parentFolder(path: string): string | null {
   return i < 0 ? null : path.slice(0, i);
 }
 
-/** Tooltip text: the action name, then its hotkey in parentheses when it has one. */
-export function controlTitle(label: string, hotkey?: Hotkey, mac = isMac): string {
-  return hotkey ? `${label} (${hotkeyText(hotkey, mac)})` : label;
+/** Tooltip text: the action name, then its hotkey in parentheses when it has
+ *  one (not in a mobile build, which has no keyboard to press it on). */
+export function controlTitle(label: string, hotkey?: Hotkey, mac = isMac, mobile = IS_MOBILE): string {
+  return hotkey && !mobile ? `${label} (${hotkeyText(hotkey, mac)})` : label;
 }
 
 /**

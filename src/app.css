@@ -20,8 +20,6 @@
   --primary-foreground: #ffffff;
   --muted-foreground: #64748b;
   --radius: 0.375rem;
-  /* Outline of the frameless window (none when maximized). */
-  --window-border: #94a3b8;
   --sidebar-width: 260px;
 
   /* Unified Layout Variables */
@@ -48,6 +46,15 @@
   }
 }
 
+/* A mobile build (html.mobile, set from IS_MOBILE in +layout.svelte) has no
+   keyboard to press shortcuts on: hide their hints in menus, search results
+   and the dialogs' "↵ to create · esc to close" footers. */
+html.mobile kbd,
+html.mobile .shortcuts,
+html.mobile .search-footer {
+  display: none !important;
+}
+
 /* Base styles */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -63,18 +70,29 @@ html, body {
   overflow: hidden; /* App shell handles scrolling */
 }
 
-/* The window has no native frame: the body draws an outline so the app
-   stands out against other windows. It goes away while the window is
-   maximized or fullscreen. */
+/* The window has no native frame and no outline of its own: Windows and
+   macOS draw a shadow around it (`shadow` in tauri.conf.json), on Linux the
+   compositor decides, and on a phone the app fills the screen.
+
+   Its corners are rounded while it is restored: the window is transparent
+   (`transparent` in tauri.conf.json), so <html> stays clear and the body
+   paints the app inside the rounded shape. Maximized or fullscreen
+   (`window-maximized`, WindowToolbar.svelte) and on a phone the corners are
+   square. */
+html {
+  background: transparent;
+}
+
 body {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  border: 1px solid var(--window-border);
+  border-radius: 10px;
 }
 
-html.window-maximized body {
-  border: none;
+html.window-maximized body,
+html.mobile body {
+  border-radius: 0;
 }
 
 /* Dark mode overrides */
@@ -93,7 +111,6 @@ html.window-maximized body {
   /* Dark text: white on the light blues above is below 4.5:1. */
   --primary-foreground: #0f1117;
   --muted-foreground: #94a3b8;
-  --window-border: #4b5563;
 }
 
 /* Keep prefers-color-scheme for initial load if no preference is set */
@@ -112,7 +129,6 @@ html.window-maximized body {
     --primary-hover: #93c5fd;
     --primary-foreground: #0f1117;
     --muted-foreground: #94a3b8;
-  --window-border: #4b5563;
   }
 }
 

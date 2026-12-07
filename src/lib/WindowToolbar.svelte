@@ -10,6 +10,7 @@
    */
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { IS_MOBILE } from './platform';
   import { ChevronDown, Ellipsis, Menu, X } from 'lucide-svelte';
   import cerboIcon from '../favicon.svg';
   import {
@@ -139,9 +140,10 @@
     app.toolbarMenu = null;
   }
 
-  // The window outline in app.css applies only to a restored window;
-  // `window-maximized` on <html> removes it.
+  // The window's rounded corners (app.css) apply only to a restored window;
+  // `window-maximized` on <html> squares them. A phone has no window to track.
   onMount(() => {
+    if (IS_MOBILE) return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
     const win = getCurrentWindow();
@@ -279,11 +281,14 @@
     <Ellipsis size={16} />
   </button>
 
-  <span class="close-sep" aria-hidden="true"></span>
+  <!-- Quit: a mobile build has none, Android and iOS apps do not quit themselves. -->
+  {#if !IS_MOBILE}
+    <span class="close-sep" aria-hidden="true"></span>
 
-  <button class="tb-close" data-testid="toolbar-close" title={controlTitle('Quit Cerbo', quit.hotkey)} aria-label="Quit Cerbo" onclick={() => run(quit)}>
-    <X size={16} />
-  </button>
+    <button class="tb-close" data-testid="toolbar-close" title={controlTitle('Quit Cerbo', quit.hotkey)} aria-label="Quit Cerbo" onclick={() => run(quit)}>
+      <X size={16} />
+    </button>
+  {/if}
 </header>
 
 {#if menu && openMenuKind}

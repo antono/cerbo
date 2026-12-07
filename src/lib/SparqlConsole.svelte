@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { Play } from 'lucide-svelte';
+  import { Play, X } from 'lucide-svelte';
+  import { IS_MOBILE } from './platform';
   import { app, openPage, runSparqlQuery } from './stores.svelte';
   import { isMac, isModKey, isSparqlConsoleKey } from './hotkeys';
   import { EXAMPLE_QUERY, errorMessage, mapResponse, rowCountLabel, type ConsoleResult } from './sparql-console';
@@ -78,7 +79,7 @@
   >
     <header class="modal-header">
       <h2 id="sparql-console-title">SPARQL Console</h2>
-      <button class="close-btn" onclick={onClose} title="Close (Esc)" aria-label="Close"><kbd class="close-kbd">Esc</kbd></button>
+      <button class="close-btn" onclick={onClose} title={IS_MOBILE ? 'Close' : 'Close (Esc)'} aria-label="Close">{#if IS_MOBILE}<X size={18} />{:else}<kbd class="close-kbd">Esc</kbd>{/if}</button>
     </header>
 
     <div class="query-wrap">
@@ -98,7 +99,7 @@
         <Play size={14} />
         <span>{running ? 'Running…' : 'Run'}</span>
       </button>
-      <span class="hint"><kbd>{mod} + ↵</kbd> to run · read-only, prefixes predeclared</span>
+      <span class="hint">{#if !IS_MOBILE}<kbd>{mod} + ↵</kbd> to run · {/if}read-only, prefixes predeclared</span>
       <span class="status" aria-live="polite">
         {#if result?.kind === 'table'}
           {rowCountLabel(result.rows.length)}

@@ -3,7 +3,8 @@
   import { fade } from 'svelte/transition';
   import { ModeWatcher, mode, setMode } from 'mode-watcher';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { Plus } from 'lucide-svelte';
+  import { Plus, X } from 'lucide-svelte';
+  import { IS_MOBILE } from '#lib/platform.js';
   import cerboIcon from '../favicon.svg';
   import { app, loadVaults, loadUiSettings, saveUiSettings, openVault, quickAddVault, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths } from '#lib/stores.svelte.js';
   import PageList from '#lib/PageList.svelte';
@@ -43,8 +44,10 @@
 
   // Width class from one ResizeObserver (design D4): the layout follows the
   // window while it is being resized, without a reload.
-  // It watches <html>, not <body>: the body draws a 1px window border, so a
-  // 1000px window would measure 998px and fall into the medium class.
+  // It watches <html>, the whole window.
+  // A mobile build marks <html>: app.css hides keyboard shortcut hints there.
+  if (IS_MOBILE) document.documentElement.classList.add('mobile');
+
   onMount(() => {
     setWindowWidth(document.documentElement.clientWidth || window.innerWidth);
     const observer = new ResizeObserver((entries) => {
@@ -360,7 +363,7 @@
     <div bind:this={vaultSelectorEl} class="vault-selector-modal" onkeydown={handleVaultSelectorKeydown} onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" tabindex="-1" transition:fade={{ duration: 150 }}>
       <header class="modal-header">
         <h2>Switch Vault</h2>
-        <button class="close-btn" onclick={() => (app.showVaultSelector = false)} title="Close (Esc)" aria-label="Close"><kbd class="close-kbd">Esc</kbd></button>
+        <button class="close-btn" onclick={() => (app.showVaultSelector = false)} title={IS_MOBILE ? 'Close' : 'Close (Esc)'} aria-label="Close">{#if IS_MOBILE}<X size={18} />{:else}<kbd class="close-kbd">Esc</kbd>{/if}</button>
       </header>
 
       <div class="vault-selector-body">

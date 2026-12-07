@@ -11,8 +11,19 @@ import { sveltekit } from "@sveltejs/kit/vite";
 
 const host = process.env.TAURI_DEV_HOST;
 
+// A mobile build: the Tauri CLI sets TAURI_ENV_PLATFORM for the frontend build
+// it runs (`tauri android build` gives "android"). CERBO_MOBILE=1 forces the
+// mobile UI in a desktop build, to try it without a phone. Read through
+// `IS_MOBILE` in src/lib/platform.ts.
+const mobile =
+  ["android", "ios"].includes(process.env.TAURI_ENV_PLATFORM ?? "") ||
+  process.env.CERBO_MOBILE === "1";
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
+  define: {
+    __CERBO_MOBILE__: JSON.stringify(mobile),
+  },
   plugins: [
     tailwindcss(),
     sveltekit({
