@@ -358,6 +358,14 @@ fn runtime_roots(program: &Path, host_path: Option<&OsString>, fs: &dyn HostFs) 
     out
 }
 
+/// What the daemon keeps private in its data directory `<data>/cerbo`: the
+/// session store and the agent homes. The rest of it is not private: Cerbo
+/// keeps its vaults in `<data>/cerbo/vaults/`, and a vault there must be
+/// bindable.
+pub fn private_data_dirs(data_root: &Path) -> Vec<PathBuf> {
+    vec![data_root.join("sessions"), data_root.join("agents")]
+}
+
 /// The directory that holds a program with its libraries: the outermost
 /// `node_modules` above it, else its package directory (the parent of `bin`).
 fn install_root(real: &Path) -> PathBuf {
@@ -852,7 +860,9 @@ mod tests {
         }
         let mut s = spec();
         s.real_home = Some(home.clone());
-        s.protected = vec![data.join("agents"), data.clone(), login_dir.clone(), runtime.join("sessions"), runtime.clone()];
+        let mut protected = private_data_dirs(&data);
+        protected.extend([login_dir.clone(), runtime.join("sessions"), runtime.clone()]);
+        s.protected = protected;
 
         let with_vault = |vault: &Path| {
             let mut s = s.clone();
@@ -865,9 +875,14 @@ mod tests {
         let err = with_vault(&home).unwrap_err();
         assert!(err.contains("cannot sandbox the vault") && err.contains("your home directory"), "{err}");
         assert!(with_vault(&top).unwrap_err().contains("contains your home directory"));
+        // A vault in Cerbo's own storage, next to the daemon's private data.
+        std::fs::create_dir_all(data.join("vaults/f7bba032")).unwrap();
+        assert!(with_vault(&data.join("vaults/f7bba032")).is_ok());
         // The daemon's own directories, from either side.
-        assert!(with_vault(&data).unwrap_err().contains("private directory"));
-        assert!(with_vault(&data.join("sessions")).unwrap_err().contains("lies inside"));
+        assert!(with_vault(&data).unwrap_err().contains("contains a private directory"));
+        assert!(with_vault(&data.join("sessions")).unwrap_err().contains("private directory"));
+        assert!(with_vault(&data.join("sessions/s1")).unwrap_err().contains("lies inside"));
+        assert!(with_vault(&data.join("agents/opencode/home")).unwrap_err().contains("lies inside"));
         assert!(with_vault(&home.join(".local/share")).unwrap_err().contains("contains"));
         assert!(with_vault(&login_dir).unwrap_err().contains("private directory"));
         assert!(with_vault(&runtime).unwrap_err().contains("private directory"));

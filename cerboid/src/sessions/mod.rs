@@ -645,12 +645,14 @@ impl Manager {
     }
 
     /// Directories a sandboxed vault may not be, contain or lie inside: the
-    /// daemon's own config, data, runtime and socket directories, the agent
-    /// homes, and the directory of every agent's login file.
+    /// daemon's own config, its private data (session store, agent homes),
+    /// runtime and socket directories, and the directory of every agent's
+    /// login file. Not the whole data directory: Cerbo's vault storage
+    /// (`<data>/cerbo/vaults/`) is in it.
     fn protected_dirs(&self, registry: &AgentRegistry) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = vec![self.ctx.config_dir.clone()];
         if let Ok(data) = self.settings.data_root() {
-            dirs.push(data);
+            dirs.extend(sandbox::private_data_dirs(&data));
         }
         if let Ok(root) = sandbox::agents_root(&self.settings.host) {
             dirs.push(root);
