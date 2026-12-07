@@ -15,6 +15,7 @@
   import { controlTitle } from './toolbar';
   import AgentPanel from './AgentPanel.svelte';
   import AttachmentsPanel from './AttachmentsPanel.svelte';
+  import HistoryPanel from './HistoryPanel.svelte';
   import LinksPanel from './LinksPanel.svelte';
   import OutlinePanel from './OutlinePanel.svelte';
 
@@ -26,6 +27,7 @@
     links: LinksPanel,
     outline: OutlinePanel,
     agent: AgentPanel as unknown as Component<{ uuid: string; visible?: boolean }>,
+    history: HistoryPanel,
   };
 
   let selected = $derived(app.rightPanelTab);

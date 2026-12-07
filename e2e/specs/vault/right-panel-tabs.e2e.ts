@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const PAGE = 'Tabs Outline Page';
 const OTHER = 'Tabs Other Page';
-const TAB_IDS = ['attachments', 'links', 'outline', 'agent'];
+const TAB_IDS = ['attachments', 'links', 'outline', 'agent', 'history'];
 
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
 const tab = (id: string) => byTestId(`right-tab-${id}`);

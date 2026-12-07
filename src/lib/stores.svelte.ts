@@ -263,6 +263,9 @@ export const app = $state({
   showCloneVault: false,
   // The Commit dialog of a git-backed vault (add-vault-git 9.2).
   showCommitDialog: false,
+  // About Cerbo and the Vault info dialog.
+  showAbout: false,
+  showVaultInfo: false,
   // Last query run in the SPARQL console, kept in ui.toml across restarts.
   lastSparqlQuery: null as string | null,
   // The "Similar notes" sidebar section; see similar-notes.ts.
@@ -337,6 +340,8 @@ export function closeAllDialogs() {
   app.showGitCredentials = false;
   app.showCloneVault = false;
   app.showCommitDialog = false;
+  app.showAbout = false;
+  app.showVaultInfo = false;
   app.moveUuid = null;
   app.renameFolderPath = null;
   app.newPagePath = '';

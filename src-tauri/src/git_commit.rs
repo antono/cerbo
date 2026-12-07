@@ -51,7 +51,7 @@ fn vault_root(app: &AppHandle, vault_id: &str) -> Result<PathBuf, CommandError> 
 
 /// Whether the vault is git-backed, looked at off the main thread: it reads
 /// the repository's files (and an outer repository's, for a submodule).
-async fn git_backed(app: &AppHandle, vault_id: &str) -> Result<bool, CommandError> {
+pub(crate) async fn git_backed(app: &AppHandle, vault_id: &str) -> Result<bool, CommandError> {
     let root = vault_root(app, vault_id)?;
     tauri::async_runtime::spawn_blocking(move || cerbo_core::git::is_git_backed(&root))
         .await

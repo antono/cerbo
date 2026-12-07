@@ -45,6 +45,8 @@
           inherit pkgs tauri-deps;
           craneLib = crane.mkLib pkgs;
           rev = self.shortRev or self.dirtyShortRev or null;
+          # YYYYMMDDHHMMSS of the commit (of the checkout when dirty).
+          revDate = self.lastModifiedDate or null;
         };
         inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-desktop tauri-driver;
 

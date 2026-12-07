@@ -8,10 +8,10 @@
  * vitest runs it without a DOM.
  */
 
-import { Bot, List, Paperclip, TextQuote } from 'lucide-svelte';
+import { Bot, History, List, Paperclip, TextQuote } from 'lucide-svelte';
 import type { Hotkey } from './actions';
 
-export type RightPanelId = 'attachments' | 'links' | 'outline' | 'agent';
+export type RightPanelId = 'attachments' | 'links' | 'outline' | 'agent' | 'history';
 
 /** What the Agent tab's status mark shows (spec "Tab badges"). */
 export type AgentStatus = 'connected' | 'working' | 'approval' | 'disconnected';
@@ -33,6 +33,8 @@ export const RIGHT_PANELS: readonly RightPanelDef[] = [
   { id: 'links', label: 'Links', icon: List, hotkey: { mod: true, alt: true, code: 'Digit2' } },
   { id: 'outline', label: 'Outline', icon: TextQuote, hotkey: { mod: true, alt: true, code: 'Digit3' } },
   { id: 'agent', label: 'Agent', icon: Bot, hotkey: { mod: true, alt: true, code: 'Digit4' }, badge: 'status' },
+  // Last, so the older tabs keep their hotkeys.
+  { id: 'history', label: 'History', icon: History, hotkey: { mod: true, alt: true, code: 'Digit5' } },
 ];
 
 /** The tab shown when nothing valid is saved. */

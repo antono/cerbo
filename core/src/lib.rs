@@ -119,6 +119,7 @@ pub mod state;
 pub mod tree;
 pub mod ui_settings;
 pub mod vault;
+pub mod vault_stats;
 pub mod vault_identity;
 pub mod view;
 pub mod vault_import;

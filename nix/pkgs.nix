@@ -1,4 +1,4 @@
-{ pkgs, craneLib, tauri-deps, rev ? null }:
+{ pkgs, craneLib, tauri-deps, rev ? null, revDate ? null }:
 let
   lib = pkgs.lib;
 
@@ -7,6 +7,17 @@ let
   # with "-dirty" for uncommitted changes.
   cargoVersion = (lib.importTOML ../cli/Cargo.toml).package.version;
   version = if rev == null then cargoVersion else "${cargoVersion}-unstable+${rev}";
+
+  # The commit and its date for the desktop's About dialog (src-tauri/build.rs
+  # reads them; the build sandbox has no .git to ask). RFC 3339 from the
+  # flake's YYYYMMDDHHMMSS.
+  revEnv =
+    lib.optionalAttrs (rev != null) { CERBO_GIT_REV = rev; }
+    // lib.optionalAttrs (revDate != null) {
+      CERBO_GIT_DATE =
+        let d = n: l: builtins.substring n l revDate;
+        in "${d 0 4}-${d 4 2}-${d 6 2}T${d 8 2}:${d 10 2}:${d 12 2}Z";
+    };
 
   # fastembed loads ONNX Runtime at run time (ort `load-dynamic`); the binaries
   # find it through this variable unless the user sets their own.
@@ -86,7 +97,8 @@ let
         cargoCheckCommand = "true";
       });
     in
-    craneLib.buildPackage (a // { inherit cargoArtifacts version; });
+    # Like the version, the commit goes only on the final package.
+    craneLib.buildPackage (a // revEnv // { inherit cargoArtifacts version; });
 
   cerbo = rustPackage {
     pname = "cerbo";

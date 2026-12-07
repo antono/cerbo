@@ -39,6 +39,8 @@ export interface TransientState {
   showGitCredentials?: boolean;
   showCloneVault?: boolean;
   showCommitDialog?: boolean;
+  showAbout?: boolean;
+  showVaultInfo?: boolean;
   moveUuid: string | null;
   renameFolderPath: string | null;
   showNewFolder: boolean;
@@ -63,6 +65,8 @@ export function anyDialogOpen(s: TransientState): boolean {
     !!s.showGitCredentials ||
     !!s.showCloneVault ||
     !!s.showCommitDialog ||
+    !!s.showAbout ||
+    !!s.showVaultInfo ||
     s.moveUuid !== null ||
     s.renameFolderPath !== null ||
     s.showNewFolder

@@ -45,6 +45,8 @@ const DIALOG_FLAGS = {
   gitCredentials: 'showGitCredentials',
   cloneVault: 'showCloneVault',
   commit: 'showCommitDialog',
+  about: 'showAbout',
+  vaultInfo: 'showVaultInfo',
 } as const;
 
 /** The live app as an `ActionContext`: state getters read the store on each access. */

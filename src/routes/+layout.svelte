@@ -21,6 +21,8 @@
   import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
   import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
   import CommitDialog from '#lib/CommitDialog.svelte';
+  import AboutDialog from '#lib/AboutDialog.svelte';
+  import VaultInfoDialog from '#lib/VaultInfoDialog.svelte';
   import RemoteChangesNotice from '#lib/RemoteChangesNotice.svelte';
   import SyncConflictsDialog from '#lib/SyncConflictsDialog.svelte';
   import GitSignInDialog from '#lib/GitSignInDialog.svelte';
@@ -408,6 +410,14 @@
 
 {#if app.showCommitDialog}
   <CommitDialog onClose={() => app.showCommitDialog = false} />
+{/if}
+
+{#if app.showAbout}
+  <AboutDialog onClose={() => app.showAbout = false} />
+{/if}
+
+{#if app.showVaultInfo}
+  <VaultInfoDialog onClose={() => app.showVaultInfo = false} />
 {/if}
 
 {#if syncState.conflictsVault}

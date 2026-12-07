@@ -40,6 +40,8 @@ import {
   TextCursorInput,
   Trash2,
   Import,
+  Info,
+  HardDrive,
   ZoomIn,
   ZoomOut,
   RotateCcw,
@@ -69,7 +71,9 @@ export interface ActionContext {
   gitBacked?: boolean;
 
   /** Open or close one dialog; opening closes every other transient element. */
-  toggleDialog(dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'commit'): void;
+  toggleDialog(
+    dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'commit' | 'about' | 'vaultInfo',
+  ): void;
   /** Open page search with text already typed (`>` opens command mode). */
   openSearch(prefill: string): void;
   /** Close search when open, else open it with `prefill`. */
@@ -196,6 +200,14 @@ export const ACTIONS: readonly Action[] = [
     icon: GitBranch,
     synonyms: ['clone', 'git clone', 'repository', 'remote', 'forge', 'new vault'],
     run: (ctx) => ctx.toggleDialog('cloneVault'),
+  },
+  {
+    id: 'vault.info',
+    label: 'Vault info',
+    icon: HardDrive,
+    synonyms: ['vault', 'size', 'disk', 'statistics', 'stats', 'path', 'git', 'commits', 'objects'],
+    when: hasVault,
+    run: (ctx) => ctx.toggleDialog('vaultInfo'),
   },
   {
     id: 'vault.import',
@@ -444,6 +456,13 @@ export const ACTIONS: readonly Action[] = [
     helpLabel: 'Show this help',
   },
   {
+    id: 'app.about',
+    label: 'About Cerbo',
+    icon: Info,
+    synonyms: ['version', 'about', 'build', 'commit', 'git hash'],
+    run: (ctx) => ctx.toggleDialog('about'),
+  },
+  {
     id: 'app.quit',
     label: 'Quit',
     icon: LogOut,
@@ -465,8 +484,10 @@ export const OVERFLOW_MENU: readonly string[] = [
   'view.zoomReset',
   'sparql.console',
   'folder.new',
+  'vault.info',
   'git.credentials',
   'help.shortcuts',
+  'app.about',
   'app.quit',
 ];
 

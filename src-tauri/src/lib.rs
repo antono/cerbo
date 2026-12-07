@@ -5,6 +5,7 @@ mod git;
 mod git_commit;
 mod git_sync;
 mod index;
+mod info;
 mod page;
 mod paths;
 mod semantic;
@@ -238,6 +239,10 @@ pub fn run() {
             git::vault_clone,
             // git status, Commit dialog, commit at exit
             git_commit::git_status,
+            info::app_about,
+            info::vault_info,
+            info::git_log,
+            info::git_show,
             git_commit::git_draft_request,
             git_commit::git_draft_body,
             git_commit::git_commit,
