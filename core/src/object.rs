@@ -710,6 +710,12 @@ pub(crate) fn write_page_content(ctx: &CerboContext, uuid: &str, content: &str) 
         _ => content.to_string(),
     };
     let page_path = obj_dir.join("page.md");
+    // Saving the text the page already holds (an editor saving on leave, an
+    // agent writing back what it read) changes nothing: neither page.md nor
+    // meta.ttl's dateModified is touched, so a vault in git stays clean.
+    if fs::read_to_string(&page_path).is_ok_and(|current| current == content) {
+        return Ok(());
+    }
     crate::fsio::write_atomic_str(&page_path, &content)
         .map_err(|e| format!("Failed to write page.md: {}", e))?;
 
@@ -1034,6 +1040,29 @@ mod tests {
         let err = object_create(&ctx, None, ObjectType::Product, "Index".into()).unwrap_err();
         assert!(err.contains("Vault is gone"), "{err}");
         assert!(!gone.exists(), "a deleted vault must not come back");
+    }
+
+    #[test]
+    fn writing_the_same_text_leaves_page_and_meta_untouched() {
+        let (_tmp, ctx) = create_test_context();
+        let uuid = object_create(&ctx, None, ObjectType::Product, "Notes".to_string()).unwrap();
+        let dir = object_path(&ctx, &uuid);
+        let meta_before = fs::read_to_string(dir.join("meta.ttl")).unwrap();
+        let page_mtime = fs::metadata(dir.join("page.md")).unwrap().modified().unwrap();
+
+        // What the editor saves when the page was only viewed.
+        let same = object_read(&ctx, &uuid).unwrap();
+        crate::annotations::page_write_with_annotations(&ctx, &uuid, &same).unwrap();
+        object_write(&ctx, &uuid, &same).unwrap();
+
+        assert_eq!(fs::read_to_string(dir.join("meta.ttl")).unwrap(), meta_before);
+        assert_eq!(fs::metadata(dir.join("page.md")).unwrap().modified().unwrap(), page_mtime);
+
+        // A real edit still stamps dateModified.
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        object_write(&ctx, &uuid, "# Notes\n\n137\n").unwrap();
+        assert_eq!(object_read(&ctx, &uuid).unwrap(), "# Notes\n\n137\n");
+        assert_ne!(fs::read_to_string(dir.join("meta.ttl")).unwrap(), meta_before);
     }
 
     #[test]
