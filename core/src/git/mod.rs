@@ -29,6 +29,7 @@ mod log;
 mod message;
 pub mod migrate;
 mod push;
+mod remote;
 mod show;
 mod status;
 pub mod sync;
@@ -52,6 +53,7 @@ pub use credentials::{Access, Credentials};
 pub use lfs::{BasicAuth, Endpoint};
 pub use fetch::{FetchReport, RemoteAhead};
 pub use push::{PushReport, SmudgeReport};
+pub use remote::{remote_url, set_remote, RemoteChange};
 pub use ttl_merge::{ttl_merge, TtlConflict, TtlMerge};
 pub use sync::{
     run_sync, AbortReport, Choice, Conflict, ConflictFile, ConflictPath, MergeOutcome, MergeStep, ResolutionPreview,

@@ -476,3 +476,76 @@ fn git_commit_in_a_vault_without_git_says_so() {
     assert!(!out.status.success());
     assert!(stderr(&out).contains("not a git repository"), "{}", stderr(&out));
 }
+
+/// `cerbo git remote` (change `add-git-setup-in-vault-info`, task 2.1; spec
+/// `vault-git`, "Set the remote"): show, add, keep, replace; no daemon runs,
+/// so the change is made on the files.
+#[test]
+fn git_remote_shows_adds_and_replaces_origin_without_pushing() {
+    let env = Env::new();
+    let root = env.path("notes");
+    make_vault(&root);
+
+    // Not git-backed: told to enable git first, nothing created.
+    let out = env.run_in(&root, &["git", "remote", "https://forge.example/u/notes.git"]);
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("cerbo git init") && stderr(&out).contains("enable git"), "{}", stderr(&out));
+    assert!(!root.join(".git").exists());
+
+    assert!(env.run_in(&root, &["git", "init"]).status.success());
+    let out = env.run_in(&root, &["git", "remote"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out).trim(), "none");
+    let out = env.run_in(&root, &["git", "remote", "--json"]);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&stdout(&out)).unwrap(), serde_json::json!({ "remote": null }));
+
+    let out = env.run_in(&root, &["git", "remote", "https://old.example/u/notes.git"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out).trim(),
+        "Remote origin: https://old.example/u/notes.git; nothing was pushed (cerbo git sync)"
+    );
+    let out = env.run_in(&root, &["git", "remote", "https://old.example/u/notes.git", "--json"]);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stdout(&out)).unwrap(),
+        serde_json::json!({ "remote": "https://old.example/u/notes.git", "changed": false })
+    );
+
+    // A tracking ref of the old remote, as a fetch leaves it.
+    let repo = Repository::open(&root).unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap().id();
+    repo.reference("refs/remotes/origin/main", head, true, "fetched").unwrap();
+
+    let out = env.run_in(&root, &["git", "remote", "https://forge.example/u/notes.git", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stdout(&out)).unwrap(),
+        serde_json::json!({ "remote": "https://forge.example/u/notes.git", "changed": true })
+    );
+    assert_eq!(repo.find_remote("origin").unwrap().url().unwrap(), "https://forge.example/u/notes.git");
+    assert!(repo.find_reference("refs/remotes/origin/main").is_err(), "the old remote's refs are dropped");
+    let out = env.run_in(&root, &["git", "remote"]);
+    assert_eq!(stdout(&out).trim(), "https://forge.example/u/notes.git");
+}
+
+#[test]
+fn git_remote_refuses_ssh_and_token_urls_like_git_init() {
+    let env = Env::new();
+    let root = env.path("notes");
+    make_vault(&root);
+    assert!(env.run_in(&root, &["git", "init", "--remote", "https://forge.example/u/notes.git"]).status.success());
+
+    for url in ["git@forge.example:u/notes.git", "https://token@forge.example/u/notes.git"] {
+        let out = env.run_in(&root, &["git", "remote", url]);
+        assert!(!out.status.success(), "{url}");
+        // The same error as `cerbo git init --remote` gives.
+        let why = cerbo_core::git::check_remote_url(url).unwrap_err();
+        assert_eq!(stderr(&out), format!("Error: {why}\n"));
+        assert!(!stderr(&out).contains("token@"));
+        let repo = Repository::open(&root).unwrap();
+        assert_eq!(repo.find_remote("origin").unwrap().url().unwrap(), "https://forge.example/u/notes.git");
+    }
+    let out = env.run_in(&root, &["git", "remote", "git@forge.example:u/notes.git", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(value["error"], true);
+}

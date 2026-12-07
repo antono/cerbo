@@ -1384,10 +1384,12 @@ impl Shared {
             return self.queue_write(vault, call, client.client.into(), None, given, None);
         }
         if call.is_person_only_git() {
-            return Err(RpcError::new(
-                rpc::CODE_FORBIDDEN,
-                "abort is not offered to agents: ask the user to abort the sync",
-            ));
+            let message = match &call {
+                Call::GitInit { .. } => "enabling git is not offered to agents: ask the user to enable git for the vault",
+                Call::GitRemote { .. } => "setting the remote is not offered to agents: ask the user to set the vault's remote",
+                _ => "abort is not offered to agents: ask the user to abort the sync",
+            };
+            return Err(RpcError::new(rpc::CODE_FORBIDDEN, message));
         }
         // The local step alone and its start are for a person's CLI, which
         // fetches and pushes itself.
@@ -1881,6 +1883,8 @@ fn write(
             ops::git_resolve(vault, &object, resolution.as_deref(), content, kind, by, base)
         }
         Call::GitAbort { .. } => ops::git_abort(vault),
+        Call::GitInit { remote, .. } => ops::git_init(vault, remote.as_deref()),
+        Call::GitRemote { url, .. } => ops::git_remote(vault, &url),
         Call::PageCreate { title, content, path, .. } => ops::page_create(vault, title, content, path),
         Call::PageEdit { page, content, .. } => ops::page_edit_if(vault, &page, content, base),
         Call::PageRename { page, title, .. } => ops::page_rename(vault, &page, title),

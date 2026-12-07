@@ -154,7 +154,7 @@ impl VaultRepo {
             Ok(remote) => remote,
             Err(e) if e.code() == git2::ErrorCode::NotFound => {
                 return Err(GitError::Other(format!(
-                    "the vault has no remote '{REMOTE}'; set one with 'cerbo git init --remote URL'"
+                    "the vault has no remote '{REMOTE}'; set one with 'cerbo git remote URL'"
                 )));
             }
             Err(e) => return Err(e.into()),

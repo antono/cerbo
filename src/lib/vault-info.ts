@@ -144,6 +144,68 @@ export function shortDate(iso: string): string {
   return m ? m[1] : iso;
 }
 
+// ── Git setup in Vault info ──────────────────────────────────────────────
+// (change `add-git-setup-in-vault-info`; spec `vault-git`, "Git setup in
+// Vault info")
+
+/** What the Git section offers: enable git, add `origin`, or change it. */
+export type GitSetupAction = 'enable' | 'add' | 'change';
+
+/** The `origin` remote of the vault's repository, if it has one. */
+export function originRemote(git: VaultStats['git']): { name: string; url: string } | null {
+  return git?.remotes.find((r) => r.name === 'origin') ?? null;
+}
+
+/** The setup step the Git section offers: Enable git without a repository, Add remote without `origin`, else Change. */
+export function gitSetupAction(git: VaultStats['git']): GitSetupAction {
+  if (!git) return 'enable';
+  return originRemote(git) ? 'change' : 'add';
+}
+
+/** The URL field's text as the URL to send: trimmed, null when empty. */
+export function remoteInput(text: string): string | null {
+  const url = text.trim();
+  return url === '' ? null : url;
+}
+
+/** Whether the field can be confirmed: Enable git takes no URL too; Add and Change need one. */
+export function canConfirmSetup(action: GitSetupAction, text: string): boolean {
+  return action === 'enable' || remoteInput(text) !== null;
+}
+
+/** The confirm button of the URL field. */
+export function setupConfirmText(action: GitSetupAction): string {
+  if (action === 'enable') return 'Enable git';
+  if (action === 'add') return 'Add remote';
+  return 'Change remote';
+}
+
+/** What `git_init` answers, as far as the dialog reads it. */
+export interface GitInitAnswer {
+  branch: string;
+  commit: string;
+  remote: boolean;
+}
+
+/** What `git_set_remote` answers. */
+export interface GitRemoteAnswer {
+  remote: string;
+  changed: boolean;
+}
+
+/**
+ * Whether Sync runs after a setup step: once a remote is set or changed
+ * (Enable git with a URL, Add remote, a Change to another URL), never for
+ * Enable git alone or the same URL again.
+ */
+export function syncAfterSetup(
+  action: GitSetupAction,
+  answer: GitInitAnswer | GitRemoteAnswer,
+): boolean {
+  if (action === 'enable') return 'remote' in answer && answer.remote === true;
+  return 'changed' in answer && answer.changed;
+}
+
 // ── History ──────────────────────────────────────────────────────────────
 
 /** One entry of `git_log` for an object. */

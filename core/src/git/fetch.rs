@@ -201,6 +201,17 @@ pub fn record_announced(ctx: &CerboContext, vault_id: &str, head: &str) -> Resul
     })
 }
 
+/// Forget the remote head announced for the vault `vault_id`, so the next
+/// head fetched is announced: after `origin` changed ([`super::set_remote`]),
+/// the old remote's head says nothing about the new one.
+pub fn forget_announced(ctx: &CerboContext, vault_id: &str) -> Result<(), String> {
+    state::update(ctx, |st| {
+        let Some(v) = st.vault_states.get_mut(vault_id) else { return Ok(((), false)) };
+        let changed = v.git_announced_head.take().is_some();
+        Ok(((), changed))
+    })
+}
+
 /// Note the time of the last successful fetch of the vault `vault_id`
 /// (RFC 3339, UTC), for the git status indicator.
 pub fn record_fetched(ctx: &CerboContext, vault_id: &str, at: chrono::DateTime<chrono::Utc>) -> Result<(), String> {

@@ -158,6 +158,13 @@ function detachedOwnRepository(dir: string): void {
  */
 export const VAULT_GIT_SPEC = 'vault-git-';
 
+/**
+ * `vault-git-setup` specs (change `add-git-setup-in-vault-info`): a
+ * `vault-git-*` session whose vault is not in git yet, so the spec enables
+ * git from Vault info.
+ */
+export const VAULT_GIT_SETUP_SPEC = 'vault-git-setup';
+
 /** Make `dir` a repository of its own on `main`, its files committed. */
 function committedRepository(dir: string): void {
   const git = (...args: string[]) =>
@@ -277,7 +284,7 @@ export function createSession(specs: string[]): Session {
     if (specs.some((s) => basename(s).includes(DATABASE_VIEWER_SPEC))) writeDatabaseFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC))) writeAttachmentsFixture(vaultDir);
     if (vaultGit) {
-      committedRepository(vaultDir);
+      if (!specs.some((s) => basename(s).includes(VAULT_GIT_SETUP_SPEC))) committedRepository(vaultDir);
       mkdirSync(join(root, 'home'), { recursive: true });
     }
     const longVaultDir = join(root, ...Array.from({ length: 6 }, (_, i) => `nested-archive-folder-${i}`), LONG_PATH_VAULT_DIR);

@@ -55,7 +55,9 @@ pub mod launch;
 /// 15: [`Call::VaultClose`] and the [`CODE_IN_USE`] error; an older daemon
 ///    would answer the call with a parse error and keep serving a vault
 ///    whose folder is being moved.
-pub const PROTOCOL_VERSION: u32 = 15;
+/// 16: [`Call::GitInit`] and [`Call::GitRemote`]; an older daemon would
+///    answer them with a parse error.
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -805,6 +807,25 @@ pub enum Call {
     /// queue: the working tree and the local branch go back to how they were
     /// before sync started. Answers `{"branch", "head"}`.
     GitAbort { vault: String },
+    /// Enable git on a vault that is not git-backed, through the vault's
+    /// write queue (spec `vault-git`, "Enable git on an existing vault";
+    /// change `add-git-setup-in-vault-info`, design D1): the repository on
+    /// `main`, `origin` set to `remote` when given, and the first commit,
+    /// authored with the identity from git config, else from Cerbo's
+    /// settings. Answers a [`crate::git::InitReport`] (`{"branch", "commit",
+    /// "remote", "gitattributes_written", "other_files"}`). A person's client
+    /// only: refused to agents with [`CODE_FORBIDDEN`].
+    GitInit {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote: Option<String>,
+    },
+    /// Set `origin` of a git-backed vault to `url`, through the vault's
+    /// write queue (spec `vault-git`, "Set the remote"): added, replaced
+    /// (the old remote-tracking refs dropped) or, for the same URL, left as
+    /// it is. Nothing is fetched or pushed. Answers `{"remote", "changed"}`.
+    /// A person's client only: refused to agents with [`CODE_FORBIDDEN`].
+    GitRemote { vault: String, url: String },
     /// Uncommitted changes of a git-backed vault in vault terms, and how its
     /// branch stands against `origin` as last fetched (spec `agent-vault-git`
     /// "Read tools"): `{"branch", "clean", "objects", "files", "other_files",
@@ -947,15 +968,19 @@ impl Call {
                 | Call::GitSync { .. }
                 | Call::GitResolve { .. }
                 | Call::GitAbort { .. }
+                | Call::GitInit { .. }
+                | Call::GitRemote { .. }
         )
     }
 
     /// True for the git calls that only a person's client may make: abort
     /// puts the branch back, and no agent tool offers it (spec
-    /// `agent-vault-git`). Agents sync and resolve through `git_sync` and
-    /// `git_resolve`, judged by the vault permission.
+    /// `agent-vault-git`); enabling git and setting the remote choose where
+    /// vault data goes (spec `vault-git`, "Set the remote"). Agents sync and
+    /// resolve through `git_sync` and `git_resolve`, judged by the vault
+    /// permission.
     pub fn is_person_only_git(&self) -> bool {
-        matches!(self, Call::GitAbort { .. })
+        matches!(self, Call::GitAbort { .. } | Call::GitInit { .. } | Call::GitRemote { .. })
     }
 
     /// True for the calls about a vault's git repository.
@@ -966,6 +991,8 @@ impl Call {
                 | Call::GitSync { .. }
                 | Call::GitResolve { .. }
                 | Call::GitAbort { .. }
+                | Call::GitInit { .. }
+                | Call::GitRemote { .. }
                 | Call::GitStatus { .. }
                 | Call::GitLog { .. }
                 | Call::GitShow { .. }
@@ -1006,6 +1033,8 @@ impl Call {
             Call::GitSync { .. } => "git_sync",
             Call::GitResolve { .. } => "git_resolve",
             Call::GitAbort { .. } => "git_abort",
+            Call::GitInit { .. } => "git_init",
+            Call::GitRemote { .. } => "git_remote",
             _ => return None,
         })
     }
@@ -1070,6 +1099,8 @@ impl Call {
             | Call::GitSync { vault, .. }
             | Call::GitResolve { vault, .. }
             | Call::GitAbort { vault }
+            | Call::GitInit { vault, .. }
+            | Call::GitRemote { vault, .. }
             | Call::GitStatus { vault }
             | Call::GitLog { vault, .. }
             | Call::GitShow { vault, .. }
@@ -1260,6 +1291,28 @@ mod tests {
         let back: T = serde_json::from_str(&line).unwrap();
         assert_eq!(back, value);
         line
+    }
+
+    #[test]
+    fn git_init_and_git_remote_round_trip_as_person_only_writes() {
+        let line = round_trip(Request { id: 137, call: Call::GitInit { vault: "abc".into(), remote: None } });
+        assert_eq!(line, r#"{"id":137,"method":"git_init","params":{"vault":"abc"}}"#);
+        let line = round_trip(Request {
+            id: 137,
+            call: Call::GitInit { vault: "abc".into(), remote: Some("https://forge.example/u/notes.git".into()) },
+        });
+        assert_eq!(
+            line,
+            r#"{"id":137,"method":"git_init","params":{"vault":"abc","remote":"https://forge.example/u/notes.git"}}"#
+        );
+        let remote = Call::GitRemote { vault: "abc".into(), url: "https://forge.example/u/notes.git".into() };
+        let line = round_trip(Request { id: 137, call: remote.clone() });
+        assert_eq!(line, r#"{"id":137,"method":"git_remote","params":{"vault":"abc","url":"https://forge.example/u/notes.git"}}"#);
+        for call in [Call::GitInit { vault: "abc".into(), remote: None }, remote] {
+            assert!(call.is_write() && call.is_git() && call.is_person_only_git(), "{call:?}");
+            assert_eq!(call.vault(), Some("abc"));
+            assert!(call.action().is_some_and(|a| a.starts_with("git_")));
+        }
     }
 
     #[test]

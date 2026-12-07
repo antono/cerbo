@@ -1196,6 +1196,43 @@ pub fn git_abort(vault: &VaultHandle) -> Written {
     }
 }
 
+/// Enable git on the vault, from the vault's write queue (spec `vault-git`,
+/// "Enable git on an existing vault"; change `add-git-setup-in-vault-info`,
+/// design D1): the author comes from git config, else Cerbo's settings, and
+/// a missing identity, a refused URL or a vault that is already git-backed
+/// change nothing. Answers the init report.
+pub fn git_init(vault: &VaultHandle, remote: Option<&str>) -> Written {
+    use cerbo_core::git;
+    let _gate = vault.index_guard();
+    let remote = remote.map(str::trim).filter(|r| !r.is_empty());
+    let fallback = git_fallback_identity(vault);
+    let result = git::default_identity(&vault.root, fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())))
+        .and_then(|author| git::init(&vault.root, remote, &author));
+    match result {
+        Ok(report) => Written { page: None, result: serde_json::to_value(&report).map_err(failed) },
+        Err(e) => refused(git_failed(e)),
+    }
+}
+
+/// Set `origin` of the git-backed vault, from the vault's write queue (spec
+/// `vault-git`, "Set the remote"): nothing is fetched or pushed. A changed
+/// URL forgets the remote head announced for the vault, so the new remote's
+/// head is announced. Answers `{"remote", "changed"}`.
+pub fn git_remote(vault: &VaultHandle, url: &str) -> Written {
+    let _gate = vault.index_guard();
+    match cerbo_core::git::set_remote(&vault.root, url) {
+        Ok(change) => {
+            if change.changed
+                && let Err(e) = cerbo_core::git::fetch::forget_announced(&vault.vault_ctx.global, &vault.info.id)
+            {
+                eprintln!("cerboid: Warning: cannot reset the announced remote head: {e}");
+            }
+            Written { page: None, result: Ok(json!({ "remote": change.remote, "changed": change.changed })) }
+        }
+        Err(e) => refused(git_failed(e)),
+    }
+}
+
 /// The message a commit of `vault` would carry now; `None` when there is
 /// nothing to commit.
 fn git_commit_draft(

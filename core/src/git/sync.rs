@@ -430,7 +430,7 @@ impl VaultRepo {
         self.require_on_branch()?;
         if self.remote_url()?.is_none() {
             return Err(GitError::Other(format!(
-                "the vault has no remote '{REMOTE}'; set one with 'cerbo git init --remote URL'"
+                "the vault has no remote '{REMOTE}'; set one with 'cerbo git remote URL'"
             )));
         }
         if let Some(state) = self.sync_state()? {

@@ -4,15 +4,39 @@
    * objects of each type it holds and, for a git-backed vault, its branch,
    * remotes, commit count, first and last commit, with the uncommitted
    * changes and push/pull counts the git indicator knows.
+   *
+   * The Git section also sets git up (change `add-git-setup-in-vault-info`;
+   * spec `vault-git`, "Git setup in Vault info"): Enable git (with an
+   * optional remote URL) for a vault without a repository, Add remote for
+   * one without `origin`, Change next to `origin`. After a remote is set the
+   * vault syncs at once (`runSync`, with its sign-in prompt and notices), and
+   * the dialog and the git indicator read the new state.
    */
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { Copy, Database, FolderOpen } from 'lucide-svelte';
   import { app } from './stores.svelte';
-  import { gitState } from './git.svelte';
+  import { gitState, refreshGitStatus } from './git.svelte';
+  import { runSync } from './git-sync.svelte';
+  import { authState } from './git-auth.svelte';
   import { changeCount, changesText, errorText } from './git-status';
-  import { formatBytes, plural, shortDate, typeRows, type VaultStats } from './vault-info';
+  import {
+    canConfirmSetup,
+    formatBytes,
+    gitSetupAction,
+    originRemote,
+    plural,
+    remoteInput,
+    setupConfirmText,
+    shortDate,
+    syncAfterSetup,
+    typeRows,
+    type GitInitAnswer,
+    type GitRemoteAnswer,
+    type GitSetupAction,
+    type VaultStats,
+  } from './vault-info';
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -21,6 +45,72 @@
 
   let stats = $state<VaultStats | null>(null);
   let error = $state('');
+
+  /** The setup step whose URL field is open, if one is. */
+  let editing = $state<GitSetupAction | null>(null);
+  let urlText = $state('');
+  /** Why the last setup step was refused, shown next to the field. */
+  let setupError = $state('');
+  let busy = $state(false);
+  let urlInput = $state<HTMLInputElement | null>(null);
+
+  function loadStats(vaultId: string): Promise<void> {
+    return invoke<VaultStats>('vault_info', { vaultId })
+      .then((answer) => {
+        stats = answer;
+      })
+      .catch((e) => {
+        error = errorText(e);
+      });
+  }
+
+  function startSetup(action: GitSetupAction) {
+    editing = action;
+    urlText = action === 'change' ? (originRemote(stats?.git ?? null)?.url ?? '') : '';
+    setupError = '';
+    void tick().then(() => {
+      urlInput?.focus();
+      urlInput?.select();
+    });
+  }
+
+  function cancelSetup() {
+    editing = null;
+    urlText = '';
+    setupError = '';
+  }
+
+  /** Run the open step; on success read the vault again and, once a remote is set, sync. */
+  async function confirmSetup() {
+    const action = editing;
+    const vaultId = app.activeVaultId;
+    if (!action || !vaultId || busy || !canConfirmSetup(action, urlText)) return;
+    busy = true;
+    setupError = '';
+    try {
+      const url = remoteInput(urlText);
+      const answer =
+        action === 'enable'
+          ? await invoke<GitInitAnswer>('git_init', { vaultId, remote: url })
+          : await invoke<GitRemoteAnswer>('git_set_remote', { vaultId, url });
+      editing = null;
+      urlText = '';
+      await Promise.all([loadStats(vaultId), refreshGitStatus(vaultId)]);
+      // A failed Sync keeps the remote; its error shows in the sync notice.
+      if (syncAfterSetup(action, answer)) void runSync(vaultId);
+    } catch (e) {
+      setupError = errorText(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function onUrlKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void confirmSetup();
+    }
+  }
 
   function reveal(path: string) {
     revealItemInDir(path).catch((e) => (error = `Could not open the folder: ${errorText(e)}`));
@@ -32,17 +122,19 @@
 
   onMount(() => {
     if (app.activeVaultId) {
-      invoke<VaultStats>('vault_info', { vaultId: app.activeVaultId })
-        .then((answer) => (stats = answer))
-        .catch((e) => (error = errorText(e)));
+      void loadStats(app.activeVaultId);
     } else {
       error = 'No vault is open.';
     }
     function handleWindowKeydown(e: KeyboardEvent) {
+      // The sign-in dialog of a Sync started here answers its own Esc.
+      if (authState.question) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        // Esc in the URL field cancels the edit, not the dialog.
+        if (editing) cancelSetup();
+        else onClose();
       }
     }
     window.addEventListener('keydown', handleWindowKeydown, true);
@@ -115,14 +207,68 @@
                 {/if}
               {/if}
               {#each git.remotes as remote (remote.name)}
-                <dt>{remote.name}</dt><dd class="mono">{remote.url}</dd>
-              {:else}
-                <dt>Remote</dt><dd>none</dd>
+                <dt>{remote.name}</dt>
+                <dd class="remote-row">
+                  <span class="mono" data-testid={remote.name === 'origin' ? 'vault-info-origin' : undefined}>{remote.url}</span>
+                  {#if remote.name === 'origin' && editing !== 'change'}
+                    <button type="button" class="link-btn" data-testid="vault-info-change-remote" onclick={() => startSetup('change')} disabled={busy}>Change</button>
+                  {/if}
+                </dd>
               {/each}
+              {#if !originRemote(git)}
+                <dt>Remote</dt>
+                <dd class="remote-row">
+                  <span data-testid="vault-info-no-remote">none</span>
+                  {#if editing !== 'add'}
+                    <button type="button" class="link-btn" data-testid="vault-info-add-remote" onclick={() => startSetup('add')} disabled={busy}>Add remote</button>
+                  {/if}
+                </dd>
+              {/if}
               {#if git.submodule}<dt>Repository</dt><dd class="mono">submodule, {git.gitDir}</dd>{/if}
             </dl>
           {:else}
-            <p class="hint">This vault is not in git.</p>
+            <div class="remote-row">
+              <p class="hint">This vault is not in git.</p>
+              {#if editing !== 'enable'}
+                <button type="button" class="link-btn" data-testid="vault-info-enable-git" onclick={() => startSetup('enable')} disabled={busy}>Enable git</button>
+              {/if}
+            </div>
+          {/if}
+          {#if editing && editing === gitSetupAction(stats.git)}
+            {@const action = editing}
+            <div class="setup" data-testid="vault-info-git-setup">
+              <label class="setup-label" for="vault-info-remote-url">
+                {action === 'enable' ? 'Remote URL (optional)' : 'Remote URL'}
+              </label>
+              <div class="setup-row">
+                <input
+                  id="vault-info-remote-url"
+                  class="url-input"
+                  type="url"
+                  placeholder="https://forge.example/you/notes.git"
+                  autocomplete="off"
+                  spellcheck="false"
+                  bind:value={urlText}
+                  bind:this={urlInput}
+                  onkeydown={onUrlKeydown}
+                  disabled={busy}
+                  aria-invalid={setupError !== ''}
+                  data-testid="vault-info-remote-url"
+                />
+                <button type="button" class="primary-btn" data-testid="vault-info-setup-confirm" onclick={confirmSetup} disabled={busy || !canConfirmSetup(action, urlText)}>
+                  {busy ? 'Working…' : setupConfirmText(action)}
+                </button>
+                <button type="button" class="secondary-btn" data-testid="vault-info-setup-cancel" onclick={cancelSetup} disabled={busy}>Cancel</button>
+              </div>
+              {#if action === 'enable'}
+                <p class="sub">Makes a git repository in the vault folder and commits the vault. With a URL, the vault syncs with it right away.</p>
+              {:else}
+                <p class="sub">Only https URLs, without a user name or token: Cerbo asks for credentials when the remote needs them. The vault syncs right away.</p>
+              {/if}
+              {#if setupError}
+                <div class="error-msg" role="alert" data-testid="vault-info-setup-error">{setupError}</div>
+              {/if}
+            </div>
           {/if}
         </section>
       {:else if !error}
@@ -285,7 +431,72 @@
     font: inherit;
     font-size: 0.85rem;
   }
-  .primary-btn:hover {
+  .primary-btn:hover:not(:disabled) {
     background: var(--primary-hover);
+  }
+  .primary-btn:disabled,
+  .secondary-btn:disabled,
+  .link-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .secondary-btn {
+    padding: 0.4rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    background: none;
+    color: var(--fg);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  .secondary-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .remote-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .link-btn {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--primary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.8rem;
+  }
+  .link-btn:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+  .setup {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 0.6rem;
+  }
+  .setup-label {
+    font-size: 0.8rem;
+    color: var(--muted-foreground);
+  }
+  .setup-row {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .url-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: ui-monospace, monospace;
+    font-size: 0.8rem;
+  }
+  .url-input[aria-invalid='true'] {
+    border-color: #ef4444;
   }
 </style>
