@@ -40,12 +40,12 @@ the page while the user types the query.
 
 ### Requirement: Picker selection and dismissal
 Choosing an object SHALL replace `[` plus the query with
-`[<Title>](cerbo://objects/<uuid>)` and put the caret after `)`. Dismissing SHALL
+`[<Title>](cerbo:///<uuid>)` and put the caret after `)`. Dismissing SHALL
 leave the typed `[` and query as plain text.
 
 #### Scenario: Select with keyboard
 - **WHEN** the user moves with ArrowUp/ArrowDown and presses Enter or Tab
-- **THEN** `[` and the query are replaced with `[Title](cerbo://objects/<uuid>)`
+- **THEN** `[` and the query are replaced with `[Title](cerbo:///<uuid>)`
 - **AND** the caret is placed after the closing `)`
 
 #### Scenario: Select with mouse

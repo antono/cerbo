@@ -210,6 +210,6 @@ The system SHALL write updated markdown content to a page's `page.md` atomically
 - **THEN** no changes are written to disk
 
 #### Scenario: Link removed on save
-- **WHEN** a page previously linked to `cerbo://<uuid-b>` and the user saves without that link
+- **WHEN** a page previously linked to `cerbo:///<uuid-b>` and the user saves without that link
 - **THEN** B's backlinks SHALL NOT include the page
 - **THEN** no file of object B SHALL be modified

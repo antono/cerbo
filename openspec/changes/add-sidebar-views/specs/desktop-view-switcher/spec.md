@@ -29,7 +29,8 @@ stored value.
 ### Requirement: Editing inside a view
 
 In a view, drag, keyboard and menu reordering SHALL change only that view's
-`view.toml`. A page's `virtualPath` and `.cerbo/tree.toml` SHALL NOT change.
+`view.toml`. A page's `virtualPath` and the default view's `view.toml` (the
+tree layout, see `vault-tree-view`) SHALL NOT change.
 "Add to view" in a page's context menu SHALL add a reference to a chosen
 view; it works from any view, including "All notes". "Remove from view"
 removes a node and never deletes a page.

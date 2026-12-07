@@ -8,6 +8,7 @@
     agents,
     selected,
     connection,
+    notice,
     sessionsOpen,
     onPick,
     onNew,
@@ -16,6 +17,8 @@
     agents: AgentInfo[] | null;
     selected: AgentKind | null;
     connection: ConnectionState;
+    /** A short note about the connection, such as a restart after an update. */
+    notice?: string;
     sessionsOpen: boolean;
     onPick: (agent: AgentKind) => void;
     onNew: () => void;
@@ -51,7 +54,7 @@
     {/each}
   </select>
 
-  <span class="conn" data-testid="agent-connection" data-state={connection} role="status">
+  <span class="conn" data-testid="agent-connection" data-state={connection} role="status" title={notice}>
     <span class="dot" aria-hidden="true"></span>
     <span class="conn-label">{CONNECTION_LABEL[connection]}</span>
   </span>
@@ -71,6 +74,9 @@
     <History size={15} />
   </button>
 </div>
+{#if notice}
+  <p class="notice" data-testid="agent-connection-notice" role="status">{notice}</p>
+{/if}
 
 <style>
   .header {
@@ -91,6 +97,14 @@
     background: var(--bg);
     color: var(--fg);
     font-size: 0.75rem;
+  }
+
+  .notice {
+    margin: 0;
+    padding: 0.25rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.7rem;
+    color: var(--muted-foreground);
   }
 
   .conn {

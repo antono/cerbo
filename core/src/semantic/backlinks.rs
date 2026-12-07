@@ -28,7 +28,7 @@ impl SemanticIndex {
              \x20 GRAPH ?g {{ ?src <{NS_SCHEMA}citation> <{target}> }}\n\
              \x20 ?src <{NS_SCHEMA}name> ?title\n\
              }} ORDER BY ?title ?src",
-            target = rdf::object_iri(uuid).as_str(),
+            target = rdf::object_iri_in(&self.location.vault_id, uuid).as_str(),
         );
         let QueryOutput::Solutions { rows, .. } = self.live_graph().query(&sparql, &[])? else {
             unreachable!("a SELECT always yields solutions");
@@ -39,7 +39,7 @@ impl SemanticIndex {
             let (Some(Term::NamedNode(src)), Some(Term::Literal(title))) = (&row[0], &row[1]) else {
                 continue;
             };
-            let Some(source) = rdf::uuid_from_object_iri(src.as_str()) else {
+            let Some(source) = rdf::uuid_in_vault(src.as_str(), &self.location.vault_id) else {
                 continue;
             };
             // A page with two titles yields two rows; the first, by order, wins.
@@ -61,7 +61,7 @@ impl SemanticIndex {
              \x20 GRAPH ?g {{ <{source}> <{NS_SCHEMA}citation> ?dst }}\n\
              \x20 ?dst <{NS_SCHEMA}name> ?title\n\
              }} ORDER BY ?title ?dst",
-            source = rdf::object_iri(uuid).as_str(),
+            source = rdf::object_iri_in(&self.location.vault_id, uuid).as_str(),
         );
         let QueryOutput::Solutions { rows, .. } = self.live_graph().query(&sparql, &[])? else {
             unreachable!("a SELECT always yields solutions");
@@ -72,7 +72,7 @@ impl SemanticIndex {
             let (Some(Term::NamedNode(dst)), Some(Term::Literal(title))) = (&row[0], &row[1]) else {
                 continue;
             };
-            let Some(target) = rdf::uuid_from_object_iri(dst.as_str()) else {
+            let Some(target) = rdf::uuid_in_vault(dst.as_str(), &self.location.vault_id) else {
                 continue;
             };
             if target == uuid || entries.iter().any(|e| e.uuid == target) {

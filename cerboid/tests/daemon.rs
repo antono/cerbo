@@ -60,7 +60,7 @@ impl Env {
 
     /// The context page functions use for the vault at `root`.
     fn page_ctx(&self, root: &std::path::Path) -> CerboContext {
-        CerboContext { config_dir: root.join(".cerbo"), cache_dir: self.ctx.cache_dir.clone() }
+        CerboContext { config_dir: root.to_path_buf(), cache_dir: self.ctx.cache_dir.clone() }
     }
 }
 
@@ -320,7 +320,7 @@ fn a_vault_added_or_removed_while_running_is_picked_up() {
     let env = env();
     let daemon = env.start();
     let mut client = env.connect(ClientKind::Cli);
-    client.call(Call::Subscribe { vault: None }).unwrap();
+    client.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
 
     let none = client.call(Call::Vaults).unwrap();
     assert_eq!(none, json!([]));
@@ -340,6 +340,24 @@ fn a_vault_added_or_removed_while_running_is_picked_up() {
     let err = client.call(Call::PageList { vault: "late".into() }).unwrap_err();
     assert_eq!(err.code, CODE_UNKNOWN_VAULT);
     daemon.stop().unwrap();
+}
+
+/// Spec `vault-tree-view`, "No tree.toml": a flat vault from an earlier
+/// build keeps its sidebar layout in `<root>/tree.toml`; serving it moves the
+/// file into the default view object.
+#[test]
+#[allow(clippy::disallowed_methods)] // the fixture writes the old file directly
+fn serving_a_vault_moves_a_leftover_tree_toml() {
+    let env = env();
+    let (id, root) = env.add_vault("old-build");
+    let file = root.join("tree.toml");
+    std::fs::write(&file, "pinned = [\"inbox\"]\n").unwrap();
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    client.call(Call::PageList { vault: id }).unwrap();
+    wait_until("the leftover tree.toml to move", || !file.exists());
+    let layout = cerbo_core::tree::tree_layout(&env.page_ctx(&root)).unwrap();
+    assert_eq!(layout.pinned, vec!["inbox".to_string()]);
 }
 
 #[test]
@@ -370,7 +388,7 @@ fn read_endpoints_answer_from_the_vault() {
     cerbo_core::page::page_write(
         &ctx,
         berlin.clone(),
-        format!("# Berlin\n\nThe capital of [Germany](cerbo://{germany}), famous for bears.\n"),
+        format!("# Berlin\n\nThe capital of [Germany](cerbo:///{germany}), famous for bears.\n"),
     )
     .unwrap();
     let attachment_src = env._tmp.path().join("note.txt");
@@ -379,7 +397,7 @@ fn read_endpoints_answer_from_the_vault() {
     cerbo_core::page::page_write(
         &ctx,
         berlin.clone(),
-        format!("# Berlin\n\n[Germany](cerbo://{germany}) [file](cerbo://{attachment})\n bears\n"),
+        format!("# Berlin\n\n[Germany](cerbo:///{germany}) [file](cerbo:///{attachment})\n bears\n"),
     )
     .unwrap();
 
@@ -392,7 +410,7 @@ fn read_endpoints_answer_from_the_vault() {
 
     let page = read(&mut client, &id, &berlin);
     assert_eq!(text(&page, "title"), "Berlin");
-    assert!(text(&page, "content").contains(&format!("cerbo://{germany}")));
+    assert!(text(&page, "content").contains(&format!("cerbo:///{germany}")));
 
     let err = client.call(Call::PageRead { vault: id.clone(), page: "../../etc/passwd".into() }).unwrap_err();
     assert!(err.message.contains("not a page id"), "{}", err.message);
@@ -505,7 +523,7 @@ fn write_endpoints_change_the_vault() {
     let page = read(&mut client, &id, &plan);
     assert_eq!(text(&page, "content"), "# Plan\n\nstep one\n");
     assert_eq!(page["virtualPath"], json!("work/plans"));
-    assert!(root.join(".cerbo/objects").join(&plan).join("page.md").is_file());
+    assert!(cerbo_core::layout::objects_dir(&root).join(&plan).join("page.md").is_file());
 
     // Edit.
     edit(&mut client, &id, &plan, "# Plan\n\nstep two\n");
@@ -533,7 +551,7 @@ fn write_endpoints_change_the_vault() {
     let other = create(&mut client, &id, "Other");
     let added = client.call(Call::LinkAdd { vault: id.clone(), from: plan.clone(), to: other.clone() }).unwrap();
     assert_eq!(added["added"], json!(true));
-    assert!(text(&read(&mut client, &id, &plan), "content").contains(&format!("(cerbo://{other})")));
+    assert!(text(&read(&mut client, &id, &plan), "content").contains(&format!("(cerbo:///{other})")));
     let again = client.call(Call::LinkAdd { vault: id.clone(), from: plan.clone(), to: other.clone() }).unwrap();
     assert_eq!(again["added"], json!(false));
     let backlinks = client.call(Call::Backlinks { vault: id.clone(), page: other.clone() }).unwrap();
@@ -542,8 +560,8 @@ fn write_endpoints_change_the_vault() {
     // Trash: the page leaves the list but stays in the vault trash.
     client.call(Call::PageTrash { vault: id.clone(), page: other.clone() }).unwrap();
     assert!(client.call(Call::PageRead { vault: id.clone(), page: other.clone() }).is_err());
-    assert!(!root.join(".cerbo/objects").join(&other).exists());
-    let trashed: Vec<_> = std::fs::read_dir(root.join(".cerbo/trash")).unwrap().collect();
+    assert!(!cerbo_core::layout::objects_dir(&root).join(&other).exists());
+    let trashed: Vec<_> = std::fs::read_dir(cerbo_core::layout::trash_dir(&root)).unwrap().collect();
     assert_eq!(trashed.len(), 1);
 
     // Refusals.
@@ -621,46 +639,11 @@ fn a_running_daemon_keeps_automatic_rewrites_out() {
     let env = env();
     let daemon = env.start();
 
-    // The lock an automatic vocabulary migration needs is taken: it skips.
+    // The lock a bulk vault rewrite needs is taken: it skips.
     assert!(AppLock::try_exclusive(&env.ctx.cache_dir).unwrap().is_none());
 
     daemon.stop().unwrap();
     assert!(AppLock::try_exclusive(&env.ctx.cache_dir).unwrap().is_some(), "released when the daemon exits");
-}
-
-#[test]
-fn an_automatic_vocabulary_migration_is_skipped_while_the_daemon_runs() {
-    use cerbo_core::vocabulary_check::{ensure_current_vocabulary, EnsureOutcome};
-
-    let env = env();
-    let (_, root) = env.add_vault("old");
-    // An object in the old metadata format, as an older Cerbo wrote it.
-    let uuid = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
-    let dir = root.join(".cerbo/objects").join(uuid);
-    std::fs::create_dir_all(&dir).unwrap();
-    let legacy = format!(
-        "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
-         @prefix schema: <cerbo://ontology/schema/> .\n\
-         @prefix cerbo: <cerbo://ontology/> .\n\
-         <cerbo://objects/{uuid}> cerbo:type cerbo:Product ;\n\
-         \tcerbo:title \"Index\" ;\n\
-         \tschema:dateCreated \"2026-10-25T13:17:54+00:00\"^^xsd:dateTime ;\n\
-         \tschema:dateModified \"2026-10-25T13:18:16+00:00\"^^xsd:dateTime ;\n\
-         \tcerbo:slug \"index\" .\n"
-    );
-    std::fs::write(dir.join("meta.ttl"), &legacy).unwrap();
-    std::fs::write(dir.join("page.md"), "# Index\n").unwrap();
-    let vault_ctx = cerbo_core::VaultContext { vault_path: root.clone(), global: env.ctx.clone() };
-
-    let daemon = env.start();
-    let outcome = ensure_current_vocabulary(&vault_ctx, &env.ctx.cache_dir, |_| {}).unwrap();
-    assert!(matches!(outcome, EnsureOutcome::Deferred { .. }), "migrated under a running daemon: {outcome:?}");
-    assert_eq!(std::fs::read_to_string(dir.join("meta.ttl")).unwrap(), legacy, "nothing was written");
-
-    // Once the daemon is gone the next run migrates.
-    daemon.stop().unwrap();
-    let outcome = ensure_current_vocabulary(&vault_ctx, &env.ctx.cache_dir, |_| {}).unwrap();
-    assert!(matches!(outcome, EnsureOutcome::Migrated { .. }), "{outcome:?}");
 }
 
 // ── Events ───────────────────────────────────────────────────────────────────
@@ -674,7 +657,7 @@ fn a_client_write_reaches_subscribers_with_its_origin() {
     let mut app = env.connect(ClientKind::App);
     let mut agent = Client::connect_bound(&env.paths.socket, ClientKind::Agent, Some("test"), &id).unwrap();
     let page = create(&mut agent, &id, "Shared");
-    app.call(Call::Subscribe { vault: Some(id.clone()) }).unwrap();
+    app.call(Call::Subscribe { vault: Some(id.clone()), remote_changes: false }).unwrap();
 
     edit(&mut agent, &id, &page, "# Shared\n\nedited by an agent\n");
     let event = wait_event(&mut app, |e| matches!(e, Event::PageChanged { page: p, .. } if *p == page));
@@ -697,10 +680,10 @@ fn an_edit_outside_the_daemon_is_announced_as_external() {
     let page = cerbo_core::page::page_create(&ctx, "Hand edited".into()).unwrap();
     let _daemon = env.start();
     let mut client = env.connect(ClientKind::App);
-    client.call(Call::Subscribe { vault: None }).unwrap();
+    client.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
 
     // Another editor saves the page file directly.
-    let file = root.join(".cerbo/objects").join(&page).join("page.md");
+    let file = cerbo_core::layout::objects_dir(&root).join(&page).join("page.md");
     cerbo_core::fsio::write_atomic_str(&file, "# Hand edited\n\nchanged in an editor\n").unwrap();
 
     let event = wait_event(&mut client, |e| matches!(e, Event::PageChanged { page: p, .. } if *p == page));
@@ -718,7 +701,7 @@ fn subscribers_only_hear_about_their_vault() {
     let _daemon = env.start();
     let mut writer = env.connect(ClientKind::Cli);
     let mut listener = env.connect(ClientKind::App);
-    listener.call(Call::Subscribe { vault: Some(a.clone()) }).unwrap();
+    listener.call(Call::Subscribe { vault: Some(a.clone()), remote_changes: false }).unwrap();
 
     let in_b = create(&mut writer, &b, "Elsewhere");
     let in_a = create(&mut writer, &a, "Here");
@@ -754,7 +737,7 @@ fn stop_finishes_queued_writes_before_the_daemon_exits() {
     client.wait(stop).unwrap();
     daemon.join().unwrap();
 
-    let content = std::fs::read_to_string(root.join(".cerbo/objects").join(&page).join("page.md")).unwrap();
+    let content = std::fs::read_to_string(cerbo_core::layout::objects_dir(&root).join(&page).join("page.md")).unwrap();
     assert_eq!(content, "# Log\n\nentry 59\n");
     assert!(!env.paths.socket.exists());
 }
@@ -815,7 +798,7 @@ fn a_vault_that_was_missing_at_the_start_is_served_once_it_is_back() {
 fn session_calls(vault: &str) -> Vec<Call> {
     use cerbo_core::rpc::AgentKind;
     vec![
-        Call::SessionCreate { vault: vault.into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false },
+        Call::SessionCreate { vault: vault.into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false },
         Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![] },
         Call::SessionCancel { session: "s".into() },
         Call::SessionEnd { session: "s".into() },
@@ -868,4 +851,27 @@ fn an_agent_connection_is_refused_every_session_call() {
         assert_eq!(err.code, cerbo_core::rpc::CODE_FORBIDDEN, "{call:?}");
     }
     assert!(agent.call(Call::Ping).is_ok());
+}
+
+#[test]
+fn a_write_reports_a_guide_file_it_could_not_update() {
+    let env = env();
+    let (id, root) = env.add_vault("guides");
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+
+    let made = client
+        .call(Call::PageCreate { vault: id.clone(), title: "Fine".into(), content: None, path: None })
+        .unwrap();
+    assert!(made.get("warnings").is_none(), "{made}");
+
+    let broken = "mine\n<!-- cerbo:begin -->\nno end\n";
+    std::fs::write(root.join("README.md"), broken).unwrap();
+    let made = client
+        .call(Call::PageCreate { vault: id.clone(), title: "Shopping".into(), content: None, path: None })
+        .unwrap();
+    let warnings = made["warnings"].as_array().unwrap_or_else(|| panic!("no warnings in {made}"));
+    assert_eq!(warnings.len(), 1, "{made}");
+    assert!(warnings[0].as_str().unwrap().contains("README.md"), "{made}");
+    assert_eq!(std::fs::read_to_string(root.join("README.md")).unwrap(), broken);
 }

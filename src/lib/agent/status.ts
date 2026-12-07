@@ -8,6 +8,8 @@ export type ConnectionState = 'connecting' | 'connected' | 'unavailable';
 export interface Connection {
   state: ConnectionState;
   message?: string;
+  /** A short note for the status area, e.g. that the background service was restarted after an update. */
+  notice?: string;
 }
 
 /** The mark on the Agent tab icon. An approval waiting outranks everything but a lost daemon. */

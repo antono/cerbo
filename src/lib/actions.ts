@@ -22,7 +22,11 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  GitBranch,
+  GitCommitHorizontal,
+  RefreshCw,
   Keyboard,
+  KeyRound,
   Link,
   LocateFixed,
   LogOut,
@@ -36,6 +40,8 @@ import {
   TextCursorInput,
   Trash2,
   Import,
+  Info,
+  HardDrive,
   ZoomIn,
   ZoomOut,
   RotateCcw,
@@ -62,14 +68,20 @@ export interface ActionContext {
   canGoForward: boolean;
   /** Interface zoom factor, 1 = 100% (`zoom.ts`). */
   zoom: number;
+  /** The open vault is git-backed (add-vault-git); absent means no. */
+  gitBacked?: boolean;
 
   /** Open or close one dialog; opening closes every other transient element. */
-  toggleDialog(dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole'): void;
+  toggleDialog(
+    dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
+  ): void;
   /** Open page search with text already typed (`>` opens command mode). */
   openSearch(prefill: string): void;
   /** Close search when open, else open it with `prefill`. */
   toggleSearch(prefill: string): void;
   addVault(): void;
+  /** Open the open vault's folder in the file manager (spec `vault-storage`). */
+  showVaultFolder(): void;
   importVault(): void;
   toggleLeftSidebar(): void;
   toggleRightSidebar(): void;
@@ -89,6 +101,8 @@ export interface ActionContext {
   newFolder(): void;
   /** Scale the whole interface; the caller clamps, applies and saves it. */
   setZoom(zoom: number): void;
+  /** Sync the open git-backed vault with its remote (add-vault-git 9.3). */
+  syncVault(): void;
   quit(): void;
 }
 
@@ -184,6 +198,42 @@ export const ACTIONS: readonly Action[] = [
     hotkey: { mod: true, shift: true, key: 'o' },
     synonyms: ['new vault', 'register vault'],
     run: (ctx) => ctx.addVault(),
+    // Picks a folder; a phone has "New vault" and "Add vault from git".
+    desktopOnly: true,
+  },
+  {
+    id: 'vault.new',
+    label: 'New vault',
+    icon: FolderPlus,
+    synonyms: ['create vault', 'vault storage', 'empty vault'],
+    run: (ctx) => ctx.toggleDialog('newVault'),
+  },
+  {
+    id: 'vault.clone',
+    label: 'Add vault from git',
+    icon: GitBranch,
+    synonyms: ['clone', 'git clone', 'repository', 'remote', 'forge', 'new vault'],
+    run: (ctx) => ctx.toggleDialog('cloneVault'),
+  },
+  {
+    id: 'vault.info',
+    label: 'Vault info',
+    icon: HardDrive,
+    synonyms: ['vault', 'size', 'disk', 'statistics', 'stats', 'path', 'git', 'commits', 'objects'],
+    when: hasVault,
+    run: (ctx) => ctx.toggleDialog('vaultInfo'),
+  },
+  {
+    id: 'vault.showFolder',
+    // "Show folder" of the vault menu; the label leaves "folder" to the
+    // folder actions in command mode.
+    label: 'Open vault in file manager',
+    icon: FolderOpen,
+    synonyms: ['show folder', 'show vault folder', 'reveal', 'open folder', 'vault path', 'vault storage', 'where'],
+    when: hasVault,
+    run: (ctx) => ctx.showVaultFolder(),
+    // No file manager to show it in on a phone.
+    desktopOnly: true,
   },
   {
     id: 'vault.import',
@@ -402,6 +452,29 @@ export const ACTIONS: readonly Action[] = [
     run: (ctx) => ctx.toggleDialog('sparqlConsole'),
   },
   {
+    id: 'git.commit',
+    label: 'Commit changes',
+    icon: GitCommitHorizontal,
+    synonyms: ['git', 'commit', 'save version', 'record changes'],
+    when: (ctx) => !!ctx.gitBacked,
+    run: (ctx) => ctx.toggleDialog('commit'),
+  },
+  {
+    id: 'git.sync',
+    label: 'Sync with remote',
+    icon: RefreshCw,
+    synonyms: ['git', 'sync', 'pull', 'push', 'fetch', 'merge', 'remote'],
+    when: (ctx) => !!ctx.gitBacked,
+    run: (ctx) => ctx.syncVault(),
+  },
+  {
+    id: 'git.credentials',
+    label: 'Git credentials',
+    icon: KeyRound,
+    synonyms: ['git', 'token', 'logout', 'sign out', 'forget', 'password', 'remote'],
+    run: (ctx) => ctx.toggleDialog('gitCredentials'),
+  },
+  {
     id: 'help.shortcuts',
     label: 'Keyboard shortcuts',
     icon: Keyboard,
@@ -410,6 +483,13 @@ export const ACTIONS: readonly Action[] = [
     run: (ctx) => ctx.toggleDialog('help'),
     helpLabel: 'Show this help',
     desktopOnly: true,
+  },
+  {
+    id: 'app.about',
+    label: 'About Cerbo',
+    icon: Info,
+    synonyms: ['version', 'about', 'build', 'commit', 'git hash'],
+    run: (ctx) => ctx.toggleDialog('about'),
   },
   {
     id: 'app.quit',
@@ -435,7 +515,10 @@ export const OVERFLOW_MENU: readonly string[] = [
   'view.zoomReset',
   'sparql.console',
   'folder.new',
+  'vault.info',
+  'git.credentials',
   'help.shortcuts',
+  'app.about',
   'app.quit',
 ];
 

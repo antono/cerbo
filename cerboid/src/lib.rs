@@ -6,13 +6,15 @@
 //! The logic lives in `cerbo-core`; this crate hosts it: the socket and
 //! single-instance lock ([`instance`]), the vault registry ([`registry`]), a
 //! write queue per vault ([`queue`]), the read and write endpoints
-//! ([`ops`]), the file watcher that feeds change events ([`watch`]) and the
-//! server that ties them together ([`server`]).
+//! ([`ops`]), the file watcher that feeds change events ([`watch`]), the
+//! background fetch of git-backed vaults ([`fetch`]) and the server that ties
+//! them together ([`server`]).
 
 pub mod acp;
 pub mod agents;
 pub mod approvals;
 pub mod embed;
+pub mod fetch;
 pub mod instance;
 pub mod ops;
 pub mod queue;

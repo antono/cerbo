@@ -217,7 +217,7 @@
           </details>
         {/if}
         {#if report.unreferenced.length > 0}
-          <details><summary>{report.unreferenced.length} unreferenced files, not imported</summary>
+          <details><summary>{report.unreferenced.length} unreferenced files, imported as attachments</summary>
             <ul>{#each report.unreferenced.slice(0, 50) as s}<li>{s}</li>{/each}</ul>
           </details>
         {/if}

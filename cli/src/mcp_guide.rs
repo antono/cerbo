@@ -3,13 +3,14 @@
 //! Three topics, one source file each under `guide/`: `usage` (finding and
 //! reading), `management` (changing the vault) and `ontology` (types,
 //! vocabularies and the RDF graph). Each is rendered for what the session may
-//! do: sections between `<!--if write-->`, `<!--if not write-->` and
-//! `<!--if host-->` and `<!--end-->` appear only when the vault lets the agent
-//! change it, or host access is on. A tool is written `{{tool:name}}` and comes
+//! do: sections between `<!--if write-->`, `<!--if not write-->`,
+//! `<!--if host-->` or `<!--if git-->` and `<!--end-->` appear only when the
+//! vault lets the agent change it, host access is on, or the vault is
+//! git-backed. A tool is written `{{tool:name}}` and comes
 //! out as `` `name` ``, so a test can check every tool a guide names exists.
 //!
 //! The server offers them as the `guide` tool (always, whatever the client
-//! supports) and as the resources `cerbo://guide/<topic>`. The same texts, with
+//! supports) and as the resources `cerbo://system/guide/<topic>`. The same texts, with
 //! every section, are the skill files `.agents/skills/cerbo-mcp-<topic>/SKILL.md`
 //! for agents that run outside the daemon's sandbox.
 
@@ -69,18 +70,19 @@ pub fn ids() -> String {
 
 /// The URI of a topic as a resource.
 pub fn uri(topic: &Topic) -> String {
-    format!("cerbo://guide/{}", topic.id)
+    format!("cerbo://system/guide/{}", topic.id)
 }
 
 /// The topic a resource URI names.
 pub fn topic_of_uri(uri: &str) -> Option<&'static Topic> {
-    uri.strip_prefix("cerbo://guide/").and_then(topic)
+    uri.strip_prefix("cerbo://system/guide/").and_then(topic)
 }
 
 impl Topic {
-    /// This guide for a session that can (or cannot) change the vault and may
-    /// (or may not) use host access.
-    pub fn render(&self, write: bool, host: bool) -> String {
+    /// This guide for a session that can (or cannot) change the vault, may
+    /// (or may not) use host access, in a vault that is (or is not)
+    /// git-backed.
+    pub fn render(&self, write: bool, host: bool, git: bool) -> String {
         let mut out = String::new();
         let mut skip: Vec<bool> = Vec::new();
         for line in self.source.lines() {
@@ -88,6 +90,7 @@ impl Topic {
                 "<!--if write-->" => skip.push(!write),
                 "<!--if not write-->" => skip.push(write),
                 "<!--if host-->" => skip.push(!host),
+                "<!--if git-->" => skip.push(!git),
                 "<!--end-->" => {
                     skip.pop();
                 }
@@ -125,7 +128,7 @@ impl Topic {
             "---\nname: cerbo-mcp-{}\ndescription: \"{}\"\n---\n\n{}",
             self.id,
             self.skill_description,
-            self.render(true, true)
+            self.render(true, true, true)
         )
     }
 }
@@ -150,9 +153,11 @@ fn replace_tools(text: &str) -> String {
 /// The summary in the server instructions: enough to work, and where the rest is.
 pub const SUMMARY: &str = "To find notes: search_semantic when you know the meaning but not the words (any language), \
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
-ontology_list and ontology_types before choosing a type. Three guides explain the rest: call the `guide` tool with \
+ontology_list and ontology_types before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
+diagrams as ```mermaid code blocks. When a reply names a page, attachment, view or vocabulary of the vault, link it as \
+[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. Three guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault) or `ontology` (types, vocabularies, the RDF \
-graph); they are also the resources cerbo://guide/usage, cerbo://guide/management and cerbo://guide/ontology.";
+graph); they are also the resources cerbo://system/guide/usage, cerbo://system/guide/management and cerbo://system/guide/ontology.";
 
 #[cfg(test)]
 mod tests {
@@ -161,36 +166,58 @@ mod tests {
     #[test]
     fn a_read_only_session_is_told_about_no_tool_that_changes_anything() {
         for topic in &TOPICS {
-            let text = topic.render(false, false);
-            for tool in crate::mcp::WRITE_TOOLS.iter().chain(crate::mcp::HOST_TOOLS.iter()) {
-                assert!(!text.contains(tool), "the read-only {} guide names {tool}", topic.id);
+            for git in [false, true] {
+                let text = topic.render(false, false, git);
+                for tool in crate::mcp::WRITE_TOOLS.iter().chain(crate::mcp::HOST_TOOLS.iter()) {
+                    assert!(!text.contains(tool), "the read-only {} guide names {tool}", topic.id);
+                }
             }
         }
-        assert!(topic("usage").unwrap().render(false, false).contains("`search_semantic`"));
-        assert!(topic("ontology").unwrap().render(false, false).contains("`ontology_types`"));
-        assert!(topic("management").unwrap().render(false, false).contains("read-only for you"));
+        assert!(topic("usage").unwrap().render(false, false, false).contains("`search_semantic`"));
+        assert!(topic("ontology").unwrap().render(false, false, false).contains("`ontology_types`"));
+        assert!(topic("management").unwrap().render(false, false, false).contains("read-only for you"));
     }
 
     #[test]
     fn write_and_host_sections_appear_only_when_allowed() {
         let management = topic("management").unwrap();
-        assert!(management.render(true, false).contains("`edit_page`"));
-        assert!(!management.render(true, false).contains("read-only for you"));
-        assert!(!management.render(true, false).contains("host_read"));
-        assert!(management.render(true, true).contains("`host_read`"));
-        assert!(management.render(false, true).contains("`host_read`"));
-        assert!(!management.render(false, true).contains("edit_page"));
+        assert!(management.render(true, false, false).contains("`edit_page`"));
+        assert!(!management.render(true, false, false).contains("read-only for you"));
+        assert!(!management.render(true, false, false).contains("host_read"));
+        assert!(management.render(true, true, false).contains("`host_read`"));
+        assert!(management.render(false, true, false).contains("`host_read`"));
+        assert!(!management.render(false, true, false).contains("edit_page"));
         let ontology = topic("ontology").unwrap();
-        assert!(ontology.render(true, false).contains("`ontology_add_type`"));
-        assert!(ontology.render(false, false).contains("you cannot add types or vocabularies"));
-        assert!(!ontology.render(true, false).contains("you cannot add types or vocabularies"));
+        assert!(ontology.render(true, false, false).contains("`ontology_add_type`"));
+        assert!(ontology.render(false, false, false).contains("you cannot add types or vocabularies"));
+        assert!(!ontology.render(true, false, false).contains("you cannot add types or vocabularies"));
+    }
+
+    #[test]
+    fn git_tools_appear_only_in_a_git_backed_vault_and_write_ones_only_when_allowed() {
+        let management = topic("management").unwrap();
+        let plain = management.render(true, false, false);
+        assert!(!plain.contains("git_"), "{plain}");
+        let read = management.render(false, false, true);
+        assert!(read.contains("`git_status`") && read.contains("`git_log`"), "{read}");
+        for tool in ["git_commit", "git_sync", "git_resolve"] {
+            assert!(!read.contains(tool), "the read-only guide names {tool}");
+        }
+        let write = management.render(true, false, true);
+        for tool in ["`git_commit`", "`git_sync`", "`git_resolve`"] {
+            assert!(write.contains(tool), "{tool}");
+        }
+        assert!(write.contains("pushes without asking"), "{write}");
+        let usage = topic("usage").unwrap();
+        assert!(usage.render(false, false, true).contains("not downloaded"));
+        assert!(!usage.render(false, false, false).contains("not downloaded"));
     }
 
     #[test]
     fn no_marker_is_left_in_the_output() {
         for topic in &TOPICS {
-            for (w, h) in [(false, false), (true, false), (false, true), (true, true)] {
-                let text = topic.render(w, h);
+            for (w, h, g) in [(false, false, false), (true, false, true), (false, true, true), (true, true, false)] {
+                let text = topic.render(w, h, g);
                 assert!(!text.contains("{{") && !text.contains("<!--"), "{} {w} {h}: {text}", topic.id);
             }
         }
@@ -224,8 +251,8 @@ mod tests {
     fn topics_are_found_by_id_and_by_uri() {
         assert_eq!(topic("ontology").unwrap().title, "Ontologies, vocabularies and the RDF graph");
         assert!(topic("nope").is_none());
-        assert_eq!(topic_of_uri("cerbo://guide/management").unwrap().id, "management");
-        assert!(topic_of_uri("cerbo://guide/").is_none() && topic_of_uri("file:///etc/passwd").is_none());
+        assert_eq!(topic_of_uri("cerbo://system/guide/management").unwrap().id, "management");
+        assert!(topic_of_uri("cerbo://system/guide/").is_none() && topic_of_uri("file:///etc/passwd").is_none());
     }
 
     #[test]

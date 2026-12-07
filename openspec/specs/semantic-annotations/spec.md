@@ -30,7 +30,7 @@ The system SHALL extract HackMD annotations from `page.md` when the page is save
 - **THEN** `annotations.ttl` SHALL be created/updated
 - **THEN** it SHALL be equivalent to:
   ```turtle
-  <cerbo://objects/<uuid>> schema:mentions [
+  <cerbo:///<uuid>> schema:mentions [
       schema:name "Berlin" ;
       rdf:type <https://schema.org/Place> ;
       cerbo:position "1:10"

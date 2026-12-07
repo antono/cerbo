@@ -3,10 +3,12 @@
   import { fade } from 'svelte/transition';
   import { ModeWatcher, mode, setMode } from 'mode-watcher';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { Plus, X } from 'lucide-svelte';
+  import { FolderOpen, FolderPlus, GitBranch, Plus, X } from 'lucide-svelte';
   import { IS_MOBILE } from '#lib/platform.js';
   import cerboIcon from '../favicon.svg';
-  import { app, loadVaults, loadUiSettings, saveUiSettings, openVault, quickAddVault, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths } from '#lib/stores.svelte.js';
+  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
+  import { listen } from '@tauri-apps/api/event';
+  import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
   import GlobalSearch from '#lib/GlobalSearch.svelte';
   import NewPageDialog from '#lib/NewPageDialog.svelte';
@@ -17,8 +19,22 @@
   import ImportVaultDialog from '#lib/ImportVaultDialog.svelte';
   import KeyboardHelp from '#lib/KeyboardHelp.svelte';
   import SparqlConsole from '#lib/SparqlConsole.svelte';
+  import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
+  import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
+  import NewVaultDialog from '#lib/NewVaultDialog.svelte';
+  import MoveOfferBar from '#lib/MoveOfferBar.svelte';
+  import CommitDialog from '#lib/CommitDialog.svelte';
+  import AboutDialog from '#lib/AboutDialog.svelte';
+  import VaultInfoDialog from '#lib/VaultInfoDialog.svelte';
+  import RemoteChangesNotice from '#lib/RemoteChangesNotice.svelte';
+  import SyncConflictsDialog from '#lib/SyncConflictsDialog.svelte';
+  import GitSignInDialog from '#lib/GitSignInDialog.svelte';
+  import { authState } from '#lib/git-auth.svelte.js';
+  import { syncState, initGitEvents, checkStoppedSync } from '#lib/git-sync.svelte.js';
   import ExitConfirmation from '#lib/ExitConfirmation.svelte';
   import DeletePageDialog from '#lib/DeletePageDialog.svelte';
+  import MigrationDialog from '#lib/MigrationDialog.svelte';
+  import NotFetchedDialog from '#lib/NotFetchedDialog.svelte';
   import WindowToolbar from '#lib/WindowToolbar.svelte';
   import PanelOverlay from '#lib/PanelOverlay.svelte';
   import { agentStore, initAgentStore } from '#lib/agent/store.svelte.js';
@@ -92,15 +108,40 @@
     initAgentStore();
     return () => agentStore.dispose();
   });
+
+  // A change that could not update README.md or AGENTS.md (broken Cerbo
+  // markers) still succeeds; the backend names the file here.
+  onMount(() => {
+    const unlisten = listen<string[]>(GUIDE_WARNING_EVENT, (event) => {
+      const message = guideWarningMessage(event.payload);
+      if (message) setError(message);
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  });
   $effect(() => {
     const vault = app.activeVaultId;
     untrack(() => void agentStore.setVault(vault));
+  });
+
+  // Remote changes and sync conflicts (add-vault-git 9.3, 9.4): listen first,
+  // then let the daemon announce remote heads; a sync stopped earlier shows
+  // when its vault opens.
+  onMount(() => {
+    void initGitEvents();
+  });
+  $effect(() => {
+    const vault = app.activeVaultId;
+    untrack(() => void checkStoppedSync(vault));
   });
 
   onMount(async () => {
     await loadUiSettings();
     setMode(app.theme as 'light' | 'dark' | 'system');
     await loadVaults();
+    // A move cut short is offered to finish (its vault may not open until then).
+    await checkPendingMove();
     if (app.activeVaultId) {
       await openVault(app.activeVaultId);
     }
@@ -112,14 +153,14 @@
     function handleKeydown(e: KeyboardEvent) {
       // 1. Escape: Close active dialogs/forms
       if (e.key === 'Escape') {
-        if (app.showSearch || app.showNewPageForm || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
+        if (app.showSearch || app.showNewPageForm || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
           closeAllDialogs();
           return;
         }
       }
 
-      // Confirmation dialogs own their own keyboard handling.
-      if (confirmationOpen(app)) return;
+      // Confirmation dialogs and the migration dialog own their own keyboard handling.
+      if (confirmationOpen(app) || app.migration || app.notFetched) return;
 
       const inputFocused = isInputFocused();
       if (dispatchHotkey(e, { dialogOpen: anyDialogOpen(), inputFocused, editorTab: app.editorTab }, appActions)) return;
@@ -261,6 +302,9 @@
 
 <WindowToolbar />
 
+<!-- A vault outside Cerbo's storage is offered the move (spec `vault-storage`). -->
+<MoveOfferBar />
+
 <div class="app-shell" class:is-resizing={isResizingSidebar}>
   <!-- Sidebar: hidden with Ctrl+\ (spec `keyboard-shortcuts`). Docked in the
        wide and medium layouts; a drawer (PanelOverlay) in the narrow one. -->
@@ -334,6 +378,16 @@
   <DeletePageDialog />
 {/if}
 
+<!-- An old-layout vault asks to be migrated before it opens. -->
+{#if app.migration}
+  <MigrationDialog />
+{/if}
+
+<!-- An empty submodule of a code project asks to be fetched before it opens. -->
+{#if app.notFetched}
+  <NotFetchedDialog />
+{/if}
+
 {#if app.moveUuid}
   <MovePageDialog onClose={() => app.moveUuid = null} />
 {/if}
@@ -357,6 +411,40 @@
 {#if app.showSparqlConsole}
   <SparqlConsole onClose={() => app.showSparqlConsole = false} />
 {/if}
+
+{#if app.showGitCredentials}
+  <GitCredentialsDialog onClose={() => app.showGitCredentials = false} />
+{/if}
+
+{#if app.showCloneVault}
+  <CloneVaultDialog onClose={() => app.showCloneVault = false} />
+{/if}
+
+{#if app.showNewVault}
+  <NewVaultDialog onClose={() => app.showNewVault = false} />
+{/if}
+
+{#if app.showCommitDialog}
+  <CommitDialog onClose={() => app.showCommitDialog = false} />
+{/if}
+
+{#if app.showAbout}
+  <AboutDialog onClose={() => app.showAbout = false} />
+{/if}
+
+{#if app.showVaultInfo}
+  <VaultInfoDialog onClose={() => app.showVaultInfo = false} />
+{/if}
+
+{#if syncState.conflictsVault}
+  <SyncConflictsDialog />
+{/if}
+
+{#if authState.question}
+  <GitSignInDialog />
+{/if}
+
+<RemoteChangesNotice />
 
 {#if app.showVaultSelector}
   <div class="modal-backdrop" onclick={() => (app.showVaultSelector = false)} role="presentation">
@@ -387,10 +475,29 @@
       </div>
 
       <footer class="vault-selector-footer">
-        <button class="add-vault-btn" onclick={async () => { app.showVaultSelector = false; await quickAddVault(); }} disabled={app.loading}>
-          <Plus size={16} />
-          <span>{app.loading ? 'Adding…' : 'Add vault'}</span>
+        <button class="add-vault-btn" onclick={() => { closeAllDialogs(); app.showNewVault = true; }} disabled={app.loading} data-testid="vault-selector-new">
+          <FolderPlus size={16} />
+          <span>New vault</span>
         </button>
+        {#if IS_MOBILE}
+          <!-- A phone adds an existing vault by cloning it: it has no folders to pick. -->
+          <button class="add-vault-btn secondary" onclick={() => { closeAllDialogs(); app.showCloneVault = true; }} disabled={app.loading} data-testid="vault-selector-clone">
+            <GitBranch size={16} />
+            <span>Add vault from git</span>
+          </button>
+        {:else}
+          <button class="add-vault-btn secondary" onclick={async () => { app.showVaultSelector = false; await quickAddVault(); }} disabled={app.loading}>
+            <Plus size={16} />
+            <span>{app.loading ? 'Adding…' : 'Add vault'}</span>
+          </button>
+        {/if}
+        {#if app.activeVaultId && !IS_MOBILE}
+          <!-- The open vault's folder: in storage it is hidden and named by id (design D6). -->
+          <button class="add-vault-btn secondary" onclick={() => { app.showVaultSelector = false; void showVaultFolder(); }} title="Open the vault's folder in the file manager" data-testid="vault-selector-show-folder">
+            <FolderOpen size={16} />
+            <span>Show folder</span>
+          </button>
+        {/if}
       </footer>
     </div>
   </div>
@@ -597,6 +704,9 @@
   }
 
   .vault-selector-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     padding: 0.75rem;
     border-top: 1px solid var(--border);
     background: var(--sidebar-bg);
@@ -623,6 +733,21 @@
 
   .add-vault-btn:hover {
     background: var(--primary-hover);
+  }
+
+  .vault-selector-footer .add-vault-btn {
+    flex: 1 1 8rem;
+    width: auto;
+  }
+
+  .add-vault-btn.secondary {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+  }
+
+  .add-vault-btn.secondary:hover {
+    background: var(--sidebar-bg);
   }
 
   .add-vault-btn:active {

@@ -7,8 +7,12 @@ import {
   hasRootPage,
   moveAt,
   removeAt,
+  addableViews,
+  defaultView,
+  viewIdToShow,
   type ResolvedNode,
   type StoredNode,
+  type ViewMeta,
 } from './view-tree';
 
 const page = (uuid: string, title = uuid): ResolvedNode => ({ kind: 'page', uuid, title, missing: false });
@@ -85,5 +89,36 @@ describe('editing stored nodes', () => {
     expect(next.at(-1)).toEqual({ kind: 'page', uuid: 'z' });
     expect(hasRootPage(next, 'z')).toBe(true);
     expect(hasRootPage(nodes, 'a')).toBe(false);
+  });
+});
+
+describe('the default view (spec `vault-tree-view`)', () => {
+  const ALL = 'b3f0b1c2-0d4e-5a6b-8c7d-000000000137';
+  const views: ViewMeta[] = [
+    { uuid: ALL, title: 'All notes', default: true },
+    { uuid: 'trip', title: 'Berlin trip' },
+  ];
+
+  it('is found by its flag', () => {
+    expect(defaultView(views)?.uuid).toBe(ALL);
+    expect(defaultView([{ uuid: 'trip', title: 'Berlin trip' }])).toBeUndefined();
+  });
+
+  it('shows as the folder tree for its own uuid, in any case, and for no choice', () => {
+    expect(viewIdToShow(ALL, views)).toBeNull();
+    expect(viewIdToShow(ALL.toUpperCase(), views)).toBeNull();
+    expect(viewIdToShow(null, views)).toBeNull();
+    expect(viewIdToShow(undefined, views)).toBeNull();
+    expect(viewIdToShow('', views)).toBeNull();
+  });
+
+  it('leaves another view, and an unknown id, as they are', () => {
+    expect(viewIdToShow('trip', views)).toBe('trip');
+    expect(viewIdToShow('gone', views)).toBe('gone');
+  });
+
+  it('is never a target of "Add to view"', () => {
+    expect(addableViews(views, null).map((v) => v.uuid)).toEqual(['trip']);
+    expect(addableViews(views, 'trip')).toEqual([]);
   });
 });

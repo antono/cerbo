@@ -2,36 +2,79 @@
 
 ## Overview
 
-Cerbo stores every object under a UUID. A vault keeps all of it in a `.cerbo/`
-directory at the vault root. Alongside it, `cerbo symlink` materialises a
-human-navigable `cerbo/` tree of symlinks into that store — the store is the
-truth, the tree is a projection you can throw away and rebuild.
+Cerbo stores every object under a UUID. A vault is a plain folder: its id and
+prefixes sit in `cerbo.toml`, its objects in `vault/`, its deleted objects in
+`trash/`, all at the vault root and all meant to be committed. Alongside them,
+`cerbo symlink` materialises a human-navigable `cerbo/` tree of symlinks into
+`vault/` — the objects are the truth, the tree is a projection you can throw
+away and rebuild.
 
 ## Directory Structure
 
 ```
 my-vault/
-├── .cerbo/                      # Vault metadata directory — the source of truth
-│   ├── objects/                 # UUID-based object storage
-│   │   ├── <uuid-1>/            # Object directory
-│   │   │   ├── page.md          # Page content (Product, Source, Ontology)
-│   │   │   ├── meta.ttl         # Object metadata (Turtle RDF)
-│   │   │   ├── annotations.ttl  # HackMD annotations
-│   │   │   └── <file>           # Attached file (Attachment type)
-│   │   ├── <uuid-2>/
-│   │   └── ...
-│   ├── trash/                   # Deleted objects, kept until you remove them
-│   │   └── <timestamp>-<uuid>/  # One entry per deletion, contents intact
-│   ├── ontology-map.json        # Annotation prefix → namespace IRI (+ ontology UUID)
+├── cerbo.toml                   # Vault id and [prefixes.*]; makes the folder a vault
+├── vault/                       # UUID-based object storage — the source of truth
+│   ├── <uuid-1>/                # Object directory
+│   │   ├── page.md              # Page content (Product, Source, Ontology)
+│   │   ├── meta.ttl             # Object metadata (Turtle RDF)
+│   │   ├── annotations.ttl      # HackMD annotations
+│   │   ├── view.toml            # The tree of a view (View objects only)
+│   │   └── <file>               # Attached file (Attachment type)
+│   ├── <uuid-2>/
 │   └── ...
+├── trash/                       # Deleted objects, committed like the rest
+│   └── <timestamp>-<uuid>/      # One entry per deletion, contents intact
+├── README.md                    # Your text + Cerbo block listing the pages by folder
+├── AGENTS.md                    # Your text + Cerbo block guiding coding agents
 ├── cerbo/                       # Symlink projection, rebuilt by `cerbo symlink`
-│   ├── rust-ownership.md -> ../.cerbo/objects/<uuid>/page.md
+│   ├── rust-ownership.md -> ../vault/<uuid>/page.md
 │   └── notes/
-│       └── rust.md -> ../../.cerbo/objects/<uuid>/page.md
-├── .gitignore                   # Ignores /cerbo/ and /.cerbo/trash/
+│       └── rust.md -> ../../vault/<uuid>/page.md
+├── .gitignore                   # Ignores /cerbo/ only
 ├── actual-content.md            # Regular files in the vault (not managed by Cerbo)
 └── other-files/
 ```
+
+`README.md` and `AGENTS.md` are guide files, not objects. Cerbo writes only the
+text between the lines `<!-- cerbo:begin -->` and `<!-- cerbo:end -->`; text
+above and below is kept byte for byte. See GUIDE FILES in `man cerbo`.
+
+### Sidebar layout
+
+The sidebar layout (folder order and folders without pages) belongs to the
+"All notes" default view, a view object like any other: `vault/<uuid>/`, where
+`<uuid>` is the UUIDv5 of the vault id, so every clone of the vault writes the
+same object and git merges it like any edit. Its `meta.ttl` has the class
+`schema:ItemList`, the title "All notes" and `cerbo:defaultView true`, and lists
+no pages. Its `view.toml` holds the layout:
+
+```toml
+# Sidebar layout of All notes, written by Cerbo. Safe to edit by hand.
+all_pages = true
+pinned = ["projects/2026"]
+
+[order]
+"" = ["<uuid>", "notes/"]
+```
+
+`all_pages = true` means every page is shown, placed by its `virtualPath`; the
+layout only orders rows and adds empty folders, it never hides a page. The
+object is written on the first layout change (create, reorder, rename or delete
+a folder) and never on a read: a vault without it shows the default order. It
+cannot be deleted or trashed and has no nodes for the view tools to edit. In
+git it shows as `view <uuid> created "All notes"`, later `edited`.
+
+Builds between the flat layout and this object kept the layout in
+`<root>/tree.toml`. Opening such a vault (desktop app, `cerboid`, any `cerbo`
+command) moves the file into the object and removes it; when the object already
+exists the file is left alone with a warning, and a file that does not parse is
+not moved.
+
+A vault made by an older Cerbo keeps all of this under a hidden `.cerbo/`
+folder (`.cerbo/objects/`, `.cerbo/trash/`, `.cerbo/vault.toml`,
+`.cerbo/ontology-map.toml`, `.cerbo/tree.toml`). No command except
+`cerbo migrate` opens it; see [Older vaults](#older-vaults).
 
 ## Object Types
 
@@ -51,25 +94,25 @@ above is refused with an error naming its UUID and both classes: Cerbo neither
 reads nor rewrites it until one class is removed by hand.
 
 ### 1. Product (Page)
-- **Directory**: `.cerbo/objects/<uuid>/`
+- **Directory**: `vault/<uuid>/`
 - **Files**: `page.md`, `meta.ttl`, `annotations.ttl`
 - **Read-only**: No
 - **Description**: Regular wiki pages created by users
 
 ### 2. Source
-- **Directory**: `.cerbo/objects/<uuid>/`
+- **Directory**: `vault/<uuid>/`
 - **Files**: `page.md`, `meta.ttl`
 - **Read-only**: Yes (cannot write or delete)
 - **Description**: Imported from URL via `cerbo import <url>`
 
 ### 3. Attachment
-- **Directory**: `.cerbo/objects/<uuid>/`
+- **Directory**: `vault/<uuid>/`
 - **Files**: `<filename>`, `meta.ttl` (no `page.md`)
 - **Read-only**: No
 - **Description**: File attachments (images, PDFs, etc.)
 
 ### 4. Ontology
-- **Directory**: `.cerbo/objects/<uuid>/`
+- **Directory**: `vault/<uuid>/`
 - **Files**: `page.md`, `meta.ttl`
 - **Read-only**: No
 - **Description**: Imported ontologies (Schema.org, FOAF, etc.)
@@ -99,17 +142,17 @@ keep the repository portable.
   refuses and names both UUIDs. Resolve it by changing one object's
   `cerbo:slug` or `cerbo:virtualPath`.
 - The rebuild refuses to wipe a `cerbo/` that contains anything other than
-  symlinks into `.cerbo/objects/`, so a stray file of yours is never destroyed.
+  symlinks into `vault/`, so a stray file of yours is never destroyed.
 - Attachments, Ontology objects, trashed objects and objects without a `page.md`
   produce no symlink.
-- `cerbo/` is in `.gitignore`; commit `.cerbo/` instead.
+- `cerbo/` is in `.gitignore`; commit `cerbo.toml`, `vault/` and `trash/` instead.
 
 ## Trash
 
 `cerbo page delete` moves the object's directory to
-`.cerbo/trash/<timestamp>-<uuid>/` instead of destroying it. Every file inside is
+`trash/<timestamp>-<uuid>/` instead of destroying it. Every file inside is
 preserved byte-for-byte — the move is a rename, not a copy — so recovery is a
-matter of moving the directory back under `.cerbo/objects/<uuid>/`.
+matter of moving the directory back under `vault/<uuid>/`.
 
 - The timestamp makes each deletion its own entry: deleting, recreating and
   deleting the same UUID again leaves two entries, neither overwriting the other.
@@ -120,7 +163,9 @@ matter of moving the directory back under `.cerbo/objects/<uuid>/`.
   that still links to a trashed object reports a **broken link**; the object is
   never resurrected.
 - **Nothing prunes the trash.** It grows until you remove entries yourself.
-  `cerbo init` adds `/.cerbo/trash/` to `.gitignore`.
+  The trash is not git-ignored: a page trashed on one machine arrives
+  trashed on another, and can be restored there. In git a delete shows as a
+  rename from `vault/<uuid>/` to `trash/<timestamp>-<uuid>/`.
 
 ## File Formats
 
@@ -133,8 +178,8 @@ every literal is escaped, so any character a title can hold round-trips exactly.
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix schema: <https://schema.org/> .
-@prefix cerbo: <cerbo://ontology/> .
-<cerbo://objects/f7e435db-9740-4a2a-8e57-b439c4f8bb18> a schema:NoteDigitalDocument ;
+@prefix cerbo: <cerbo://system/ontology/> .
+<cerbo:///f7e435db-9740-4a2a-8e57-b439c4f8bb18> a schema:NoteDigitalDocument ;
 	schema:name "My Page" ;
 	schema:dateCreated "2024-01-01T00:00:00Z"^^xsd:dateTime ;
 	schema:dateModified "2024-01-01T00:00:00Z"^^xsd:dateTime ;
@@ -162,12 +207,12 @@ with no `ex` prefix registered:
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix schema: <https://schema.org/> .
-@prefix cerbo: <cerbo://ontology/> .
-<cerbo://objects/<uuid>> schema:mentions _:m0 .
+@prefix cerbo: <cerbo://system/ontology/> .
+<cerbo:///<uuid>> schema:mentions _:m0 .
 _:m0 schema:name "Berlin" ;
 	a schema:Place ;
 	cerbo:position "3:10" .
-<cerbo://objects/<uuid>> schema:mentions _:m1 .
+<cerbo:///<uuid>> schema:mentions _:m1 .
 _:m1 schema:name "Bob" ;
 	cerbo:unresolvedType "ex:Person" ;
 	cerbo:position "3:38" .
@@ -185,33 +230,29 @@ _:m1 schema:name "Bob" ;
 - The file is rewritten on every index of the page. A page whose last annotation
   was removed gets a file with no `schema:mentions` statements.
 
-### ontology-map.json
+### cerbo.toml
 
-The vault's own `.cerbo/ontology-map.json` maps each annotation prefix to a
-namespace IRI and, optionally, to the ontology object that documents it:
+The vault's own `cerbo.toml` holds its id and, in `[prefixes.*]` tables, maps
+each annotation prefix to a namespace IRI and, optionally, to the ontology
+object that documents it:
 
-```json
-{
-  "version": 2,
-  "prefixes": {
-    "ex": {
-      "namespace": "https://example.org/vocab#",
-      "ontology": "123e4567-e89b-12d3-a456-426614174000"
-    }
-  }
-}
+```toml
+id = "b2c3bff2-312f-4636-b26b-ff2d8352b55c"
+
+[prefixes.ex]
+namespace = "https://example.org/vocab#"
+ontology = "123e4567-e89b-12d3-a456-426614174000"
 ```
 
 - Built-in prefixes need no entry: `schema` (`https://schema.org/`), `foaf`,
   `dcterms`, `skos`, `rdf`, `rdfs`, `owl` and `xsd`, each with its usual
   namespace. A vault entry for one of them wins over the built-in one.
 - Entries are added by `cerbo import-ontology <url> --prefix ex --namespace
-  https://example.org/vocab#`. `cerbo init` writes an empty map
-  (`{"version": 2, "prefixes": {}}`), plus entries for the bundled Schema.org and
+  https://example.org/vocab#`. `cerbo init` writes the file with a fresh id and an empty map,
+  plus entries for the bundled Schema.org and
   FOAF ontologies when it could fetch them.
-- A version 1 map (`"prefix": "<uuid>"`, no namespace) is still read. Such an
-  entry resolves only for a built-in prefix; register any other prefix again with
-  `--prefix` and `--namespace`.
+- The file is TOML, rewritten atomically. Unknown top-level keys are kept. A
+  file that does not parse or has no `id` is an error naming it.
 - Only the vault's own map is used. Two vaults may bind the same prefix to
   different namespaces.
 
@@ -232,8 +273,9 @@ $XDG_CACHE_HOME/cerbo/index/<key>/   # ~/.cache/cerbo/index/ by default
 path, so every vault on a machine has its own index.
 
 - The graph holds each object's `meta.ttl` and `annotations.ttl` triples plus
-  one `<page> schema:citation <target>` per distinct `cerbo://` link in its
-  `page.md`, all in the named graph `cerbo://graphs/<uuid>`. Backlinks of X are
+  one `<page> schema:citation <target>` per distinct object link in its
+  `page.md`. Every IRI is made absolute, `cerbo://<vault>/<uuid>`, and each
+  object's triples are in the named graph that is its own IRI. Backlinks of X are
   the pages citing X.
 - It is built by the first command that needs it, rebuilt automatically when it
   comes from another format version or another vault path, and caught up before
@@ -253,21 +295,12 @@ default) holds:
 
 ```
 models/<revision>/       # the embedding model, downloaded on first use
-vocabulary/<key>-<rules> # objects already checked for the legacy vocabulary
 desktop.lock             # held by a running desktop app; see below
 ```
 
-`vocabulary/<key>-<rules>` (same `<key>` as the index) records
-`(mtime_ns, size)` of `meta.ttl`, `annotations.ttl` and `page.md` of every
-object found to be in the standard vocabulary, so the automatic migration reads
-only objects whose files changed. `<rules>` is a hash of the Cerbo version and
-its legacy-term tables: a build with other rules ignores (and then deletes)
-tables it did not write, and reads every object once. Deleting the table costs
-one full read of the vault on the next command.
-
-`desktop.lock` is an advisory lock. Every running desktop app holds it shared;
-every vocabulary migration takes it exclusively, without waiting, and writes
-nothing when it cannot.
+`desktop.lock` is an advisory lock. Every running desktop app (and `cerboid`)
+holds it shared; a bulk rewrite of vault files must take it exclusively,
+without waiting, and write nothing when it cannot.
 
 ## Configuration (outside the vault)
 
@@ -283,36 +316,18 @@ ui.toml            # desktop settings: theme, window size, open vault and page
 
 ## Links and annotations
 
-Pages link with `cerbo://<uuid>` and annotate with `[Text]{prefix:Type}`; both
+Pages link with `cerbo:///<uuid>` and annotate with `[Text]{prefix:Type}`; both
 are described in [links-and-annotations.md](links-and-annotations.md). The
 resulting `annotations.ttl` format is above.
 
 ## Older vaults
 
-Cerbo still reads what older builds wrote, and brings it to the current format
-on the way. This section is the complete list of those older forms.
-
-### Legacy vocabulary
-
-Vaults written by older Cerbo builds use Cerbo's private terms. They are still
-read: the parser rewrites them to the standard terms as it reads, and every write
-uses only the standard ones.
-
-| Legacy (read only) | Standard (read and write) |
-|---|---|
-| `cerbo:type` | `rdf:type` (`a`) |
-| `cerbo:Product` / `Source` / `Attachment` / `Ontology` | `schema:NoteDigitalDocument` / `WebPage` / `MediaObject` / `DefinedTermSet` |
-| `cerbo:title` | `schema:name` |
-| `cerbo:original-url` (literal) | `schema:url` (IRI; a literal is still read) |
-| `cerbo:mime-type` | `schema:encodingFormat` |
-| `<cerbo://ontology/schema/x>` | `<https://schema.org/x>` |
-| `cerbo:annotation` / `cerbo:concept` | `schema:mentions` / `schema:name` |
-
-Every CLI command that works on a vault, and the desktop launcher, rewrites the
-objects still in the legacy form before going on, and `cerbo migrate vocabulary`
-rewrites a whole vault on request (see
-[Migrating](#migrating)). Saving an object also
-rewrites its `meta.ttl` in the standard form.
+Cerbo does not read the formats of older builds: object links written as
+`cerbo://<uuid>` or `cerbo://objects/<uuid>`, IRIs under `cerbo://ontology/`
+or `cerbo://vocab/`, the private `cerbo:type`/`cerbo:title` vocabulary, and
+`meta.ttl` that is not valid Turtle (reading such an object fails with an error
+naming its UUID). Re-import such a vault from its source with
+`cerbo import-vault`. The other leftovers below are harmless.
 
 ### `backrefs.ttl`
 
@@ -330,41 +345,35 @@ the files from git or sync history, or run the older build's `cerbo index`.
 ### `index.json`
 
 Older builds kept a title-to-UUID lookup in `.cerbo/index.json`. Nothing reads
-it any more (titles are resolved from `meta.ttl`); delete it at any time.
-
-### Migrating
-
-Old files stay readable, so migration is optional, but it makes the files on
-disk match what standard RDF tools expect:
-
-```bash
-cerbo migrate vocabulary --dry-run      # list what would change
-cerbo migrate vocabulary                # rewrite every registered vault
-cerbo migrate vocabulary --vault ~/notes  # or just one vault
-```
-
-The command rewrites a `meta.ttl` only when it uses a legacy term (writing it
-exactly as a save would), regenerates an existing `annotations.ttl` from
-`page.md` only when it uses a legacy term, writes each file atomically and
-only when its bytes change, and skips the trash. A second run changes nothing.
-An object it cannot read is named by UUID and left as it was.
-
-You rarely need to run it. Every CLI command that works on a vault first checks
-it, warns on stderr (``Warning: <N> objects in vault "<name>" use the old
-metadata format; migrating them to schema.org``) and migrates the objects still
-in the legacy form first. The packaged desktop launcher runs `cerbo migrate vocabulary
---if-needed` on every registered vault before the app starts. All of this
-repeats on every run, because an old build on another device can sync legacy
-files in at any time; the check reads only objects whose files changed since it
-last found them current (see the `vocabulary/` cache above). Nothing is
-migrated while a desktop app is running (see `desktop.lock` above), so a
-migration never overwrites the app's saves. A failure is a warning and never
-stops the command or the app.
-
-**Upgrade Cerbo on every device that syncs the vault.** Older builds cannot read
-the migrated files.
+it any more (titles are resolved from `meta.ttl`). `cerbo migrate` removes it
+together with the rest of `.cerbo/`.
 
 ### Slug-based vaults
 
 Vaults from before the UUID store kept `<slug>/page.md` and `[[Title]]` links.
 They cannot be read: create a new vault and move the content over by hand.
+
+### The `.cerbo/` layout
+
+Vaults made before the flat layout keep everything under `.cerbo/`. Every
+command except `cerbo migrate` refuses such a vault with a pointer to the
+migration, and the desktop app offers it in a dialog. `cerbo migrate [PATH]`
+moves `.cerbo/objects/<uuid>/` to `vault/<uuid>/` (one rename per object, bytes
+unchanged), `.cerbo/trash/` to `trash/` and `.cerbo/tree.toml` into the "All
+notes" view object ([Sidebar layout](#sidebar-layout)),
+merges `.cerbo/vault.toml` and `.cerbo/ontology-map.toml` into `cerbo.toml`,
+drops `/.cerbo/trash/` from `.gitignore`, writes the guide files and removes
+`.cerbo/`. It never overwrites anything and can be rerun after an
+interruption; see `man cerbo`.
+
+`cerbo migrate --git` (and the dialog's "Create repository and migrate", or
+"Commit and migrate" for a vault that already is its own repository) first
+commits the old layout, creating a repository at the vault root when there is
+none, then commits the migration as `Migrate vault to flat layout`. Both
+commits carry `Cerbo-Trigger: migrate`, and git shows every object move as a
+rename. The dialog's plain Migrate commits nothing, so it works when git
+cannot commit (no author, a detached HEAD). If the migration commit fails
+after the files moved, rerunning `cerbo migrate --git` makes it. A vault
+inside another repository, or next to files that are not vault files, gets no
+repository and no commit: commit your own work first, or move the vault into
+a folder of its own.

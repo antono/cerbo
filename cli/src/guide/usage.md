@@ -1,6 +1,6 @@
 # Using a Cerbo vault: finding and reading
 
-A Cerbo vault is a local markdown wiki. Every page has a UUID and a title. Pages link to each other as `cerbo://<uuid>`. A passage of text can carry a type: `[Berlin]{schema:Place}` says "this text is a Place". The part before the colon is a prefix (`schema`, `foaf`, or one the vault defines), the part after it is the type. The tools work on one vault only.
+A Cerbo vault is a local markdown wiki. Every page has a UUID and a title. Pages link to each other as `cerbo:///<uuid>` (three slashes: an object of this vault). A passage of text can carry a type: `[Berlin]{schema:Place}` says "this text is a Place". The part before the colon is a prefix (`schema`, `foaf`, or one the vault defines), the part after it is the type. The tools work on one vault only.
 
 Other guides: {{tool:guide}} with `topic` set to `management` (changing the vault) or `ontology` (types, vocabularies and the RDF graph).
 
@@ -10,15 +10,39 @@ Pick the search that fits the question. Do not read every page.
 
 - You know the words or the title: {{tool:search_text}} (case-insensitive substring of title and text).
 - You know the meaning but not the words, or the notes may be in another language: {{tool:search_semantic}}. Write the query as a short sentence about the topic, not one keyword. Scores only compare results of one query: a clear gap between the first hits and the rest means good matches; if all scores are close, or the hits look wrong, make the query more specific, or fall back to {{tool:search_text}}. If the tool says embeddings are not enabled for this vault, it cannot be used: use {{tool:search_text}} and {{tool:sparql_query}}, and tell the user that `cerbo index --embeddings` turns it on. {{tool:index_status}} says how many pages have embeddings.
-- You need a structured answer ("all people mentioned", "pages about places"): {{tool:sparql_query}}. Page titles are `schema:name`. An annotation is stored as `?page schema:mentions [ a <Type> ; schema:name "Text" ]`. Example: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`. The query is read-only. Pages come back as `cerbo://objects/<uuid>`: the UUID is the part after `objects/`, and it is what the page tools take. The `ontology` guide has more recipes.
+- You need a structured answer ("all people mentioned", "pages about places"): {{tool:sparql_query}}. Page titles are `schema:name`. An annotation is stored as `?page schema:mentions [ a <Type> ; schema:name "Text" ]`. Example: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`. The query is read-only. Pages come back as `cerbo://<vault>/<uuid>`: the UUID is the last part, and it is what the page tools take. In a page, link to it as `cerbo:///<uuid>`; a pasted `cerbo://<vault>/<uuid>` of this vault is rewritten to that form when the page is saved. The `ontology` guide has more recipes.
 - You have one page and want its neighbourhood: {{tool:backlinks}} (who links here), {{tool:outgoing_links}} (what it links to).
 - You want to see what exists: {{tool:list_pages}} gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. {{tool:list_attachments}} lists files attached to a page or to the whole vault.
+<!--if git-->
+- An attachment marked `"state": "not downloaded"` has not been fetched from the git LFS server yet: its file holds only a pointer, not the content. Say so instead of guessing what it holds; a later sync downloads it.
+<!--end-->
 
 A good order: meaning search to find candidates, {{tool:read_page}} on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
 
 ## Read a page
 
 {{tool:read_page}} returns the title, the markdown, metadata and a `version` that identifies the exact text you read. Quote UUIDs as they are; never invent one. An unknown UUID is an error naming it.
+
+## Formatting: your replies and pages
+
+The user reads your replies in Cerbo, and Cerbo renders them as markdown, the same way it shows pages: GitHub-flavoured markdown with headings, lists, task lists, tables, highlighted code blocks and images (`![alt](https://…)`). Draw diagrams (flows, sequences, class or entity relations, timelines, mind maps) as a fenced code block with the language `mermaid`; it is drawn as a diagram, in your reply and in a page alike:
+
+```mermaid
+flowchart LR
+  Idea --> Draft --> Review --> Done
+```
+
+### Link what you mention
+
+Whenever a reply names something of the vault, make the name a link, so the user can open it with a click: a page, an attachment, a view, a vocabulary. Write `[title](cerbo:///<uuid>)`, with the title as the link text, never the bare UUID or URI. A type of a vault-owned vocabulary is `[Recipe](cerbo:///<vocabulary uuid>#Recipe)` and opens its vocabulary. Clicking opens each the way Cerbo opens it: a page in the editor, an attachment in its application, a view in the sidebar.
+
+- Take the UUID from a tool result (search hits, {{tool:read_page}}, SPARQL rows, the page list). An IRI from SPARQL, `cerbo://<vault>/<uuid>`, works as a link as it is; `cerbo:///<uuid>` is shorter.
+- Never invent or guess a UUID. If you know a title but not its UUID, look it up first, or name it without a link.
+- Do not wrap a link in backticks: code is not clickable.
+
+Example: "Two pages mention Berlin: [Trip 2026](cerbo:///<uuid of Trip 2026>) and [Flat hunting](cerbo:///<uuid of Flat hunting>)", each `<uuid of …>` being the full UUID from the results.
+
+Prefer a table or a diagram to a long list when it makes the answer clearer. Raw HTML in replies is stripped.
 
 ## Views
 

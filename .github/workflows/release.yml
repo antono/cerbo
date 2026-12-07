@@ -3,10 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Semantic version bump to publish
+        description: Semantic version bump (auto reads the Conventional Commits since the last tag)
         type: choice
         required: true
+        default: auto
         options:
+          - auto
           - patch
           - minor
           - major
@@ -39,88 +41,13 @@ jobs:
         env:
           BUMP: ${{ inputs.bump }}
         run: |
-          python3 - <<'PY'
-          import os
-          import subprocess
-
-          bump = os.environ["BUMP"]
-          tags = subprocess.check_output(
-              ["git", "tag", "--list", "v*", "--sort=-version:refname"],
-              text=True,
-          ).splitlines()
-          previous_tag = tags[0] if tags else "v0.0.0"
-          major, minor, patch = (int(part) for part in previous_tag.removeprefix("v").split("."))
-
-          if bump == "major":
-              major += 1
-              minor = 0
-              patch = 0
-          elif bump == "minor":
-              minor += 1
-              patch = 0
-          else:
-              patch += 1
-
-          version = f"{major}.{minor}.{patch}"
-          tag = f"v{version}"
-          branch = subprocess.check_output(
-              ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-              text=True,
-          ).strip()
-
-          output = os.environ["GITHUB_OUTPUT"]
-          with open(output, "a", encoding="utf-8") as fh:
-              fh.write(f"previous_tag={previous_tag}\n")
-              fh.write(f"version={version}\n")
-              fh.write(f"tag={tag}\n")
-              fh.write(f"branch={branch}\n")
-          PY
+          set -euo pipefail
+          python3 scripts/version.py next "${BUMP}" | tee -a "$GITHUB_OUTPUT"
+          echo "branch=$(git rev-parse --abbrev-ref HEAD)" >> "$GITHUB_OUTPUT"
       - name: Update version-bearing files
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          from pathlib import Path
-
-          version = os.environ["VERSION"]
-
-          for path in [
-              Path("core/Cargo.toml"),
-              Path("cli/Cargo.toml"),
-              Path("cerboid/Cargo.toml"),
-              Path("src-tauri/Cargo.toml"),
-          ]:
-              text = path.read_text(encoding="utf-8")
-              text, count = re.subn(
-                  r'(?m)^version = "[^"]+"$',
-                  f'version = "{version}"',
-                  text,
-                  count=1,
-              )
-              if count != 1:
-                  raise SystemExit(f"failed to update package version in {path}")
-              path.write_text(text, encoding="utf-8")
-
-          package_json = Path("package.json")
-          package_data = json.loads(package_json.read_text(encoding="utf-8"))
-          package_data["version"] = version
-          package_json.write_text(
-              json.dumps(package_data, indent=2) + "\n",
-              encoding="utf-8",
-          )
-
-          tauri_conf = Path("src-tauri/tauri.conf.json")
-          tauri_data = json.loads(tauri_conf.read_text(encoding="utf-8"))
-          tauri_data["version"] = version
-          tauri_conf.write_text(
-              json.dumps(tauri_data, indent=2) + "\n",
-              encoding="utf-8",
-          )
-
-          PY
+        run: python3 scripts/version.py set "${VERSION}"
       - name: Refresh Cargo lockfile
         run: cargo generate-lockfile
       - name: Commit and push version bump

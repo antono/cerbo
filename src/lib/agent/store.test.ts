@@ -122,6 +122,14 @@ describe('AgentStore', () => {
     expect(last.args.session).toBe('s1');
   });
 
+  it('keeps the note the desktop gives after replacing an older daemon, until the next status', () => {
+    const note = "Restarted Cerbo's background service after an update";
+    emit('agent-connection', { state: 'connected', daemon_version: '0.1.0', notice: note });
+    expect(store.connection.notice).toBe(note);
+    emit('agent-connection', { state: 'unavailable', message: 'no daemon' });
+    expect(store.connection.notice).toBeUndefined();
+  });
+
   it('reloads after a reconnect', async () => {
     emit('agent-connection', { state: 'unavailable' });
     const before = calls.filter((c) => c.command === 'session_list').length;

@@ -38,6 +38,13 @@ pub fn index_all_pages(global_ctx: &crate::CerboContext, options: IndexOptions<'
 pub fn index_vault(vault_ctx: &VaultContext, options: IndexOptions<'_>) -> Result<IndexStats, String> {
     let mut stats = IndexStats::default();
 
+    // A full reindex also brings the AGENTS block up to this Cerbo's text
+    // (written only on change); a guide file is not a page, so a failure is a
+    // warning, not an index error.
+    if let Some(warning) = crate::guide::refresh_on_open(&vault_ctx.vault_path) {
+        eprintln!("Warning: {warning}");
+    }
+
     // Phase 1: the live pages, excluding :Ontology objects. Ontologies contain
     // raw RDF/TTL content — backlink and annotation indexing is not meaningful
     // for them, and they are also excluded from cerbo symlink. An object whose
@@ -377,14 +384,8 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let vault_path = temp.path().to_path_buf();
 
-        // Create .cerbo/objects/ structure
-        let cerbo_dir = vault_path.join(".cerbo");
-        let objects_dir = cerbo_dir.join("objects");
-        fs::create_dir_all(&objects_dir).unwrap();
-
-        // Create ontology-map.json
-        let map = serde_json::json!({"version": 2, "prefixes": {}});
-        fs::write(cerbo_dir.join("ontology-map.json"), serde_json::to_string(&map).unwrap()).unwrap();
+        // `vault/` and a `cerbo.toml` with an id and an empty prefix map
+        crate::layout::make_test_vault(&vault_path);
 
         let global = CerboContext {
             config_dir: temp.path().to_path_buf(),
@@ -405,8 +406,9 @@ mod tests {
         fs::write(page_dir.join("page.md"), content).unwrap();
 
         // Create minimal meta.ttl
-        let meta = format!(r#"@prefix : <cerbo://ontology/> .
-<cerbo://objects/{}> :type :Page ; :title "Test" ."#, uuid);
+        let meta = format!(
+            "<cerbo:///{uuid}> a <https://schema.org/NoteDigitalDocument> ;\n  <https://schema.org/name> \"Test\" .\n"
+        );
         fs::write(page_dir.join("meta.ttl"), meta).unwrap();
     }
 
@@ -418,7 +420,7 @@ mod tests {
         let page2_uuid = "22222222-2222-2222-2222-222222222222";
 
         // Create two pages, page1 links to page2
-        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo://{})", page2_uuid));
+        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo:///{})", page2_uuid));
         create_test_page(&vault_ctx, page2_uuid, "Page 2 content");
 
         // Index page1
@@ -459,15 +461,8 @@ mod tests {
     #[test]
     fn test_index_page_resolves_prefixes_with_the_vault_map() {
         let (_temp, vault_ctx) = setup_test_vault();
-        let map = serde_json::json!({
-            "version": 2,
-            "prefixes": {"ex": {"namespace": "https://example.org/vocab#"}}
-        });
-        fs::write(
-            vault_ctx.cerbo_dir().join("ontology-map.json"),
-            serde_json::to_string(&map).unwrap(),
-        )
-        .unwrap();
+        crate::prefix_map::register_prefix(&vault_ctx.vault_path, "ex", "https://example.org/vocab#", None)
+            .unwrap();
 
         let page_uuid = "aaaaaaaa-aaaa-aaaa-aaaa-000000000137";
         create_test_page(&vault_ctx, page_uuid, "[Alice]{ex:Person} and [Thing]{zz:Widget}");
@@ -488,7 +483,7 @@ mod tests {
         let page1_uuid = "11111111-1111-1111-1111-111111111111";
         let page2_uuid = "22222222-2222-2222-2222-222222222222";
 
-        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo://{})", page2_uuid));
+        create_test_page(&vault_ctx, page1_uuid, &format!("Link to [page2](cerbo:///{})", page2_uuid));
         create_test_page(&vault_ctx, page2_uuid, "Page 2 content");
 
         // Index vault twice
@@ -526,7 +521,7 @@ mod tests {
             .map(|i| format!("11111111-1111-1111-1111-{:012}", i))
             .collect();
         for uuid in &sources {
-            create_test_page(&vault_ctx, uuid, &format!("Link to cerbo://objects/{hub}"));
+            create_test_page(&vault_ctx, uuid, &format!("Link to cerbo:///{hub}"));
         }
 
         let hub_dir = vault_ctx.object_path(hub);
@@ -547,9 +542,7 @@ mod tests {
         create_test_page(&vault_ctx, live, "# Live");
 
         let trashed = vault_ctx
-            .vault_path
-            .join(".cerbo")
-            .join("trash")
+            .trash_dir()
             .join("20260904T000000.000000Z-99999999-9999-9999-9999-999999999999");
         std::fs::create_dir_all(&trashed).unwrap();
         std::fs::write(trashed.join("page.md"), "# Trashed [x]{schema:Thing}").unwrap();
@@ -562,6 +555,16 @@ mod tests {
         assert!(!trashed.join("annotations.ttl").exists(), "nothing derived from trash");
     }
 
+    /// `cerbo index` replaces an AGENTS block left by an older Cerbo.
+    #[test]
+    fn reindex_brings_the_agents_block_up_to_date() {
+        let (_temp, vault_ctx) = setup_test_vault();
+        let agents = vault_ctx.vault_path.join(crate::layout::AGENTS_FILE);
+        std::fs::write(&agents, format!("{}\nold guide\n{}\n", crate::guide::BEGIN, crate::guide::END)).unwrap();
+        index_vault(&vault_ctx, IndexOptions::default()).unwrap();
+        assert!(std::fs::read_to_string(&agents).unwrap().contains(crate::guide::AGENTS_BLOCK));
+    }
+
     /// Leftover `backrefs.ttl` of every live object goes, the trash keeps its
     /// copy, and the summary counts the files and the index's triples.
     #[test]
@@ -571,11 +574,11 @@ mod tests {
         let page = "13700000-0000-4000-8000-000000000001";
         let other = "13700000-0000-4000-8000-000000000002";
         create_test_page(&vault_ctx, page, "# Page");
-        create_test_page(&vault_ctx, other, &format!("cerbo://{page}"));
+        create_test_page(&vault_ctx, other, &format!("cerbo:///{page}"));
         for uuid in [page, other] {
             fs::write(vault_ctx.object_path(uuid).join("backrefs.ttl"), "# legacy").unwrap();
         }
-        let trashed = vault_ctx.cerbo_dir().join("trash").join("20260904T000000.000000Z-x");
+        let trashed = vault_ctx.trash_dir().join("20260904T000000.000000Z-x");
         fs::create_dir_all(&trashed).unwrap();
         fs::write(trashed.join("backrefs.ttl"), "# legacy").unwrap();
 
@@ -604,7 +607,7 @@ mod tests {
         fs::write(
             &meta_path,
             format!(
-                "<cerbo://objects/{uuid}> a <https://schema.org/NoteDigitalDocument> , \
+                "<cerbo:///{uuid}> a <https://schema.org/NoteDigitalDocument> , \
                  <https://schema.org/WebPage> ;\n  <https://schema.org/name> \"Both\" .\n"
             ),
         )
@@ -621,7 +624,7 @@ mod tests {
         create_test_page(
             &vault_ctx,
             ambiguous,
-            &format!("[Berlin]{{schema:Place}} cerbo://objects/{target}"),
+            &format!("[Berlin]{{schema:Place}} cerbo:///{target}"),
         );
         make_ambiguous(&vault_ctx, ambiguous);
 

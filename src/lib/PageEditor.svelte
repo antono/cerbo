@@ -22,13 +22,18 @@
     textTopAtOffset,
     usePlainInput,
   } from './editor-performance';
+  import { createUnknownObjectRefresher } from './object-refresh';
   import {
     wikilinkPlugin,
+    resolvePendingImages,
+    resolveDownloadedAttachments,
+    NOT_DOWNLOADED_TITLE,
     attachPreviewClickHandler,
     attachTaskListClickHandler,
     previewTaskListPlugin,
   } from './wikilink-plugin';
   import { mentionPlugin } from './mention-plugin';
+  import { mermaidPlugin, observeMermaid } from './mermaid-plugin';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import {
     cursorKey,
@@ -41,13 +46,13 @@
   import { createJumpHold, currentHeadingIndex, headingsFor, pairRenderedHeadings, type RenderedHeading } from './outline';
   import { setOutlineBridge } from './outline-bridge';
   import { attachEditorAttachments, type DropIndicator } from './editor-attachments';
-  import { attachmentFileName } from './attachment-drop';
-  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, pageMdPathToSlug, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange } from './page-sync';
+  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange, type OwnPageWrite } from './page-sync';
   import {
     app,
     activeVault,
     pageTitles,
     openPage,
+    openCerboObject,
     createPage,
     savePage,
     updatePageTitle,
@@ -88,7 +93,9 @@
   let showConflictPrompt = $state(false);
   let previewDiffFile = $state<ReturnType<typeof buildPageDiffFile> | null>(null);
   let lastConflictKey = '';
-  let suppressedConflictKey: string | null = null;
+  // What the editor last wrote to the open page, so the change events of its
+  // own saves do not ask.
+  let ownWrite: OwnPageWrite | null = null;
   // Set while something is dragged over the editor: where the reference would go.
   let dropIndicator = $state<DropIndicator | null>(null);
   // A reference to a new Attachment was inserted; reload the panel after the next save.
@@ -130,6 +137,8 @@
         if (app.activeVaultId === loadedVaultId) void autosave.flush();
         loadedVaultId = app.activeVaultId;
         loadedUuid = currentUuid;
+        // A new page may name objects added since: let them ask again.
+        unknownObjects.reset();
         baselineContent = externalContent;
         content = externalContent;
         showConflictPrompt = false;
@@ -143,48 +152,56 @@
 
   onMount(() => {
     let unlisten: (() => void) | null = null;
-    void listen<{ vaultId: string; path: string }>('page-file-changed', (event) => {
+    // A page changed outside the editor, named by vault and uuid: the
+    // frontend never builds or parses object file paths.
+    void listen<{ vaultId: string; uuid: string }>('page-file-changed', (event) => {
       const vault = activeVault();
       const currentUuid = app.currentUuid;
       if (!vault || event.payload.vaultId !== vault.id || !currentUuid) return;
 
-      const conflictKey = pageChangeKey(event.payload.vaultId, event.payload.path);
-      if (shouldSkipExternalPageChange(conflictKey, suppressedConflictKey)) {
-        suppressedConflictKey = null;
-        return;
-      }
+      const conflictKey = pageChangeKey(event.payload.vaultId, event.payload.uuid);
       if (showConflictPrompt && conflictKey === lastConflictKey) return;
-      lastConflictKey = conflictKey;
 
-      const changedSlug = pageMdPathToSlug(vault.path, event.payload.path);
+      const changedSlug = event.payload.uuid || null;
       const action = decideExternalPageChange({
         currentSlug: currentUuid,
         changedSlug,
         editorTab: app.editorTab,
         dirty: isDirty,
       });
-
-      const readCurrentDiskContent = async () => {
-        const nextContent = await invoke<string>('page_read', { uuid: currentUuid });
-        return nextContent;
-      };
-
       if (action === 'ignore') return;
+
+      // A save still waiting on its timer would write the editor's text over
+      // an outside change (the editor also schedules one when a page only
+      // loads) before the user chose; the edits stay in the editor, and the
+      // save is put back when the change turns out to be nothing new.
+      const heldSave = autosave.cancel(currentUuid);
+      const resumeSave = () => {
+        if (heldSave && app.currentUuid === currentUuid) autosave.schedule(currentUuid, content, content !== baselineContent);
+      };
       void (async () => {
-        const nextContent = await readCurrentDiskContent();
+        const nextContent = await invoke<string>('page_read', { uuid: currentUuid });
         if (shouldIgnoreUnchangedPageChange(content, nextContent)) {
+          // The file already holds the editor's text: nothing left to save.
+          app.currentContent = nextContent;
+          baselineContent = nextContent;
           return;
         }
+        if (shouldSkipExternalPageChange(conflictKey, nextContent, ownWrite)) {
+          resumeSave();
+          return;
+        }
+        lastConflictKey = conflictKey;
 
         logPageContentDiff(`[page-change-diff] ${currentUuid}`, content, nextContent);
 
         if (action === 'reload') {
-          app.currentContent = nextContent;
-          baselineContent = nextContent;
-          content = nextContent;
+          await showDiskContent(currentUuid, nextContent);
           return;
         }
 
+        // An edit typed while the file was read may have scheduled a save.
+        autosave.cancel(currentUuid);
         showConflictPrompt = true;
         previewDiffFile = null;
       })();
@@ -192,10 +209,24 @@
       unlisten = stop;
     });
 
-    return () => unlisten?.();
+    return () => {
+      unlisten?.();
+      unknownObjects.reset();
+    };
   });
 
   // ── Carta instance ──────────────────────────────────────────────────────────
+
+  // An Attachment the object list does not know yet (added by the CLI, an MCP
+  // agent or an import while the app is open): reload the list, then give the
+  // rendered images their file in place.
+  const unknownObjects = createUnknownObjectRefresher({
+    reload: () => loadVaultObjects(),
+    onReloaded: () => {
+      const surface = editorContainer?.querySelector('.carta-renderer');
+      if (surface) resolvePendingImages(surface, app.vaultObjects, notDownloadedPlaceholder);
+    },
+  });
 
   // Create a stable Carta instance that doesn't re-create on every uuid change.
   // The plugins use getters so they stay up to date with the latest props.
@@ -209,6 +240,8 @@
       themes: ['material-theme-lighter', 'material-theme-palenight'],
     },
     extensions: [
+      // ```mermaid blocks become diagrams, not highlighted code.
+      mermaidPlugin(),
       // First, so `[Berlin]{schema:Place}` becomes a mention before link handling.
       mentionPlugin({ getPrefixes: () => app.prefixMap }),
       wikilinkPlugin({
@@ -227,7 +260,9 @@
           });
         },
         getVaultPath: () => activeVault()?.path,
+        getVaultId: () => app.activeVaultId,
         getSlug: () => uuid,
+        onUnknownObject: (objectUuid) => unknownObjects.miss(objectUuid),
         onOpenAsset: (filename) => {
           invoke('attachment_open', {
             vaultId: app.activeVaultId,
@@ -320,7 +355,7 @@
     saving = true;
     try {
       // Not for a page being left: the editor already shows another one.
-      if (target === app.currentUuid) suppressNextOwnPageChange();
+      if (target === app.currentUuid) noteOwnWrite(target, value);
       const finalContent = await savePage(target, value);
       // The save failed and the error is shown: the edits stay unsaved.
       if (finalContent === undefined) return;
@@ -362,6 +397,44 @@
     });
   });
 
+  /** The preview's placeholder for an attachment that is not downloaded (as the plugin renders it). */
+  function notDownloadedPlaceholder(label: string, alt: string, uuid: string): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cerbo-not-downloaded';
+    span.setAttribute('data-cerbo-not-downloaded', uuid);
+    span.setAttribute('data-cerbo-image', 'true');
+    span.setAttribute('data-alt', alt);
+    span.title = NOT_DOWNLOADED_TITLE;
+    span.textContent = label;
+    return span;
+  }
+
+  // Attachments shown as not downloaded get their image in place once the
+  // object list has their bytes (a sync downloaded them; spec
+  // `vault-git-lfs` "Missing attachment content"): the page text did not
+  // change, so the preview does not re-render by itself.
+  $effect(() => {
+    const objects = app.vaultObjects;
+    const surface = editorContainer?.querySelector('.carta-renderer');
+    if (!surface) return;
+    resolvePendingImages(surface, objects, notDownloadedPlaceholder);
+    resolveDownloadedAttachments(surface, objects, (src, alt, uuid) => {
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = alt;
+      img.setAttribute('data-cerbo-uuid', uuid);
+      return img;
+    });
+  });
+
+  // Draw mermaid diagrams in the preview, again as it re-renders.
+  $effect(() => {
+    if (app.editorTab !== 'preview' || !editorContainer) return;
+    const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
+    if (!previewSurface) return;
+    return observeMermaid(previewSurface);
+  });
+
   // Attach link click handlers via event delegation on the container
   $effect(() => {
     if (app.editorTab !== 'preview' || !editorContainer) return;
@@ -385,16 +458,10 @@
           uuid,
           filename: f
         }),
-        onResolveCerboLink: async (linkUuid) => {
-          const page = app.pages.find(p => p.uuid === linkUuid);
-          const attachment = app.vaultObjects.find(o => o.uuid === linkUuid && o.objectType === 'Attachment');
-          if (page) {
-            await openPage(page.uuid);
-          } else if (attachment) {
-            await invoke('attachment_open', { uuid: linkUuid, filename: attachmentFileName(attachment.title) });
-          } else {
-            app.error = `Page not found: ${linkUuid}`;
-          }
+        onResolveCerboLink: (linkUuid) => openCerboObject(linkUuid),
+        onForeignCerboLink: (href) => {
+          console.warn('[page-editor] link to another vault:', href);
+          app.error = 'Links to other vaults cannot be opened yet.';
         }
       });
     }
@@ -834,12 +901,23 @@
 
     const nextContent = await invoke<string>('page_read', { uuid: app.currentUuid });
     logPageContentDiff(`[page-change-diff] ${app.currentUuid}`, content, nextContent);
-    app.currentContent = nextContent;
-    baselineContent = nextContent;
-    content = nextContent;
     showConflictPrompt = false;
     previewDiffFile = null;
     lastConflictKey = '';
+    await showDiskContent(app.currentUuid, nextContent);
+  }
+
+  /**
+   * Show the page's text as read from its file. The save the editor schedules
+   * for every new text is dropped: writing the file's own text back would only
+   * touch the object again (its metadata too) after a sync or an agent's edit.
+   */
+  async function showDiskContent(target: string, diskContent: string) {
+    app.currentContent = diskContent;
+    baselineContent = diskContent;
+    content = diskContent;
+    await tick();
+    if (content === baselineContent) autosave.cancel(target);
   }
 
   async function previewCurrentPageDiff() {
@@ -849,18 +927,17 @@
     previewDiffFile = await loadPageDiffFile(
       () => invoke<string>('page_read', { uuid: app.currentUuid! }),
       content,
-      `${app.currentUuid}/page.md`,
     );
   }
 
-  function suppressNextOwnPageChange() {
+  function noteOwnWrite(target: string, value: string) {
     const vault = activeVault();
     if (!vault) return;
-    suppressedConflictKey = pageChangeKey(vault.id, `${vault.path}/${uuid}/page.md`);
+    ownWrite = { key: pageChangeKey(vault.id, target), content: value };
   }
 
   async function overwriteCurrentPage() {
-    suppressNextOwnPageChange();
+    noteOwnWrite(uuid, content);
     showConflictPrompt = false;
     previewDiffFile = null;
     lastConflictKey = '';
@@ -1049,6 +1126,23 @@
   :global(.carta-renderer a.wikilink-broken) {
     color: #dc2626;
     border-bottom-color: #dc2626;
+  }
+
+  /* An attachment whose bytes were never downloaded (LFS): a muted box in
+     place of the image, a muted link; never the pointer as content. */
+  :global(.carta-renderer span.cerbo-not-downloaded) {
+    display: inline-block;
+    padding: 0.4em 0.75em;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 0.9em;
+    cursor: help;
+  }
+
+  :global(.carta-renderer a.cerbo-not-downloaded) {
+    color: var(--muted-foreground);
+    text-decoration: underline dotted;
   }
 
   /* Mentions are typed text, not links: a tint and a dotted underline, no link colour. */

@@ -51,7 +51,7 @@ width=${BASH_REMATCH[1]} height=${BASH_REMATCH[2]}
 work=$(mktemp -d "${TMPDIR:-/tmp}/cerbo-shot-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/config/cerbo" "$(dirname "$out")"
-[ -d "$vault/.cerbo" ] || { echo "no vault at $vault" >&2; exit 1; }
+[ -f "$vault/cerbo.toml" ] || { echo "no vault at $vault (no cerbo.toml; run cerbo migrate on an old .cerbo/ vault)" >&2; exit 1; }
 cp -rf "$vault" "$work/vault"
 cat > "$work/config/cerbo/vaults.toml" <<EOF
 [[vaults]]

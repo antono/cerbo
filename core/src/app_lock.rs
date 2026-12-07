@@ -1,13 +1,12 @@
-//! The advisory lock that keeps automatic vault rewrites away from a running
+//! The advisory lock that keeps bulk vault rewrites away from a running
 //! desktop app.
 //!
 //! The desktop app edits `meta.ttl` and `page.md` while it runs, and a vault
 //! rewrite that read a file just before the app saved it would put the old
-//! content back. So every running app holds this lock *shared* for its whole
-//! life, and anything that rewrites vault files on its own initiative — the
-//! automatic vocabulary migration of the CLI and of the desktop launcher, and
-//! `cerbo migrate vocabulary` — first takes it *exclusively*, without waiting.
-//! When it cannot, the rewrite is skipped (or refused) and nothing is written.
+//! content back. So every running app (and `cerboid`) holds this lock *shared*
+//! for its whole life, and anything that rewrites many vault files on its own
+//! initiative must first take it *exclusively*, without waiting. When it
+//! cannot, the rewrite is skipped (or refused) and nothing is written.
 //!
 //! The lock is one file per user, `$XDG_CACHE_HOME/cerbo/desktop.lock`, since
 //! one app can open any of the user's vaults. It is `std::fs::File`'s `flock`,

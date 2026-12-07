@@ -6,14 +6,12 @@
  */
 
 import type { PrefixMap } from './mention-plugin';
+import { objectUuidInVault } from './cerbo-uri';
 
 /** Shown on first open, before any query was run in this app. */
 export const EXAMPLE_QUERY = `SELECT ?page ?title
 WHERE { ?page schema:name ?title }
 ORDER BY ?title`;
-
-/** IRI of a vault object: `cerbo://objects/<uuid>`. */
-const OBJECT_IRI = /^cerbo:\/\/objects\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 
 /** A local part that reads well after `prefix:` (no path or fragment left). */
 const LOCAL_NAME = /^[A-Za-z0-9_][\w.-]*$/;
@@ -68,9 +66,13 @@ export type ConsoleResult =
   | { kind: 'boolean'; value: boolean }
   | { kind: 'turtle'; text: string; truncated: boolean; limit: number };
 
-/** The UUID of a `cerbo://objects/<uuid>` IRI, else null. */
-export function objectUuid(iri: string): string | null {
-  return OBJECT_IRI.exec(iri)?.[1]?.toLowerCase() ?? null;
+/**
+ * The UUID of an object of the open vault: `cerbo://<vaultId>/<uuid>` (how
+ * results name objects) or `cerbo:///<uuid>`, else null. Objects of other
+ * vaults keep their raw IRI.
+ */
+export function objectUuid(iri: string, vaultId: string | null): string | null {
+  return objectUuidInVault(iri, vaultId);
 }
 
 /**
@@ -91,16 +93,20 @@ export function compactIri(iri: string, prefixes: PrefixMap | null): string {
   return `${best.prefix}:${local}`;
 }
 
-/** One cell; `titles` maps live page UUIDs (lower case) to their titles. */
+/**
+ * One cell; `titles` maps live page UUIDs (lower case) of the open vault
+ * `vaultId` to their titles.
+ */
 export function mapTerm(
   term: SparqlTerm | undefined,
   titles: ReadonlyMap<string, string>,
   prefixes: PrefixMap | null,
+  vaultId: string | null,
 ): ResultCell {
   if (!term) return { kind: 'empty' };
   switch (term.type) {
     case 'uri': {
-      const uuid = objectUuid(term.value);
+      const uuid = objectUuid(term.value, vaultId);
       const title = uuid ? titles.get(uuid) : undefined;
       // A deleted or unknown object keeps its raw IRI (design risks).
       if (uuid && title !== undefined) return { kind: 'page', uuid, title, iri: term.value };
@@ -124,6 +130,7 @@ export function mapResponse(
   response: SparqlResponse,
   pages: readonly { uuid: string; title: string }[],
   prefixes: PrefixMap | null,
+  vaultId: string | null,
 ): ConsoleResult {
   if (response.form === 'graph') {
     return { kind: 'turtle', text: response.turtle, truncated: response.truncated, limit: response.limit };
@@ -135,7 +142,7 @@ export function mapResponse(
   const titles = new Map(pages.map((p) => [p.uuid.toLowerCase(), p.title]));
   const vars = json.head.vars ?? [];
   const rows = (json.results?.bindings ?? []).map((binding) =>
-    vars.map((v) => mapTerm(binding[v], titles, prefixes)),
+    vars.map((v) => mapTerm(binding[v], titles, prefixes, vaultId)),
   );
   return { kind: 'table', vars, rows, truncated: response.truncated, limit: response.limit };
 }

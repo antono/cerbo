@@ -76,7 +76,9 @@ pub struct Guard {
     /// The session's own vault. Its files are changed through the vault
     /// tools, never through host tools.
     pub vault_root: PathBuf,
-    /// The `.cerbo` directory of the other vaults is found from these roots.
+    /// The data of the other vaults (`cerbo.toml`, `vault/`, `trash/`, and
+    /// the old `.cerbo/` of one not migrated yet) is found from these roots.
+    /// Every registered vault belongs here, served or not.
     pub other_vaults: Vec<PathBuf>,
     /// Private places of the daemon and the agents.
     pub protected: Vec<PathBuf>,
@@ -127,9 +129,14 @@ pub fn never_reachable(real: &Path, guard: &Guard) -> Option<String> {
         }
     }
     for root in &guard.other_vaults {
-        let cerbo = real_or_self(&root.join(".cerbo"));
-        if real.starts_with(&cerbo) {
-            return Some(format!("{} belongs to another vault", cerbo.display()));
+        // The old `.cerbo/` too: a vault that still needs `cerbo migrate`
+        // keeps all its data there.
+        let old = crate::layout::old::cerbo_dir(root);
+        for path in crate::layout::protected_paths(root).into_iter().chain([old]) {
+            let path = real_or_self(&path);
+            if real.starts_with(&path) {
+                return Some(format!("{} belongs to another vault", path.display()));
+            }
         }
     }
     if let Some(home) = &guard.home {
@@ -285,7 +292,7 @@ mod tests {
     fn fixture() -> Fixture {
         let tmp = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(tmp.path()).unwrap();
-        for dir in ["vault", "inbox", "out", "other/.cerbo", "home/.ssh", "private", "elsewhere"] {
+        for dir in ["vault", "inbox", "out", "other/vault", "other/trash", "home/.ssh", "private", "elsewhere"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         let guard = Guard {
@@ -350,9 +357,33 @@ mod tests {
         let mut s = settings(&f);
         // Even a list entry that covers them does not open them.
         s.paths.push(HostPath { path: f.root.clone(), write: true });
-        for rel in ["home/.ssh/id_ed25519", "private/agents/x", "other/.cerbo/objects"] {
-            let d = decide_on(&f, &s, rel, Action::Read);
-            assert!(matches!(d, Decision::Refuse(_)), "{rel}: {d:?}");
+        for rel in [
+            "home/.ssh/id_ed25519",
+            "private/agents/x",
+            "other/vault/x",
+            "other/trash/x",
+            "other/cerbo.toml",
+            "other/vault/view.toml",
+            "other/.cerbo-import-staging/x",
+        ] {
+            for action in [Action::Read, Action::Write] {
+                let d = decide_on(&f, &s, rel, action);
+                assert!(matches!(d, Decision::Refuse(_)), "{rel} {action:?}: {d:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unmigrated_other_vault_is_never_reachable() {
+        let f = fixture();
+        std::fs::create_dir_all(f.root.join("other/.cerbo/objects")).unwrap();
+        let mut s = settings(&f);
+        s.paths.push(HostPath { path: f.root.clone(), write: true });
+        for rel in ["other/.cerbo/objects/x", "other/.cerbo/vault.toml", "other/.cerbo/trash/x"] {
+            for action in [Action::Read, Action::Write] {
+                let d = decide_on(&f, &s, rel, action);
+                assert!(matches!(d, Decision::Refuse(_)), "{rel} {action:?}: {d:?}");
+            }
         }
     }
 

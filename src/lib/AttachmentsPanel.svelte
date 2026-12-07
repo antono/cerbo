@@ -67,7 +67,7 @@
     {:else}
       <ul class="attachment-list">
         {#each app.attachments as file (file.uuid)}
-          <li class="attachment-item" data-uuid={file.uuid}>
+          <li class="attachment-item" data-uuid={file.uuid} data-not-downloaded={file.not_downloaded ? 'true' : undefined}>
             <button 
               class="file-info" 
               onclick={() => copyLink(file)}
@@ -75,12 +75,21 @@
             >
               <Paperclip size={14} class="icon" />
               <span class="filename">{file.title}</span>
+              {#if file.not_downloaded}
+                <!-- Its bytes are still on the LFS server (spec `vault-git-lfs`). -->
+                <span
+                  class="not-downloaded"
+                  data-testid="attachment-not-downloaded"
+                  title="Its bytes are still on the LFS server; the next sync downloads it"
+                >not downloaded</span>
+              {/if}
             </button>
             <div class="actions">
               <button 
                 class="action-btn open-btn" 
                 onclick={() => openAttachment(file)}
-                title="Open with system default app"
+                disabled={file.not_downloaded}
+                title={file.not_downloaded ? 'Not downloaded yet: sync to download it' : 'Open with system default app'}
               >
                 <ExternalLink size={14} />
               </button>
@@ -189,6 +198,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .not-downloaded {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 0 0.3rem;
   }
 
   .actions {

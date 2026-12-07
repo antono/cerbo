@@ -28,6 +28,7 @@ notify = "8"
 clap = { version = "4", features = ["derive"] }
 cerbo-core = { path = "../core", features = ["embeddings"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+tauri-plugin-notification = "2"
 
 # Reads files copied in a file manager when the webview's paste event lacks them.
 [target.'cfg(target_os = "linux")'.dependencies]

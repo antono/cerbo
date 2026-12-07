@@ -17,7 +17,7 @@
   /**
    * WikilinkAutocomplete — the link picker injected into Carta's input area
    * (design Decision 2). Opens on `[`, `[[` and `](cerbo://`, filters vault
-   * objects by the text typed after the trigger and inserts cerbo:// UUID
+   * objects by the text typed after the trigger and inserts `cerbo:///<uuid>`
    * links. Focus stays in the textarea: the search field only mirrors the
    * query, so typing, Backspace and IME work as usual and dismissing leaves
    * the typed text alone.

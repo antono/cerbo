@@ -24,6 +24,16 @@
   let modalEl = $state<HTMLElement | null>(null);
   let previewMode = $derived(diffFile !== null);
 
+  /**
+   * Show the dialog at the top of the window: the page editor is its own
+   * stacking context (`isolation: isolate`), where any z-index stays below
+   * the side panels, which would then cover the buttons.
+   */
+  function toBody(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+
   onMount(() => {
     modalEl?.focus();
 
@@ -65,7 +75,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="modal-backdrop" onclick={() => void onOverwrite()} role="presentation">
+<div class="modal-backdrop" use:toBody onclick={() => void onOverwrite()} role="presentation">
   <div
     class:preview-mode={previewMode}
     class="confirm-modal"

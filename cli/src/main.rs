@@ -1,4 +1,5 @@
 mod agent;
+mod credentials;
 mod daemon;
 mod mcp;
 mod mcp_guide;
@@ -48,7 +49,7 @@ fn print_pages_template(
 
     // Identify which vault we're displaying by matching eff_ctx.config_dir against registry.
     let reg = vault::vault_list(global_ctx)?;
-    let vault_path = eff_ctx.config_dir.parent().unwrap_or(&eff_ctx.config_dir);
+    let vault_path = vault_root_of(eff_ctx);
     let matched = reg.vaults.iter().find(|v| {
         std::fs::canonicalize(&v.path).ok()
             == std::fs::canonicalize(vault_path).ok()
@@ -101,13 +102,13 @@ struct PageJson {
 
 #[derive(Parser)]
 #[command(name = "cerbo")]
-#[command(version = env!("CARGO_PKG_VERSION"))]
+#[command(version = env!("CERBO_VERSION"))]
 #[command(
     about = "Semantic knowledge management tool for agents and humans",
     long_about = "Cerbo is a local-first markdown wiki: every page is an object stored by UUID \
-under .cerbo/objects/, linked with cerbo://<uuid> and annotated with [Text]{prefix:Type}.\n\n\
-Commands find the vault like Git, by walking up from the current directory to a .cerbo/ \
-directory, so --vault is rarely needed. Most commands take --json for scripting.\n\n\
+under vault/, linked with cerbo:///<uuid> and annotated with [Text]{prefix:Type}.\n\n\
+Commands find the vault like Git, by walking up from the current directory to a folder \
+holding cerbo.toml, so --vault is rarely needed. Most commands take --json for scripting.\n\n\
 Full reference: man cerbo"
 )]
 struct Cli {
@@ -117,8 +118,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize a new vault in the current directory (creates .cerbo/, bundles Schema.org and FOAF)
+    /// Initialize a new vault in the current directory (creates cerbo.toml and vault/, bundles Schema.org and FOAF)
     Init {
+        /// Output the result as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Convert a vault from the old .cerbo/ layout to the flat layout (cerbo.toml, vault/, trash/); resumes an interrupted run
+    Migrate {
+        /// The vault folder (default: walk up from the current directory)
+        path: Option<String>,
+        /// Create a git repository at the vault root when it has none, commit the old layout first, then commit the migration
+        #[arg(long)]
+        git: bool,
         /// Output the result as JSON
         #[arg(long)]
         json: bool,
@@ -283,10 +295,13 @@ enum Commands {
         #[command(subcommand)]
         action: ViewCommands,
     },
-    /// Rewrite stored metadata into the current format
-    Migrate {
+    /// Keep the vault in a git repository of its own, rooted at the vault folder
+    Git {
+        /// The vault: a registered vault's ID, or its path (default: discover from CWD like Git)
+        #[arg(long, global = true)]
+        vault: Option<String>,
         #[command(subcommand)]
-        action: MigrateCommands,
+        action: GitCommands,
     },
     /// Build (or rebuild) the human-readable symlink tree at <vault>/cerbo/
     Symlink {
@@ -297,6 +312,580 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum GitCommands {
+    /// Make the vault a git repository and commit its data (Cerbo-Trigger: init); fetches a vault that is an uninitialised submodule
+    Init {
+        /// Set `origin` to this URL (https; SSH is not supported)
+        #[arg(long)]
+        remote: Option<String>,
+        /// Output the result as JSON ({"branch", "commit", "remote", "other_files"} or {"submodule_fetched"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the remote origin, or set it to URL (https; SSH and URLs with a user name or token are refused); nothing is pushed
+    Remote {
+        /// The new URL of origin; without it, origin is shown
+        url: Option<String>,
+        /// Output as JSON ({"remote"} when showing, {"remote", "changed"} when setting)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show uncommitted changes as Cerbo objects (created, edited, renamed, moved, retyped, annotated, trashed, restored, deleted)
+    Status {
+        /// Output as JSON ({"clean", "objects": [{"uuid", "kind", "title", "changes", "previous_title"?}], "files": [{"path", "change"}], "other_files": [{"path"}]})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Commit every uncommitted change to vault data (Cerbo-Trigger: user); subject and trailers are built by Cerbo
+    Commit {
+        /// The message body, between the subject and the trailers (lines starting with Cerbo- or Co-authored-by: are removed)
+        #[arg(short = 'm', long = "message", value_name = "BODY")]
+        body: Option<String>,
+        /// Output as JSON ({"committed": false} or {"committed": true, "commit", "branch", "subject", "message", "objects", "files", "other_files"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the vault's history with the Cerbo objects each commit changed
+    Log {
+        /// Only commits that changed this object (its UUID)
+        #[arg(long, value_name = "UUID")]
+        object: Option<String>,
+        /// Show at most this many commits
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(1..))]
+        limit: u64,
+        /// Output as JSON ([{"commit", "parents", "author", "email", "time", "date", "subject", "body"?, "trailers": {"format"?, "trigger"?, "objects", "files", "resolved"?, "co_authors"?}}])
+        #[arg(long)]
+        json: bool,
+    },
+    /// Sync with origin: fetch, merge (fast-forward when possible), push; refused while there are uncommitted changes
+    Sync {
+        /// Output as JSON ({"status": "merged", "outcome", "head", "remote_commits", "merge_commit"?, "needs_push", "pushed"?, "retried"} or {"status": "conflicts", "conflicts": [...]})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve a conflict of a sync that stopped on conflicts: keep ours, take theirs, or give new page text
+    Resolve {
+        /// The conflicted object's UUID (or the path of a vault file outside the objects)
+        object: String,
+        /// Keep this machine's side (ours) or take the remote's (theirs)
+        #[arg(value_parser = ["ours", "theirs"], required_unless_present = "content", conflicts_with = "content")]
+        resolution: Option<String>,
+        /// Resolve a text conflict with the text of FILE ("-" reads standard input)
+        #[arg(long, value_name = "FILE")]
+        content: Option<String>,
+        /// Only the conflict of this kind, when the object has several
+        #[arg(long, value_parser = ["text", "title", "property", "deleted"])]
+        kind: Option<String>,
+        /// Output as JSON ({"resolved", "remaining", "sync"?})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Abort a sync that stopped on conflicts: the vault goes back to how it was before sync started
+    Abort {
+        /// Output as JSON ({"branch", "head"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Merge driver for meta.ttl and annotations.ttl: merge BASE, OURS and THEIRS as sets of triples into OURS
+    MergeTtl {
+        /// The common ancestor (git's %O)
+        base: std::path::PathBuf,
+        /// This side (git's %A); the merged file is written here
+        ours: std::path::PathBuf,
+        /// The other side (git's %B)
+        theirs: std::path::PathBuf,
+    },
+    /// Forget the user name and token stored for a git host; the next push or fetch asks again
+    Logout {
+        /// The host, like forge.example (or the remote's https:// URL)
+        host: String,
+        /// Output as JSON ({"host", "removed"})
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// `cerbo git commit`: through the daemon when it runs and serves the vault
+/// (its write queue and agent journal), else on the files. Answers the same
+/// JSON either way: `{"committed": false, ...}` or the commit report with
+/// `"committed": true`.
+fn git_commit(ctx: &CerboContext, root: &std::path::Path, body: Option<String>) -> Result<serde_json::Value, String> {
+    use cerbo_core::git;
+    if let Some(answer) =
+        daemon::vault_call(ctx, root, |v| cerbo_core::rpc::Call::GitCommit { vault: v, body: body.clone(), exit: false, expected: None, deadline_ms: None })
+    {
+        return answer;
+    }
+    let journal = match cerbo_core::vault_identity::read(root) {
+        Ok(Some(id)) => Some(git::journal::journal_path(&ctx.cache_dir, &id)),
+        _ => None,
+    };
+    let fallback = git::cerbo_identity(&ctx.config_dir);
+    let request = git::CommitRequest {
+        trigger: git::Trigger::User,
+        body: body.as_deref(),
+        journal: journal.as_deref(),
+        fallback_identity: fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())),
+        deadline: None,
+    };
+    match git::commit(root, &request)? {
+        git::CommitOutcome::NothingToCommit { other_files } => {
+            Ok(serde_json::json!({ "committed": false, "other_files": other_files }))
+        }
+        git::CommitOutcome::Committed(report) => {
+            let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+            value["committed"] = serde_json::Value::Bool(true);
+            Ok(value)
+        }
+    }
+}
+
+/// `cerbo vault clone`: clone, download the attachments, register (spec
+/// `vault-git`, "Add a vault by cloning"). An old-layout repository is kept
+/// and not registered; the output points at `cerbo migrate --git`.
+/// Without `path` the clone goes into the vault storage, `<storage>/<id>`
+/// (spec `vault-storage`, "Clone into storage").
+fn vault_clone(ctx: &CerboContext, url: &str, path: Option<&str>, name: Option<String>, json: bool) -> Result<(), String> {
+    use cerbo_core::git::{self, CloneOptions, CloneOutcome};
+    let mut creds = credentials::cli_credentials();
+    let options = CloneOptions { name, init_empty: true, register_old_layout: false };
+    let outcome = match path {
+        Some(path) => git::clone_vault(ctx, url, std::path::Path::new(path), &options, &mut creds),
+        None => git::clone_vault_to_storage(ctx, url, &options, &mut creds),
+    };
+    for note in creds.notes() {
+        eprintln!("Note: {note}");
+    }
+    let shown_url = git::redact_credentials(url.trim());
+    match outcome.map_err(String::from)? {
+        CloneOutcome::Cloned { vault, initialised, lfs, .. } => {
+            if let Some(error) = &lfs.error
+                && !lfs.not_downloaded.is_empty()
+            {
+                eprintln!(
+                    "Warning: {} attachment(s) not downloaded ({error}); the next sync downloads them",
+                    lfs.not_downloaded.len()
+                );
+            }
+            if json {
+                print_json(&serde_json::json!({
+                    "outcome": "cloned",
+                    "id": vault.id,
+                    "name": vault.name,
+                    "path": vault.path.to_string_lossy(),
+                    "initialised": initialised,
+                    "not_downloaded": lfs.not_downloaded,
+                }));
+            } else {
+                if initialised {
+                    println!(
+                        "The repository {shown_url} is empty: initialised a new vault in {}; the changes are not committed yet (cerbo git commit)",
+                        vault.path.display()
+                    );
+                } else {
+                    println!("Cloned {shown_url} into {}", vault.path.display());
+                }
+                println!("{}: {}", vault.id, vault.name);
+            }
+        }
+        CloneOutcome::OldLayout { path, .. } => {
+            let migrate = format!("cerbo migrate --git {}", path.display());
+            if json {
+                print_json(&serde_json::json!({
+                    "outcome": "old_layout",
+                    "path": path.to_string_lossy(),
+                    "migrate": migrate,
+                }));
+            } else {
+                println!("Cloned {shown_url} into {}", path.display());
+                println!(
+                    "It holds a vault in the old layout (.cerbo/), so it was kept but not registered. Migrate it with:\n  {migrate}\nthen register it with: cerbo vault add NAME {}; the next sync pushes the migration commit",
+                    path.display()
+                );
+            }
+        }
+        CloneOutcome::EmptyRepository => unreachable!("the CLI initialises an empty repository"),
+    }
+    Ok(())
+}
+
+/// Print `why` (as `{"error": ...}` with `--json`) and exit 1.
+fn exit_with_error(why: &str, json: bool) -> ! {
+    if json {
+        print_json_error(why);
+    } else {
+        eprintln!("Error: {why}");
+    }
+    std::process::exit(1);
+}
+
+/// `cerbo vault create NAME [--path PATH]` (spec `vault-storage`, "Create a
+/// vault in storage"): a new flat vault in `<storage>/<id>`, or in `PATH`.
+fn vault_create(ctx: &CerboContext, name: String, path: Option<&std::path::Path>, json: bool) -> Result<(), String> {
+    let (vault, init) = cerbo_core::vault::vault_create_named(ctx, name, path, true)?;
+    for warning in &init.guide_warnings {
+        eprintln!("Warning: {warning}");
+    }
+    for (bundle, result) in &init.bundled {
+        if let Err(e) = result {
+            eprintln!("Warning: Failed to bundle {bundle}: {e}");
+        }
+    }
+    if json {
+        print_json(&VaultJson {
+            id: vault.id,
+            name: vault.name,
+            path: vault.path.to_string_lossy().to_string(),
+            is_auto: vault.is_auto,
+        });
+    } else {
+        println!("Created vault in {}", vault.path.display());
+        let active = cerbo_core::state::load_state(ctx)?.active_vault_id;
+        let marker = if active.as_deref() == Some(vault.id.as_str()) { " (current)" } else { "" };
+        println!("{}: {}{marker}", vault.id, vault.name);
+    }
+    Ok(())
+}
+
+/// `cerbo vault move VAULT [PATH]` (spec `vault-storage`, "Move a vault"). A
+/// running daemon is asked to close the vault first and keeps it closed until
+/// the move ends; this is done even with `CERBO_NO_DAEMON`, since moving the
+/// folder behind a running daemon's back would break its write queue.
+fn vault_move(ctx: &CerboContext, selector: &str, path: Option<&std::path::Path>, json: bool) -> Result<(), String> {
+    let vault = daemon::find_vault_unique(ctx, selector).map_err(|e| e.to_string())?;
+    let paths = daemon::paths(ctx);
+    #[cfg(unix)]
+    let close = |id: &str, _from: &std::path::Path| cerbo_core::vault_move::close_in_daemon(&paths, id);
+    #[cfg(not(unix))]
+    let close = |_id: &str, _from: &std::path::Path| {
+        let _ = &paths;
+        Ok::<(), String>(())
+    };
+    let report = cerbo_core::vault_move::move_vault(ctx, &vault.id, path, close)?;
+    if json {
+        let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        value["name"] = serde_json::Value::String(vault.name);
+        print_json(&value);
+    } else {
+        let how = if report.resumed { "Finished moving" } else { "Moved" };
+        println!("{how} {} from {} to {}", vault.name, report.from.display(), report.to.display());
+        println!("{}: {}", report.id, vault.name);
+    }
+    Ok(())
+}
+
+/// `cerbo git sync`: the network steps run here with the CLI's credentials
+/// (stored, `CERBO_GIT_USERNAME`/`CERBO_GIT_TOKEN`, or asked on the terminal);
+/// the merge runs through the daemon's write queue when the daemon serves the
+/// vault, else on the files.
+fn git_sync(ctx: &CerboContext, root: &std::path::Path) -> Result<serde_json::Value, String> {
+    use cerbo_core::git::{self, GitError, MergeStep};
+    let creds = std::cell::RefCell::new(credentials::cli_credentials());
+    let fallback = git::cerbo_identity(&ctx.config_dir);
+    let fallback = fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
+    let start = std::cell::Cell::new(None::<git::git2::Oid>);
+    let report = git::run_sync(
+        || {
+            start.set(git::open(root)?.sync_precheck()?);
+            Ok(())
+        },
+        || {
+            git::fetch::fetch_with(root, &mut creds.borrow_mut())?;
+            Ok(())
+        },
+        || {
+            let call = |vault| Call::GitSync { vault, merge_only: true, start: start.get().map(|o| o.to_string()), auth: None };
+            if let Some(answer) = daemon::vault_call(ctx, root, call) {
+                let value = answer.map_err(GitError::Other)?;
+                return serde_json::from_value::<MergeStep>(value)
+                    .map_err(|e| GitError::Other(format!("the daemon's answer cannot be read: {e}")));
+            }
+            let repo = git::open(root)?;
+            let auth = repo.remote_url()?.and_then(|url| creds.borrow_mut().lookup(&url));
+            repo.merge_remote(start.get(), fallback, auth.as_ref())
+        },
+        || git::open(root)?.push_with(&mut creds.borrow_mut()),
+    );
+    for note in creds.borrow().notes() {
+        eprintln!("Note: {note}");
+    }
+    let report = report.map_err(String::from)?;
+    serde_json::to_value(&report).map_err(|e| e.to_string())
+}
+
+/// `cerbo git resolve`: through the daemon when it serves the vault, else on
+/// the files. When no conflict remains, the sync goes on (merge commit and
+/// push); its report is under `"sync"`.
+fn git_resolve(
+    ctx: &CerboContext,
+    root: &std::path::Path,
+    object: String,
+    resolution: Option<String>,
+    content: Option<String>,
+    kind: Option<String>,
+) -> Result<serde_json::Value, String> {
+    use cerbo_core::git::{self, Choice, ConflictKind};
+    let kind = match kind.as_deref() {
+        None => None,
+        Some("text") => Some(ConflictKind::Text),
+        Some("title") => Some(ConflictKind::Title),
+        Some("property") => Some(ConflictKind::Property),
+        Some("deleted") => Some(ConflictKind::Deleted),
+        Some(other) => return Err(format!("unknown conflict kind: {other}")),
+    };
+    let content = match content.as_deref() {
+        None => None,
+        Some("-") => {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map_err(|e| format!("cannot read standard input: {e}"))?;
+            Some(text)
+        }
+        Some(file) => Some(std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?),
+    };
+    let call = |vault| Call::GitResolve {
+        vault,
+        object: object.clone(),
+        resolution: resolution.clone(),
+        content: content.clone(),
+        kind,
+    };
+    let mut report = match daemon::vault_call(ctx, root, call) {
+        Some(answer) => answer?,
+        None => {
+            let choice = match (resolution.as_deref(), content.clone()) {
+                (_, Some(text)) => Choice::Content(text),
+                (Some("theirs"), None) => Choice::Theirs,
+                _ => Choice::Ours,
+            };
+            let report = git::open(root).and_then(|repo| repo.resolve(&object, kind, &choice, None))?;
+            serde_json::to_value(&report).map_err(|e| e.to_string())?
+        }
+    };
+    if report["remaining"].as_array().is_some_and(|r| r.is_empty()) {
+        report["sync"] = git_sync(ctx, root)?;
+    }
+    Ok(report)
+}
+
+/// `cerbo git abort`: through the daemon when it serves the vault, else on
+/// the files.
+fn git_abort(ctx: &CerboContext, root: &std::path::Path) -> Result<serde_json::Value, String> {
+    if let Some(answer) = daemon::vault_call(ctx, root, |vault| Call::GitAbort { vault }) {
+        return answer;
+    }
+    let report = cerbo_core::git::open(root).and_then(|repo| repo.abort_sync())?;
+    serde_json::to_value(&report).map_err(|e| e.to_string())
+}
+
+/// `cerbo git remote URL` (spec `vault-git`, "Set the remote"): through the
+/// daemon when it runs and serves the vault (its write queue), else on the
+/// files. Nothing is fetched or pushed. Answers `{"remote", "changed"}`.
+fn git_set_remote(ctx: &CerboContext, root: &std::path::Path, url: &str) -> Result<serde_json::Value, String> {
+    use cerbo_core::git;
+    if let Some(answer) = daemon::vault_call(ctx, root, |vault| Call::GitRemote { vault, url: url.to_string() }) {
+        return answer;
+    }
+    let change = git::set_remote(root, url)?;
+    if change.changed
+        && let Ok(Some(id)) = cerbo_core::vault_identity::read(root)
+        && let Err(e) = git::fetch::forget_announced(ctx, &id)
+    {
+        eprintln!("Warning: cannot reset the announced remote head: {e}");
+    }
+    Ok(serde_json::json!({ "remote": change.remote, "changed": change.changed }))
+}
+
+/// `cerbo git merge-ttl BASE OURS THEIRS`, git's merge driver for Cerbo's
+/// Turtle files: the triple-level merge is written to OURS. `Ok(true)` when
+/// it is clean; `Ok(false)` when single-valued properties conflict (OURS
+/// then holds this side's values, and git reports the file as conflicted).
+fn git_merge_ttl(base: &std::path::Path, ours: &std::path::Path, theirs: &std::path::Path) -> Result<bool, String> {
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()));
+    let base_text = read(base)?;
+    let merged = cerbo_core::git::ttl_merge(
+        if base_text.trim().is_empty() { None } else { Some(base_text.as_str()) },
+        &read(ours)?,
+        &read(theirs)?,
+    )?;
+    cerbo_core::fsio::write_atomic(ours, merged.text.as_bytes()).map_err(|e| format!("cannot write {}: {e}", ours.display()))?;
+    for conflict in &merged.conflicts {
+        eprintln!(
+            "Conflict: {} {} was changed on both sides (local: {}; remote: {})",
+            conflict.subject,
+            conflict.predicate,
+            conflict.ours.join(", "),
+            conflict.theirs.join(", ")
+        );
+    }
+    Ok(merged.is_clean())
+}
+
+/// One conflict as a line of text.
+fn describe_conflict(conflict: &serde_json::Value) -> String {
+    let title = conflict["title"].as_str().unwrap_or_default();
+    let object = conflict["object"].as_str().unwrap_or_default();
+    let what = match (conflict["kind"].as_str().unwrap_or_default(), conflict["deleted_on"].as_str()) {
+        ("deleted", Some("ours")) => {
+            "trashed or deleted on this machine, edited on the remote: 'ours' trashes it, 'theirs' keeps the edited page"
+                .to_string()
+        }
+        ("deleted", _) => {
+            "edited on this machine, trashed or deleted on the remote: 'ours' keeps the edited page, 'theirs' trashes it"
+                .to_string()
+        }
+        ("title", _) => "title changed differently on both sides".to_string(),
+        ("property", _) => "a property changed differently on both sides".to_string(),
+        ("text", _) => "text changed on both sides".to_string(),
+        (other, _) => other.to_string(),
+    };
+    let resolved = match conflict["resolved"].as_str() {
+        Some(how) => format!(" [resolved: {how}]"),
+        None => String::new(),
+    };
+    format!("{title} ({object}): {what}{resolved}")
+}
+
+/// `cerbo git sync` as text. `false` when it stopped on conflicts.
+fn print_git_sync(report: &serde_json::Value) -> bool {
+    if report["status"] == "conflicts" {
+        let conflicts = report["conflicts"].as_array().cloned().unwrap_or_default();
+        let open = conflicts.iter().filter(|c| c["resolved"].is_null()).count();
+        println!("Sync stopped on {open} conflict(s); nothing was committed or pushed:");
+        for conflict in &conflicts {
+            println!("  {}", describe_conflict(conflict));
+        }
+        println!(
+            "Resolve each with 'cerbo git resolve UUID ours|theirs' (or --content FILE for text); the last one finishes the sync. Or undo it with 'cerbo git abort'."
+        );
+        return false;
+    }
+    let branch = report["branch"].as_str().unwrap_or_default();
+    let n = report["remote_commits"].as_u64().unwrap_or(0);
+    let short = |v: &serde_json::Value| v.as_str().map(|c| c.get(..7).unwrap_or(c).to_string()).unwrap_or_default();
+    match report["outcome"].as_str() {
+        Some("fast_forward") => println!("Fast-forwarded {branch} to {} ({n} remote commit(s))", short(&report["head"])),
+        Some("merged") => println!("Merged {n} remote commit(s) into {branch}: {}", short(&report["merge_commit"])),
+        _ => println!("{branch} has every remote commit"),
+    }
+    if report["retried"] == true {
+        println!("The remote moved on during the push; fetched and merged once more");
+    }
+    if report["pushed"].is_object() {
+        println!("Pushed {branch} to origin ({})", short(&report["pushed"]["commit"]));
+    } else {
+        println!("Nothing to push");
+    }
+    if let Some(missing) = report["not_downloaded"].as_array().filter(|m| !m.is_empty()) {
+        eprintln!("Warning: {} attachment(s) not downloaded; the next sync retries them", missing.len());
+    }
+    true
+}
+
+/// `cerbo git commit` as text.
+fn print_git_commit(report: &serde_json::Value) {
+    if report["committed"] == serde_json::Value::Bool(true) {
+        let commit = report["commit"].as_str().unwrap_or_default();
+        println!(
+            "Committed {} on {}: {}",
+            commit.get(..7).unwrap_or(commit),
+            report["branch"].as_str().unwrap_or_default(),
+            report["subject"].as_str().unwrap_or_default()
+        );
+    } else {
+        println!("Nothing to commit");
+    }
+    for other in report["other_files"].as_array().into_iter().flatten() {
+        if let Some(path) = other["path"].as_str() {
+            println!("Not vault data, not committed: {path}");
+        }
+    }
+}
+
+/// `cerbo git log` as text: per commit its id, date, author and subject,
+/// the body, then the objects and files it changed.
+fn print_git_log(entries: &[cerbo_core::git::LogEntry]) {
+    for (i, entry) in entries.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+        // `2026-12-05T10:00:00+00:00` → `2026-12-05 10:00 UTC`.
+        let date = entry.date.get(..16).map(|d| format!("{} UTC", d.replacen('T', " ", 1))).unwrap_or_default();
+        let short = entry.commit.get(..7).unwrap_or(&entry.commit);
+        println!("commit {short}  {date}  {} <{}>", entry.author, entry.email);
+        println!("    {}", entry.subject);
+        if let Some(body) = &entry.body {
+            println!();
+            for line in body.lines() {
+                println!("    {line}");
+            }
+        }
+        let t = &entry.trailers;
+        if !t.objects.is_empty() || !t.files.is_empty() {
+            println!();
+        }
+        for object in &t.objects {
+            let was = object.previous_title.as_deref().map(|old| format!(" (was {old:?})")).unwrap_or_default();
+            let by = if object.agents.is_empty() { String::new() } else { format!(" by {}", object.agents.join(", ")) };
+            println!("    {} {:?} {}: {}{was}{by}", object.kind, object.title, object.uuid, object.changes.join(", "));
+        }
+        for file in &t.files {
+            println!("    file {}: {}", file.path, file.change);
+        }
+    }
+}
+
+/// `cerbo git status` as text: one line per changed object and vault file,
+/// then the files that are not vault data.
+fn print_git_status(status: &cerbo_core::git::VaultStatus) {
+    if status.is_clean() {
+        println!("Nothing to commit");
+    } else {
+        println!("Changes not committed:");
+        for object in &status.objects {
+            let changes: Vec<&str> = object.changes.iter().map(|c| c.as_str()).collect();
+            let was = object
+                .previous_title
+                .as_deref()
+                .map(|old| format!(" (was {old:?})"))
+                .unwrap_or_default();
+            println!("  {} {:?} {}: {}{was}", object.kind.as_str(), object.title, object.uuid, changes.join(", "));
+        }
+        for file in &status.files {
+            println!("  file {}: {}", file.path, file.change.as_str());
+        }
+    }
+    if !status.other_files.is_empty() {
+        println!("Not vault data, never committed:");
+        for other in &status.other_files {
+            println!("  {}", other.path);
+        }
+    }
+}
+
+/// The folder `cerbo git` works on: `--vault` as a registered ID or a path,
+/// else the vault found from the current directory (then the active or only
+/// vault). Unlike content commands it accepts a registered folder that holds
+/// no vault yet, an uninitialised submodule, so `cerbo git init` can fetch it.
+fn git_vault_root(
+    ctx: &CerboContext,
+    explicit: Option<&str>,
+    cwd_vault_id: Option<&str>,
+    cwd_vault_root: Option<&std::path::Path>,
+) -> Result<std::path::PathBuf, String> {
+    if let Some(target) = explicit {
+        if let Some(path) = cerbo_core::vault::get_vault_path(ctx, target) {
+            return Ok(path);
+        }
+        let path = std::path::PathBuf::from(target);
+        if path.is_dir() {
+            return Ok(path);
+        }
+        return Err(format!("vault not found: {target} (neither a vault ID nor a folder)"));
+    }
+    resolve_vault_ctx(ctx, None, cwd_vault_id, cwd_vault_root).map(|c| c.config_dir)
 }
 
 /// Options shared by `cerbo search` and `cerbo similar`.
@@ -331,9 +920,51 @@ enum VaultCommands {
     Add {
         /// Display name of the vault
         name: String,
-        /// Path to the vault directory (the one containing .cerbo/)
+        /// Path to the vault directory (the one containing cerbo.toml)
         path: String,
         /// Output the result as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a new vault, in the vault storage (<storage>/<id>) unless --path is given, and register it under NAME
+    Create {
+        /// Display name of the vault
+        name: String,
+        /// Create the vault in this folder (missing or empty) instead of the vault storage
+        #[arg(long)]
+        path: Option<std::path::PathBuf>,
+        /// Output the result as JSON ({"id", "name", "path", "is_auto"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a vault by cloning its git repository (https or a local path) into PATH, a missing or empty folder, or into the vault storage, and register it
+    Clone {
+        /// The repository URL (https://…; SSH is not supported) or a local repository path
+        url: String,
+        /// The folder to clone into: missing or empty (default: <storage>/<vault id>)
+        path: Option<String>,
+        /// Display name of the vault (default: the folder name; without PATH, the URL's last path segment without .git)
+        #[arg(long)]
+        name: Option<String>,
+        /// Output the result as JSON ({"outcome": "cloned", "id", "name", "path", "initialised", "not_downloaded"} or {"outcome": "old_layout", "path", "migrate"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Move a registered vault's folder, with its git repository, to PATH (default: <storage>/<id>) and update the registry; rerun it to finish an interrupted move
+    Move {
+        /// The vault: an ID or name from `cerbo vault list`, or its path
+        vault: String,
+        /// The new folder: missing or empty (default: <storage>/<vault id>)
+        path: Option<std::path::PathBuf>,
+        /// Output the result as JSON ({"id", "name", "from", "to", "method", "resumed", "active"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the folder of a registered vault
+    Path {
+        /// The vault: an ID or name from `cerbo vault list`, or its path
+        vault: String,
+        /// Output the result as JSON ({"id", "name", "path"})
         #[arg(long)]
         json: bool,
     },
@@ -488,25 +1119,6 @@ enum ApprovalCommands {
 }
 
 #[derive(Subcommand)]
-enum MigrateCommands {
-    /// Rewrite meta.ttl and annotations.ttl into the schema.org vocabulary
-    Vocabulary {
-        /// Vault ID or path to migrate (default: every registered vault)
-        #[arg(long)]
-        vault: Option<String>,
-        /// Report what would change without writing anything
-        #[arg(long, conflicts_with = "if_needed")]
-        dry_run: bool,
-        /// Check cheaply (cached file stamps) and migrate only the objects still in the old format
-        #[arg(long)]
-        if_needed: bool,
-        /// Print only {"scanned", "rewritten", "errors"} as JSON
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand)]
 enum FolderCommands {
     /// Print the sidebar tree in its stored order: folders as `name/`, pages as `Title  <uuid>`, two spaces per level
     List {
@@ -514,7 +1126,7 @@ enum FolderCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Create an empty folder; it stays in the tree until deleted (pinned in .cerbo/tree.toml)
+    /// Create an empty folder; it stays in the tree until deleted (pinned in the "All notes" view)
     Create {
         /// Folder path, e.g. projects/2026 (no leading or trailing slash, no . or .. segments)
         path: String,
@@ -642,7 +1254,7 @@ enum PageCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Move a page to the trash (.cerbo/trash/); imported Source objects cannot be deleted
+    /// Move a page to the trash (trash/); imported Source objects cannot be deleted
     Delete {
         /// UUID of the page
         uuid: String,
@@ -677,12 +1289,12 @@ enum PageCommands {
     },
 }
 
-/// The vaults `cerbo migrate vocabulary` works on, as (label, root) pairs.
+/// The vaults a multi-vault command works on, as (label, root) pairs.
 ///
 /// `--vault` takes a registered vault ID or a vault path. Without it, every
-/// registered vault is migrated; one whose directory is missing is skipped with
-/// a warning, since there is nothing there to rewrite.
-fn migration_targets(
+/// registered vault is used; one whose directory is missing is skipped with
+/// a warning.
+fn vault_targets(
     ctx: &CerboContext,
     explicit: Option<&str>,
 ) -> Result<Vec<(String, std::path::PathBuf)>, String> {
@@ -693,93 +1305,23 @@ fn migration_targets(
             return Ok(vec![(target.to_string(), path)]);
         }
         let path = std::path::PathBuf::from(target);
-        if path.join(".cerbo").is_dir() {
+        if cerbo_core::layout::is_vault(&path) {
             return Ok(vec![(path.display().to_string(), path)]);
         }
-        return Err(format!("vault not found: {} (neither a vault ID nor a path containing .cerbo/)", target));
+        if cerbo_core::layout::detect(&path) == cerbo_core::layout::Layout::Old {
+            return Err(cerbo_core::layout::needs_migration_message(&path));
+        }
+        return Err(format!("vault not found: {} (neither a vault ID nor a path containing cerbo.toml)", target));
     }
 
     let mut targets = Vec::new();
     for v in vault::vault_list(ctx)?.vaults {
-        if v.path.join(".cerbo").is_dir() {
-            targets.push((v.id, v.path));
-        } else {
-            eprintln!("Warning: skipping vault {} ({}): no .cerbo/ directory", v.id, v.path.display());
+        match cerbo_core::layout::require_vault(&v.path) {
+            Ok(()) => targets.push((v.id, v.path)),
+            Err(why) => eprintln!("Warning: skipping vault {}: {why}", v.id),
         }
     }
     Ok(targets)
-}
-
-/// A vault's name in the registry, or its path when it is not registered.
-fn vault_label(ctx: &CerboContext, vault_root: &std::path::Path) -> String {
-    let canonical = std::fs::canonicalize(vault_root).ok();
-    cerbo_core::vault::vault_list(ctx)
-        .ok()
-        .and_then(|reg| {
-            reg.vaults
-                .into_iter()
-                .find(|v| canonical.is_some() && std::fs::canonicalize(&v.path).ok() == canonical)
-        })
-        .map(|v| v.name)
-        .unwrap_or_else(|| vault_root.display().to_string())
-}
-
-/// Look for objects in the pre-schema.org vocabulary before a command works on
-/// a vault. Old Cerbo builds may still write that format into a synced vault,
-/// so this runs on every command; a vault already checked costs one `stat` per
-/// file. Every such command migrates them first, but only while no desktop
-/// app holds the app lock, so a running app's saves are never overwritten. Everything goes to stderr, so `--json` output stays
-/// clean, and nothing here fails the command: the readers understand the old
-/// format anyway.
-///
-/// Returns `(objects found in the old format and migrated, files rewritten,
-/// errors)`.
-fn check_old_vocabulary(ctx: &CerboContext, vault_root: &std::path::Path) -> (usize, usize, usize) {
-    use cerbo_core::vocabulary_check::{EnsureOutcome, ensure_current_vocabulary};
-
-    if !vault_root.join(".cerbo").is_dir() {
-        return (0, 0, 0);
-    }
-    let vault_ctx = cerbo_core::VaultContext { vault_path: vault_root.to_path_buf(), global: ctx.clone() };
-    let label = vault_label(ctx, vault_root);
-    let old_format = |n: usize, what: &str| {
-        eprintln!("Warning: {} objects in vault \"{}\" use the old metadata format; {}", n, label, what);
-    };
-
-    let result = ensure_current_vocabulary(&vault_ctx, &ctx.cache_dir, |legacy| {
-        old_format(legacy.len(), "migrating them to schema.org");
-    });
-    match result {
-        Ok(EnsureOutcome::Current) => (0, 0, 0),
-        Ok(EnsureOutcome::Deferred { legacy }) => {
-            old_format(
-                legacy.len(),
-                "not migrating them while Cerbo desktop or another migration is running",
-            );
-            (0, 0, 0)
-        }
-        Ok(EnsureOutcome::Migrated { report, .. }) => {
-            // The same notes `cerbo migrate vocabulary` prints, such as a type
-            // kept as cerbo:unresolvedType.
-            for warning in &report.warnings {
-                eprintln!("Warning: {}", warning);
-            }
-            for err in &report.errors {
-                eprintln!("Warning: could not migrate object {}: {}", err.uuid, err.message);
-            }
-            eprintln!(
-                "Migrated vault \"{}\": rewrote {} files, {} errors",
-                label,
-                report.rewritten,
-                report.errors.len()
-            );
-            (report.scanned, report.rewritten, report.errors.len())
-        }
-        Err(e) => {
-            eprintln!("Warning: could not migrate vault \"{}\" from the old metadata format: {}", label, e);
-            (0, 0, 1)
-        }
-    }
 }
 
 /// The vault root a resolved page context points into.
@@ -829,19 +1371,14 @@ fn print_view_nodes(nodes: &[cerbo_core::view::ResolvedNode], depth: usize) {
 }
 
 fn vault_root_of(vault_ctx: &CerboContext) -> &std::path::Path {
-    vault_ctx.config_dir.parent().unwrap_or(&vault_ctx.config_dir)
+    &vault_ctx.config_dir
 }
 
 /// The vault a page context points into, for the semantic index: its
-/// `config_dir` is the vault's `.cerbo/`, and the index lives in the global
-/// cache.
+/// `config_dir` is the vault root, and the index lives in the global cache.
 fn index_vault_ctx(global_ctx: &CerboContext, vault_ctx: &CerboContext) -> cerbo_core::VaultContext {
     cerbo_core::VaultContext {
-        vault_path: vault_ctx
-            .config_dir
-            .parent()
-            .unwrap_or(&vault_ctx.config_dir)
-            .to_path_buf(),
+        vault_path: vault_root_of(vault_ctx).to_path_buf(),
         global: global_ctx.clone(),
     }
 }
@@ -875,7 +1412,7 @@ fn all_index_targets(
     ctx: &CerboContext,
     cwd_vault_root: Option<&std::path::Path>,
 ) -> Result<Vec<(String, std::path::PathBuf)>, String> {
-    let mut targets = migration_targets(ctx, None)?;
+    let mut targets = vault_targets(ctx, None)?;
     if let Some(root) = cwd_vault_root {
         let canonical = std::fs::canonicalize(root).ok();
         if !targets.iter().any(|(_, path)| std::fs::canonicalize(path).ok() == canonical) {
@@ -897,7 +1434,7 @@ fn page_index_target(
     page_uuid: &str,
     cwd_vault_root: Option<&std::path::Path>,
 ) -> Result<(String, std::path::PathBuf), String> {
-    let holds = |root: &std::path::Path| root.join(".cerbo").join("objects").join(page_uuid).is_dir();
+    let holds = |root: &std::path::Path| cerbo_core::layout::object_dir(root, page_uuid).is_dir();
     if let Some(root) = cwd_vault_root.filter(|root| holds(root)) {
         return Ok((root.display().to_string(), root.to_path_buf()));
     }
@@ -1053,7 +1590,6 @@ fn run_search(
         }
         return Ok(());
     }
-    check_old_vocabulary(&vault_ctx.global, &vault_ctx.vault_path);
     let search = cerbo_core::semantic::SearchOptions {
         limit: usize::try_from(filters.limit).unwrap_or(usize::MAX),
         types: filters.types,
@@ -1207,7 +1743,7 @@ fn print_import_report(report: &cerbo_core::vault_import::ImportReport) {
         }
     };
     section("Skipped", report.skipped.clone());
-    section("Unreferenced files, not imported", report.unreferenced.clone());
+    section("Unreferenced files, imported as attachments", report.unreferenced.clone());
     section(
         "Unresolved links",
         report
@@ -1332,16 +1868,12 @@ fn run_import_vault(
     let vault = match target {
         ImportTarget::Existing(v) => {
             check_target_outside_source(&plan.source, &v.path)?;
-            if !v.path.join(".cerbo").is_dir() {
-                return Err(format!("Not a Cerbo vault (no .cerbo/ directory): {}", v.path.display()));
-            }
-            // Read-only, so a refused repeat import writes nothing at all,
-            // not even the vocabulary migration below.
+            cerbo_core::layout::require_vault(&v.path)?;
+            // Read-only, so a refused repeat import writes nothing at all.
             if !force {
                 let vault_ctx = cerbo_core::VaultContext { vault_path: v.path.clone(), global: ctx.clone() };
                 check_repeat(&vault_ctx, &plan)?;
             }
-            check_old_vocabulary(ctx, &v.path);
             v
         }
         ImportTarget::New { path, name } => {
@@ -1400,7 +1932,8 @@ fn get_context() -> Result<CerboContext, String> {
 /// Priority (highest to lowest):
 ///   1. Explicit `--vault <id>` flag
 ///   2. CWD-discovered registered vault
-///   3. CWD vault root (unregistered — use directly)
+///   3. CWD vault root (unregistered — use directly; `main` passes `None`
+///      for a copy whose auto-registration was refused, so it falls through)
 ///   4. Active vault from persisted state
 ///   5. Single registered vault fallback
 ///   6. Error
@@ -1413,43 +1946,85 @@ fn resolve_vault_ctx(
     use cerbo_core::vault;
     use cerbo_core::state;
 
-    let make_ctx = |path: std::path::PathBuf| {
-        finish_interrupted_import(&cerbo_core::VaultContext { vault_path: path.clone(), global: global_ctx.clone() });
-        CerboContext {
-            config_dir: path.join(".cerbo"),
-            cache_dir: global_ctx.cache_dir.clone(),
+    let make_ctx = |path: std::path::PathBuf| -> Result<CerboContext, String> {
+        // Nothing but `cerbo migrate` touches the old layout.
+        if cerbo_core::layout::detect(&path) == cerbo_core::layout::Layout::Old {
+            return Err(cerbo_core::layout::needs_migration_message(&path));
         }
+        // A registered vault that is a submodule nobody fetched yet: say so,
+        // and how to fetch it.
+        if cerbo_core::layout::detect(&path) == cerbo_core::layout::Layout::None
+            && let Ok(cerbo_core::git::GitState::UninitialisedSubmodule { outer, .. }) = cerbo_core::git::detect(&path)
+        {
+            return Err(cerbo_core::git::GitError::UninitialisedSubmodule { root: path, outer }.to_string());
+        }
+        // A `cerbo.toml` that does not parse or has no id is an error naming
+        // the file, never silently skipped (a missing one is written by the
+        // registry on listing).
+        cerbo_core::vault_identity::read(&path)?;
+        let vault_ctx = cerbo_core::VaultContext { vault_path: path, global: global_ctx.clone() };
+        finish_interrupted_import(&vault_ctx);
+        let page_ctx = vault_ctx.page_ctx();
+        // A `tree.toml` left at the root by an earlier build becomes the
+        // default view object (spec `vault-tree-view`, "No tree.toml").
+        match cerbo_core::layout_migration::move_flat_tree_file(&page_ctx) {
+            Ok(None) => {}
+            Ok(Some(warning)) | Err(warning) => eprintln!("Warning: {warning}"),
+        }
+        Ok(page_ctx)
     };
 
     // 1. Explicit --vault flag
     if let Some(id) = explicit_vault_id {
         let path = vault::get_vault_path(global_ctx, id)
             .ok_or_else(|| format!("vault not found: {}", id))?;
-        return Ok(make_ctx(path));
+        return make_ctx(path);
     }
     // 2. CWD-discovered registered vault
     if let Some(id) = cwd_vault_id {
         let path = vault::get_vault_path(global_ctx, id)
             .ok_or_else(|| format!("vault not found: {}", id))?;
-        return Ok(make_ctx(path));
+        return make_ctx(path);
     }
     // 3. CWD vault root even if not registered
     if let Some(root) = cwd_vault_root {
-        return Ok(make_ctx(root.to_path_buf()));
+        return make_ctx(root.to_path_buf());
     }
     // 4. Active vault from state
     let st = state::load_state(global_ctx)?;
     if let Some(id) = st.active_vault_id {
         let path = vault::get_vault_path(global_ctx, &id)
             .ok_or_else(|| format!("vault not found: {}", id))?;
-        return Ok(make_ctx(path));
+        return make_ctx(path);
     }
     // 5. Single registered vault
     let reg = vault::vault_list(global_ctx)?;
     if reg.vaults.len() == 1 {
-        return Ok(make_ctx(reg.vaults[0].path.clone()));
+        return make_ctx(reg.vaults[0].path.clone());
     }
     Err("not a cerbo vault (or any parent up to mount point); use --vault <id> or run from inside a vault".to_string())
+}
+
+enum GitInitOutcome {
+    Initialised(cerbo_core::git::InitReport),
+    SubmoduleFetched,
+}
+
+/// `cerbo git init`: fetch an uninitialised submodule, or enable git on the
+/// vault. The author is resolved first, so a missing identity changes nothing.
+fn git_init(ctx: &CerboContext, root: &std::path::Path, remote: Option<&str>) -> Result<GitInitOutcome, String> {
+    use cerbo_core::git;
+    if let git::GitState::UninitialisedSubmodule { .. } = git::detect(root)? {
+        if remote.is_some() {
+            return Err("--remote does not apply: the vault is a submodule, its URL comes from the project's .gitmodules".to_string());
+        }
+        git::init_submodule(root, None)?;
+        return Ok(GitInitOutcome::SubmoduleFetched);
+    }
+    cerbo_core::layout::require_vault(root)?;
+    let fallback = git::cerbo_identity(&ctx.config_dir);
+    let author = git::default_identity(root, fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())))?;
+    Ok(GitInitOutcome::Initialised(git::init(root, remote, &author)?))
 }
 
 #[tokio::main]
@@ -1460,45 +2035,67 @@ async fn main() -> Result<(), String> {
     // CWD vault discovery — runs once, results propagated to all commands.
     let cwd = std::env::current_dir()
         .map_err(|e| format!("Failed to get current directory: {}", e))?;
-    let cwd_vault_root = cerbo_core::vault::find_vault_root(&cwd);
+    // An old-layout folder stops the walk too: commands that use the current
+    // directory then fail with "run cerbo migrate" (see `resolve_vault_ctx`)
+    // instead of falling through to the active or only registered vault.
+    let cwd_found = cerbo_core::vault::find_vault_root(&cwd);
+    let cwd_is_old = matches!(cwd_found, Some((_, cerbo_core::layout::Layout::Old)));
+    let cwd_vault_root = cwd_found.map(|(root, _)| root);
     let mut cwd_vault_id = cwd_vault_root
         .as_deref()
         .and_then(|root| cerbo_core::vault::vault_id_from_path(&ctx, root));
-    // `cerbo migrate` works on registered vaults or an explicit --vault, never
-    // on the current directory, and the desktop launcher runs it from wherever
-    // the app was started: registering that directory's vault would be a side
-    // effect nobody asked for, and the migration would then rewrite it.
     // `cerbo import-vault` picks its target from --vault, --new or the prompt,
     // never from the current directory, and a refused import writes nothing.
     // The daemon, MCP and approval commands never look at the current directory.
-    let registers_cwd_vault = !matches!(
+    // An old-layout vault is never registered: only `cerbo migrate` touches it.
+    let registers_cwd_vault = !cwd_is_old && !matches!(
         cli.command,
-        Commands::Migrate { .. }
-            | Commands::ImportVault { .. }
+        Commands::ImportVault { .. }
+            | Commands::Migrate { .. }
             | Commands::Daemon { .. }
             | Commands::Mcp { .. }
             | Commands::Approvals { .. }
             | Commands::Agent { .. }
     );
     if let (true, Some(root), None) = (registers_cwd_vault, cwd_vault_root.as_ref(), cwd_vault_id.as_ref()) {
-        let _ = cerbo_core::vault::auto_vault_register(&ctx, root);
+        // Silent when it works; a refusal (a copy of a registered vault, a
+        // broken `cerbo.toml`) is said once, and the command goes on.
+        if let Err(why) = cerbo_core::vault::auto_vault_register(&ctx, root) {
+            eprintln!("warning: vault at {} is not registered; run 'cerbo vault add' ({why})", root.display());
+        }
         cwd_vault_id = cerbo_core::vault::vault_id_from_path(&ctx, root);
+    }
+    // The root `resolve_vault_ctx` may use unregistered (its step 3). A vault
+    // whose registration was refused although its `cerbo.toml` reads fine (a
+    // copy of a registered vault) is skipped there, so resolution falls
+    // through to the active vault and the single-vault fallback. A broken
+    // `cerbo.toml` or an old-layout folder is kept, so the command fails
+    // naming it instead of silently acting on another vault.
+    let resolve_root = match (registers_cwd_vault, cwd_vault_root.as_deref(), cwd_vault_id.as_ref()) {
+        (true, Some(root), None) if cerbo_core::vault_identity::read(root).is_ok() => None,
+        _ => cwd_vault_root.clone(),
+    };
+    // Registry commands never open the current vault, so they would say
+    // nothing about an old-layout folder; say it here.
+    if let (true, Some(root), Commands::Vault { .. }) = (cwd_is_old, cwd_vault_root.as_ref(), &cli.command) {
+        eprintln!("warning: {}", cerbo_core::layout::needs_migration_message(root));
     }
 
     match cli.command {
         Commands::Init { json } => {
             let current_dir = std::env::current_dir()
                 .map_err(|e| format!("Failed to get current directory: {}", e))?;
-            let cerbo_dir = current_dir.join(".cerbo");
-
             // Also runs on an already-initialised vault, so an existing one
             // picks up any newly required ignore rule.
             let init = cerbo_core::vault::vault_init(&ctx.cache_dir, &current_dir, true)?;
+            for warning in &init.guide_warnings {
+                eprintln!("Warning: {warning}");
+            }
             if !init.created {
                 if json {
                     print_json_success("Vault already initialized");
                 } else {
-                    println!("Vault already initialized in {}", cerbo_dir.display());
+                    println!("Vault already initialized in {}", current_dir.display());
                 }
             } else {
                 if !json {
@@ -1512,7 +2109,148 @@ async fn main() -> Result<(), String> {
                 if json {
                     print_json_success("Vault initialized with bundled ontologies");
                 } else {
-                    println!("Vault initialized in {}", cerbo_dir.display());
+                    println!("Vault initialized in {}", current_dir.display());
+                }
+            }
+        }
+        Commands::Migrate { path, git: true, json } => {
+            let root = match path {
+                Some(path) => std::path::PathBuf::from(path),
+                None => cwd_vault_root.clone().unwrap_or_else(|| cwd.clone()),
+            };
+            let registered = cerbo_core::vault::vault_id_from_path(&ctx, &root);
+            let name = cerbo_core::vault::registered_name(&ctx, &root);
+            let fallback = cerbo_core::git::cerbo_identity(&ctx.config_dir);
+            let outcome = cerbo_core::git::migrate::migrate_named(
+                &ctx.cache_dir,
+                &root,
+                name.as_deref(),
+                || registered.unwrap_or_else(cerbo_core::vault_identity::new_id),
+                fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())),
+            );
+            match outcome {
+                Ok(cerbo_core::git::migrate::GitMigrationOutcome::NothingToMigrate) => {
+                    if json {
+                        print_json(&serde_json::json!({ "migrated": false, "path": root.to_string_lossy() }));
+                    } else {
+                        println!("Nothing to migrate: {} already has the flat layout", root.display());
+                    }
+                }
+                Ok(cerbo_core::git::migrate::GitMigrationOutcome::Migrated { report, git }) => {
+                    for warning in &report.guide_warnings {
+                        eprintln!("Warning: {warning}");
+                    }
+                    if json {
+                        print_json(&serde_json::json!({
+                            "migrated": true,
+                            "path": root.to_string_lossy(),
+                            "id": report.id,
+                            "objects": report.objects,
+                            "trash": report.trash,
+                            "resumed": report.resumed,
+                            "git": git,
+                        }));
+                    } else {
+                        if git.repository_created {
+                            println!("Created a git repository in {} on {}", root.display(), git.branch);
+                        }
+                        if let Some(commit) = &git.safety_commit {
+                            println!("Committed the old layout: {}", &commit[..commit.len().min(7)]);
+                        }
+                        println!(
+                            "Migrated {} to the flat layout: {} objects in {}/, {} in {}/{}",
+                            root.display(),
+                            report.objects,
+                            cerbo_core::layout::OBJECTS_DIR,
+                            report.trash,
+                            cerbo_core::layout::TRASH_DIR,
+                            if report.resumed { " (finished an interrupted migration)" } else { "" },
+                        );
+                        if let Some(commit) = &git.migration_commit {
+                            println!("Committed the migration: {}", &commit[..commit.len().min(7)]);
+                        }
+                    }
+                }
+                Ok(cerbo_core::git::migrate::GitMigrationOutcome::Committed(git)) => {
+                    if json {
+                        print_json(&serde_json::json!({
+                            "migrated": false,
+                            "path": root.to_string_lossy(),
+                            "git": git,
+                        }));
+                    } else {
+                        println!(
+                            "{} already has the flat layout; its repository still held the old one",
+                            root.display()
+                        );
+                        if let Some(commit) = &git.migration_commit {
+                            println!("Committed the migration: {}", &commit[..commit.len().min(7)]);
+                        }
+                    }
+                }
+                Err(why) => {
+                    if json {
+                        print_json_error(&why);
+                    } else {
+                        eprintln!("Error: {why}");
+                    }
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Migrate { path, git: false, json } => {
+            // An explicit path is taken as it is; otherwise the walk up from
+            // the current directory, which stops at an old-layout folder.
+            let root = match path {
+                Some(path) => std::path::PathBuf::from(path),
+                None => cwd_vault_root.clone().unwrap_or_else(|| cwd.clone()),
+            };
+            // A vault from before vault ids keeps the id it is registered under.
+            let registered = cerbo_core::vault::vault_id_from_path(&ctx, &root);
+            let name = cerbo_core::vault::registered_name(&ctx, &root);
+            let outcome = cerbo_core::layout_migration::migrate_named(&ctx.cache_dir, &root, name.as_deref(), || {
+                registered.unwrap_or_else(cerbo_core::vault_identity::new_id)
+            });
+            match outcome {
+                Ok(cerbo_core::layout_migration::Outcome::NothingToMigrate) => {
+                    if json {
+                        print_json(&serde_json::json!({ "migrated": false, "path": root.to_string_lossy() }));
+                    } else {
+                        println!("Nothing to migrate: {} already has the flat layout", root.display());
+                    }
+                }
+                Ok(cerbo_core::layout_migration::Outcome::Migrated(report)) => {
+                    for warning in &report.guide_warnings {
+                        eprintln!("Warning: {warning}");
+                    }
+                    if json {
+                        print_json(&serde_json::json!({
+                            "migrated": true,
+                            "path": root.to_string_lossy(),
+                            "id": report.id,
+                            "objects": report.objects,
+                            "trash": report.trash,
+                            "resumed": report.resumed,
+                        }));
+                    } else {
+                        println!(
+                            "Migrated {} to the flat layout: {} objects in {}/, {} in {}/{}",
+                            root.display(),
+                            report.objects,
+                            cerbo_core::layout::OBJECTS_DIR,
+                            report.trash,
+                            cerbo_core::layout::TRASH_DIR,
+                            if report.resumed { " (finished an interrupted migration)" } else { "" },
+                        );
+                    }
+                }
+                Err(why) => {
+                    if json {
+                        print_json_error(&why);
+                    } else {
+                        eprintln!("Error: {why}");
+                    }
+                    std::process::exit(1);
                 }
             }
         }
@@ -1550,6 +2288,38 @@ async fn main() -> Result<(), String> {
                         current_marker = " (current)";
                     }
                     println!("{}: {}{}", vault.id, vault.name, current_marker);
+                }
+            }
+            VaultCommands::Create { name, path, json } => {
+                if let Err(why) = vault_create(&ctx, name, path.as_deref(), json) {
+                    exit_with_error(&why, json);
+                }
+            }
+            VaultCommands::Move { vault, path, json } => {
+                if let Err(why) = vault_move(&ctx, &vault, path.as_deref(), json) {
+                    exit_with_error(&why, json);
+                }
+            }
+            VaultCommands::Path { vault, json } => {
+                let vault = daemon::find_vault_unique(&ctx, &vault).map_err(|e| e.to_string());
+                match vault {
+                    Ok(vault) if json => print_json(&serde_json::json!({
+                        "id": vault.id,
+                        "name": vault.name,
+                        "path": vault.path.to_string_lossy(),
+                    })),
+                    Ok(vault) => println!("{}", vault.path.display()),
+                    Err(why) => exit_with_error(&why, json),
+                }
+            }
+            VaultCommands::Clone { url, path, name, json } => {
+                if let Err(why) = vault_clone(&ctx, &url, path.as_deref(), name, json) {
+                    if json {
+                        print_json_error(&why);
+                    } else {
+                        eprintln!("Error: {why}");
+                    }
+                    std::process::exit(1);
                 }
             }
             VaultCommands::Remove { id, json } => {
@@ -1641,7 +2411,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     vault.as_deref(),
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 // The daemon, when one runs, owns the vault; otherwise read it directly.
                 if let Some(answer) = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::PageList { vault: v }) {
@@ -1663,7 +2433,6 @@ async fn main() -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                 let pages = cerbo_core::page::page_list(&eff_ctx)?;
 
                 if json {
@@ -1677,7 +2446,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     None,
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 if let Some(answer) = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::PageCreate {
                     vault: v,
@@ -1693,7 +2462,6 @@ async fn main() -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                 let uuid = cerbo_core::object::object_create(&eff_ctx, None, cerbo_core::object::ObjectType::Product, title)?;
                 if json {
                     print_json(&serde_json::json!({"uuid": uuid}));
@@ -1706,7 +2474,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     None,
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 if let Some(answer) = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::PageRead {
                     vault: v,
@@ -1720,7 +2488,6 @@ async fn main() -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                 let content = cerbo_core::page::page_read(&eff_ctx, uuid)?;
                 if json {
                     print_json(&serde_json::json!({"content": content}));
@@ -1733,7 +2500,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     None,
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 if let Some(answer) = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::PageEdit {
                     vault: v,
@@ -1749,7 +2516,6 @@ async fn main() -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                 let _ = cerbo_core::page::page_write(&eff_ctx, uuid, content)?;
                 if json {
                     print_json_success("Page updated");
@@ -1762,7 +2528,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     None,
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 if let Some(answer) = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::PageTrash {
                     vault: v,
@@ -1776,7 +2542,6 @@ async fn main() -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                 cerbo_core::page::page_delete(&eff_ctx, uuid)?;
                 if json {
                     print_json_success("Page deleted");
@@ -1789,7 +2554,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     None,
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 let target = if root { None } else { path }.filter(|p| !p.is_empty());
                 let moved = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::PageMove {
@@ -1802,7 +2567,6 @@ async fn main() -> Result<(), String> {
                         answer?;
                     }
                     None => {
-                        check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                         cerbo_core::page::page_update_virtual_path(&eff_ctx, uuid.clone(), target.clone())?;
                     }
                 }
@@ -1817,7 +2581,7 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     vault.as_deref(),
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
                 let via_daemon = daemon::vault_call(&ctx, vault_root_of(&eff_ctx), |v| Call::Backlinks {
                     vault: v,
@@ -1834,7 +2598,6 @@ async fn main() -> Result<(), String> {
                         })
                         .collect(),
                     None => {
-                        check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                         let vault_ctx = index_vault_ctx(&ctx, &eff_ctx);
                         let options = cerbo_core::semantic::IndexOptions {
                             progress: Some(&print_build_progress),
@@ -1860,9 +2623,8 @@ async fn main() -> Result<(), String> {
                 &ctx,
                 None,
                 cwd_vault_id.as_deref(),
-                cwd_vault_root.as_deref(),
+                resolve_root.as_deref(),
             )?;
-            check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
             let obj_path = cerbo_core::object::object_path(&eff_ctx, &uuid);
             if !obj_path.exists() {
                 if json {
@@ -1883,9 +2645,8 @@ async fn main() -> Result<(), String> {
                 &ctx,
                 None,
                 cwd_vault_id.as_deref(),
-                cwd_vault_root.as_deref(),
+                resolve_root.as_deref(),
             )?;
-            check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
             let uuid = cerbo_core::object::object_import(&eff_ctx, &url)?;
             if json {
                 print_json(&serde_json::json!({"uuid": uuid, "url": url}));
@@ -1898,15 +2659,14 @@ async fn main() -> Result<(), String> {
                 &ctx,
                 None,
                 cwd_vault_id.as_deref(),
-                cwd_vault_root.as_deref(),
+                resolve_root.as_deref(),
             )?;
-            check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
             // clap guarantees both flags or neither.
             let registration = prefix.as_deref().zip(namespace.as_deref());
             let uuid = cerbo_core::object::object_import_ontology(&eff_ctx, &url, registration)?;
             if registration.is_none() {
                 eprintln!(
-                    "Warning: ontology-map.json was not changed; annotations cannot use this \
+                    "Warning: cerbo.toml was not changed; annotations cannot use this \
                      ontology until it is registered with --prefix and --namespace"
                 );
             }
@@ -1938,7 +2698,7 @@ async fn main() -> Result<(), String> {
             // otherwise every vault.
             let targets = match (page.as_deref(), vault.as_deref()) {
                 (Some(page_uuid), _) => vec![page_index_target(&ctx, page_uuid, cwd_vault_root.as_deref())?],
-                (None, Some(target)) => migration_targets(&ctx, Some(target))?,
+                (None, Some(target)) => vault_targets(&ctx, Some(target))?,
                 (None, None) => all_index_targets(&ctx, cwd_vault_root.as_deref())?,
             };
 
@@ -1957,8 +2717,6 @@ async fn main() -> Result<(), String> {
                 if targets.len() > 1 {
                     eprintln!("Vault {} ({}):", label, root.display());
                 }
-                // Before indexing, so the index reads the migrated files.
-                check_old_vocabulary(&ctx, root);
                 let embedder = embedder.as_mut().map(|e| e as &mut dyn cerbo_core::semantic::Embedder);
                 let result = cerbo_core::VaultContext::from_path(root.clone()).and_then(|vault_ctx| {
                     index_one_vault(&vault_ctx, page.as_deref(), !no_backfill_slug, embedder, options)
@@ -2062,7 +2820,6 @@ async fn main() -> Result<(), String> {
             use std::io::Read;
 
             let vault_ctx = path_vault_ctx(vault, cwd_vault_root.as_deref())?;
-            check_old_vocabulary(&ctx, &vault_ctx.vault_path);
 
             // clap guarantees exactly one of the query argument and --file.
             let sparql = match (query.as_deref(), file) {
@@ -2111,7 +2868,7 @@ async fn main() -> Result<(), String> {
             }
         },
         Commands::View { vault, action } => {
-            let eff_ctx = resolve_vault_ctx(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), cwd_vault_root.as_deref())?;
+            let eff_ctx = resolve_vault_ctx(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
             let index_ctx = index_vault_ctx(&ctx, &eff_ctx);
             let run = |sparql: &str| -> Result<Vec<String>, String> {
                 let output = cerbo_core::semantic::query(&index_ctx, sparql, cerbo_core::semantic::IndexOptions::default())
@@ -2203,7 +2960,7 @@ async fn main() -> Result<(), String> {
         }
         Commands::Folder { action } => match action {
             FolderCommands::List { json } => {
-                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), cwd_vault_root.as_deref())?;
+                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), resolve_root.as_deref())?;
                 let tree = cerbo_core::tree::folder_tree(&eff_ctx)?;
                 if json {
                     print_json(&tree);
@@ -2212,7 +2969,7 @@ async fn main() -> Result<(), String> {
                 }
             }
             FolderCommands::Create { path, json } => {
-                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), cwd_vault_root.as_deref())?;
+                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), resolve_root.as_deref())?;
                 cerbo_core::tree::folder_create(&eff_ctx, &path)?;
                 if json {
                     print_json(&serde_json::json!({ "path": path }));
@@ -2221,7 +2978,7 @@ async fn main() -> Result<(), String> {
                 }
             }
             FolderCommands::Delete { path, json } => {
-                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), cwd_vault_root.as_deref())?;
+                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), resolve_root.as_deref())?;
                 cerbo_core::tree::folder_delete(&eff_ctx, &path)?;
                 if json {
                     print_json(&serde_json::json!({ "path": path }));
@@ -2242,7 +2999,7 @@ async fn main() -> Result<(), String> {
                 }
                 // A plain name means a child folder; the stored form ends in "/".
                 let entries = entries.iter().map(|e| cerbo_core::tree::normalize_entry(e)).collect();
-                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), cwd_vault_root.as_deref())?;
+                let eff_ctx = resolve_vault_ctx(&ctx, None, cwd_vault_id.as_deref(), resolve_root.as_deref())?;
                 let stored = cerbo_core::tree::folder_set_order(&eff_ctx, &folder, entries)?;
                 if json {
                     print_json(&serde_json::json!({ "folder": folder, "entries": stored }));
@@ -2256,9 +3013,8 @@ async fn main() -> Result<(), String> {
                     &ctx,
                     None,
                     cwd_vault_id.as_deref(),
-                    cwd_vault_root.as_deref(),
+                    resolve_root.as_deref(),
                 )?;
-                check_old_vocabulary(&ctx, vault_root_of(&eff_ctx));
                 let report = cerbo_core::page::folder_rename(&eff_ctx, &old, &new)?;
                 for (uuid, err) in &report.failed {
                     eprintln!("Error: could not move {uuid}: {err}");
@@ -2278,133 +3034,307 @@ async fn main() -> Result<(), String> {
                 }
             }
         },
-        Commands::Migrate { action } => match action {
-            MigrateCommands::Vocabulary { vault, dry_run, if_needed: true, json } => {
-                // What the CLI does before every command that writes to a
-                // vault, for every target; the desktop launcher runs this
-                // before the app starts. Only the objects found in the old
-                // format count as scanned. With an app already running nothing
-                // is migrated, and that is not an error.
-                let (mut scanned, mut rewritten, mut errors) = (0usize, 0usize, 0usize);
-                debug_assert!(!dry_run, "clap rejects --dry-run with --if-needed");
-                for (_, root) in migration_targets(&ctx, vault.as_deref())? {
-                    let (s, r, e) = check_old_vocabulary(&ctx, &root);
-                    scanned += s;
-                    rewritten += r;
-                    errors += e;
-                }
-                if json {
-                    print_json(&serde_json::json!({
-                        "scanned": scanned,
-                        "rewritten": rewritten,
-                        "errors": errors
-                    }));
-                }
-                if errors > 0 {
-                    std::process::exit(1);
+        Commands::Git { vault, action } => match action {
+            GitCommands::Init { remote, json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                let outcome = git_init(&ctx, &root, remote.as_deref());
+                match outcome {
+                    Ok(GitInitOutcome::SubmoduleFetched) => {
+                        if json {
+                            print_json(&serde_json::json!({ "submodule_fetched": true, "path": root.to_string_lossy() }));
+                        } else {
+                            println!("Fetched the vault data into {} (a submodule of the project around it)", root.display());
+                        }
+                    }
+                    Ok(GitInitOutcome::Initialised(report)) => {
+                        if json {
+                            print_json(&report);
+                        } else {
+                            println!(
+                                "Enabled git in {} on branch {} (first commit {})",
+                                root.display(),
+                                report.branch,
+                                &report.commit[..7]
+                            );
+                            if report.remote {
+                                println!("Remote origin is set; nothing was pushed");
+                            }
+                            for other in &report.other_files {
+                                println!("Not vault data, not committed: {}", other.path);
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
                 }
             }
-            MigrateCommands::Vocabulary { vault, dry_run, if_needed: false, json } => {
-                use cerbo_core::VaultContext;
-                use cerbo_core::vocabulary_migration::migrate_vocabulary;
-
-                // A running desktop app may be saving these files; rewriting
-                // them under it could put back what it just replaced.
-                let _lock = if dry_run {
-                    None
-                } else {
-                    match cerbo_core::app_lock::AppLock::try_exclusive(&ctx.cache_dir)? {
-                        Some(lock) => Some(lock),
-                        None => {
-                            eprintln!(
-                                "Error: Cerbo desktop or another migration is running; close it and run `cerbo migrate vocabulary` again"
+            GitCommands::Remote { url, json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                let result = match url.as_deref() {
+                    None => cerbo_core::git::remote_url(&root)
+                        .map(|remote| serde_json::json!({ "remote": remote }))
+                        .map_err(String::from),
+                    Some(url) => git_set_remote(&ctx, &root, url),
+                };
+                match result {
+                    Ok(value) if json => print_json(&value),
+                    Ok(value) => {
+                        let remote = value["remote"].as_str();
+                        match (url.is_some(), value["changed"].as_bool()) {
+                            (false, _) => println!("{}", remote.unwrap_or("none")),
+                            (true, Some(false)) => {
+                                println!("Remote origin is already {}; nothing changed", remote.unwrap_or_default())
+                            }
+                            (true, _) => println!(
+                                "Remote origin: {}; nothing was pushed (cerbo git sync)",
+                                remote.unwrap_or_default()
+                            ),
+                        }
+                        if url.is_some()
+                            && let Ok(cerbo_core::git::GitState::Backed(cerbo_core::git::RepoKind::Submodule { outer })) =
+                                cerbo_core::git::detect(&root)
+                        {
+                            println!(
+                                "The vault is a submodule of {}: its .gitmodules is not changed",
+                                outer.display()
                             );
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::Status { json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                let status = cerbo_core::git::open(&root)
+                    .and_then(|repo| Ok((repo.status()?, repo.remote_url_shown()?)))
+                    .map_err(String::from);
+                match status {
+                    Ok((status, remote)) => {
+                        if json {
+                            let mut value = serde_json::to_value(&status).unwrap_or_default();
+                            value["clean"] = serde_json::Value::Bool(status.is_clean());
+                            value["remote"] = remote.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null);
+                            print_json(&value);
+                        } else {
+                            if let Some(remote) = &remote {
+                                println!("Remote: {remote}");
+                            }
+                            print_git_status(&status);
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::Commit { body, json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                match git_commit(&ctx, &root, body) {
+                    Ok(report) => {
+                        if json {
+                            print_json(&report);
+                        } else {
+                            print_git_commit(&report);
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::Log { object, limit, json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                let object: Result<Option<String>, String> = match object.as_deref() {
+                    None => Ok(None),
+                    Some(given) => cerbo_core::git::canonical_uuid(given)
+                        .map(Some)
+                        .ok_or_else(|| format!("not an object UUID: {given}")),
+                };
+                let log = object.and_then(|object| {
+                    cerbo_core::git::open(&root)
+                        .and_then(|repo| repo.log(object.as_deref(), limit as usize))
+                        .map_err(String::from)
+                });
+                match log {
+                    Ok(entries) => {
+                        if json {
+                            print_json(&entries);
+                        } else {
+                            print_git_log(&entries);
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::Sync { json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                match git_sync(&ctx, &root) {
+                    Ok(report) => {
+                        let synced = if json {
+                            print_json(&report);
+                            report["status"] != "conflicts"
+                        } else {
+                            print_git_sync(&report)
+                        };
+                        if !synced {
                             std::process::exit(1);
                         }
                     }
-                };
-                let (mut scanned, mut rewritten, mut errors) = (0usize, 0usize, 0usize);
-                for (label, root) in migration_targets(&ctx, vault.as_deref())? {
-                    let report = match VaultContext::from_path(root).and_then(|v| migrate_vocabulary(&v, dry_run)) {
-                        Ok(report) => report,
-                        Err(e) => {
-                            // A vault that cannot be migrated at all is one error;
-                            // the other vaults still go ahead.
-                            eprintln!("Error: vault {}: {}", label, e);
-                            errors += 1;
-                            continue;
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
                         }
-                    };
-
-                    for warning in &report.warnings {
-                        eprintln!("Warning: {}", warning);
+                        std::process::exit(1);
                     }
-                    for err in &report.errors {
-                        eprintln!("Error: object {}: {}", err.uuid, err.message);
-                    }
-                    if !json {
-                        let verb = if dry_run { "would rewrite" } else { "rewrote" };
-                        println!(
-                            "Vault {}: scanned {} objects, {} {} files, {} errors",
-                            label, report.scanned, verb, report.rewritten, report.errors.len()
-                        );
-                        for file in &report.files {
-                            println!("  {} {}", verb, file.display());
-                        }
-                    }
-
-                    scanned += report.scanned;
-                    rewritten += report.rewritten;
-                    errors += report.errors.len();
-                }
-
-                if json {
-                    print_json(&serde_json::json!({
-                        "scanned": scanned,
-                        "rewritten": rewritten,
-                        "errors": errors
-                    }));
-                } else {
-                    let verb = if dry_run { "Would rewrite" } else { "Rewrote" };
-                    println!("Scanned {} objects. {} {} files. {} errors.", scanned, verb, rewritten, errors);
-                }
-
-                // Unreadable objects were left untouched; say so with the exit code.
-                if errors > 0 {
-                    std::process::exit(1);
                 }
             }
+            GitCommands::Resolve { object, resolution, content, kind, json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                match git_resolve(&ctx, &root, object, resolution, content, kind) {
+                    Ok(report) => {
+                        if json {
+                            print_json(&report);
+                        } else {
+                            for conflict in report["resolved"].as_array().into_iter().flatten() {
+                                println!("Resolved {}", describe_conflict(conflict));
+                            }
+                            let remaining = report["remaining"].as_array().cloned().unwrap_or_default();
+                            if !remaining.is_empty() {
+                                println!("{} conflict(s) remain:", remaining.len());
+                                for conflict in &remaining {
+                                    println!("  {}", describe_conflict(conflict));
+                                }
+                            } else if report["sync"].is_object() {
+                                print_git_sync(&report["sync"]);
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::Abort { json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                match git_abort(&ctx, &root) {
+                    Ok(report) => {
+                        if json {
+                            print_json(&report);
+                        } else {
+                            let head = report["head"].as_str().unwrap_or_default();
+                            println!(
+                                "Aborted the sync: {} is back at {}, as before sync started",
+                                report["branch"].as_str().unwrap_or_default(),
+                                head.get(..7).unwrap_or(head)
+                            );
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::MergeTtl { base, ours, theirs } => match git_merge_ttl(&base, &ours, &theirs) {
+                Ok(true) => {}
+                Ok(false) => std::process::exit(1),
+                Err(why) => {
+                    eprintln!("Error: {why}");
+                    std::process::exit(2);
+                }
+            },
+            GitCommands::Logout { host, json } => match credentials::logout(&host) {
+                Ok((key, removed)) => {
+                    if json {
+                        print_json(&serde_json::json!({ "host": key, "removed": removed }));
+                    } else if removed {
+                        println!("Forgot the stored credentials for {key}");
+                    } else {
+                        println!("No credentials are stored for {key}");
+                    }
+                }
+                Err(why) => {
+                    if json {
+                        print_json_error(&why);
+                    } else {
+                        eprintln!("Error: {why}");
+                    }
+                    std::process::exit(1);
+                }
+            },
         },
         Commands::Symlink { vault, json } => {
             use cerbo_core::vault_symlink;
 
             // Explicit --vault path takes priority; otherwise use CWD-discovered root.
             let vault_root = if let Some(vault_path) = vault {
-                let p = std::path::PathBuf::from(&vault_path);
-                if !p.join(".cerbo").is_dir() {
-                    if json {
-                        print_json_error("No .cerbo/ directory at the specified path");
-                    } else {
-                        eprintln!("Error: no .cerbo/ directory at {}", p.display());
-                    }
-                    std::process::exit(1);
-                }
-                p
+                std::path::PathBuf::from(&vault_path)
             } else {
                 match cwd_vault_root.clone() {
                     Some(root) => root,
                     None => {
                         if json {
-                            print_json_error("Not inside a Cerbo vault (no .cerbo/ found)");
+                            print_json_error("not a cerbo vault (or any parent up to mount point)");
                         } else {
-                            eprintln!("Error: not inside a Cerbo vault. Run 'cerbo init' or use --vault <path>.");
+                            eprintln!(
+                                "Error: not a cerbo vault (or any parent up to mount point). Run 'cerbo init' or use --vault <path>."
+                            );
                         }
                         std::process::exit(1);
                     }
                 }
             };
+            // The current directory may be an old-layout vault: it needs `cerbo migrate`.
+            if let Err(why) = cerbo_core::layout::require_vault(&vault_root) {
+                if json {
+                    print_json_error(&why);
+                } else {
+                    eprintln!("Error: {why}");
+                }
+                std::process::exit(1);
+            }
 
-            check_old_vocabulary(&ctx, &vault_root);
             match vault_symlink::materialize(&vault_root) {
                 Ok(report) => {
                     if json {
@@ -2412,14 +3342,14 @@ async fn main() -> Result<(), String> {
                             "objects_scanned": report.objects_scanned,
                             "leaves_created": report.leaves_created,
                             "dirs_created": report.dirs_created,
-                            "path": vault_root.join("cerbo").to_string_lossy()
+                            "path": cerbo_core::layout::symlink_dir(&vault_root).to_string_lossy()
                         }));
                     } else {
                         println!(
                             "Symlink tree built: {} objects, {} symlinks, {} dirs",
                             report.objects_scanned, report.leaves_created, report.dirs_created
                         );
-                        println!("{}", vault_root.join("cerbo").display());
+                        println!("{}", cerbo_core::layout::symlink_dir(&vault_root).display());
                     }
                 }
                 Err(vault_symlink::SymlinkError::Conflict { collisions }) => {

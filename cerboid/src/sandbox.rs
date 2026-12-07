@@ -358,6 +358,14 @@ fn runtime_roots(program: &Path, host_path: Option<&OsString>, fs: &dyn HostFs) 
     out
 }
 
+/// What the daemon keeps private in its data directory `<data>/cerbo`: the
+/// session store and the agent homes. The rest of it is not private: Cerbo
+/// keeps its vaults in `<data>/cerbo/vaults/`, and a vault there must be
+/// bindable.
+pub fn private_data_dirs(data_root: &Path) -> Vec<PathBuf> {
+    vec![data_root.join("sessions"), data_root.join("agents")]
+}
+
 /// The directory that holds a program with its libraries: the outermost
 /// `node_modules` above it, else its package directory (the parent of `bin`).
 fn install_root(real: &Path) -> PathBuf {
@@ -537,15 +545,17 @@ pub fn home_path(root: &Path, kind: AgentKind) -> PathBuf {
     root.join(agents::name_of(kind)).join("home")
 }
 
-/// The tools of Claude Code that change files, run commands or leave the
-/// vault. The session is also started with `tools: []` (see
+/// The built-in tools of Claude Code the agent gets: the shell and the web.
+/// The shell runs inside the sandbox (the vault read-only, only the agent's
+/// home writable); every call still goes through a permission request, which
+/// [`crate::sessions::permission::decide`] answers from the vault's mode.
+pub const CLAUDE_ALLOWED_TOOLS: [&str; 3] = ["Bash", "WebFetch", "WebSearch"];
+
+/// The tools of Claude Code that change files directly or start other agents.
+/// The session is also started with only [`CLAUDE_ALLOWED_TOOLS`] (see
 /// [`claude_session_meta`]); this list is the second lock, in the settings
 /// file, which is also what the CLI reads if the first is ever dropped.
-pub const CLAUDE_DENIED_TOOLS: [&str; 15] = [
-    "Bash",
-    "BashOutput",
-    "KillShell",
-    "KillBash",
+pub const CLAUDE_DENIED_TOOLS: [&str; 9] = [
     "Edit",
     "MultiEdit",
     "Write",
@@ -553,19 +563,22 @@ pub const CLAUDE_DENIED_TOOLS: [&str; 15] = [
     "Read",
     "Glob",
     "Grep",
-    "WebFetch",
-    "WebSearch",
     "Task",
     "Agent",
 ];
 
-/// OpenCode's configuration: everything denied, then the `cerbo_*` MCP tools
-/// allowed, for the default rules and for the `build` and `plan` agents (the
-/// last matching rule wins).
+/// OpenCode's configuration (the `permissions` rule lists of OpenCode 2):
+/// everything denied, then the `cerbo_*` MCP tools allowed and the shell and
+/// the web set to `ask`, so each such call becomes a permission request the
+/// daemon decides. The same rules go to the `build` and `plan` agents; the
+/// last matching rule wins.
 pub fn opencode_config() -> Value {
     let rules = json!([
         { "action": "*", "resource": "*", "effect": "deny" },
-        { "action": "cerbo_*", "resource": "*", "effect": "allow" }
+        { "action": "cerbo_*", "resource": "*", "effect": "allow" },
+        { "action": "shell", "resource": "*", "effect": "ask" },
+        { "action": "webfetch", "resource": "*", "effect": "ask" },
+        { "action": "websearch", "resource": "*", "effect": "ask" }
     ]);
     json!({
         "permissions": rules,
@@ -591,7 +604,8 @@ pub fn claude_settings() -> Value {
 /// the adapter source (0.106.0): `_meta.claudeCode.options` is spread over the
 /// SDK options after the adapter's own defaults, so these win.
 ///
-/// - `tools: []` and `disallowedTools`: no built-in tool at all.
+/// - `tools` and `disallowedTools`: of the built-in tools only the shell and
+///   the web ([`CLAUDE_ALLOWED_TOOLS`]).
 /// - `settingSources: ["user"]`: the Claude Code process reads only the agent
 ///   home's user settings, not the vault's `.claude/settings.json`,
 ///   `.claude/settings.local.json`, hooks, commands or CLAUDE.md.
@@ -606,7 +620,7 @@ pub fn claude_session_meta() -> Value {
     json!({
         "claudeCode": {
             "options": {
-                "tools": [],
+                "tools": CLAUDE_ALLOWED_TOOLS,
                 "disallowedTools": CLAUDE_DENIED_TOOLS,
                 "settingSources": ["user"],
                 "strictMcpConfig": true,
@@ -614,6 +628,16 @@ pub fn claude_session_meta() -> Value {
             }
         }
     })
+}
+
+/// The `_meta` for a text-only session with Claude (the commit message
+/// draft): as [`claude_session_meta`], but with no built-in tool at all. The
+/// session also gets no MCP server, and the daemon refuses every permission
+/// request of it.
+pub fn claude_text_only_session_meta() -> Value {
+    let mut meta = claude_session_meta();
+    meta["claudeCode"]["options"]["tools"] = json!([]);
+    meta
 }
 
 /// The mode an agent that has modes (Claude's permission modes) is put in at
@@ -836,7 +860,9 @@ mod tests {
         }
         let mut s = spec();
         s.real_home = Some(home.clone());
-        s.protected = vec![data.join("agents"), data.clone(), login_dir.clone(), runtime.join("sessions"), runtime.clone()];
+        let mut protected = private_data_dirs(&data);
+        protected.extend([login_dir.clone(), runtime.join("sessions"), runtime.clone()]);
+        s.protected = protected;
 
         let with_vault = |vault: &Path| {
             let mut s = s.clone();
@@ -849,9 +875,14 @@ mod tests {
         let err = with_vault(&home).unwrap_err();
         assert!(err.contains("cannot sandbox the vault") && err.contains("your home directory"), "{err}");
         assert!(with_vault(&top).unwrap_err().contains("contains your home directory"));
+        // A vault in Cerbo's own storage, next to the daemon's private data.
+        std::fs::create_dir_all(data.join("vaults/f7bba032")).unwrap();
+        assert!(with_vault(&data.join("vaults/f7bba032")).is_ok());
         // The daemon's own directories, from either side.
-        assert!(with_vault(&data).unwrap_err().contains("private directory"));
-        assert!(with_vault(&data.join("sessions")).unwrap_err().contains("lies inside"));
+        assert!(with_vault(&data).unwrap_err().contains("contains a private directory"));
+        assert!(with_vault(&data.join("sessions")).unwrap_err().contains("private directory"));
+        assert!(with_vault(&data.join("sessions/s1")).unwrap_err().contains("lies inside"));
+        assert!(with_vault(&data.join("agents/opencode/home")).unwrap_err().contains("lies inside"));
         assert!(with_vault(&home.join(".local/share")).unwrap_err().contains("contains"));
         assert!(with_vault(&login_dir).unwrap_err().contains("private directory"));
         assert!(with_vault(&runtime).unwrap_err().contains("private directory"));
@@ -889,11 +920,18 @@ mod tests {
     }
 
     #[test]
-    fn opencode_denies_everything_but_cerbo_tools() {
+    fn opencode_denies_everything_but_cerbo_the_shell_and_the_web() {
         let config = opencode_config();
-        let last = |rules: &Value| rules.as_array().unwrap().last().unwrap().clone();
-        assert_eq!(config["permissions"][0], json!({ "action": "*", "resource": "*", "effect": "deny" }));
-        assert_eq!(last(&config["permissions"]), json!({ "action": "cerbo_*", "resource": "*", "effect": "allow" }));
+        let rules = config["permissions"].as_array().unwrap();
+        assert_eq!(rules[0], json!({ "action": "*", "resource": "*", "effect": "deny" }));
+        let effect = |action: &str| rules.iter().rev().find(|r| r["action"] == action).map(|r| r["effect"].clone());
+        assert_eq!(effect("cerbo_*"), Some(json!("allow")));
+        for action in ["shell", "webfetch", "websearch"] {
+            assert_eq!(effect(action), Some(json!("ask")), "{action}");
+        }
+        for action in ["edit", "write", "read", "subagent", "external_directory"] {
+            assert_eq!(effect(action), None, "{action} falls under the deny-all rule");
+        }
         assert_eq!(config["agents"]["build"]["permissions"], config["permissions"]);
         assert_eq!(config["agents"]["plan"]["permissions"], config["permissions"]);
     }
@@ -902,15 +940,23 @@ mod tests {
     fn claude_is_locked_down_twice() {
         let settings = claude_settings();
         let deny = settings["permissions"]["deny"].as_array().unwrap();
-        for tool in ["Bash", "Edit", "Write", "NotebookEdit"] {
+        for tool in ["Edit", "Write", "NotebookEdit", "Read", "Task"] {
             assert!(deny.iter().any(|d| d == tool), "{tool}");
         }
+        for tool in CLAUDE_ALLOWED_TOOLS {
+            assert!(!deny.iter().any(|d| d == tool), "{tool}");
+        }
         let meta = claude_session_meta();
-        assert_eq!(meta["claudeCode"]["options"]["tools"], json!([]));
+        assert_eq!(meta["claudeCode"]["options"]["tools"], json!(["Bash", "WebFetch", "WebSearch"]));
         assert_eq!(meta["claudeCode"]["options"]["settingSources"], json!(["user"]));
         // A vault's `.mcp.json` and settings cannot add servers or bypass permissions.
         assert_eq!(meta["claudeCode"]["options"]["strictMcpConfig"], json!(true));
         assert_eq!(meta["claudeCode"]["options"]["allowDangerouslySkipPermissions"], json!(false));
+        // The commit message draft gets no tool at all, and the same locks.
+        let text_only = claude_text_only_session_meta();
+        assert_eq!(text_only["claudeCode"]["options"]["tools"], json!([]));
+        assert_eq!(text_only["claudeCode"]["options"]["disallowedTools"], meta["claudeCode"]["options"]["disallowedTools"]);
+        assert_eq!(text_only["claudeCode"]["options"]["strictMcpConfig"], json!(true));
     }
 
     #[test]

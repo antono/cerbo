@@ -71,12 +71,8 @@ impl Env {
     /// `name`. Returns its id and path.
     fn offline_vault(&self, name: &str) -> (String, PathBuf) {
         let root = self.work.path().join(name);
-        std::fs::create_dir_all(root.join(".cerbo/objects")).unwrap();
-        std::fs::write(
-            root.join(".cerbo/ontology-map.json"),
-            r#"{"version":2,"prefixes":{}}"#,
-        )
-        .unwrap();
+        // `vault add` writes the missing `cerbo.toml` with the new id.
+        std::fs::create_dir_all(cerbo_core::layout::objects_dir(&root)).unwrap();
         let out = self.run(&["vault", "add", name, root.to_str().unwrap(), "--json"]);
         assert!(out.status.success(), "{}", stderr(&out));
         let vault: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -233,7 +229,12 @@ fn no_terminal_and_no_target_fails_and_writes_nothing() {
 fn failures_inside_an_unregistered_vault_register_nothing() {
     let env = Env::new();
     let here = env.work.path().join("here");
-    std::fs::create_dir_all(here.join(".cerbo/objects")).unwrap();
+    std::fs::create_dir_all(cerbo_core::layout::objects_dir(&here)).unwrap();
+    std::fs::write(
+        cerbo_core::layout::config_file(&here),
+        format!("id = \"{}\"\n", cerbo_core::vault_identity::new_id()),
+    )
+    .unwrap();
     let before = env.registry();
     let dir = fixture("tolaria");
     for extra in [&["--vault", "bogus"][..], &[][..]] {
@@ -260,12 +261,7 @@ fn target_inside_the_source_is_refused() {
     let src = env.work.path().join("src");
     copy_tree(&fixture("obsidian"), &src);
     // A registered vault that lives inside the source.
-    std::fs::create_dir_all(src.join("vault/.cerbo/objects")).unwrap();
-    std::fs::write(
-        src.join("vault/.cerbo/ontology-map.json"),
-        r#"{"version":2,"prefixes":{}}"#,
-    )
-    .unwrap();
+    std::fs::create_dir_all(cerbo_core::layout::objects_dir(&src.join("vault"))).unwrap();
     let out = env.run(&[
         "vault",
         "add",
@@ -330,7 +326,7 @@ fn new_vault_in_a_non_empty_folder_is_refused() {
     let out = env.import("tolaria", &["--new", target.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("not empty"), "{}", stderr(&out));
-    assert!(!target.join(".cerbo").exists());
+    assert!(!cerbo_core::layout::config_file(&target).exists());
     assert_eq!(env.registry(), before);
 }
 
@@ -350,7 +346,7 @@ fn dry_run_json_reports_and_writes_nothing() {
     assert_eq!(report["vault"], serde_json::Value::Null);
     assert_eq!(report["format"], "tolaria");
     assert_eq!(report["pages"], 10);
-    assert_eq!(report["attachments"], 2);
+    assert_eq!(report["attachments"], 3);
     assert_eq!(report["skipped"], serde_json::json!(["views/devices.yml"]));
     assert_eq!(
         report["unreferenced"],
@@ -375,13 +371,13 @@ fn dry_run_human_report_lists_what_needs_attention() {
     assert!(out.status.success(), "{}", stderr(&out));
     let text = stdout(&out);
     assert!(
-        text.contains("Dry run: would import 8 pages and 1 attachment"),
+        text.contains("Dry run: would import 8 pages and 2 attachments"),
         "{text}"
     );
     assert!(text.contains("Obsidian, .obsidian/ folder"), "{text}");
     assert!(text.contains("Skipped (1):\n  plan.canvas"), "{text}");
     assert!(
-        text.contains("Unreferenced files, not imported (1):\n  attachments/unused.pdf"),
+        text.contains("Unreferenced files, imported as attachments (1):\n  attachments/unused.pdf"),
         "{text}"
     );
     assert!(
@@ -439,7 +435,7 @@ fn tolaria_import_into_a_registered_vault() {
     assert_eq!(report["vault"]["id"], id.as_str());
     assert_eq!(report["vault"]["name"], "Main");
     assert_eq!(report["pages"], 10);
-    assert_eq!(report["attachments"], 2);
+    assert_eq!(report["attachments"], 3);
     assert_eq!(report["relations"], 4);
     assert_eq!(report["ontology"]["prefix"], "tolaria");
     let unresolved: Vec<String> = report["unresolved"]
@@ -487,7 +483,7 @@ fn obsidian_import_prints_the_human_report() {
     let text = stdout(&out);
     assert!(
         text.contains(&format!(
-            "Imported 8 pages and 1 attachment (70 B) into \"Main\" ({})",
+            "Imported 8 pages and 2 attachments (120 B) into \"Main\" ({})",
             id
         )),
         "{text}"
@@ -517,12 +513,10 @@ fn new_creates_registers_and_imports() {
     assert!(out.status.success(), "{}", stderr(&out));
     let report = json(&out);
     assert_eq!(report["vault"]["name"], "Notes");
-    assert!(target.join(".cerbo/objects").is_dir());
-    assert!(
-        std::fs::read_to_string(target.join(".gitignore"))
-            .unwrap()
-            .contains("/.cerbo/trash/")
-    );
+    assert!(cerbo_core::layout::objects_dir(&target).is_dir());
+    let gitignore = std::fs::read_to_string(target.join(".gitignore")).unwrap();
+    assert!(gitignore.lines().any(|l| l == "/cerbo/"), "{gitignore}");
+    assert!(!gitignore.contains("trash"), "trash/ is vault data: {gitignore}");
 
     let vaults: Vec<serde_json::Value> =
         serde_json::from_slice(&env.run(&["vault", "list", "--json"]).stdout).unwrap();
@@ -649,18 +643,18 @@ fn any_command_takes_back_a_killed_import() {
     // Stage a copy by hand as a commit that died after moving one page: the
     // object is live, the manifest lists it, its prefix was never registered.
     let page = "0f0e0d0c-0000-4000-8000-000000000137";
-    let objects = root.join(".cerbo/objects");
+    let objects = cerbo_core::layout::objects_dir(&root);
     std::fs::create_dir_all(objects.join(page)).unwrap();
     std::fs::write(
         objects.join(page).join("meta.ttl"),
         format!(
             "@prefix schema: <https://schema.org/> .\n\
-             <cerbo://objects/{page}> a schema:NoteDigitalDocument ;\n  schema:name \"Half imported\" .\n"
+             <cerbo:///{page}> a schema:NoteDigitalDocument ;\n  schema:name \"Half imported\" .\n"
         ),
     )
     .unwrap();
     std::fs::write(objects.join(page).join("page.md"), "# Half imported\n").unwrap();
-    let staging = root.join(".cerbo/import-staging/aaaaaaaa-0000-4000-8000-000000000137");
+    let staging = cerbo_core::layout::import_staging_dir(&root).join("aaaaaaaa-0000-4000-8000-000000000137");
     std::fs::create_dir_all(&staging).unwrap();
     std::fs::write(
         staging.join("manifest.json"),
@@ -682,8 +676,8 @@ fn any_command_takes_back_a_killed_import() {
     assert!(stderr(&out).contains("Took back 1 object left by an interrupted import"), "{}", stderr(&out));
     assert_eq!(env.titles(&id), before);
     assert!(!objects.join(page).exists());
-    assert!(!root.join(".cerbo/import-staging").exists());
+    assert!(!cerbo_core::layout::import_staging_dir(&root).exists());
     // The object is in the trash, not gone.
-    let trashed = std::fs::read_dir(root.join(".cerbo/trash")).unwrap().count();
+    let trashed = std::fs::read_dir(cerbo_core::layout::trash_dir(&root)).unwrap().count();
     assert_eq!(trashed, 1);
 }

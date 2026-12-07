@@ -3,7 +3,7 @@
  * `add-sidebar-ordering` D2, D6).
  *
  * Folders come from the pages' `virtualPath` values plus the folders pinned in
- * the vault layout (`.cerbo/tree.toml`), whose `order` lists also set the
+ * the vault layout (the "All notes" view's `view.toml`), whose `order` lists also set the
  * order of each folder's children. Everything here is pure so it can be
  * tested without a DOM or Tauri.
  */

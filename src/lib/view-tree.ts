@@ -10,6 +10,29 @@ import type { FolderNode, PageNode, TreeNode } from './page-tree';
 export interface ViewMeta {
   uuid: string;
   title: string;
+  /** Set on "All notes", the default view, which `view_list` returns first. */
+  default?: boolean;
+}
+
+/**
+ * The view to show for `id` (spec `vault-tree-view`): `null`, the default view,
+ * for no id and for the default view's own uuid, which the list now carries;
+ * the id itself for any other view. The sidebar shows the folder tree for null.
+ */
+export function viewIdToShow(id: string | null | undefined, views: readonly ViewMeta[]): string | null {
+  if (!id) return null;
+  const lower = id.toLowerCase();
+  return views.some((v) => v.default && v.uuid.toLowerCase() === lower) ? null : id;
+}
+
+/** The views a page can be added to: every view but the default one and `except`. */
+export function addableViews(views: readonly ViewMeta[], except: string | null): ViewMeta[] {
+  return views.filter((v) => !v.default && v.uuid !== except);
+}
+
+/** The default view's entry, if the list has one. */
+export function defaultView(views: readonly ViewMeta[]): ViewMeta | undefined {
+  return views.find((v) => v.default);
 }
 
 /** A node as `view.toml` and `view_update` hold it. */

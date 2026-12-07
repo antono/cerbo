@@ -6,26 +6,26 @@ Provide a rich editing experience for creating and navigating internal `cerbo://
 ## Requirements
 
 ### Requirement: Link format in page.md
-The system SHALL use `[Link Text](cerbo://<uuid>)` format for all internal links in `page.md`. The system SHALL NOT use `[[Page Title]]` syntax. Links SHALL NOT include `/page.md` or filename suffix.
+The system SHALL use `[Link Text](cerbo:///<uuid>)` format for all internal links in `page.md`. The system SHALL NOT use `[[Page Title]]` syntax. Links SHALL NOT include `/page.md` or filename suffix.
 
 #### Scenario: Create link to page
 - **WHEN** user creates a link to another page
-- **THEN** the markdown SHALL be `[Page Title](cerbo://<uuid>)`
+- **THEN** the markdown SHALL be `[Page Title](cerbo:///<uuid>)`
 - **THEN** the link SHALL NOT use `[[Page Title]]` syntax
 - **THEN** the link SHALL NOT include `/page.md` suffix
 
 #### Scenario: Create link to attachment
 - **WHEN** user creates a link to an attachment (image, PDF, etc.)
-- **THEN** the markdown SHALL be `![Alt](cerbo://<uuid>)` or `[Text](cerbo://<uuid>)`
+- **THEN** the markdown SHALL be `![Alt](cerbo:///<uuid>)` or `[Text](cerbo:///<uuid>)`
 - **THEN** the link SHALL NOT include the filename in the URL
 
 ### Requirement: Link resolution
-The system SHALL resolve `cerbo://<uuid>` links by reading `.cerbo/objects/<uuid>/meta.ttl`.
+The system SHALL resolve `cerbo:///<uuid>` links by reading `.cerbo/objects/<uuid>/meta.ttl`.
 An object SHALL be considered to exist only if it has readable metadata; the presence of a
 directory alone SHALL NOT constitute existence.
 
 #### Scenario: Resolve page link
-- **WHEN** `page.md` contains `[Rust](cerbo://<uuid>)`
+- **WHEN** `page.md` contains `[Rust](cerbo:///<uuid>)`
 - **THEN** the system reads `.cerbo/objects/<uuid>/meta.ttl`
 - **THEN** if type is Page/Source/Ontology, it resolves to `page.md`
 - **THEN** if type is Attachment, it resolves to the binary filename
@@ -40,7 +40,7 @@ directory alone SHALL NOT constitute existence.
 - **THEN** the object SHALL NOT be treated as writable
 
 #### Scenario: Invalid UUID in link
-- **WHEN** `page.md` contains `cerbo://<non-existent-uuid>`
+- **WHEN** `page.md` contains `cerbo:///<non-existent-uuid>`
 - **THEN** the system SHALL render the link as broken (e.g., with error styling)
 - **THEN** the system SHALL NOT crash
 
@@ -50,21 +50,21 @@ directory alone SHALL NOT constitute existence.
 - **THEN** the value SHALL NOT be used to construct a filesystem path
 
 ### Requirement: Link syntax highlighting
-The system SHALL render `[Text](cerbo://<uuid>)` links distinctly in the editor — resolved links in one style, broken links (invalid UUID) in another.
+The system SHALL render `[Text](cerbo:///<uuid>)` links distinctly in the editor — resolved links in one style, broken links (invalid UUID) in another.
 
 #### Scenario: Render resolved link
-- **WHEN** the editor contains `[Rust Ownership](cerbo://<uuid>)` and the UUID exists
+- **WHEN** the editor contains `[Rust Ownership](cerbo:///<uuid>)` and the UUID exists
 - **THEN** the link is rendered as a clickable inline element with a resolved style
 
 #### Scenario: Render broken link
-- **WHEN** the editor contains `[Nonexistent](cerbo://<bad-uuid>)` and no matching object exists
+- **WHEN** the editor contains `[Nonexistent](cerbo:///<bad-uuid>)` and no matching object exists
 - **THEN** the link is rendered with a broken/unresolved style (e.g., muted or struck)
 
 ### Requirement: Link navigation
-The system SHALL navigate to the target object when the user clicks a resolved `cerbo://<uuid>` link in the editor or preview.
+The system SHALL navigate to the target object when the user clicks a resolved `cerbo:///<uuid>` link in the editor or preview.
 
 #### Scenario: Click resolved link
-- **WHEN** the user clicks a resolved `[Text](cerbo://<uuid>)` link
+- **WHEN** the user clicks a resolved `[Text](cerbo:///<uuid>)` link
 - **THEN** the application navigates to the target page
 
 #### Scenario: Click broken link
@@ -74,7 +74,7 @@ The system SHALL navigate to the target object when the user clicks a resolved `
 ### Requirement: Link autocomplete
 The system SHALL provide autocomplete suggestions when the user types `[` followed by text in
 the editor, filtering page titles drawn from the vault's objects as the user continues
-typing. On selection, the editor SHALL insert `[Page Title](cerbo://<uuid>)`.
+typing. On selection, the editor SHALL insert `[Page Title](cerbo:///<uuid>)`.
 
 #### Scenario: Trigger autocomplete
 - **WHEN** the user begins typing a link in the editor
@@ -86,7 +86,7 @@ typing. On selection, the editor SHALL insert `[Page Title](cerbo://<uuid>)`.
 
 #### Scenario: Select autocomplete suggestion
 - **WHEN** the user selects a suggestion from the dropdown
-- **THEN** the editor inserts `[Page Title](cerbo://<uuid>)` and closes the dropdown
+- **THEN** the editor inserts `[Page Title](cerbo:///<uuid>)` and closes the dropdown
 
 #### Scenario: Newly created page appears in autocomplete
 - **WHEN** a page is created and autocomplete is triggered afterwards in the same session

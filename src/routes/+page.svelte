@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, activeVault, quickAddVault, dockedPanelWidths } from '#lib/stores.svelte.js';
   import PageEditor from '#lib/PageEditor.svelte';
+  import ObjectViewer from '#lib/viewers/ObjectViewer.svelte';
   import RightSidebarPanel from '#lib/RightSidebarPanel.svelte';
   import { actionAvailable, actionById, actionIcon, actionLabel } from '#lib/actions.js';
   import { appActions } from '#lib/action-host.js';
@@ -51,7 +52,15 @@
   }
 </script>
 
-{#if app.currentUuid}
+{#if app.viewer}
+  <!-- An object a viewer plugin shows (a database, say) takes the editor's
+       place; opening a page brings the editor back. -->
+  <div class="editor-area">
+    <div class="editor-wrap">
+      <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
+    </div>
+  </div>
+{:else if app.currentUuid}
   <div class="editor-area" class:is-resizing={isResizingBacklinks}>
     <!-- Save state is the dot after the title in the window toolbar. -->
     <!-- Editor -->
@@ -99,6 +108,12 @@
     <p>Welcome to Cerbo. Add a vault to begin.</p>
     <button class="add-vault-btn" onclick={quickAddVault}>
       Add vault to begin
+    </button>
+    <button class="add-vault-btn secondary" onclick={() => (app.showNewVault = true)} data-testid="empty-new-vault">
+      New vault
+    </button>
+    <button class="add-vault-btn secondary" onclick={() => (app.showCloneVault = true)} data-testid="empty-clone-vault">
+      Add vault from git
     </button>
   </div>
 {/if}
@@ -217,5 +232,16 @@
 
   .add-vault-btn:active {
     transform: translateY(1px);
+  }
+
+  .add-vault-btn.secondary {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+
+  .add-vault-btn.secondary:hover {
+    background: var(--sidebar-bg);
   }
 </style>

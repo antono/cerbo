@@ -1,4 +1,4 @@
-//! The vault trash: what `object_delete` moved into `.cerbo/trash/`, listed and
+//! The vault trash: what `object_delete` moved into `trash/`, listed and
 //! put back.
 //!
 //! Entries are named `<timestamp>-<uuid>` (a suffix `-<n>` when the same object
@@ -19,7 +19,7 @@ struct Entry {
 }
 
 /// `<timestamp>-<uuid>[-n]` into the object's UUID; other names are not ours.
-fn uuid_of(name: &str) -> Option<String> {
+pub(crate) fn uuid_of(name: &str) -> Option<String> {
     let (_stamp, rest) = name.split_once('-')?;
     let candidate = rest.get(..36)?;
     uuid::Uuid::parse_str(candidate).ok()?;
@@ -82,6 +82,7 @@ pub fn restore(ctx: &CerboContext, uuid: &str) -> Result<Value, String> {
     let title = title_of(&entry);
     std::fs::rename(&entry.path, &target).map_err(|e| format!("cannot restore {uuid}: {e}"))?;
     crate::object::sync_index(ctx, uuid);
+    crate::guide::after_structure_change(ctx);
     Ok(json!({ "uuid": uuid, "title": title }))
 }
 
@@ -91,9 +92,9 @@ mod tests {
 
     fn ctx() -> (tempfile::TempDir, CerboContext) {
         let tmp = tempfile::tempdir().unwrap();
-        let cerbo = tmp.path().join(".cerbo");
-        std::fs::create_dir_all(cerbo.join("objects")).unwrap();
-        let ctx = CerboContext { config_dir: cerbo, cache_dir: tmp.path().join("cache") };
+        let root = tmp.path().join("v");
+        crate::layout::make_test_vault(&root);
+        let ctx = CerboContext { config_dir: root, cache_dir: tmp.path().join("cache") };
         (tmp, ctx)
     }
 
@@ -139,6 +140,29 @@ mod tests {
         let err = restore(&ctx, &id).unwrap_err();
         assert!(err.contains("already exists"), "{err}");
         assert_eq!(std::fs::read_to_string(object_path(&ctx, &id).join("page.md")).unwrap(), "newer\n");
+    }
+
+    /// Delete moves `vault/<uuid>/` to `trash/<stamp>-<uuid>/` byte for byte.
+    #[test]
+    fn delete_moves_the_object_from_vault_to_trash() {
+        let (_tmp, ctx) = ctx();
+        let id = crate::page::page_create(&ctx, "Moved".to_string()).unwrap();
+        crate::page::page_write(&ctx, id.clone(), "# Moved\n\n137\n".to_string()).unwrap();
+        let live = crate::layout::object_dir(&ctx.config_dir, &id);
+        assert_eq!(live, ctx.config_dir.join("vault").join(&id));
+        let before: Vec<(String, Vec<u8>)> = ["page.md", "meta.ttl"]
+            .iter()
+            .map(|f| (f.to_string(), std::fs::read(live.join(f)).unwrap()))
+            .collect();
+
+        crate::object::object_delete(&ctx, &id).unwrap();
+
+        assert!(!live.exists());
+        let entry = entries(&ctx).unwrap().remove(0).path;
+        assert_eq!(entry.parent().unwrap(), ctx.config_dir.join("trash"));
+        for (file, bytes) in before {
+            assert_eq!(std::fs::read(entry.join(&file)).unwrap(), bytes, "{file}");
+        }
     }
 
     #[test]

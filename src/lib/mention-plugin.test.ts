@@ -5,7 +5,7 @@ import { wikilinkPlugin } from './wikilink-plugin';
 
 const PREFIXES: PrefixMap = {
   schema: 'https://schema.org/',
-  cerbo: 'cerbo://ontology/',
+  cerbo: 'cerbo://system/ontology/',
 };
 
 function render(markdown: string, prefixes: PrefixMap | null = PREFIXES): string {

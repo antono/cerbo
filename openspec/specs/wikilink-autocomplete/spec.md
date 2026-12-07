@@ -1,8 +1,10 @@
 # Spec: Wikilink Autocomplete (Modified)
 
+## Purpose
+
 Existing wikilink autocomplete behavior is modified to display UUID information and support the new cerbo:// insertion format.
 
-## MODIFIED Requirements
+## Requirements
 
 ### Requirement: Autocomplete displays UUID information
 The wikilink autocomplete (`[[...`) menu SHALL display each page with both its name and UUID to help users identify objects.
@@ -30,7 +32,7 @@ The wikilink autocomplete SHALL integrate with the cerbo:// insertion mechanism 
 
 #### Scenario: Autocomplete selection produces correct format
 - **WHEN** user types `[[` and selects a page from autocomplete
-- **THEN** the inserted link is in cerbo:// format: `[Page Name](cerbo://objects/<uuid>)`
+- **THEN** the inserted link is in cerbo:// format: `[Page Name](cerbo:///<uuid>)`
 - **AND** NOT in old wikilink format: `[[Page Name]]`
 
 #### Scenario: Transition period (if both formats supported)

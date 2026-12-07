@@ -36,14 +36,14 @@ Every tool the skill names SHALL exist in the server, and the skill SHALL NOT na
 
 ### Requirement: Delivered through the MCP server
 
-The MCP server instructions are one text, so they SHALL contain a short summary of the method and SHALL name the three guides. The `guide` tool SHALL take a `topic` (`usage`, `management` or `ontology`; `usage` without one) and return that guide, in every vault and at every permission level; an unknown topic SHALL be an error that lists the real ones. The server SHALL also offer each guide as a resource `cerbo://guide/<topic>` (Markdown), for clients that show or attach resources, with the same text as the tool. This SHALL work for agents in the daemon's sandbox, whose own file and skill tools are switched off, which is why the tool is the channel that is always there. Each guide, with every section, SHALL also be kept in the repository as its own skill file for agents that run outside the sandbox.
+The MCP server instructions are one text, so they SHALL contain a short summary of the method and SHALL name the three guides. The `guide` tool SHALL take a `topic` (`usage`, `management` or `ontology`; `usage` without one) and return that guide, in every vault and at every permission level; an unknown topic SHALL be an error that lists the real ones. The server SHALL also offer each guide as a resource `cerbo://system/guide/<topic>` (Markdown), for clients that show or attach resources, with the same text as the tool. This SHALL work for agents in the daemon's sandbox, whose own file and skill tools are switched off, which is why the tool is the channel that is always there. Each guide, with every section, SHALL also be kept in the repository as its own skill file for agents that run outside the sandbox.
 
 #### Scenario: Agent in the sandbox
 - **WHEN** a sandboxed agent starts a session
 - **THEN** the server instructions SHALL name the guides and the guide tool SHALL return each one without any file tool
 
 #### Scenario: Resource
-- **WHEN** a client reads `cerbo://guide/management`
+- **WHEN** a client reads `cerbo://system/guide/management`
 - **THEN** it SHALL receive the management guide rendered for the session, the same as the guide tool; an unknown guide URI SHALL be a protocol error
 
 #### Scenario: Skill file is current

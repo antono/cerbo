@@ -115,7 +115,7 @@ fn edit_call(vault: &str, page: &str, content: &str) -> Call {
 /// A page made by the person, for the agent to work on.
 fn seed_page(env: &Env, vault: &str, title: &str, content: &str) -> String {
     let root = cerbo_core::vault::get_vault_path(&env.ctx, vault).unwrap();
-    let ctx = CerboContext { config_dir: root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() };
+    let ctx = CerboContext { config_dir: root.clone(), cache_dir: env.ctx.cache_dir.clone() };
     let id = cerbo_core::page::page_create(&ctx, title.to_string()).unwrap();
     cerbo_core::page::page_write(&ctx, id.clone(), content.to_string()).unwrap();
     id
@@ -215,12 +215,12 @@ fn an_agent_delete_goes_to_the_trash() {
     let mut agent = env.agent("opencode", &id);
     agent.call(Call::PageTrash { vault: id.clone(), page: page.clone() }).unwrap();
 
-    let trash = std::fs::read_dir(root.join(".cerbo").join("trash")).unwrap().flatten().collect::<Vec<_>>();
+    let trash = std::fs::read_dir(cerbo_core::layout::trash_dir(&root)).unwrap().flatten().collect::<Vec<_>>();
     assert!(
         trash.iter().any(|e| e.file_name().to_string_lossy().contains(&page)),
         "the page must be recoverable from the trash"
     );
-    assert!(!root.join(".cerbo").join("objects").join(&page).exists());
+    assert!(!cerbo_core::layout::objects_dir(&root).join(&page).exists());
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn approve_waits_for_a_person_and_applies_only_after_approval() {
     let _daemon = env.start();
 
     let mut person = env.connect(ClientKind::App, "app");
-    person.call(Call::Subscribe { vault: None }).unwrap();
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
 
     let mut agent = env.agent("opencode", &id);
     let (vault, page_id) = (id.clone(), page.clone());
@@ -476,7 +476,7 @@ fn an_agent_that_hangs_up_cancels_what_it_left_pending() {
     let _daemon = env.start();
 
     let mut person = env.connect(ClientKind::App, "app");
-    person.call(Call::Subscribe { vault: None }).unwrap();
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
     let mut agent = env.agent("opencode", &id);
     agent.send(edit_call(&id, &page, "after\n")).unwrap();
     agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None }).unwrap();
@@ -728,7 +728,7 @@ fn an_agent_cannot_reach_a_vault_it_is_not_bound_to() {
             Call::Permission { vault: selector.clone() },
             edit_call(&selector, &page_b, "overwritten\n"),
             Call::PageCreate { vault: selector.clone(), title: "Planted".into(), content: None, path: None },
-            Call::Subscribe { vault: Some(selector.clone()) },
+            Call::Subscribe { vault: Some(selector.clone()), remote_changes: false },
         ] {
             let err = agent.call(call.clone()).unwrap_err();
             assert_eq!(err.code, CODE_FORBIDDEN, "{call:?}");
@@ -759,9 +759,9 @@ fn an_agent_subscription_carries_only_page_events_of_its_own_vault() {
     let _daemon = env.start();
 
     let mut person = env.connect(ClientKind::App, "app");
-    person.call(Call::Subscribe { vault: None }).unwrap();
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
     let mut watcher = env.agent("watcher", &a);
-    watcher.call(Call::Subscribe { vault: None }).unwrap();
+    watcher.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
 
     // Events the agent must not hear: a change in the other vault, a vault
     // added (VaultsChanged) and an approval request in its own vault.
@@ -800,4 +800,69 @@ fn an_agent_subscription_carries_only_page_events_of_its_own_vault() {
     for event in &heard {
         assert!(matches!(event, Event::PageChanged { vault, .. } if *vault == a), "{event:?}");
     }
+}
+
+// ── Exit for an update (change `restart-stale-daemon`) ───────────────────────
+
+/// Spec `daemon-version-handover` "Graceful exit on update": a write queued
+/// as the exit request arrives is on disk before the daemon exits, and a
+/// request waiting for a person is rejected naming the update.
+#[test]
+fn an_exit_for_an_update_finishes_queued_writes_and_rejects_waiting_requests() {
+    let env = env();
+    let (id, root) = env.add_vault("main");
+    let page = seed_page(&env, &id, "Hello", "before\n");
+    env.set(&id, AgentPermission::Approve);
+    let gate = Gate::closed();
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut config = env.config(None);
+    let (gate_in, reached_in) = (Gate(Arc::clone(&gate.0)), Arc::clone(&reached));
+    config.before_write = Some(Arc::new(move || {
+        reached_in.store(true, std::sync::atomic::Ordering::SeqCst);
+        gate_in.pass();
+    }));
+    let daemon = cerboid::spawn(config).unwrap().expect("no other daemon runs");
+
+    let mut person = env.connect(ClientKind::App, "app");
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
+    let mut agent = env.agent("opencode", &id);
+    let asked = agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None }).unwrap();
+    wait_queue(&mut person, 1);
+    // A person's write sits in the queue, held before it touches the file.
+    let mut writer = env.connect(ClientKind::Cli, "cli");
+    let write = writer.send(edit_call(&id, &page, "after\n")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !reached.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the write never reached the queue");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let objects = || cerbo_core::layout::objects_dir(&root).read_dir().unwrap().count();
+    let before = objects();
+    let info = cerbo_core::rpc::client::admin(
+        &env.paths.socket,
+        cerbo_core::rpc::AdminAction::Shutdown {
+            reason: cerbo_core::rpc::SHUTDOWN_REASON_UPDATE.into(),
+            // As a newer client asks: only such a request makes it exit.
+            from_protocol: cerbo_core::rpc::PROTOCOL_VERSION + 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(info.pid, std::process::id());
+
+    // The agent hears that its request was rejected because Cerbo was updated.
+    let error = agent.wait(asked).unwrap_err();
+    assert_eq!(error.code, CODE_REJECTED);
+    assert!(error.message.contains("Cerbo was updated"), "{}", error.message);
+    assert!(!error.message.contains("by the user"), "{}", error.message);
+    // No new connections while it exits.
+    assert!(Client::connect(&env.paths.socket, ClientKind::Cli, Some("late")).is_err());
+
+    gate.open();
+    writer.wait(write).expect("the queued write finishes");
+    daemon.join().unwrap();
+    let on_disk = std::fs::read_to_string(cerbo_core::layout::objects_dir(&root).join(&page).join("page.md")).unwrap();
+    assert_eq!(on_disk, "after\n", "the queued write is on disk before the daemon exits");
+    assert!(!env.paths.daemon_alive());
+    assert_eq!(objects(), before, "the rejected request touched nothing");
 }

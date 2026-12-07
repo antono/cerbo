@@ -18,13 +18,13 @@ Any name from these namespaces can be used in an annotation, whether or not {{to
 
 ## What the RDF graph holds
 
-- Objects are named `cerbo://objects/<uuid>` in the graph; the page tools take just the UUID.
-- Each object has its own named graph `cerbo://graphs/<uuid>`. Without `FROM`, a query sees the union of all graphs.
+- Objects are named `cerbo://<vault>/<uuid>` in the graph; the page tools take just the UUID.
+- Each object's triples are in the named graph that is its own IRI, `cerbo://<vault>/<uuid>`. Without `FROM`, a query sees the union of all graphs.
 - A page is a `schema:NoteDigitalDocument` with `schema:name` (its title). Attachments are `schema:MediaObject`, imported web pages `schema:WebPage`, vocabularies `schema:DefinedTermSet`.
 - An annotation `[Alice]{foaf:Person}` is `?page schema:mentions [ a foaf:Person ; schema:name "Alice" ; cerbo:position "line:column" ]`.
 - An annotation whose prefix the vault does not know is kept as `cerbo:unresolvedType "prefix:Type"` on that node, instead of `a`. These are mistakes to fix.
-- Every `cerbo://` link in a page is `?page schema:citation ?target`, also when the target does not exist.
-- When the vault has embeddings, the graph `cerbo://graphs/similarity` holds `?page cerbo:similarTo ?other`.
+- Every `cerbo:///<uuid>` link in a page is `?page schema:citation ?target`, also when the target does not exist.
+- When the vault has embeddings, the graph `cerbo://<vault>/graphs/similarity` holds `?page cerbo:similarTo ?other`.
 - A vocabulary's types are `rdfs:Class` declarations with `rdfs:label`, `rdfs:comment` and `rdfs:subClassOf` in the vocabulary's own graph.
 - The `schema`, `foaf`, `dcterms`, `skos`, `rdf`, `rdfs`, `owl`, `xsd` and `cerbo` prefixes and every prefix of the vault need no `PREFIX` line. Queries are read-only; `SERVICE` is not supported.
 

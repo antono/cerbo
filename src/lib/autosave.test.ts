@@ -44,16 +44,16 @@ describe('createAutosave', () => {
 
     expect(saved).toEqual(['a=edited']);
     await vi.advanceTimersByTimeAsync(800);
-    expect(saved).toEqual(['a=edited', 'b=loaded']);
+    expect(saved).toEqual(['a=edited']);
   });
 
-  it('does not write a page that was only opened when the next one is opened', async () => {
+  it('never writes a page that was only opened', async () => {
     const autosave = createAutosave(800, record);
     autosave.schedule('a', 'loaded', false);
     autosave.schedule('b', 'loaded too', false);
 
-    await vi.advanceTimersByTimeAsync(800);
-    expect(saved).toEqual(['b=loaded too']);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(saved).toEqual([]);
   });
 
   it('flush runs a waiting dirty save at once and waits for it', async () => {

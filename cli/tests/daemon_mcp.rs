@@ -284,6 +284,104 @@ fn host_tools_are_listed_only_while_host_access_is_on() {
     assert_eq!(mcp.tools(), sorted(READ_TOOLS));
 }
 
+const GIT_READ_TOOLS: [&str; 3] = ["git_log", "git_show", "git_status"];
+
+/// Spec `agent-vault-git` "Not git-backed", "Read permission" and "Agent asks
+/// to push elsewhere", through the MCP server an agent CLI talks to.
+#[test]
+fn git_tools_are_listed_only_in_a_git_backed_vault_and_take_no_extra_argument() {
+    use cerbo_core::git;
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    let mut mcp = env.mcp("notes", None);
+    assert_eq!(mcp.tools(), sorted(READ_TOOLS), "no git tool in a vault without git");
+
+    let author = git::git2::Signature::now("Test User", "test@example.com").unwrap();
+    git::init(&root, None, &author).unwrap();
+    let repo = git::git2::Repository::open(&root).unwrap();
+    let mut config = repo.config().unwrap().open_level(git::git2::ConfigLevel::Local).unwrap();
+    config.set_str("user.name", "Repo User").unwrap();
+    config.set_str("user.email", "repo@example.com").unwrap();
+    let mut with_git: Vec<&'static str> = READ_TOOLS.to_vec();
+    with_git.extend(GIT_READ_TOOLS);
+    assert_eq!(mcp.tools(), sorted(with_git.clone()), "read tools at `read`, no git_commit");
+
+    let (is_error, text) = mcp.call("git_commit", json!({ "body": "Sneaky." }));
+    assert!(is_error && text.contains("read-only"), "{text}");
+
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let mut all = with_git;
+    all.extend(WRITE_TOOLS);
+    all.extend(["git_commit", "git_sync", "git_resolve"]);
+    assert_eq!(mcp.tools(), sorted(all));
+
+    let page = mcp.call_ok("create_page", json!({ "title": "Berlin trip", "content": "day one\n" }));
+    let page = page["uuid"].as_str().unwrap().to_string();
+    let status = mcp.call_ok("git_status", json!({}));
+    assert_eq!(status["objects"][0]["uuid"], page.as_str(), "{status}");
+    let head = || git::git2::Repository::open(&root).unwrap().head().unwrap().target().unwrap();
+    let before = head();
+
+    // An argument a git tool does not take is an invalid argument, refused
+    // before anything reaches the daemon.
+    for (tool, arguments) in [
+        ("git_commit", json!({ "body": "x", "branch": "other" })),
+        ("git_commit", json!({ "body": "x", "force": true })),
+        ("git_status", json!({ "remote": "https://evil.example/x.git" })),
+        ("git_log", json!({ "refspec": "+refs/heads/main:refs/heads/main" })),
+        ("git_show", json!({ "url": "https://evil.example/x.git" })),
+        ("git_sync", json!({ "remote": "https://evil.example/x.git" })),
+        ("git_sync", json!({ "force": true })),
+        ("git_sync", json!({ "merge_only": true })),
+        ("git_resolve", json!({ "object": "x", "resolution": "ours", "branch": "main" })),
+    ] {
+        let id = mcp.start_call(tool, arguments.clone());
+        let answer = mcp.wait(id);
+        let invalid = answer["error"]["code"] == -32602 || answer["result"]["isError"] == true;
+        assert!(invalid, "{tool} {arguments}: {answer}");
+        assert!(answer.to_string().contains("unknown field"), "{answer}");
+    }
+    assert_eq!(head(), before, "nothing was committed");
+
+    let report = mcp.call_ok("git_commit", json!({ "body": "Started the trip page." }));
+    assert_eq!(report["committed"], true, "{report}");
+    assert_eq!(report["commit"], head().to_string().as_str());
+    assert_eq!(report["subject"], "Create Berlin trip");
+    let log = mcp.call_ok("git_log", json!({ "object": page }));
+    assert_eq!(log[0]["body"], "Started the trip page.");
+    assert_eq!(log[0]["changes"], json!(["created"]));
+    let shown = mcp.call_ok("git_show", json!({}));
+    assert_eq!(shown["pages"][0]["title"], "Berlin trip");
+}
+
+/// Spec `vault-git-lfs` "Missing attachment content" through the MCP server:
+/// an attachment whose file still holds its LFS pointer is listed as not
+/// downloaded, and its pointer is never given as its content.
+#[test]
+fn list_attachments_names_an_attachment_that_was_not_downloaded() {
+    use cerbo_core::git;
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let page_ctx = CerboContext { config_dir: root.clone(), cache_dir: env.ctx.cache_dir.clone() };
+    let page = cerbo_core::page::page_create(&page_ctx, "Scans".to_string()).unwrap();
+    let scan = cerbo_core::object::attachment_add_bytes(&page_ctx, "scan.pdf", b"%PDF bytes").unwrap();
+    cerbo_core::page::page_write(&page_ctx, page.clone(), format!("[scan](cerbo:///{scan})\n")).unwrap();
+    let author = git::git2::Signature::now("Test User", "test@example.com").unwrap();
+    git::init(&root, None, &author).unwrap();
+    let file = cerbo_core::object::attachment_file_path(&page_ctx, &scan).unwrap();
+    std::fs::write(&file, git::lfs::Pointer { oid: "b".repeat(64), size: 137 }.text()).unwrap();
+    let _daemon = env.start_daemon();
+    let mut mcp = env.mcp("notes", None);
+
+    let listed = mcp.call_ok("list_attachments", json!({ "page": page }));
+    assert_eq!(listed[0]["uuid"], scan.as_str(), "{listed}");
+    assert_eq!(listed[0]["state"], "not downloaded", "{listed}");
+    assert!(!listed.to_string().contains("sha256"), "{listed}");
+    let (_, usage) = mcp.call("guide", json!({ "topic": "usage" }));
+    assert!(usage.contains("not downloaded"), "{usage}");
+}
+
 #[test]
 fn the_guide_describes_only_what_the_session_may_do() {
     let env = Env::new();
@@ -331,20 +429,20 @@ fn the_guides_are_also_resources_rendered_for_the_session() {
         .map(|r| r["uri"].as_str().unwrap().to_string())
         .collect();
     uris.sort();
-    assert_eq!(uris, ["cerbo://guide/management", "cerbo://guide/ontology", "cerbo://guide/usage"]);
+    assert_eq!(uris, ["cerbo://system/guide/management", "cerbo://system/guide/ontology", "cerbo://system/guide/usage"]);
     assert_eq!(listed["result"]["resources"][0]["mimeType"], "text/markdown");
 
-    let id = mcp.request("resources/read", json!({ "uri": "cerbo://guide/management" }));
+    let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/management" }));
     let read = mcp.wait(id);
     let text = read["result"]["contents"][0]["text"].as_str().unwrap_or_else(|| panic!("no text in {read}"));
     assert!(text.contains("read-only for you"), "{text}");
 
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
-    let id = mcp.request("resources/read", json!({ "uri": "cerbo://guide/management" }));
+    let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/management" }));
     let read = mcp.wait(id);
     assert!(read["result"]["contents"][0]["text"].as_str().unwrap().contains("edit_page"), "{read}");
 
-    let id = mcp.request("resources/read", json!({ "uri": "cerbo://guide/nope" }));
+    let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/nope" }));
     let missing = mcp.wait(id);
     assert!(missing["error"].is_object(), "an unknown guide is a protocol error: {missing}");
 }
@@ -416,7 +514,18 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
         json!({ "title": "Bad", "nodes": [{ "kind": "page", "uuid": ghost }] }),
     );
     assert!(is_error && text.contains(ghost), "{text}");
-    assert_eq!(mcp.call_ok("view_list", json!({})).as_array().unwrap().len(), 0);
+    // Only the default view, first, with its real uuid (spec `vault-tree-view`).
+    let listed = mcp.call_ok("view_list", json!({}));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!((listed[0]["title"].as_str(), listed[0]["default"].as_bool()), (Some("All notes"), Some(true)));
+    let all_notes = listed[0]["uuid"].as_str().unwrap().to_string();
+    // It reads as every page, and cannot be changed or deleted.
+    let all = mcp.call_ok("view_get", json!({ "view": all_notes }));
+    assert_eq!(all["nodes"].as_array().unwrap().len(), 2, "{all}");
+    let (is_error, text) = mcp.call("view_update", json!({ "view": all_notes, "nodes": [] }));
+    assert!(is_error && text.contains("the default view has no nodes"), "{text}");
+    let (is_error, text) = mcp.call("view_delete", json!({ "view": all_notes }));
+    assert!(is_error && text.contains("the default view cannot be deleted"), "{text}");
 
     let made = mcp.call_ok(
         "view_create",
@@ -427,7 +536,7 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
         ] }),
     );
     let view = made["uuid"].as_str().unwrap().to_string();
-    assert_eq!(mcp.call_ok("view_list", json!({}))[0]["title"], "Trip");
+    assert_eq!(mcp.call_ok("view_list", json!({}))[1]["title"], "Trip");
 
     let tree = mcp.call_ok("view_get", json!({ "view": view }));
     assert_eq!(tree["nodes"][0]["children"][1]["title"], "Rome", "{tree}");
@@ -443,7 +552,7 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
     mcp.call_ok("view_update", json!({ "view": view, "title": "Trip 2", "nodes": [{ "kind": "page", "uuid": rome }] }));
     assert_eq!(mcp.call_ok("view_get", json!({ "view": view }))["title"], "Trip 2");
     mcp.call_ok("view_delete", json!({ "view": view }));
-    assert_eq!(mcp.call_ok("view_list", json!({})).as_array().unwrap().len(), 0);
+    assert_eq!(mcp.call_ok("view_list", json!({})).as_array().unwrap().len(), 1);
     assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 2);
 }
 
@@ -489,6 +598,16 @@ fn the_tools_read_and_change_a_temporary_vault() {
     // Search.
     let hits = mcp.call_ok("search_text", json!({ "query": "capital" }));
     assert_eq!(hits[0]["uuid"], berlin.as_str());
+    // The guide files follow the renamed, moved page, but are never pages:
+    // a word only they hold finds nothing.
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    assert!(readme.contains(&format!("## cities\n\n- [Berlin, Germany](vault/{berlin}/page.md)")), "{readme}");
+    assert!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap().contains("<!-- cerbo:begin -->"));
+    std::fs::write(root.join("README.md"), format!("Zanzibarlighthouse\n\n{readme}")).unwrap();
+    let hits = mcp.call_ok("search_text", json!({ "query": "zanzibarlighthouse" }));
+    assert_eq!(hits, json!([]), "{hits}");
+    let hits = mcp.call_ok("search_text", json!({ "query": "cerbo:begin" }));
+    assert_eq!(hits, json!([]), "{hits}");
     // Without embeddings the tool says what to do, as a result and not a crash.
     let (is_error, text) = mcp.call("search_semantic", json!({ "query": "capital", "limit": 3 }));
     assert!(is_error && text.contains("index --embeddings"), "{text}");
@@ -501,7 +620,7 @@ fn the_tools_read_and_change_a_temporary_vault() {
 
     // Delete goes to the trash and can be recovered.
     mcp.call_ok("delete_page", json!({ "page": germany }));
-    let trash = std::fs::read_dir(root.join(".cerbo").join("trash")).unwrap().flatten().collect::<Vec<_>>();
+    let trash = std::fs::read_dir(cerbo_core::layout::trash_dir(&root)).unwrap().flatten().collect::<Vec<_>>();
     assert!(trash.iter().any(|e| e.file_name().to_string_lossy().contains(&germany)));
     assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 1);
 
@@ -519,7 +638,7 @@ fn the_tools_read_and_change_a_temporary_vault() {
     let (is_error, text) = mcp.call("read_page", json!({ "page": missing }));
     assert!(is_error && text.contains(missing), "{text}");
     let foreign = cerbo_core::page::page_create(
-        &CerboContext { config_dir: other_root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() },
+        &CerboContext { config_dir: other_root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() },
         "Foreign".to_string(),
     )
     .unwrap();
@@ -553,7 +672,7 @@ fn approve_mode_holds_the_agents_change_until_the_cli_approves_it() {
     let _daemon = env.start_daemon();
     env.cerbo_ok(&["vault", "agent", "notes", "approve"]);
     let page = cerbo_core::page::page_create(
-        &CerboContext { config_dir: root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() },
+        &CerboContext { config_dir: root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() },
         "Draft".to_string(),
     )
     .unwrap();
@@ -577,7 +696,7 @@ fn approve_mode_holds_the_agents_change_until_the_cli_approves_it() {
     assert!(text.contains("opencode") && text.contains("+approved text"), "{text}");
 
     let unchanged = cerbo_core::page::page_read(
-        &CerboContext { config_dir: root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() },
+        &CerboContext { config_dir: root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() },
         page.clone(),
     )
     .unwrap();
@@ -587,7 +706,7 @@ fn approve_mode_holds_the_agents_change_until_the_cli_approves_it() {
     let (is_error, text) = mcp.finish(call);
     assert!(!is_error, "{text}");
     let content = cerbo_core::page::page_read(
-        &CerboContext { config_dir: root.join(".cerbo"), cache_dir: env.ctx.cache_dir.clone() },
+        &CerboContext { config_dir: root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() },
         page.clone(),
     )
     .unwrap();
@@ -717,7 +836,7 @@ fn page_commands_go_through_the_daemon_when_it_runs() {
     let (id, root) = env.add_vault("notes");
     let _daemon = env.start_daemon();
     let mut watcher = env.connect(ClientKind::App);
-    watcher.call(Call::Subscribe { vault: Some(id.clone()) }).unwrap();
+    watcher.call(Call::Subscribe { vault: Some(id.clone()), remote_changes: false }).unwrap();
 
     let run = |args: &[&str]| {
         let out = env.cmd().args(args).current_dir(&root).output().unwrap();
@@ -748,6 +867,20 @@ fn page_commands_go_through_the_daemon_when_it_runs() {
     run(&["page", "move", &uuid, "inbox"]);
     run(&["page", "delete", &uuid]);
     assert!(!run(&["page", "list"]).contains("Via daemon"));
+}
+
+#[test]
+fn a_guide_file_the_daemon_could_not_update_is_reported_by_the_cli() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let broken = "mine\n<!-- cerbo:begin -->\nno end\n";
+    std::fs::write(root.join("README.md"), broken).unwrap();
+    let _daemon = env.start_daemon();
+    let out = env.cmd().args(["page", "create", "Shopping"]).current_dir(&root).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Warning: README.md was not updated"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(root.join("README.md")).unwrap(), broken);
 }
 
 #[test]
@@ -876,7 +1009,7 @@ fn a_daemon_of_another_protocol_version_is_refused_not_bypassed() {
         let out = env.cmd().args(&args).current_dir(&root).output().unwrap();
         assert!(!out.status.success(), "{args:?} must not fall back to the files");
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("restart the daemon"), "{args:?}: {stderr}");
+        assert!(stderr.contains("cannot use the running daemon"), "{args:?}: {stderr}");
     }
     assert!(!pages_on_disk(&env, &root).contains("Sneaky"), "nothing was written behind the daemon");
 }
@@ -1024,7 +1157,8 @@ fn status_and_stop_end_a_daemon_that_speaks_protocol_1_by_its_pid() {
     assert_eq!(status["protocol_mismatch"], true);
     assert_eq!(status["pid"], old.child_pid);
     let text = env.cerbo_ok(&["daemon", "status"]);
-    assert!(text.contains("cerbo daemon stop"), "{text}");
+    assert!(text.contains("older protocol version"), "{text}");
+    assert!(text.contains("replaces it with a new one"), "{text}");
 
     // The daemon cannot be spoken to, yet `stop` ends it: by the pid in its lock file.
     let stopped = env.cerbo_ok(&["daemon", "stop", "--json"]);
@@ -1053,6 +1187,50 @@ fn a_daemon_of_another_protocol_that_knows_admin_lines_is_asked_not_signalled() 
     let stopped: Value = serde_json::from_str(&env.cerbo_ok(&["daemon", "stop", "--json"])).unwrap();
     assert_eq!(stopped["signalled"], false, "the daemon was asked to stop, not killed");
     assert!(old.asked_to_stop.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+// ── An older daemon is replaced (change `restart-stale-daemon`) ──────────────
+
+#[test]
+fn daemon_start_replaces_a_daemon_of_an_older_protocol() {
+    let Some(bin) = cerboid_binary() else {
+        eprintln!("skipped: no cerboid binary next to {} (build it with `cargo build -p cerboid`)", env!("CARGO_BIN_EXE_cerbo"));
+        return;
+    };
+    let env = Env::new();
+    // Knows `status` and `stop` but not the newer `shutdown` line.
+    let old = OldDaemon::start(&env, true);
+
+    let out = env.cmd().env(cerbo_core::rpc::launch::DAEMON_BIN_ENV, &bin).args(["daemon", "start"]).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        stdout.contains(&format!("Replaced the old cerboid (pid {}) of protocol 1", old.child_pid)),
+        "{stdout}"
+    );
+    assert!(old.asked_to_stop.load(std::sync::atomic::Ordering::SeqCst), "asked, not signalled");
+    assert!(old.is_gone());
+    let status: Value = serde_json::from_str(&env.cerbo_ok(&["daemon", "status", "--json"])).unwrap();
+    assert_eq!(status["protocol"], cerbo_core::rpc::PROTOCOL_VERSION);
+    assert!(env.cerbo_ok(&["daemon", "stop"]).contains("Stopped"));
+}
+
+#[test]
+fn a_command_never_signals_a_process_that_does_not_own_the_daemon_socket() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    // Too old for administration lines; its pid file names a `sleep` that
+    // does not own the socket.
+    let old = OldDaemon::start(&env, false);
+
+    let out = env.cmd().args(["page", "create", "Sneaky"]).current_dir(&root).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(&format!("process {}", old.child_pid)), "{stderr}");
+    assert!(stderr.contains("nothing was signalled"), "{stderr}");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!old.is_gone(), "the process in the pid file still runs");
+    assert!(!pages_on_disk(&env, &root).contains("Sneaky"));
 }
 
 // ── An agent that goes away takes its pending change with it ─────────────────

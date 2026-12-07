@@ -34,6 +34,13 @@ describe('detectTrigger', () => {
     expect(text.slice(11)).toBe('cerbo://ber)');
   });
 
+  it('leaves the third slash of cerbo:/// out of the query', () => {
+    const text = 'x [Berlin](cerbo:///ber)';
+    const trigger = detectTrigger(text, text.length);
+    expect(trigger).toEqual({ kind: 'cerbo-link', start: 11, query: 'ber' });
+    expect(text.slice(11)).toBe('cerbo:///ber)');
+  });
+
   it('places the (cerbo:// start after an earlier unclosed [ on the line', () => {
     const text = 'see [x [Berlin](cerbo://ber)';
     const trigger = at(text);
@@ -75,14 +82,14 @@ describe('detectTrigger', () => {
   });
 
   it('does not open inside the label of a complete link', () => {
-    const text = 'see [Berlin](cerbo://objects/u1) now';
+    const text = 'see [Berlin](cerbo:///u1) now';
     expect(detectTrigger(text, 'see [Ber'.length)).toBeNull();
     expect(detectTrigger(text, 'see ['.length)).toBeNull();
     // A `[` typed before plain text still opens.
     const plain = 'see [Ber and more';
     expect(detectTrigger(plain, 'see [Ber'.length)).toEqual({ kind: 'link', start: 4, query: 'Ber' });
     // The check stays on the caret line.
-    const twoLines = 'see [Ber\n](cerbo://objects/u1)';
+    const twoLines = 'see [Ber\n](cerbo:///u1)';
     expect(detectTrigger(twoLines, 'see [Ber'.length)).toEqual({ kind: 'link', start: 4, query: 'Ber' });
   });
 
@@ -130,16 +137,16 @@ describe('insertionFor', () => {
   const target = { uuid: 'u-137', title: 'Berlin' };
 
   it('builds a full link for [ and [[', () => {
-    expect(insertionFor('link', target)).toBe('[Berlin](cerbo://objects/u-137)');
-    expect(insertionFor('wikilink', target)).toBe('[Berlin](cerbo://objects/u-137)');
+    expect(insertionFor('link', target)).toBe('[Berlin](cerbo:///u-137)');
+    expect(insertionFor('wikilink', target)).toBe('[Berlin](cerbo:///u-137)');
   });
 
   it('completes only the URL for (cerbo://', () => {
-    expect(insertionFor('cerbo-link', target)).toBe('cerbo://objects/u-137)');
+    expect(insertionFor('cerbo-link', target)).toBe('cerbo:///u-137)');
   });
 
   it('escapes brackets in the title', () => {
-    expect(insertionFor('link', { uuid: 'u', title: 'a [b]' })).toBe('[a \\[b\\]](cerbo://objects/u)');
+    expect(insertionFor('link', { uuid: 'u', title: 'a [b]' })).toBe('[a \\[b\\]](cerbo:///u)');
   });
 });
 

@@ -10,21 +10,23 @@
 //! - a small **pool** of call connections, used by the Tauri commands, so a
 //!   slow call (starting an agent) never holds up an approval answer.
 //!
-//! The webview hears two Tauri events: `agent-connection` (a
-//! [`ConnectionStatus`]) and `agent-event` (a daemon [`Event`] of the kinds
-//! `session`, `approval_requested`, `approval_resolved`, `resync`). Everything else the
-//! daemon says is of no interest to the Agent tab and is dropped here.
+//! The webview hears three Tauri events: `agent-connection` (a
+//! [`ConnectionStatus`]), `agent-event` (a daemon [`Event`] of the kinds
+//! `session`, `approval_requested`, `approval_resolved`, `resync`) and
+//! `git-event` (`remote_ahead`, `sync_conflict`: add-vault-git 9.3, 9.4).
+//! Everything else the daemon says is of no interest here and is dropped.
 
 use crate::get_context;
 use cerbo_core::agent as agent_registry;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
-use cerbo_core::rpc::launch::connect_or_start;
+use cerbo_core::rpc::launch::connect_or_replace;
 use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
 use serde::Serialize;
 use serde_json::Value;
 use std::str::FromStr;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -33,9 +35,20 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub const CONNECTION_EVENT: &str = "agent-connection";
 /// Tauri event: the daemon sent a session or approval [`Event`].
 pub const EVENT_EVENT: &str = "agent-event";
+/// Tauri event: the daemon sent a git [`Event`] (`remote_ahead`,
+/// `sync_conflict`).
+pub const GIT_EVENT: &str = "git-event";
 
 /// The name the daemon logs and shows in approval prompts for this client.
 const CLIENT_NAME: &str = "cerbo-desktop";
+
+/// What the status area says after the app replaced a daemon of an older
+/// protocol version (change `restart-stale-daemon` D3).
+pub const HANDOVER_NOTE: &str = "Restarted Cerbo's background service after an update";
+
+/// A note for the next `connected` status, left by the connector (the
+/// handover note).
+type Note = Arc<Mutex<Option<String>>>;
 
 /// How the event thread paces itself.
 #[derive(Debug, Clone, Copy)]
@@ -73,17 +86,20 @@ pub struct ConnectionStatus {
     pub message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daemon_version: Option<String>,
+    /// A short note for the status area, such as [`HANDOVER_NOTE`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 impl ConnectionStatus {
     fn connecting() -> Self {
-        Self { state: "connecting", message: None, daemon_version: None }
+        Self { state: "connecting", message: None, daemon_version: None, notice: None }
     }
-    fn connected(version: String) -> Self {
-        Self { state: "connected", message: None, daemon_version: Some(version) }
+    fn connected(version: String, notice: Option<String>) -> Self {
+        Self { state: "connected", message: None, daemon_version: Some(version), notice }
     }
     fn unavailable(message: String) -> Self {
-        Self { state: "unavailable", message: Some(message), daemon_version: None }
+        Self { state: "unavailable", message: Some(message), daemon_version: None, notice: None }
     }
 }
 
@@ -105,6 +121,11 @@ struct Shared {
     pool: Mutex<Vec<Client>>,
     /// Wakes the event thread out of its backoff wait.
     wake: Mutex<Sender<()>>,
+    /// The window listens for remote changes ([`DaemonLink::show_remote_changes`]):
+    /// the event connection subscribes with `remote_changes` from then on.
+    remote_changes: AtomicBool,
+    /// Shown with the next `connected` status.
+    note: Note,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -121,6 +142,12 @@ impl DaemonLink {
     /// Connect to the daemon at `paths` with `connect`, report to `sink`, and
     /// keep doing so until the process ends. Returns at once.
     pub fn spawn(paths: DaemonPaths, connect: Connector, sink: Sink, timing: Timing) -> Self {
+        Self::spawn_with_note(paths, connect, sink, timing, Note::default())
+    }
+
+    /// [`Self::spawn`] with a note `connect` may leave for the next
+    /// `connected` status (the handover note).
+    fn spawn_with_note(paths: DaemonPaths, connect: Connector, sink: Sink, timing: Timing, note: Note) -> Self {
         let (wake_tx, wake_rx) = channel();
         let shared = Arc::new(Shared {
             paths,
@@ -128,6 +155,8 @@ impl DaemonLink {
             status: Mutex::new(ConnectionStatus::connecting()),
             pool: Mutex::new(Vec::new()),
             wake: Mutex::new(wake_tx),
+            remote_changes: AtomicBool::new(false),
+            note,
         });
         let thread_shared = shared.clone();
         std::thread::Builder::new()
@@ -142,29 +171,55 @@ impl DaemonLink {
     pub fn for_app(app: &AppHandle) -> Result<Self, String> {
         let ctx = get_context(app)?;
         let paths = DaemonPaths::for_user(&ctx.cache_dir);
-        let connect: Connector =
-            Arc::new(|paths| connect_or_start(paths, ClientKind::App, Some(CLIENT_NAME), None));
+        // A daemon of an older protocol is replaced on the way (spec
+        // `daemon-version-handover`), and the status area says so.
+        let note = Note::default();
+        let left = note.clone();
+        let connect: Connector = Arc::new(move |paths| {
+            let connected = connect_or_replace(paths, ClientKind::App, Some(CLIENT_NAME), None)?;
+            if connected.handover.is_some() {
+                *lock(&left) = Some(HANDOVER_NOTE.to_string());
+            }
+            Ok(connected.client)
+        });
         let handle = app.clone();
         let sink: Sink = Arc::new(move |notice| {
             let result = match &notice {
                 Notice::Connection(status) => handle.emit(CONNECTION_EVENT, status),
+                Notice::Event(event) if is_git_event(event) => handle.emit(GIT_EVENT, event),
                 Notice::Event(event) => handle.emit(EVENT_EVENT, event),
             };
             if let Err(e) = result {
                 eprintln!("Warning: could not tell the window about the daemon: {e}");
             }
         });
-        Ok(Self::spawn(paths, connect, sink, Timing::default()))
+        Ok(Self::spawn_with_note(paths, connect, sink, Timing::default(), note))
     }
 
     pub fn status(&self) -> ConnectionStatus {
         lock(&self.shared.status).clone()
     }
 
+    /// The window listens for `git-event` now, so it can show remote changes
+    /// (spec `vault-git` "Notify about remote changes"): the event connection
+    /// subscribes with `remote_changes`, within one tick. Until then the
+    /// daemon keeps a remote head unannounced, so none is lost to a window
+    /// that was not ready to show it.
+    pub fn show_remote_changes(&self) {
+        self.shared.remote_changes.store(true, Ordering::SeqCst);
+    }
+
     /// Skip the backoff wait: connect again now.
     pub fn retry(&self) {
         // A closed channel means the thread is gone, which only happens at exit.
         let _ = lock(&self.shared.wake).send(());
+    }
+
+    /// A connection of its own, outside the pool: for work that subscribes
+    /// to events or must not wait behind a pooled call (the commit-message
+    /// draft, the commit at exit).
+    pub fn connect_fresh(&self) -> Result<Client, RpcError> {
+        (self.shared.connect)(&self.shared.paths)
     }
 
     /// One call on a pooled connection (a new one when none is idle).
@@ -209,9 +264,16 @@ fn set_status(shared: &Shared, sink: &Sink, status: ConnectionStatus) {
     sink(Notice::Connection(status));
 }
 
-/// Whether the Agent tab wants to hear of `event`.
+/// Whether the window wants to hear of `event`: the Agent tab, or the git
+/// notifications ([`is_git_event`]).
 fn forwarded(event: &Event) -> bool {
     matches!(event, Event::Session { .. } | Event::ApprovalRequested { .. } | Event::ApprovalResolved { .. } | Event::Resync)
+        || is_git_event(event)
+}
+
+/// The events that go out as `git-event`.
+fn is_git_event(event: &Event) -> bool {
+    matches!(event, Event::RemoteAhead { .. } | Event::SyncConflict { .. })
 }
 
 fn event_loop(shared: Arc<Shared>, sink: Sink, wake: Receiver<()>, timing: Timing) {
@@ -254,9 +316,20 @@ impl ReasonOnly for Result<std::convert::Infallible, String> {
 
 fn pump(shared: &Shared, sink: &Sink, timing: &Timing) -> Result<std::convert::Infallible, String> {
     let mut client = (shared.connect)(&shared.paths).map_err(|e| e.message)?;
-    client.call(Call::Subscribe { vault: None }).map_err(|e| format!("subscribe: {}", e.message))?;
-    set_status(shared, sink, ConnectionStatus::connected(client.welcome().daemon_version.clone()));
+    // `remote_changes` stays off until the window listens for remote changes
+    // (add-vault-git 9.3): a head is noted as announced once it reaches a
+    // client that asked for it, so it must not be taken before it can be shown.
+    let mut remote_changes = shared.remote_changes.load(Ordering::SeqCst);
+    client.call(Call::Subscribe { vault: None, remote_changes }).map_err(|e| format!("subscribe: {}", e.message))?;
+    let notice = lock(&shared.note).take();
+    set_status(shared, sink, ConnectionStatus::connected(client.welcome().daemon_version.clone(), notice));
     loop {
+        if !remote_changes && shared.remote_changes.load(Ordering::SeqCst) {
+            remote_changes = true;
+            client
+                .call(Call::Subscribe { vault: None, remote_changes })
+                .map_err(|e| format!("subscribe: {}", e.message))?;
+        }
         match client.next_event(timing.tick) {
             Ok(Some(event)) => {
                 if forwarded(&event) {
@@ -297,7 +370,7 @@ impl From<String> for CommandError {
     }
 }
 
-async fn call(link: State<'_, DaemonLink>, call: Call) -> Result<Value, CommandError> {
+pub(crate) async fn call(link: State<'_, DaemonLink>, call: Call) -> Result<Value, CommandError> {
     let link = link.inner().clone();
     tauri::async_runtime::spawn_blocking(move || link.call(call))
         .await
@@ -317,7 +390,7 @@ pub async fn session_create(
     agent: AgentKind,
     resume_from: Option<String>,
 ) -> Result<Value, CommandError> {
-    call(link, Call::SessionCreate { vault, agent, resume_from, ephemeral: false }).await
+    call(link, Call::SessionCreate { vault, agent, resume_from, ephemeral: false, text_only: false }).await
 }
 
 #[tauri::command]
@@ -527,6 +600,11 @@ mod tests {
     /// after the answer to `subscribe`, sends `events`. The first connection
     /// is dropped once the events are sent; later ones stay open.
     fn fake_daemon(listener: UnixListener, events: Vec<Event>) {
+        fake_daemon_with(listener, events, true);
+    }
+
+    /// [`fake_daemon`], keeping the first connection open unless `drop_first`.
+    fn fake_daemon_with(listener: UnixListener, events: Vec<Event>, drop_first: bool) {
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().enumerate() {
                 let Ok(mut stream) = stream else { return };
@@ -555,7 +633,7 @@ mod tests {
                             for event in &events {
                                 write_line(&mut stream, &ServerMessage::Event { event: event.clone() });
                             }
-                            if n == 0 {
+                            if drop_first && n == 0 {
                                 return; // drop the connection: the daemon "restarts"
                             }
                         }
@@ -598,6 +676,35 @@ mod tests {
             .collect();
         assert_eq!(states, ["connected", "event", "unavailable", "connecting", "connected", "event"]);
         assert_eq!(link.status().state, "connected");
+    }
+
+    #[test]
+    fn a_handover_left_by_the_connector_is_noted_in_the_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DaemonPaths::in_dir(dir.path().to_path_buf());
+        let listener = UnixListener::bind(&paths.socket).unwrap();
+        // Kept open: a reconnect would take the note before the checks below.
+        fake_daemon_with(listener, vec![], false);
+        let note = Note::default();
+        let left = note.clone();
+        // Stands in for `connect_or_replace` reporting a handover.
+        let connect: Connector = Arc::new(move |paths| {
+            *lock(&left) = Some(HANDOVER_NOTE.to_string());
+            Client::connect(&paths.socket, ClientKind::App, Some("test")).map_err(|e| RpcError::failed(e.to_string()))
+        });
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let sink: Sink = Arc::new(move |notice| {
+            let _ = lock(&tx).send(notice);
+        });
+        let link = DaemonLink::spawn_with_note(paths, connect, sink, fast(), note);
+        let first = collect(&rx, 1);
+        let Notice::Connection(status) = &first[0] else { panic!("{first:?}") };
+        assert_eq!(status.state, "connected");
+        assert_eq!(status.notice.as_deref(), Some(HANDOVER_NOTE));
+        assert_eq!(link.status().notice.as_deref(), Some(HANDOVER_NOTE));
+        let json = serde_json::to_value(link.status()).unwrap();
+        assert_eq!(json["notice"], "Restarted Cerbo's background service after an update");
     }
 
     #[test]
@@ -646,7 +753,69 @@ mod tests {
     }
 
     #[test]
-    fn only_session_and_approval_events_are_forwarded() {
+    fn remote_changes_are_asked_for_once_the_window_listens() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DaemonPaths::in_dir(dir.path().to_path_buf());
+        let listener = UnixListener::bind(&paths.socket).unwrap();
+        let (seen_tx, seen_rx) = channel();
+        let seen_tx = Mutex::new(seen_tx);
+        recording_daemon(listener, move |call| {
+            if let Call::Subscribe { remote_changes, .. } = call {
+                let _ = lock(&seen_tx).send(remote_changes);
+            }
+        });
+        let connect: Connector =
+            Arc::new(|paths| Client::connect(&paths.socket, ClientKind::App, Some("test")).map_err(|e| RpcError::failed(e.to_string())));
+        let link = DaemonLink::spawn(paths, connect, Arc::new(|_| {}), fast());
+        assert!(!seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(), "asked before the window listens");
+        link.show_remote_changes();
+        assert!(seen_rx.recv_timeout(Duration::from_secs(5)).unwrap(), "not asked once the window listens");
+    }
+
+    /// A daemon that welcomes each client and answers every call with null,
+    /// telling `seen` of each.
+    fn recording_daemon(listener: UnixListener, seen: impl Fn(Call) + Send + Sync + 'static) {
+        let seen = Arc::new(seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let seen = seen.clone();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    write_line(
+                        &mut stream,
+                        &ServerMessage::Welcome { protocol: PROTOCOL_VERSION, daemon_version: "fake".into(), pid: 1 },
+                    );
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let request: Request = serde_json::from_str(line.trim_end()).unwrap();
+                        write_line(&mut stream, &ServerMessage::ok(request.id, Value::Null));
+                        seen(request.call);
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn git_events_are_forwarded_on_their_own_channel() {
+        let ahead = Event::RemoteAhead { vault: "v".into(), branch: "main".into(), head: "h".into(), count: 3, subjects: vec![] };
+        let conflict = Event::SyncConflict { vault: "v".into(), branch: "main".into(), remote_commits: 1, conflicts: vec![] };
+        for event in [&ahead, &conflict] {
+            assert!(forwarded(event));
+            assert!(is_git_event(event));
+        }
+        assert!(!is_git_event(&session_event(1)));
+        assert!(!is_git_event(&Event::Resync));
+    }
+
+    #[test]
+    fn only_session_approval_and_git_events_are_forwarded() {
         assert!(forwarded(&session_event(1)));
         assert!(forwarded(&Event::ApprovalResolved { vault: "v".into(), approval: 137, outcome: ApprovalOutcome::Approved }));
         assert!(!forwarded(&Event::VaultsChanged));

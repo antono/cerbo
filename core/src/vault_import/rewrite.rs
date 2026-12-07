@@ -1,4 +1,4 @@
-//! Rewriting a note body's links to `cerbo://` (design D4). Only link syntax is
+//! Rewriting a note body's links to `cerbo:///` (design D4). Only link syntax is
 //! touched, and never inside code.
 
 use super::markdown;
@@ -163,7 +163,7 @@ fn wikilink(
         // Transclusion is out of scope: an embedded note is an ordinary link.
         Target::Note(i) => {
             let text = parts.alias.unwrap_or(&index.notes[i].title);
-            format!("[{}](cerbo://{uuid})", escape_text(text))
+            format!("[{}](cerbo:///{uuid})", escape_text(text))
         }
         Target::File(i) => {
             let alt = parts
@@ -171,7 +171,7 @@ fn wikilink(
                 .filter(|a| !EMBED_SIZE.is_match(a))
                 .unwrap_or(&index.files[i].name);
             let bang = if embed { "!" } else { "" };
-            format!("{bang}[{}](cerbo://{uuid})", escape_text(alt))
+            format!("{bang}[{}](cerbo:///{uuid})", escape_text(alt))
         }
     })
 }
@@ -217,7 +217,7 @@ fn markdown_link(
         escape_text(parts.alias.unwrap_or(parts.target))
     });
     Some(format!(
-        "{bang}[{text}](cerbo://{}{title})",
+        "{bang}[{text}](cerbo:///{}{title})",
         index.uuid_of(res.target)
     ))
 }
@@ -284,7 +284,7 @@ mod tests {
         let (out, f) = run("- [[orange-pi-zero-2w-2g-octoprint]]\n", "x.md");
         assert_eq!(
             out,
-            "- [Orange PI Zero 2W 2G - Octoprint](cerbo://n-Orange_PI_Zero_2W_2G_-_Octoprint)\n"
+            "- [Orange PI Zero 2W 2G - Octoprint](cerbo:///n-Orange_PI_Zero_2W_2G_-_Octoprint)\n"
         );
         assert_eq!(f.links, 1);
     }
@@ -292,13 +292,13 @@ mod tests {
     #[test]
     fn link_by_title_with_alias() {
         let (out, _) = run("[[Desktop PC|my PC]]", "x.md");
-        assert_eq!(out, "[my PC](cerbo://n-Desktop_PC)");
+        assert_eq!(out, "[my PC](cerbo:///n-Desktop_PC)");
     }
 
     #[test]
     fn heading_fragment_is_dropped_and_counted() {
         let (out, f) = run("[[Desktop PC#Specs]]", "x.md");
-        assert_eq!(out, "[Desktop PC](cerbo://n-Desktop_PC)");
+        assert_eq!(out, "[Desktop PC](cerbo:///n-Desktop_PC)");
         assert_eq!(f.dropped_fragments, 1);
     }
 
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn note_embed_becomes_plain_link() {
         let (out, _) = run("![[Other Note]]", "x.md");
-        assert_eq!(out, "[Other Note](cerbo://n-Other_Note)");
+        assert_eq!(out, "[Other Note](cerbo:///n-Other_Note)");
     }
 
     #[test]
@@ -329,11 +329,11 @@ mod tests {
     #[test]
     fn relative_markdown_note_link() {
         let (out, _) = run("[see](../devices.md)", "journals/2025-04-27.md");
-        assert_eq!(out, "[see](cerbo://n-Devices)");
+        assert_eq!(out, "[see](cerbo:///n-Devices)");
         let (out, _) = run("[o](notes/Other%20Note.md)", "x.md");
-        assert_eq!(out, "[o](cerbo://n-Other_Note)");
+        assert_eq!(out, "[o](cerbo:///n-Other_Note)");
         let (out, _) = run("[o](<notes/Other Note.md#Part> \"tip\")", "x.md");
-        assert_eq!(out, "[o](cerbo://n-Other_Note \"tip\")");
+        assert_eq!(out, "[o](cerbo:///n-Other_Note \"tip\")");
     }
 
     #[test]
@@ -349,7 +349,7 @@ mod tests {
         let (out, f) = run("![[photo.png]] and ![[photo.png|300]]", "notes/a.md");
         assert_eq!(
             out,
-            "![photo.png](cerbo://f-photo.png) and ![photo.png](cerbo://f-photo.png)"
+            "![photo.png](cerbo:///f-photo.png) and ![photo.png](cerbo:///f-photo.png)"
         );
         assert_eq!(f.used_files, [0], "one file, used twice");
     }
@@ -362,11 +362,11 @@ mod tests {
         );
         assert_eq!(
             out,
-            "[manual](cerbo://f-BIGTREETECH-Octopus-1.1-color-PIN.pdf)"
+            "[manual](cerbo:///f-BIGTREETECH-Octopus-1.1-color-PIN.pdf)"
         );
         assert_eq!(f.used_files, [1]);
         let (out, _) = run("![](attachments/photo.png)", "x.md");
-        assert_eq!(out, "![](cerbo://f-photo.png)");
+        assert_eq!(out, "![](cerbo:///f-photo.png)");
     }
 
     #[test]
@@ -410,7 +410,7 @@ mod tests {
         let mut f = Findings::default();
         let from = note("x.md", "From");
         let out = rewrite_body("[c](C%23%20basics.md) [q](Why%3F.md)", &from, &ix, &mut f);
-        assert_eq!(out, "[c](cerbo://n-C#_basics) [q](cerbo://n-Why)");
+        assert_eq!(out, "[c](cerbo:///n-C#_basics) [q](cerbo:///n-Why)");
         assert_eq!(f.dropped_fragments, 0);
         assert!(f.unresolved.is_empty());
     }
@@ -424,14 +424,14 @@ mod tests {
         assert!(f.unresolved.is_empty());
         // An escaped backslash does not escape the link.
         let (out, f) = run("\\\\[[Desktop PC]]", "x.md");
-        assert_eq!(out, "\\\\[Desktop PC](cerbo://n-Desktop_PC)");
+        assert_eq!(out, "\\\\[Desktop PC](cerbo:///n-Desktop_PC)");
         assert_eq!(f.links, 1);
     }
 
     #[test]
     fn wikilink_in_link_text_is_not_nested() {
         let (out, f) = run("[see [[Desktop PC]]](devices.md)", "x.md");
-        assert_eq!(out, "[see Desktop PC](cerbo://n-Devices)");
+        assert_eq!(out, "[see Desktop PC](cerbo:///n-Devices)");
         assert_eq!(f.links, 1);
         let (out, f) = run("[see [[Desktop PC]]](missing.md)", "x.md");
         assert_eq!(out, "[see [[Desktop PC]]](missing.md)");
@@ -441,7 +441,7 @@ mod tests {
     #[test]
     fn markdown_link_by_shortest_path() {
         let (out, f) = run("[x](Other%20Note.md)", "x.md");
-        assert_eq!(out, "[x](cerbo://n-Other_Note)");
+        assert_eq!(out, "[x](cerbo:///n-Other_Note)");
         assert!(f.unresolved.is_empty());
     }
 }

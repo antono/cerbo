@@ -9,6 +9,8 @@
  * typing on along that line does not repeat it.
  */
 
+import { localObjectUri } from './cerbo-uri';
+
 // ── Trigger detection ─────────────────────────────────────────────────────────
 
 export type LinkTriggerKind =
@@ -46,7 +48,8 @@ export interface DetectOptions {
 }
 
 const WIKILINK = /\[\[([^\][\n]*)$/;
-const CERBO_LINK = /\[([^\]]*)\]\(cerbo:\/\/([^)]*)\)$/;
+/** `[label](cerbo://query)`; a third `/` (the `cerbo:///` form) is not part of the query. */
+const CERBO_LINK = /\[([^\]]*)\]\(cerbo:\/\/\/?([^)]*)\)$/;
 const SINGLE = /\[([^[\]]*)$/;
 /** Line prefix that makes a following `[` a task-list checkbox. */
 const LIST_MARKER = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+$/;
@@ -96,7 +99,7 @@ function matchLine(line: string, lineStart: number): LinkTrigger | null {
 
   const cerbo = CERBO_LINK.exec(line);
   if (cerbo) {
-    // Just after `](`: the replacement covers `cerbo://<query>)`. Counted from
+    // Just after `](`: the replacement covers `cerbo://[/]<query>)`. Counted from
     // the match, which may begin at an earlier unclosed `[` on the line.
     const start = lineStart + cerbo.index + cerbo[1].length + 3;
     return { kind: 'cerbo-link', start, query: cerbo[2] };
@@ -191,8 +194,8 @@ function escapeLinkText(title: string): string {
 
 /** The text that replaces `trigger.start .. caret` when `target` is chosen. */
 export function insertionFor(kind: LinkTriggerKind, target: LinkTarget): string {
-  if (kind === 'cerbo-link') return `cerbo://objects/${target.uuid})`;
-  return `[${escapeLinkText(target.title)}](cerbo://objects/${target.uuid})`;
+  if (kind === 'cerbo-link') return `${localObjectUri(target.uuid)})`;
+  return `[${escapeLinkText(target.title)}](${localObjectUri(target.uuid)})`;
 }
 
 // ── Search index ──────────────────────────────────────────────────────────────

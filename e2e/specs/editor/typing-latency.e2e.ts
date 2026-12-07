@@ -269,7 +269,7 @@ describe('typing latency', () => {
     await openPage(INDEX_UUID);
     await setPreviewMode();
     await openPage(LARGE_PAGE_UUID);
-    const selector = '.carta-renderer a[href^="cerbo://objects/ba079793"]';
+    const selector = '.carta-renderer a[href^="cerbo:///ba079793"]';
     await $$(selector)[0].waitForExist({ timeout: 10_000 });
     const link = $$(selector)[0];
     await link.scrollIntoView();

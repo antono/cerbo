@@ -1,0 +1,142 @@
+import { $, browser, expect } from '@wdio/globals';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { sessionRoot } from '../../session.ts';
+
+// Spec `vault-git`, "Add a vault by cloning", "Cloning a vault that is
+// already registered" and "Empty repository" (change `add-vault-git`, task
+// 7.3): the "Add vault from git" dialog clones a local bare repository,
+// registers the vault with the id from its `cerbo.toml` and opens it; a second
+// clone of the same vault is refused naming the first folder; an empty
+// repository asks before a new vault is made. Repositories are made with the
+// git program; no network.
+
+const CLONED_ID = '00000000-0000-4000-8000-000000000139';
+const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
+
+const dialog = () => $('[data-testid="clone-vault-dialog"]');
+const field = (id: string) => $(`[data-testid="${id}"]`);
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', dir, '-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+  });
+}
+
+/** A bare repository `<root>/srv/<name>.git` on `main`, holding a copy of the fixture vault with its own id (or nothing). */
+function bareRepository(name: string, withVault: boolean): string {
+  const root = sessionRoot();
+  const bare = join(root, 'srv', `${name}.git`);
+  mkdirSync(join(root, 'srv'), { recursive: true });
+  execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', bare]);
+  if (withVault) {
+    const work = join(root, `work-${name}`);
+    mkdirSync(work, { recursive: true });
+    const fixture = join(repoRoot, 'test-vault');
+    for (const entry of ['vault', 'README.md', 'AGENTS.md', '.gitignore']) {
+      if (existsSync(join(fixture, entry))) cpSync(join(fixture, entry), join(work, entry), { recursive: true });
+    }
+    const config = readFileSync(join(fixture, 'cerbo.toml'), 'utf8').replace(/^id = ".*"$/m, `id = "${CLONED_ID}"`);
+    writeFileSync(join(work, 'cerbo.toml'), config);
+    git(work, 'init', '--quiet', '--initial-branch=main');
+    git(work, 'add', '--all');
+    git(work, 'commit', '--quiet', '--message=vault');
+    git(work, 'push', '--quiet', bare, 'main');
+  }
+  return bare;
+}
+
+async function openCloneDialog() {
+  await browser.keys(['Control', 'Shift', 'p']);
+  const search = $('.search-modal .search-input');
+  await search.waitForDisplayed({ timeout: 10_000 });
+  await browser.keys('clone'.split(''));
+  await browser.waitUntil(
+    () => browser.execute(() => document.querySelector('.search-modal .command-item.selected')?.getAttribute('data-action')),
+    { timeout: 10_000, timeoutMsg: 'no command selected' },
+  ).then((id) => expect(id).toBe('vault.clone'));
+  await browser.keys('Enter');
+  await dialog().waitForDisplayed({ timeout: 10_000 });
+}
+
+async function fill(url: string, path: string) {
+  await field('clone-url').setValue(url);
+  await field('clone-path').setValue(path);
+}
+
+function registry(): string {
+  return readFileSync(join(sessionRoot(), 'config', 'cerbo', 'vaults.toml'), 'utf8');
+}
+
+describe('add vault from git', () => {
+  before(async () => {
+    await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
+  });
+
+  it('clones a vault repository, registers it with its id and opens it', async () => {
+    const bare = bareRepository('notes', true);
+    const target = join(sessionRoot(), 'cloned', 'notes');
+    await openCloneDialog();
+    await fill(bare, target);
+    // The name defaults to the folder's.
+    await expect(field('clone-name')).toHaveValue('notes');
+    await field('clone-submit').click();
+
+    await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+    await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
+    // The cloned vault is the active one now.
+    const statePath = join(sessionRoot(), 'cache', 'cerbo', 'state.toml');
+    await browser.waitUntil(() => existsSync(statePath) && readFileSync(statePath, 'utf8').includes(CLONED_ID), {
+      timeout: 10_000,
+      timeoutMsg: 'the cloned vault was not opened',
+    });
+
+    expect(readFileSync(join(target, 'cerbo.toml'), 'utf8')).toContain(CLONED_ID);
+    expect(existsSync(join(target, '.git'))).toBe(true);
+    expect(registry()).toContain(CLONED_ID);
+    expect(registry()).toContain(target);
+  });
+
+  it('refuses a second copy of the same vault, naming the folder it is registered at', async () => {
+    const bare = join(sessionRoot(), 'srv', 'notes.git');
+    const first = join(sessionRoot(), 'cloned', 'notes');
+    const second = join(sessionRoot(), 'cloned', 'notes2');
+    const before = registry();
+    await openCloneDialog();
+    await fill(bare, second);
+    await field('clone-submit').click();
+
+    const error = field('clone-error');
+    await error.waitForDisplayed({ timeout: 30_000 });
+    expect(await error.getText()).toContain(first);
+    expect(existsSync(second)).toBe(false);
+    expect(registry()).toBe(before);
+
+    await browser.keys('Escape');
+    await dialog().waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
+  it('asks before making a new vault in an empty repository', async () => {
+    const bare = bareRepository('fresh', false);
+    const target = join(sessionRoot(), 'cloned', 'fresh');
+    await openCloneDialog();
+    await fill(bare, target);
+    await field('clone-submit').click();
+
+    await field('clone-empty-repository').waitForDisplayed({ timeout: 30_000 });
+    // Nothing is kept until the person confirms.
+    expect(existsSync(target)).toBe(false);
+    await field('clone-init-confirm').click();
+
+    await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+    await browser.waitUntil(() => existsSync(join(target, 'cerbo.toml')), { timeout: 10_000, timeoutMsg: 'no vault was made' });
+    const id = /^id = "(.*)"$/m.exec(readFileSync(join(target, 'cerbo.toml'), 'utf8'))?.[1];
+    expect(id).toBeTruthy();
+    expect(registry()).toContain(id!);
+    // The init changes are not committed: the repository has no commit.
+    expect(() => git(target, 'rev-parse', '--verify', '--quiet', 'HEAD')).toThrow();
+    expect(git(target, 'symbolic-ref', 'HEAD').trim()).toBe('refs/heads/main');
+  });
+});

@@ -20,8 +20,8 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
 
 ## Features
 
-- **Local-first, plain files.** Every note is a Markdown file in a `.cerbo/`
-  directory you can commit, sync and grep. No cloud, no database lock-in.
+- **Local-first, plain files.** Every note is a Markdown file in the
+  vault's `vault/` folder you can commit, sync and grep. No cloud, no database lock-in.
 - **Stable links.** Pages link with `cerbo://<uuid>`; renaming never breaks a
   link. Backlinks come from a local index, not from files in the vault.
 - **Semantic annotations.** `[Bob]{schema:Person}` marks what a page mentions,

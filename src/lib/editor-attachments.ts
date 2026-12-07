@@ -13,8 +13,8 @@
  *   A pasted bare path list asks Rust for the clipboard's files
  *   (`clipboard_file_paths`) in case the webview hid the file types.
  *
- * Each stored Attachment gets a `![name](cerbo://objects/<uuid>)` (images) or
- * `[name](cerbo://objects/<uuid>)` reference at the drop point or caret. A
+ * Each stored Attachment gets a `![name](cerbo:///<uuid>)` (images) or
+ * `[name](cerbo:///<uuid>)` reference at the drop point or caret. A
  * failed copy is reported and inserts nothing. The pure parts live in
  * `attachment-drop.ts`.
  */

@@ -7,8 +7,16 @@ The application MUST expose a "Keyboard shortcuts" entry, with its `F1` hotkey, 
 - **WHEN** the user opens the ⋯ menu and picks "Keyboard shortcuts"
 - **THEN** the keyboard shortcuts help SHALL open
 
+#### Scenario: Open shortcuts help
+- **WHEN** the user presses `F1`, or picks "Keyboard shortcuts" in command mode of page search
+- **THEN** the keyboard shortcuts help SHALL open
+
 ### Requirement: Hotkeys help content
 The keyboard shortcuts help MUST include the vault selector shortcut, the panel toggles, the edit/preview toggle and the command mode shortcut.
+
+#### Scenario: Vault selector shortcut listed
+- **WHEN** the keyboard shortcuts help is open
+- **THEN** it SHALL list the vault selector shortcut
 
 #### Scenario: New shortcuts listed
 - **WHEN** the keyboard shortcuts help is open

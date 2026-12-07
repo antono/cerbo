@@ -39,17 +39,17 @@ text as `.txt`, named after the source when known.
 
 ### Requirement: Reference inserted at the drop point
 After the Attachment is stored, the editor SHALL insert a reference at the drop
-point: `![<name>](cerbo://objects/<uuid>)` for images, `[<name>](cerbo://objects/<uuid>)`
+point: `![<name>](cerbo:///<uuid>)` for images, `[<name>](cerbo:///<uuid>)`
 otherwise. The reference SHALL make the Attachment appear in the page's attachments.
 
 #### Scenario: Image is shown as an image
 - **WHEN** the user drops `photo.png`
-- **THEN** `![photo.png](cerbo://objects/<uuid>)` is inserted where it was dropped
+- **THEN** `![photo.png](cerbo:///<uuid>)` is inserted where it was dropped
 - **AND** the preview renders the image
 
 #### Scenario: Other files are links
 - **WHEN** the user drops `report.pdf`
-- **THEN** `[report.pdf](cerbo://objects/<uuid>)` is inserted where it was dropped
+- **THEN** `[report.pdf](cerbo:///<uuid>)` is inserted where it was dropped
 
 #### Scenario: Attachment listed on the page
 - **WHEN** the dropped reference has been saved
@@ -64,17 +64,17 @@ plain text SHALL keep inserting the text as before.
 #### Scenario: Paste a file copied in the file manager
 - **WHEN** the user copies `report.pdf` in the file manager and presses Ctrl+V in the editor
 - **THEN** an Attachment object holding `report.pdf` is created
-- **AND** `[report.pdf](cerbo://objects/<uuid>)` is inserted at the caret
+- **AND** `[report.pdf](cerbo:///<uuid>)` is inserted at the caret
 - **AND** the attachments panel of the current page lists it after save
 
 #### Scenario: Paste a screenshot
 - **WHEN** the clipboard holds image data and the user presses Ctrl+V
 - **THEN** an Attachment object holding a PNG image is created
-- **AND** `![<name>](cerbo://objects/<uuid>)` is inserted at the caret
+- **AND** `![<name>](cerbo:///<uuid>)` is inserted at the caret
 
 #### Scenario: Paste an image copied in another program
 - **WHEN** the user picks "Copy image" in a browser, image viewer or editor and presses Ctrl+V in the editor
-- **THEN** an Attachment object holding that image is created and `![<name>](cerbo://objects/<uuid>)` is inserted at the caret
+- **THEN** an Attachment object holding that image is created and `![<name>](cerbo:///<uuid>)` is inserted at the caret
 - **AND** the image is used even when the clipboard also offers HTML or text for it
 
 #### Scenario: Paste plain text

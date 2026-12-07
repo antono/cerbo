@@ -27,11 +27,20 @@ import {
   type SimilarState,
 } from './similar-notes';
 import { serialQueue } from './write-queue';
+import { attachmentFileName } from './attachment-drop';
+import type { MigrationCheck, MigrationDone } from './vault-migration';
+import { fetchedVaultId, notDownloadedText, type FetchedVault, type NotFetched } from './vault-fetch';
+import { credentialArgs, withCredentials } from './git-auth';
+import { askCredentials } from './git-auth.svelte';
+import { guideWarningMessage } from './guide-warnings';
+import { exitCommit, type ExitCommitOutcome } from './git-commit';
+import { openTarget } from './cerbo-open';
+import { viewerFor } from './viewers/registry';
 import { parseZoom } from './zoom';
-import { freeVaultName } from './vault-name';
 // Mobile builds have no folder picker; their vaults live in the app's own storage.
 import { IS_MOBILE } from './platform';
 import { applyZoom } from './zoom-host';
+import { createVaultArgs, type MoveOffer, type MoveOfferAnswer, type MoveReport, type PendingMove } from './vault-storage';
 import {
   changeWidthClass,
   dockedWidths,
@@ -66,6 +75,7 @@ import {
   type StoredNode,
   type ViewData,
   type ViewMeta,
+  viewIdToShow,
 } from './view-tree';
 
 
@@ -100,6 +110,13 @@ export interface VaultObject {
   title: string;
   /** Serialized from the Rust `object_type` field (camelCase). */
   objectType: string;
+  /** Absolute path of an Attachment's file, given by the backend; null otherwise. */
+  file?: string | null;
+  /**
+   * An Attachment whose bytes were never downloaded from the LFS server (its
+   * file holds only the pointer): shown as not downloaded, with no file.
+   */
+  notDownloaded?: boolean;
 }
 
 export interface VaultsFile {
@@ -133,12 +150,22 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export const app = $state({
   vaults: [] as Vault[],
   activeVaultId: null as string | null,
+  // A vault with the old `.cerbo/` layout that was asked to open: the
+  // migration dialog shows instead of it (spec `vault-layout-migration`).
+  migration: null as { vaultId: string; check: MigrationCheck } | null,
+  // A registered vault whose data is not fetched (an empty submodule of a
+  // code project): the fetch dialog shows instead of it (spec `vault-git`,
+  // "Uninitialised submodule").
+  notFetched: null as { vaultId: string; check: NotFetched } | null,
   pages: [] as PageMeta[],
   vaultObjects: [] as VaultObject[],
   // The open vault's `prefix → namespace` map for mentions; null until loaded.
   prefixMap: null as PrefixMap | null,
   currentUuid: null as string | null,
   currentContent: '',
+  // An object shown by a viewer plugin in place of the page editor (a
+  // database, say); null while the page editor shows `currentUuid`.
+  viewer: null as { uuid: string; viewer: string } | null,
   backlinks: [] as BacklinkEntry[],
   backlinksStatus: 'ready' as BacklinksStatus,
   backlinksMessage: '',
@@ -217,7 +244,8 @@ export const app = $state({
   // Collapsed folders of every vault, as loaded from ui.toml.
   uiCollapsedFolders: {} as Record<string, string[]>,
   // Views (spec `desktop-view-switcher`): the vault's views, the active one's
-  // id (null is the default view "All notes"), its resolved tree and stored
+  // id (null is the default view "All notes", whose own uuid `view_list` lists
+  // first and `setActiveView` turns into null), its resolved tree and stored
   // nodes (what an edit sends back), a load error, and the collapsed folders of
   // the view (not remembered: a view's folders start expanded).
   views: [] as ViewMeta[],
@@ -228,7 +256,7 @@ export const app = $state({
   viewCollapsed: [] as string[],
   // The chosen view of every vault, as loaded from ui.toml.
   uiActiveViews: {} as Record<string, string>,
-  // The vault's sidebar layout from `.cerbo/tree.toml` (add-sidebar-ordering):
+  // The vault's sidebar layout from the "All notes" view (add-sidebar-ordering, tree-layout-as-view):
   // pinned folders and the order of each folder's children.
   layout: EMPTY_LAYOUT as TreeLayout,
   // New Folder dialog: open flag and the prefilled path.
@@ -236,6 +264,27 @@ export const app = $state({
   newFolderPath: '',
   showImportVault: false,
   showSparqlConsole: false,
+  // Git credentials settings (spec `vault-git-credentials`).
+  showGitCredentials: false,
+  // "Add vault from git" (spec `vault-git`, "Add a vault by cloning").
+  showCloneVault: false,
+  // "New vault" (spec `vault-storage`, "Create a vault in storage").
+  showNewVault: false,
+  // The offer to move the open vault into Cerbo's storage (spec
+  // `vault-storage`, "Desktop move offer"): the offer, whether the move
+  // runs, why it failed, and the vaults answered "Not now" since launch.
+  moveOffer: null as MoveOffer | null,
+  moveOfferBusy: false,
+  moveOfferError: null as string | null,
+  moveOfferNotNow: [] as string[],
+  pendingMove: null as PendingMove | null,
+  pendingMoveBusy: false,
+  pendingMoveError: null as string | null,
+  // The Commit dialog of a git-backed vault (add-vault-git 9.2).
+  showCommitDialog: false,
+  // About Cerbo and the Vault info dialog.
+  showAbout: false,
+  showVaultInfo: false,
   // Last query run in the SPARQL console, kept in ui.toml across restarts.
   lastSparqlQuery: null as string | null,
   // The "Similar notes" sidebar section; see similar-notes.ts.
@@ -307,6 +356,12 @@ export function closeAllDialogs() {
   app.renameTitle = '';
   app.confirmDeleteUuid = null;
   app.showSparqlConsole = false;
+  app.showGitCredentials = false;
+  app.showCloneVault = false;
+  app.showNewVault = false;
+  app.showCommitDialog = false;
+  app.showAbout = false;
+  app.showVaultInfo = false;
   app.moveUuid = null;
   app.renameFolderPath = null;
   app.newPagePath = '';
@@ -463,10 +518,30 @@ export async function runEditorLeaveHooks(): Promise<void> {
   await Promise.allSettled([...editorLeaveHooks].map(async (hook) => hook()));
 }
 
-export async function quitApp(): Promise<void> {
+/**
+ * The one exit path of `Ctrl+Q` and the close button, after the person
+ * confirmed: finish pending saves, keep the UI settings, commit the open
+ * git-backed vault's uncommitted changes (`Cerbo-Trigger: exit`, spec
+ * `application-lifecycle`), then exit. When that commit fails, nothing exits:
+ * the answer says why, and the exit prompt offers "Quit anyway" or "Cancel".
+ */
+export async function quitApp(): Promise<ExitCommitOutcome> {
+  let outcome: ExitCommitOutcome = { ok: true, committed: false };
   try {
     await runEditorLeaveHooks();
     await saveUiSettings();
+    outcome = await exitCommit(invoke, app.activeVaultId);
+    if (!outcome.ok) return outcome;
+  } catch (e) {
+    console.error('Failed to prepare quitting:', e);
+  }
+  await exitNow();
+  return outcome;
+}
+
+/** End the app now (window size kept by `app_exit`), committing nothing. */
+export async function exitNow(): Promise<void> {
+  try {
     await invoke('app_exit');
   } catch (e) {
     console.error('Failed to quit app:', e);
@@ -506,9 +581,25 @@ export async function openVault(vaultId: string): Promise<void> {
   app.loadingMessage = 'Opening vault…';
   app.error = null;
   try {
+    // An old-layout vault is not opened: the migration dialog asks first,
+    // before any page shows.
+    const migration = await invoke<MigrationCheck | null>('vault_migration_check', { vaultId });
+    if (migration) {
+      app.migration = { vaultId, check: migration };
+      return;
+    }
+    // An empty submodule of a code project is not opened: the fetch dialog
+    // says its data is not fetched and offers to fetch it.
+    const notFetched = await invoke<NotFetched | null>('vault_fetch_check', { vaultId });
+    if (notFetched) {
+      app.notFetched = { vaultId, check: notFetched };
+      return;
+    }
     await invoke('vault_open', { vaultId: vaultId });
     app.activeVaultId = vaultId;
     await invoke('vault_set_active', { id: vaultId });
+    // A vault outside Cerbo's storage is offered the move (design D5).
+    void checkMoveOffer(vaultId);
     await loadPages();
     app.collapsedFolders = pruneCollapsed(app.uiCollapsedFolders[vaultId] ?? [], app.pages, app.layout);
     await restoreActiveView(vaultId);
@@ -534,6 +625,7 @@ export async function openVault(vaultId: string): Promise<void> {
       await openPage(indexPage ? indexPage.uuid : app.pages[0].uuid);
     } else {
       app.currentUuid = null;
+      app.viewer = null;
       app.currentContent = '';
       app.backlinks = [];
       app.outgoingLinks = [];
@@ -543,6 +635,201 @@ export async function openVault(vaultId: string): Promise<void> {
   } finally {
     app.loading = false;
   }
+}
+
+// ── Vault storage (spec `vault-storage`) ─────────────────────────────────────
+
+/**
+ * Ask whether the vault `vaultId`, just opened, is offered the move into
+ * storage. An answer for a vault that is no longer the open one is dropped.
+ */
+export async function checkMoveOffer(vaultId: string): Promise<void> {
+  try {
+    const offer = await invoke<MoveOffer | null>('vault_move_offer', { vaultId });
+    if (app.activeVaultId !== vaultId) return;
+    if (offer?.id !== app.moveOffer?.id) app.moveOfferError = null;
+    app.moveOffer = offer;
+  } catch (e) {
+    console.error('Failed to check the move offer:', e);
+  }
+}
+
+/**
+ * The person's answer to the move offer. "Not now" hides it until the next
+ * launch; "Never" is remembered for the vault in `ui.toml`; "Move" moves the
+ * vault into `<storage>/<id>` and opens it there (it is opened again after a
+ * failed move too, since the window let go of it for the move).
+ */
+export async function answerMoveOffer(answer: MoveOfferAnswer): Promise<void> {
+  const offer = app.moveOffer;
+  if (!offer || app.moveOfferBusy) return;
+  if (answer === 'notNow') {
+    app.moveOfferNotNow = [...app.moveOfferNotNow, offer.id];
+    return;
+  }
+  if (answer === 'never') {
+    try {
+      await invoke('vault_move_never', { vaultId: offer.id });
+      app.moveOffer = null;
+    } catch (e) {
+      app.moveOfferError = String(e);
+    }
+    return;
+  }
+  app.moveOfferBusy = true;
+  app.moveOfferError = null;
+  let failure: string | null = null;
+  try {
+    // Edits still waiting for their save are written while the vault is open.
+    await runEditorLeaveHooks();
+    // The move lets go of the vault first (`release_vault`), so a save typed
+    // while it runs would fail and the reopen would drop the text: the page
+    // view stays hidden (no editor, no autosave) until the vault is open
+    // again. `openVault` below clears `loading` once it has opened it.
+    app.loading = true;
+    app.loadingMessage = 'Moving vault…';
+    try {
+      await invoke<MoveReport>('vault_move', { vaultId: offer.id });
+      app.moveOffer = null;
+    } catch (e) {
+      failure = String(e);
+      // A move cut short leaves its record: offer to finish it.
+      await checkPendingMove();
+    }
+    await loadVaults();
+    await openVault(offer.id);
+  } finally {
+    app.loading = false;
+    app.moveOfferBusy = false;
+  }
+  if (failure) app.moveOfferError = failure;
+}
+
+/** Look for a move that was cut short (`move.toml`), to offer finishing it. */
+export async function checkPendingMove(): Promise<void> {
+  try {
+    app.pendingMove = await invoke<PendingMove | null>('vault_move_pending');
+  } catch (e) {
+    console.error('Failed to check for an unfinished move:', e);
+  }
+}
+
+/**
+ * "Finish move": rerun the move cut short, which finishes it, then open the
+ * vault again when it is the active one (the window let go of it).
+ */
+export async function finishPendingMove(): Promise<void> {
+  const pending = app.pendingMove;
+  if (!pending || app.pendingMoveBusy) return;
+  app.pendingMoveBusy = true;
+  app.pendingMoveError = null;
+  let failure: string | null = null;
+  try {
+    await runEditorLeaveHooks();
+    app.loading = true;
+    app.loadingMessage = 'Moving vault…';
+    try {
+      await invoke<MoveReport>('vault_move', { vaultId: pending.id });
+      app.pendingMove = null;
+    } catch (e) {
+      failure = String(e);
+    }
+    await loadVaults();
+    if (app.activeVaultId === pending.id) await openVault(pending.id);
+  } finally {
+    app.loading = false;
+    app.pendingMoveBusy = false;
+  }
+  if (failure) app.pendingMoveError = failure;
+}
+
+/** "New vault": create it (in storage when `path` is empty), then open it. */
+export async function createVault(name: string, path: string): Promise<void> {
+  const vault = await invoke<Vault>('vault_create', createVaultArgs(name, path));
+  await loadVaults();
+  await openVault(vault.id);
+}
+
+/** "Show folder": open the vault's folder in the file manager. */
+export async function showVaultFolder(vaultId: string | null = app.activeVaultId): Promise<void> {
+  if (!vaultId) return;
+  try {
+    await invoke('vault_show_folder', { vaultId });
+  } catch (e) {
+    setError(`Could not open the folder: ${String(e)}`);
+  }
+}
+
+/**
+ * Cancel in the migration dialog: nothing changes on disk and the vault stays
+ * closed. A vault that was open before keeps being shown; one picked at start
+ * (no vault open yet) leaves the window without a vault.
+ */
+export function cancelMigration(): void {
+  const pending = app.migration;
+  app.migration = null;
+  if (pending && app.activeVaultId === pending.vaultId) {
+    app.activeVaultId = null;
+    app.pages = [];
+    app.currentUuid = null;
+    app.viewer = null;
+    app.currentContent = '';
+  }
+}
+
+/**
+ * Migrate in the migration dialog: move the vault to the flat layout, then
+ * open it. With `git` ("Create repository and migrate", or Migrate in a vault
+ * that is its own repository) the old state is committed first and the
+ * migration after, creating the repository when there is none.
+ */
+export async function runMigration(git = false): Promise<void> {
+  const pending = app.migration;
+  if (!pending) return;
+  const done = await invoke<MigrationDone>('vault_migrate', { vaultId: pending.vaultId, git });
+  app.migration = null;
+  const warnings = guideWarningMessage(done.guideWarnings);
+  await openVault(pending.vaultId);
+  if (warnings) setError(warnings);
+}
+
+/**
+ * Cancel in the fetch dialog: nothing is fetched and the vault stays closed,
+ * as Cancel in the migration dialog leaves it.
+ */
+export function cancelFetch(): void {
+  const pending = app.notFetched;
+  app.notFetched = null;
+  if (pending && app.activeVaultId === pending.vaultId) {
+    app.activeVaultId = null;
+    app.pages = [];
+    app.currentUuid = null;
+    app.viewer = null;
+    app.currentContent = '';
+  }
+}
+
+/**
+ * Fetch in the fetch dialog: cerboid initialises only that submodule and
+ * downloads its attachments; the vault then opens, under the id of its own
+ * `cerbo.toml`. Rejects with the reason when the fetch fails (the dialog
+ * stays open and shows it).
+ */
+export async function runFetch(): Promise<void> {
+  const pending = app.notFetched;
+  if (!pending) return;
+  // A private remote opens the sign-in dialog, and the fetch runs again with
+  // what the person typed (spec `vault-git-credentials`).
+  const fetched = await withCredentials(
+    (typed) => invoke<FetchedVault>('vault_fetch', { vaultId: pending.vaultId, ...credentialArgs(typed) }),
+    askCredentials('Fetch'),
+  );
+  app.notFetched = null;
+  await loadVaults();
+  const id = fetchedVaultId(app.vaults, fetched, pending.vaultId);
+  await openVault(id);
+  const note = notDownloadedText(fetched.not_downloaded.length);
+  if (note) setError(note);
 }
 
 export async function addVault(name: string, path: string): Promise<void> {
@@ -558,21 +845,13 @@ export async function addVault(name: string, path: string): Promise<void> {
 }
 
 
-/** Mobile: a new vault in the app's storage, opened at once. */
-async function createAppStorageVault(): Promise<void> {
-  app.loading = true;
-  app.loadingMessage = 'Creating vault...';
-  const name = freeVaultName(app.vaults.map((v) => v.name));
-  const vault = await invoke<{ id: string }>('vault_create_in_app_storage', { name });
-  await loadVaults();
-  await openVault(vault.id);
-  closeAllDialogs();
-}
-
 export async function quickAddVault(): Promise<void> {
   try {
+    // No folder picker on a phone: "New vault" asks for a name and puts the
+    // vault in Cerbo's storage, which is in the app's own storage there.
     if (IS_MOBILE) {
-      await createAppStorageVault();
+      closeAllDialogs();
+      app.showNewVault = true;
       return;
     }
     const selected = await open({
@@ -670,6 +949,7 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 
   try {
     const content = await invoke<string>('page_read', { uuid });
+    app.viewer = null;
     app.currentUuid = uuid;
     app.currentContent = content;
     revealPage(uuid);
@@ -684,6 +964,57 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
   } catch (e) {
     setError(String(e));
   }
+}
+
+/**
+ * Open object `uuid` of the open vault the way its kind is opened: a page in
+ * the editor, an object a viewer plugin shows (a database) in its viewer, an
+ * attachment in the system's default application, a view in the sidebar. Used by `cerbo:` links in pages and in the agent's replies.
+ */
+export async function openCerboObject(uuid: string): Promise<void> {
+  const target = openTarget(uuid, {
+    pages: app.pages,
+    objects: app.vaultObjects,
+    views: app.views,
+    viewerFor: (object) => viewerFor(object)?.id ?? null,
+  });
+  switch (target.kind) {
+    case 'page':
+      await openPage(target.uuid);
+      break;
+    case 'viewer':
+      app.viewer = { uuid: target.uuid, viewer: target.viewer };
+      break;
+    case 'attachment':
+      try {
+        await invoke('attachment_open', { uuid: target.uuid, filename: attachmentFileName(target.title) });
+      } catch (e) {
+        setError(String(e));
+      }
+      break;
+    case 'view':
+      await setActiveView(target.uuid);
+      break;
+    case 'missing':
+      setError(`Nothing in this vault has the id ${target.uuid}.`);
+      break;
+  }
+}
+
+/**
+ * Open object `uuid` of vault `vaultId` (null: the open vault), switching to
+ * that vault first when it is another registered one.
+ */
+export async function openCerboObjectIn(vaultId: string | null, uuid: string): Promise<void> {
+  if (vaultId && vaultId !== app.activeVaultId) {
+    if (!app.vaults.some((v) => v.id === vaultId)) {
+      setError(`The link points to a vault that is not registered here (${vaultId}).`);
+      return;
+    }
+    await openVault(vaultId);
+    if (app.activeVaultId !== vaultId) return;
+  }
+  await openCerboObject(uuid);
 }
 
 // Next/previous follow the sidebar: visible page rows in tree order.
@@ -768,7 +1099,9 @@ async function restoreActiveView(vaultId: string): Promise<void> {
   app.viewCollapsed = [];
   await loadViews();
   const saved = app.uiActiveViews[vaultId];
-  app.activeViewId = saved && app.views.some((v) => v.uuid === saved) ? saved : null;
+  // The default view's own uuid means the folder tree, as no choice does.
+  const shown = viewIdToShow(saved, app.views);
+  app.activeViewId = shown && app.views.some((v) => v.uuid === shown) ? shown : null;
   if (saved && !app.activeViewId) {
     delete app.uiActiveViews[vaultId];
     invoke('ui_settings_set_active_view', { vaultId, viewId: null }).catch(() => {});
@@ -776,8 +1109,12 @@ async function restoreActiveView(vaultId: string): Promise<void> {
   await loadActiveView();
 }
 
-/** Show view `id` (null: the default view) and remember the choice for this vault. */
-export async function setActiveView(id: string | null): Promise<void> {
+/**
+ * Show view `id` (null or the default view's uuid: "All notes") and remember
+ * the choice for this vault. "All notes" is remembered as no choice.
+ */
+export async function setActiveView(requested: string | null): Promise<void> {
+  const id = viewIdToShow(requested, app.views);
   const vaultId = app.activeVaultId;
   if (!vaultId || app.activeViewId === id) return;
   app.activeViewId = id;
@@ -1036,6 +1373,7 @@ export async function deletePage(uuid: string): Promise<void> {
         await openPage(app.pages[0].uuid);
       } else {
         app.currentUuid = null;
+        app.viewer = null;
         app.currentContent = '';
         app.backlinks = [];
         app.outgoingLinks = [];
@@ -1218,6 +1556,8 @@ export interface AttachmentInfo {
   /** The file's original name. */
   title: string;
   mime_type: string | null;
+  /** Its bytes were never downloaded from the LFS server; it cannot be opened. */
+  not_downloaded?: boolean;
 }
 
 // Loads overlap (opening a page, the panel becoming visible, a save that added

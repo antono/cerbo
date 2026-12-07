@@ -21,7 +21,7 @@ describe('large page fixture', () => {
     const vault = mkdtempSync(join(tmpdir(), 'cerbo-large-page-'));
     try {
       const dir = writeLargePage(vault);
-      expect(dir).toBe(join(vault, '.cerbo', 'objects', LARGE_PAGE_UUID));
+      expect(dir).toBe(join(vault, 'vault', LARGE_PAGE_UUID));
       expect(readFileSync(join(dir, 'page.md'), 'utf8')).toBe(largePageMarkdown());
       expect(readFileSync(join(dir, 'meta.ttl'), 'utf8')).toContain(`schema:name "${LARGE_PAGE_TITLE}"`);
     } finally {

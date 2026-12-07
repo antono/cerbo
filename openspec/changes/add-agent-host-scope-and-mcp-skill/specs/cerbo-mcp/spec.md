@@ -60,14 +60,14 @@ The server instructions (a single text, as MCP defines them) SHALL give a short 
 
 ### Requirement: Guides as resources
 
-The server SHALL declare the resources capability and list one Markdown resource per guide, `cerbo://guide/usage`, `cerbo://guide/management` and `cerbo://guide/ontology`. Reading one SHALL return the guide rendered for the session's permission and host access, as the guide tool does. Other URIs SHALL be unknown.
+The server SHALL declare the resources capability and list one Markdown resource per guide, `cerbo://system/guide/usage`, `cerbo://system/guide/management` and `cerbo://system/guide/ontology`. Reading one SHALL return the guide rendered for the session's permission and host access, as the guide tool does. Other URIs SHALL be unknown.
 
 #### Scenario: List
 - **WHEN** a client lists resources
 - **THEN** it SHALL receive the three guides with a title and a one-sentence description
 
 #### Scenario: Read follows the permission
-- **WHEN** the vault's permission changes from `read` to `auto` and the client reads `cerbo://guide/management` again
+- **WHEN** the vault's permission changes from `read` to `auto` and the client reads `cerbo://system/guide/management` again
 - **THEN** the second read SHALL describe the page-changing tools and the first SHALL NOT
 
 ### Requirement: Index tools

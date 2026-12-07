@@ -1,15 +1,17 @@
 # Spec: Wikilink to Cerbo Link Insertion
 
+## Purpose
+
 When user confirms autocomplete after typing `[[`, insert cerbo:// format link with the page's UUID instead of wikilink syntax.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Autocomplete produces cerbo:// link format
-When a user triggers link insertion via `[[` autocomplete, the editor SHALL insert `[Page Name](cerbo://objects/<uuid>)` format instead of `[[Page Name]]` syntax.
+When a user triggers link insertion via `[[` autocomplete, the editor SHALL insert `[Page Name](cerbo:///<uuid>)` format instead of `[[Page Name]]` syntax.
 
 #### Scenario: User completes wikilink autocomplete for existing page
 - **WHEN** user types `[[`, selects a page from autocomplete, and confirms
-- **THEN** editor inserts `[Page Name](cerbo://objects/<uuid>)` at cursor position
+- **THEN** editor inserts `[Page Name](cerbo:///<uuid>)` at cursor position
 - **AND** `<uuid>` is the correct UUID of the selected page
 
 #### Scenario: Cursor position after insertion
@@ -26,8 +28,6 @@ When a user triggers link insertion via `[[` autocomplete, the editor SHALL inse
 - **WHEN** user attempts to insert a link for a page that no longer exists
 - **THEN** autocomplete does not offer that page as an option
 - **AND** if manually typed with a non-existent UUID, link renders as broken during render phase
-
-## MODIFIED Requirements
 
 ### Requirement: Wikilink autocomplete
 The existing wikilink autocomplete behavior is modified to support the new cerbo:// insertion format and display UUID alongside page names for clarity.

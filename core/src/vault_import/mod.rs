@@ -6,7 +6,7 @@
 //!   UUID, title, slug, rewritten body and triple. It only reads the source.
 //!   Its [`ImportPlan::report`] is the dry run.
 //! - [`run_import`] writes that plan into a vault: staged under
-//!   `.cerbo/import-staging/`, then renamed into `.cerbo/objects/`, then the
+//!   `.cerbo-import-staging/`, then renamed into `vault/`, then the
 //!   prefix map, then one index catch-up.
 //!
 //! The source folder is never written. Picking or creating the target vault is
@@ -133,10 +133,7 @@ pub(crate) mod tests {
         }
 
         fn cerbo(&self) -> CerboContext {
-            CerboContext {
-                config_dir: self.ctx.cerbo_dir(),
-                cache_dir: self.ctx.global.cache_dir.clone(),
-            }
+            self.ctx.page_ctx()
         }
 
         fn import(&self, source: &Path, force: bool) -> Result<(ImportPlan, ImportReport), String> {
@@ -199,13 +196,7 @@ pub(crate) mod tests {
             report.unreferenced
         );
         assert_eq!(report.ontology.title, "Tolaria: tolaria");
-        assert!(report.ontology.namespace.starts_with("cerbo://vocab/"));
-        assert!(
-            !report
-                .ontology
-                .namespace
-                .starts_with(crate::rdf::NS_OBJECTS)
-        );
+        assert_eq!(report.ontology.namespace, format!("cerbo:///{}#", report.ontology.uuid));
         assert_eq!(report.frontmatter_errors.len(), 1);
         assert_eq!(report.frontmatter_errors[0].note, "broken.md");
     }
@@ -285,17 +276,17 @@ pub(crate) mod tests {
 
         // [[Desktop PC|my PC]] by title with alias; [[orange-pi-…]] by stem.
         let md = vault.page_md(&devices);
-        assert!(md.contains(&format!("[my PC](cerbo://{desktop})")), "{md}");
+        assert!(md.contains(&format!("[my PC](cerbo:///{desktop})")), "{md}");
         let md = vault.page_md(&printing);
         assert!(
             md.contains(&format!(
-                "[Orange PI Zero 2W 2G - Octoprint](cerbo://{opi})"
+                "[Orange PI Zero 2W 2G - Octoprint](cerbo:///{opi})"
             )),
             "{md}"
         );
         // Relative Markdown link to a note.
         let md = vault.page_md(&uuid_of(&plan, "journals/2025-04-27.md"));
-        assert!(md.contains(&format!("[see](cerbo://{devices})")), "{md}");
+        assert!(md.contains(&format!("[see](cerbo:///{devices})")), "{md}");
 
         // Relationships, literals, dropped app state.
         let triples = crate::rdf::parse(&vault.meta(&desktop)).unwrap();
@@ -306,15 +297,15 @@ pub(crate) mod tests {
         };
         assert!(has(
             &format!("{ns}belongs_to"),
-            &format!("<cerbo://objects/{devices}>")
+            &format!("<cerbo:///{devices}>")
         ));
         assert!(has(
             &format!("{ns}related_to"),
-            &format!("<cerbo://objects/{printing}>")
+            &format!("<cerbo:///{printing}>")
         ));
         assert!(has(
             &format!("{ns}related_to"),
-            &format!("<cerbo://objects/{opi}>")
+            &format!("<cerbo:///{opi}>")
         ));
         assert!(has(&format!("{ns}status"), "\"Active\""));
         assert!(has(&format!("{ns}url"), "\"https://example.com\""));
@@ -343,7 +334,7 @@ pub(crate) mod tests {
     fn tolaria_attachment_and_type_declaration() {
         let vault = TestVault::new();
         let (plan, report) = vault.import(&tolaria_fixture(), false).unwrap();
-        assert_eq!(report.attachments, 2, "{report:#?}");
+        assert_eq!(report.attachments, 3, "{report:#?}"); // two linked + unreferenced firmware.zip
         let opi = uuid_of(&plan, "orange-pi-zero-2w-2g-octoprint.md");
         let md = vault.page_md(&opi);
         let pdf = plan
@@ -352,7 +343,7 @@ pub(crate) mod tests {
             .find(|a| a.name == "BIGTREETECH-Octopus-1.1-color-PIN.pdf")
             .unwrap();
         assert!(
-            md.contains(&format!("[manual](cerbo://{})", pdf.uuid)),
+            md.contains(&format!("[manual](cerbo:///{})", pdf.uuid)),
             "{md}"
         );
         let attachment_dir = vault.ctx.object_path(&pdf.uuid);
@@ -413,6 +404,9 @@ pub(crate) mod tests {
                 .unreferenced
                 .contains(&"attachments/unused.pdf".to_string())
         );
+        // Unreferenced, yet imported: nothing in the source is left behind.
+        let unused = plan.attachments.iter().find(|a| a.rel == "attachments/unused.pdf").unwrap();
+        assert!(vault.object_dirs().contains(&unused.uuid));
 
         // Title from file name, H1 prepended.
         let rust = uuid_of(&plan, "Rust Ownership.md");
@@ -440,12 +434,12 @@ pub(crate) mod tests {
             .find(|a| a.name == "photo.png")
             .unwrap();
         assert!(
-            welcome.contains(&format!("![photo.png](cerbo://{})", photo.uuid)),
+            welcome.contains(&format!("![photo.png](cerbo:///{})", photo.uuid)),
             "{welcome}"
         );
         let other = vault.page_md(&uuid_of(&plan, "notes/Other Note.md"));
         assert!(
-            other.contains(&format!("cerbo://{}", photo.uuid)),
+            other.contains(&format!("cerbo:///{}", photo.uuid)),
             "{other}"
         );
         assert_eq!(
@@ -457,12 +451,12 @@ pub(crate) mod tests {
         );
         // Alias, heading, alias resolution, code untouched, unresolved kept.
         assert!(
-            welcome.contains(&format!("[ownership rules](cerbo://{rust})")),
+            welcome.contains(&format!("[ownership rules](cerbo:///{rust})")),
             "{welcome}"
         );
         // Resolved by alias; the text is the page title, as for any link.
         assert!(
-            other.contains(&format!("[Rust Ownership](cerbo://{rust})")),
+            other.contains(&format!("[Rust Ownership](cerbo:///{rust})")),
             "{other}"
         );
         assert!(
@@ -474,7 +468,7 @@ pub(crate) mod tests {
         // Ambiguous [[index]] from notes/deep resolves to notes/index.md.
         let deep = vault.page_md(&uuid_of(&plan, "notes/deep/Deep.md"));
         assert!(
-            deep.contains(&format!("cerbo://{}", uuid_of(&plan, "notes/index.md"))),
+            deep.contains(&format!("cerbo:///{}", uuid_of(&plan, "notes/index.md"))),
             "{deep}"
         );
         assert!(
@@ -534,7 +528,7 @@ pub(crate) mod tests {
     fn prefix_taken_gets_suffix() {
         let vault = TestVault::new();
         crate::prefix_map::register_prefix(
-            &vault.ctx.cerbo_dir(),
+            &vault.ctx.vault_path,
             "tolaria",
             "https://example.org/x#",
             None,
@@ -554,7 +548,7 @@ pub(crate) mod tests {
             let meta = vault.ctx.object_path(&uuid).join("meta.ttl");
             ObjectMeta::read_from_file(&meta).unwrap_or_else(|e| panic!("{uuid}: {e}"));
         }
-        assert!(!vault.ctx.cerbo_dir().join("import-staging").exists());
+        assert!(!crate::layout::import_staging_dir(&vault.ctx.vault_path).exists());
     }
 
     #[test]
@@ -563,7 +557,7 @@ pub(crate) mod tests {
         let existing = crate::page::page_create(&vault.cerbo(), "Existing".into()).unwrap();
         let titles_before = vault.page_titles();
         let map_before =
-            fs::read_to_string(vault.ctx.cerbo_dir().join("ontology-map.json")).unwrap();
+            fs::read_to_string(vault.ctx.config_file()).unwrap();
 
         let plan = plan_import(&tolaria_fixture(), None).unwrap();
         write::CRASH_AFTER_RENAMES.with(|c| c.set(Some(5)));
@@ -572,16 +566,16 @@ pub(crate) mod tests {
         assert!(crashed.is_err());
         // Five objects went live before the crash; the staging folder remains.
         assert_eq!(vault.object_dirs().len(), 1 + 5);
-        assert!(vault.ctx.cerbo_dir().join("import-staging").exists());
+        assert!(crate::layout::import_staging_dir(&vault.ctx.vault_path).exists());
 
         // The next run cleans up first; the vault is as it was.
         let recovered = recover_staging(&vault.ctx).unwrap();
         assert_eq!(recovered, 5);
         assert_eq!(vault.page_titles(), titles_before);
         assert_eq!(vault.object_dirs(), [existing]);
-        assert!(!vault.ctx.cerbo_dir().join("import-staging").exists());
+        assert!(!crate::layout::import_staging_dir(&vault.ctx.vault_path).exists());
         assert_eq!(
-            fs::read_to_string(vault.ctx.cerbo_dir().join("ontology-map.json")).unwrap(),
+            fs::read_to_string(vault.ctx.config_file()).unwrap(),
             map_before
         );
 
@@ -608,16 +602,14 @@ pub(crate) mod tests {
         let vault = TestVault::new();
         let plan = plan_import(&tolaria_fixture(), None).unwrap();
         // The commit fails after every rename, and the trash cannot be made.
-        let trash = vault.ctx.cerbo_dir().join("trash");
+        let trash = vault.ctx.trash_dir();
+        let _ = fs::remove_dir(&trash);
         fs::write(&trash, "in the way").unwrap();
         write::FAIL_REGISTRATION.with(|c| c.set(true));
         let err = run_import(&vault.ctx, &plan, ImportOptions::default()).unwrap_err();
         write::FAIL_REGISTRATION.with(|c| c.set(false));
         assert!(err.contains("next import"), "{err}");
-        let staging = vault
-            .ctx
-            .cerbo_dir()
-            .join("import-staging")
+        let staging = crate::layout::import_staging_dir(&vault.ctx.vault_path)
             .join(&plan.ontology_uuid);
         assert!(staging.join("manifest.json").is_file());
         assert_eq!(vault.object_dirs().len(), plan.object_uuids().len());
@@ -643,11 +635,11 @@ pub(crate) mod tests {
         let mut map = crate::prefix_map::PrefixMap::load_vault(&vault.ctx).unwrap();
         let entry = map.prefixes.remove("tolaria").unwrap();
         map.prefixes.insert("renamed".into(), entry);
-        map.save(&vault.ctx.cerbo_dir()).unwrap();
+        map.save(&vault.ctx.vault_path).unwrap();
 
         assert_eq!(recover_staging(&vault.ctx).unwrap(), 0);
         assert_eq!(vault.object_dirs(), objects);
-        assert!(!vault.ctx.cerbo_dir().join("import-staging").exists());
+        assert!(!crate::layout::import_staging_dir(&vault.ctx.vault_path).exists());
     }
 
     #[test]
@@ -664,7 +656,7 @@ pub(crate) mod tests {
         assert_eq!(finish_interrupted_import(&vault.ctx).unwrap(), 5);
         assert_eq!(vault.page_titles(), titles_before);
         assert_eq!(vault.object_dirs(), [existing]);
-        assert!(!vault.ctx.cerbo_dir().join("import-staging").exists());
+        assert!(!crate::layout::import_staging_dir(&vault.ctx.vault_path).exists());
         // Nothing is left to do the next time.
         assert_eq!(finish_interrupted_import(&vault.ctx).unwrap(), 0);
     }
@@ -695,7 +687,7 @@ pub(crate) mod tests {
     #[test]
     fn stray_file_in_staging_does_not_block_imports() {
         let vault = TestVault::new();
-        let root = vault.ctx.cerbo_dir().join("import-staging");
+        let root = crate::layout::import_staging_dir(&vault.ctx.vault_path);
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join(".DS_Store"), "x").unwrap();
         assert_eq!(recover_staging(&vault.ctx).unwrap(), 0);
@@ -723,7 +715,7 @@ pub(crate) mod tests {
         let titles_before = vault.page_titles();
         let plan = plan_import(&tolaria_fixture(), None).unwrap();
         // A file where the staging folder belongs: staging fails.
-        fs::write(vault.ctx.cerbo_dir().join("import-staging"), "in the way").unwrap();
+        fs::write(crate::layout::import_staging_dir(&vault.ctx.vault_path), "in the way").unwrap();
         assert!(run_import(&vault.ctx, &plan, ImportOptions::default()).is_err());
         assert!(vault.object_dirs().is_empty());
         assert_eq!(vault.page_titles(), titles_before);
@@ -865,7 +857,7 @@ pub(crate) mod tests {
         let err = run_import(&ctx, &plan, ImportOptions::default()).unwrap_err();
         assert!(err.contains("inside the source"), "{err}");
         assert_eq!(
-            fs::read_dir(source.join("vault/.cerbo/objects"))
+            fs::read_dir(crate::layout::objects_dir(&source.join("vault")))
                 .unwrap()
                 .count(),
             0
@@ -890,8 +882,8 @@ pub(crate) mod tests {
         let (vault, init) = crate::vault::vault_create(&ctx, &path, "Notes".into(), false).unwrap();
         assert!(init.created);
         assert_eq!(vault.name, "Notes");
-        assert!(path.join(".cerbo/objects").is_dir());
-        assert!(path.join(".cerbo/ontology-map.json").is_file());
+        assert!(crate::layout::objects_dir(&path).is_dir());
+        assert!(crate::layout::config_file(&path).is_file());
         let listed = crate::vault::vault_list(&ctx).unwrap();
         assert!(listed.vaults.iter().any(|v| v.id == vault.id));
     }
@@ -911,7 +903,7 @@ pub(crate) mod tests {
         );
         fs::write(path.join("a.txt"), "x").unwrap();
         assert!(crate::vault::vault_create(&ctx, &path, "Notes".into(), false).is_err());
-        assert!(!path.join(".cerbo").exists());
+        assert!(!crate::layout::config_file(&path).exists());
         assert!(crate::vault::vault_list(&ctx).unwrap().vaults.is_empty());
     }
 

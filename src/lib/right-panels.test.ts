@@ -13,7 +13,7 @@ import {
 
 describe('RIGHT_PANELS', () => {
   it('lists Attachments, Links, Outline, Agent in this order', () => {
-    expect(RIGHT_PANELS.map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'agent']);
+    expect(RIGHT_PANELS.map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'agent', 'history']);
   });
 
   it('gives every tab a distinct hotkey and an icon', () => {
@@ -84,10 +84,10 @@ describe('tabShortcutOutcome', () => {
 describe('tabForKey', () => {
   it('moves with the arrows, wrapping, and jumps with Home and End', () => {
     expect(tabForKey('ArrowRight', 'links')).toBe('outline');
-    expect(tabForKey('ArrowRight', 'agent')).toBe('attachments');
-    expect(tabForKey('ArrowLeft', 'attachments')).toBe('agent');
+    expect(tabForKey('ArrowRight', 'history')).toBe('attachments');
+    expect(tabForKey('ArrowLeft', 'attachments')).toBe('history');
     expect(tabForKey('Home', 'outline')).toBe('attachments');
-    expect(tabForKey('End', 'outline')).toBe('agent');
+    expect(tabForKey('End', 'outline')).toBe('history');
     expect(tabForKey('x', 'outline')).toBeNull();
   });
 });

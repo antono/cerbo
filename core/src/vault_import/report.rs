@@ -21,16 +21,16 @@ pub struct ImportReport {
     pub attachments: usize,
     /// Total size of the attachment files, in bytes.
     pub attachment_bytes: u64,
-    /// Object relations from frontmatter (`<ns><key> <cerbo://objects/…>`).
+    /// Object relations from frontmatter (`<ns><key> <cerbo:///…>`).
     pub relations: usize,
-    /// Links in page bodies rewritten to `cerbo://`.
+    /// Links in page bodies rewritten to `cerbo:///`.
     pub links: usize,
     /// `#Heading` fragments dropped from rewritten links.
     pub dropped_fragments: usize,
     pub ontology: ReportOntology,
     /// Files left out by the format's rules (`.canvas`, Tolaria `views/`, …).
     pub skipped: Vec<String>,
-    /// Non-note files no note references; not imported.
+    /// Non-note files no note references; imported as attachments all the same.
     pub unreferenced: Vec<String>,
     pub unresolved: Vec<UnresolvedLink>,
     pub ambiguous: Vec<AmbiguousLink>,

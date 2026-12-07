@@ -248,7 +248,7 @@ impl SemanticIndex {
             let (Some(Term::NamedNode(s)), Some(Term::Literal(title))) = (&row[0], &row[1]) else {
                 continue;
             };
-            let Some(uuid) = rdf::uuid_from_object_iri(s.as_str()) else {
+            let Some(uuid) = rdf::uuid_in_vault(s.as_str(), &self.location.vault_id) else {
                 continue;
             };
             let title = title.value();
@@ -305,11 +305,11 @@ impl SemanticIndex {
 
     /// SPARQL patterns on `?page` for the `--type` and `--annotated` filters.
     fn filter_patterns(&self, options: &SearchOptions) -> Result<String, SemanticError> {
-        let map = PrefixMap::load(&self.cerbo_dir).unwrap_or_else(|e| {
+        let map = PrefixMap::load(&self.vault_root).unwrap_or_else(|e| {
             eprintln!("Warning: filtering without the vault's prefixes: {e}");
             PrefixMap::default()
         });
-        let prefixes = query_prefixes(&map);
+        let prefixes = query_prefixes(&map, &self.location.vault_id);
         let mut patterns = String::new();
         for class in &options.types {
             let iri = expand(class, &prefixes)?;
@@ -328,7 +328,7 @@ impl SemanticIndex {
         uuids: impl Iterator<Item = &'a str>,
         patterns: &str,
     ) -> Result<HashMap<String, String>, SemanticError> {
-        let values: Vec<String> = uuids.map(|u| format!("<{}>", rdf::object_iri(u).as_str())).collect();
+        let values: Vec<String> = uuids.map(|u| format!("<{}>", rdf::object_iri_in(&self.location.vault_id, u).as_str())).collect();
         if values.is_empty() {
             return Ok(HashMap::new());
         }
@@ -344,7 +344,7 @@ impl SemanticIndex {
             let Some(Term::NamedNode(page)) = &row[0] else {
                 continue;
             };
-            let Some(uuid) = rdf::uuid_from_object_iri(page.as_str()) else {
+            let Some(uuid) = rdf::uuid_in_vault(page.as_str(), &self.location.vault_id) else {
                 continue;
             };
             let title = match &row[1] {
@@ -555,7 +555,8 @@ mod tests {
         fn new() -> Self {
             let tmp = TempDir::new().unwrap();
             let vault_path = tmp.path().join("vault");
-            fs::create_dir_all(vault_path.join(".cerbo").join("objects")).unwrap();
+            fs::create_dir_all(crate::layout::objects_dir(&vault_path)).unwrap();
+            crate::vault_identity::write(&vault_path, &crate::vault_identity::new_id()).unwrap();
             let ctx = VaultContext {
                 vault_path,
                 global: CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") },
@@ -579,11 +580,16 @@ mod tests {
             if place {
                 let annotation = format!(
                     "@prefix schema: <https://schema.org/> .\n\
-                     <cerbo://objects/{uuid}> schema:mentions [ a schema:Place ; schema:name \"Berlin\" ] .\n"
+                     <cerbo:///{uuid}> schema:mentions [ a schema:Place ; schema:name \"Berlin\" ] .\n"
                 );
                 fs::write(dir.join("annotations.ttl"), annotation).unwrap();
             }
             uuid
+        }
+
+        /// The vault's id, from its `cerbo.toml`.
+        fn id(&self) -> String {
+            crate::vault_identity::read(&self.ctx.vault_path).unwrap().unwrap()
         }
 
         fn page(&mut self, title: &str, body: &str) -> String {
@@ -604,7 +610,7 @@ mod tests {
                 panic!("expected solutions");
             };
             let name = |t: &Option<Term>| match t {
-                Some(Term::NamedNode(n)) => rdf::uuid_from_object_iri(n.as_str()).unwrap_or(n.as_str()).to_string(),
+                Some(Term::NamedNode(n)) => crate::uri::parse_object(n.as_str()).map(|r| r.uuid).unwrap_or_else(|| n.as_str().to_string()),
                 Some(Term::Literal(l)) => l.value().to_string(),
                 other => format!("{other:?}"),
             };
@@ -630,6 +636,33 @@ mod tests {
     }
 
     // ── 5.3 lazy refresh ───────────────────────────────────────
+
+    /// Spec `vault-guide-files`, "Guide files are not pages": a word that is
+    /// only in `README.md` or `AGENTS.md` is never embedded, found or in the graph.
+    #[test]
+    fn guide_files_are_not_searched_or_in_the_graph() {
+        let mut vault = Vault::new();
+        let bread = vault.page("Bread", "sourdough");
+        crate::guide::update_file(&vault.ctx.vault_path.join("README.md"), "zanzibar lighthouse\n").unwrap();
+        crate::guide::update_file(&vault.ctx.vault_path.join("AGENTS.md"), "zanzibar lighthouse\n").unwrap();
+        let mut mock = MockEmbedder::default();
+
+        assert_eq!(vault.refresh(&mut mock), EmbeddingRefresh { embedded: 1, removed: 0 });
+        let hits = search(&vault.ctx, "zanzibar", &SearchOptions::default(), &mut mock, IndexOptions::default()).unwrap();
+        assert_eq!(uuids(&hits), [bread.as_str()]);
+        assert!(hits[0].score <= 0.0, "only the unrelated page, with no similarity: {hits:?}");
+        assert!(!mock.embedded.iter().any(|t| t.starts_with("passage: ") && t.contains("zanzibar")), "{:?}", mock.embedded);
+
+        let QueryOutput::Boolean(found) = super::super::query(
+            &vault.ctx,
+            "ASK { ?s ?p ?o FILTER(CONTAINS(STR(?o), \"zanzibar\") || CONTAINS(STR(?s), \"README\")) }",
+            IndexOptions::default(),
+        )
+        .unwrap() else {
+            panic!("expected a boolean");
+        };
+        assert!(!found);
+    }
 
     #[test]
     fn second_refresh_embeds_only_the_edited_page() {
@@ -784,7 +817,8 @@ mod tests {
         let links = "SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }";
         assert_eq!(vault.pairs(links), [(a.clone(), b.clone()), (b.clone(), a.clone())]);
         assert_eq!(vault.pairs("SELECT ?s ?t WHERE { ?s cerbo:target ?t }").len(), 2, "score nodes left behind");
-        let mentions_c = format!("ASK {{ GRAPH ?g {{ {{ <cerbo://objects/{c}> ?p ?o }} UNION {{ ?s ?p <cerbo://objects/{c}> }} }} }}");
+        let c = crate::uri::absolute(&vault.id(), &c);
+        let mentions_c = format!("ASK {{ GRAPH ?g {{ {{ <{c}> ?p ?o }} UNION {{ ?s ?p <{c}> }} }} }}");
         let ask = |sparql: &str| super::super::query(&vault.ctx, sparql, IndexOptions::default()).unwrap();
         assert_eq!(ask(&mentions_c), QueryOutput::Boolean(false));
 
@@ -809,7 +843,7 @@ mod tests {
         let output = index.query("SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }").unwrap();
         let QueryOutput::Solutions { rows, .. } = output else { panic!("expected solutions") };
         assert_eq!(rows.len(), 2, "links of the trashed page were copied: {rows:?}");
-        let mentions_c = format!("ASK {{ GRAPH ?g {{ ?s ?p <cerbo://objects/{c}> }} }}");
+        let mentions_c = format!("ASK {{ GRAPH ?g {{ ?s ?p <{}> }} }}", crate::uri::absolute(&vault.id(), &c));
         assert_eq!(index.query(&mentions_c).unwrap(), QueryOutput::Boolean(false));
         drop(index);
         assert_eq!(vault.pairs("SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }"), [(a.clone(), b.clone()), (b, a)]);
@@ -825,7 +859,8 @@ mod tests {
 
         vault.refresh(&mut mock);
         for page in &pages[1..] {
-            let links = vault.pairs(&format!("SELECT ?p ?b WHERE {{ <cerbo://objects/{page}> cerbo:similarTo ?b . BIND(1 AS ?p) }}"));
+            let page = crate::uri::absolute(&vault.id(), page);
+            let links = vault.pairs(&format!("SELECT ?p ?b WHERE {{ <{page}> cerbo:similarTo ?b . BIND(1 AS ?p) }}"));
             assert_eq!(links.len(), SIMILARITY_NEIGHBOURS, "{page}: {links:?}");
         }
     }
@@ -844,8 +879,9 @@ mod tests {
         assert_eq!(pairs, [(a.clone(), b.clone()), (b.clone(), a.clone())]);
 
         // The score node carries the cosine.
+        let source = crate::uri::absolute(&vault.id(), &a);
         let scored = vault.pairs(&format!(
-            "SELECT ?t ?score WHERE {{ ?s a cerbo:Similarity ; cerbo:source <cerbo://objects/{a}> ; \
+            "SELECT ?t ?score WHERE {{ ?s a cerbo:Similarity ; cerbo:source <{source}> ; \
              cerbo:target ?t ; cerbo:score ?score }}"
         ));
         assert_eq!(scored.len(), 1);
@@ -880,7 +916,8 @@ mod tests {
         fs::remove_dir_all(vault.ctx.object_path(&c)).unwrap();
         vault.refresh(&mut mock);
         assert!(vault.pairs("SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }").is_empty());
-        assert!(vault.pairs("SELECT ?s ?p WHERE { GRAPH <cerbo://graphs/similarity> { ?s ?p ?o } }").is_empty());
+        let graph = crate::uri::similarity_graph(&vault.id());
+        assert!(vault.pairs(&format!("SELECT ?s ?p WHERE {{ GRAPH <{graph}> {{ ?s ?p ?o }} }}")).is_empty());
     }
 
     #[test]
@@ -892,9 +929,10 @@ mod tests {
 
         for page in &pages {
             // Each link has its score node.
+            let page = crate::uri::absolute(&vault.id(), page);
             let links = vault.pairs(&format!(
-                "SELECT ?b ?s WHERE {{ <cerbo://objects/{page}> cerbo:similarTo ?b . \
-                 ?n cerbo:source <cerbo://objects/{page}> ; cerbo:target ?b ; cerbo:score ?s }}"
+                "SELECT ?b ?s WHERE {{ <{page}> cerbo:similarTo ?b . \
+                 ?n cerbo:source <{page}> ; cerbo:target ?b ; cerbo:score ?s }}"
             ));
             assert_eq!(links.len(), SIMILARITY_NEIGHBOURS, "{page}: {links:?}");
         }

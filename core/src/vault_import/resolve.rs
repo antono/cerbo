@@ -305,7 +305,7 @@ pub struct Findings {
     used_set: HashSet<usize>,
     pub unresolved: Vec<UnresolvedLink>,
     pub ambiguous: Vec<AmbiguousLink>,
-    /// Links rewritten to `cerbo://` in page bodies.
+    /// Links rewritten to `cerbo:///` in page bodies.
     pub links: usize,
     /// Heading fragments dropped from rewritten links.
     pub dropped_fragments: usize,

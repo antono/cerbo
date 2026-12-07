@@ -41,6 +41,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     openSearch: vi.fn(),
     toggleSearch: vi.fn(),
     addVault: vi.fn(),
+    showVaultFolder: vi.fn(),
     importVault: vi.fn(),
     toggleLeftSidebar: vi.fn(),
     toggleRightSidebar: vi.fn(),
@@ -58,6 +59,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     revealPage: vi.fn(),
     newFolder: vi.fn(),
     setZoom: vi.fn(),
+    syncVault: vi.fn(),
     quit: vi.fn(),
   };
   return {
@@ -116,6 +118,18 @@ describe('action registry', () => {
     }
   });
 
+  it('offers New vault and Show vault folder (spec `vault-storage`)', () => {
+    const ctx = context();
+    actionById('vault.new').run(ctx);
+    expect(ctx.toggleDialog).toHaveBeenCalledWith('newVault');
+    actionById('vault.showFolder').run(ctx);
+    expect(ctx.showVaultFolder).toHaveBeenCalled();
+    // Without a vault there is no folder to show; a new vault can be made.
+    const ids = availableActions(context({ hasVault: false, currentUuid: null })).map((a) => a.id);
+    expect(ids).not.toContain('vault.showFolder');
+    expect(ids).toContain('vault.new');
+  });
+
   it('keeps Delete last in the page menu, marked destructive', () => {
     expect(PAGE_MENU.at(-1)).toBe('page.delete');
     expect(actionById('page.delete').destructive).toBe(true);
@@ -132,11 +146,12 @@ describe('action registry', () => {
 
   it('leaves desktop-only actions out of a mobile build', () => {
     const ctx = context();
-    for (const id of ['vault.import', 'help.shortcuts', 'app.quit']) {
+    for (const id of ['vault.import', 'vault.add', 'vault.showFolder', 'help.shortcuts', 'app.quit']) {
       expect(actionAvailable(actionById(id), ctx, true), id).toBe(false);
       expect(actionAvailable(actionById(id), ctx, false), id).toBe(true);
     }
-    expect(actionAvailable(actionById('vault.add'), ctx, true)).toBe(true);
+    expect(actionAvailable(actionById('vault.new'), ctx, true)).toBe(true);
+    expect(actionAvailable(actionById('vault.clone'), ctx, true)).toBe(true);
   });
 
   it('hides page actions in an open vault with no page, and keeps vault actions', () => {

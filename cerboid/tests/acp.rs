@@ -224,11 +224,11 @@ async fn blocks_the_agent_did_not_advertise_are_not_sent() {
     let embedded = ContentBlock::Resource { resource: ResourceContents::Text { uri: "file:///a".into(), text: "a".into(), mime_type: None } };
     assert!(matches!(client.prompt(&sid, &[embedded]).await, Err(AcpError::Unsupported(_))));
     // Text and resource links always go.
-    let link = ContentBlock::resource_link("a", "cerbo://page/a");
+    let link = ContentBlock::resource_link("a", "cerbo://b2c3bff2-312f-4636-b26b-ff2d8352b55c/00000000-0000-4000-8000-000000000137");
     client.prompt(&sid, &[ContentBlock::text("see"), link]).await.unwrap();
     let sent = env.received();
     let prompt = sent.iter().rev().find(|m| m["method"] == "session/prompt").unwrap();
-    assert_eq!(prompt["params"]["prompt"][1], json!({"type": "resource_link", "name": "a", "uri": "cerbo://page/a"}));
+    assert_eq!(prompt["params"]["prompt"][1], json!({"type": "resource_link", "name": "a", "uri": "cerbo://b2c3bff2-312f-4636-b26b-ff2d8352b55c/00000000-0000-4000-8000-000000000137"}));
     client.shutdown().await;
 }
 

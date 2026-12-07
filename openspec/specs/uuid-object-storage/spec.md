@@ -35,22 +35,22 @@ ontology (formerly `:Ontology`). In the rest of the specifications, "Product", "
 - **THEN** `annotations.ttl` exists if object has HackMD annotations
 
 ### Requirement: Link Format
-The system SHALL use `cerbo://<uuid>` format for all internal links in `page.md`. The system SHALL NOT include `/page.md` or `/image.png` suffix. Link type (page vs attachment) is determined by the target object's `meta.ttl` `type:` field.
+The system SHALL use `cerbo:///<uuid>` for every link from a `page.md` to an object of the same vault, and `cerbo://<vault>/<uuid>` for an object of another vault. The system SHALL NOT include `/page.md` or `/image.png` suffix. Link type (page vs attachment) is determined by the target object's `meta.ttl` type.
 
 #### Scenario: Page link in markdown
-- **WHEN** user creates link to another page
-- **THEN** the markdown link SHALL be `[Page Title](cerbo://<uuid>)`
+- **WHEN** user creates link to another page of the same vault
+- **THEN** the markdown link SHALL be `[Page Title](cerbo:///<uuid>)`
 - **THEN** the link SHALL NOT include `/page.md` suffix
 
 #### Scenario: Attachment link in markdown
-- **WHEN** user creates link to an attachment
-- **THEN** the markdown link SHALL be `![Alt Text](cerbo://<uuid>)`
+- **WHEN** user creates link to an attachment of the same vault
+- **THEN** the markdown link SHALL be `![Alt Text](cerbo:///<uuid>)`
 - **THEN** the link SHALL NOT include the filename
 
 ### Requirement: Meta TTL Structure
 The system SHALL store object metadata in `meta.ttl` using Turtle RDF syntax. The file MUST contain, with `schema:` meaning `https://schema.org/`: exactly one object class as `rdf:type` (see "Object Storage Layout"); `schema:name` (the title); `schema:dateCreated` and `schema:dateModified`. Sources MUST include `schema:url`. Attachments MUST include `schema:encodingFormat`. Other `rdf:type` values MAY be present and SHALL NOT change behaviour.
 
-When reading, the system SHALL also accept the legacy forms `cerbo:type`, `cerbo:title`, `cerbo:original-url`, `cerbo:mime-type` and `schema:` bound to `cerbo://ontology/schema/`, and SHALL map the legacy classes `cerbo:Product`, `cerbo:Source`, `cerbo:Attachment` and `cerbo:Ontology` to their schema.org classes, so vaults written before the vocabulary change stay readable. When writing, the system SHALL use only the standard forms.
+The system SHALL read only the standard forms. The legacy forms `cerbo:type`, `cerbo:title`, `cerbo:original-url`, `cerbo:mime-type`, `schema:` bound to `cerbo://ontology/schema/` and the legacy `cerbo:` classes SHALL NOT be read.
 
 Page and Source objects MAY include two additional Turtle predicates that govern how the object is exposed in the materialised symlink tree (see the `vault-symlink` capability):
 
@@ -62,7 +62,7 @@ These two predicates are **independent**: changing one does not constrain the ot
 #### Scenario: Page meta.ttl content
 - **WHEN** reading `meta.ttl` for a product page
 - **THEN** it SHALL contain `rdf:type <https://schema.org/NoteDigitalDocument>`
-- **THEN** it SHALL NOT contain any `cerbo://ontology/` class
+- **THEN** it SHALL NOT contain any `cerbo://system/ontology/` class
 - **THEN** it SHALL contain `<https://schema.org/name>` with the page title
 - **THEN** it SHALL contain `<https://schema.org/dateCreated>` and `<https://schema.org/dateModified>` as xsd:dateTime
 
@@ -72,8 +72,7 @@ These two predicates are **independent**: changing one does not constrain the ot
 
 #### Scenario: Legacy meta.ttl is still readable
 - **WHEN** `meta.ttl` contains `cerbo:type cerbo:Product`, `cerbo:title "Index"` and dates under `cerbo://ontology/schema/`
-- **THEN** the object SHALL be read with type Product, title "Index" and the stored dates
-- **THEN** the next write of that object SHALL use only the standard forms, with `rdf:type schema:NoteDigitalDocument` instead of `cerbo:Product`
+- **THEN** reading the object SHALL fail with an error naming the UUID, since legacy forms are no longer read
 
 #### Scenario: Ambiguous object class
 - **WHEN** a `meta.ttl` has both `rdf:type schema:NoteDigitalDocument` and `rdf:type schema:WebPage`
@@ -132,7 +131,7 @@ The system SHALL extract HackMD-style `[Text]{prefix:Type}` annotations from `pa
 
 ### Requirement: Object metadata is valid Turtle
 `meta.ttl` SHALL be a syntactically valid Turtle document that any conformant RDF parser can
-read. Its subject SHALL be the object's own IRI, derived from its UUID. Every prefix used in
+read. Its subject SHALL be the object's vault-relative IRI `<cerbo:///<uuid>>`. Every prefix used in
 the document SHALL be declared in it, and the document SHALL contain exactly one statement
 terminator per statement.
 
@@ -142,7 +141,7 @@ terminator per statement.
 
 #### Scenario: Subject is the object's own IRI
 - **WHEN** the object with UUID `f7e435db-9740-4a2a-8e57-b439c4f8bb18` writes its metadata
-- **THEN** the subject SHALL be `<cerbo://objects/f7e435db-9740-4a2a-8e57-b439c4f8bb18>`
+- **THEN** the subject SHALL be `<cerbo:///f7e435db-9740-4a2a-8e57-b439c4f8bb18>`
 - **THEN** two distinct objects SHALL NOT share a subject IRI
 
 #### Scenario: All prefixes used are declared

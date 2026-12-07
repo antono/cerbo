@@ -38,6 +38,7 @@
     agents={store.agents}
     selected={store.agent}
     connection={store.connection.state}
+    notice={store.connection.notice}
     {sessionsOpen}
     onPick={(kind) => store.chooseAgent(kind)}
     onNew={() => store.newSession()}
