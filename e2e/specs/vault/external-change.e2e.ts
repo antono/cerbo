@@ -1,0 +1,133 @@
+import { $, browser, expect } from '@wdio/globals';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { sessionVaultDir } from '../../session.ts';
+
+// A page changed on disk while it is open (by an agent, the CLI, a sync):
+// in write mode the editor asks (Preview diff, Load changes, Overwrite;
+// Escape overwrites), in preview mode it reloads without asking.
+//
+// The spec edits the fixture "Index" page's file in the session's copy of the
+// vault. WebKitWebDriver reports no rendered text, so the assertions read the DOM.
+//
+// SKIPPED: nothing emits `page-file-changed` any more. The file watcher that
+// sent it was removed in c0236b6 ("remove watcher for now") and never came
+// back, so PageEditor's listener and ExternalChangeDialog are unreachable and
+// an outside change shows only after the page is opened again. Enable this
+// spec when the desktop app (or cerboid) reports page file changes again.
+
+const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
+const pageFile = () => join(sessionVaultDir(), 'vault', INDEX_UUID, 'page.md');
+
+const dialog = () => $('.confirm-modal');
+const textarea = () => $('.carta-input textarea');
+const modeToggle = () => $('[data-testid="floating-mode"]');
+
+const button = (label: string) => $('.confirm-modal .modal-actions').$(`button*=${label}`);
+
+function readPage(): string {
+  return readFileSync(pageFile(), 'utf8');
+}
+
+function editorValue(): Promise<string> {
+  return browser.execute(() => document.querySelector<HTMLTextAreaElement>('.carta-input textarea')?.value ?? '');
+}
+
+async function toMode(target: 'write' | 'preview') {
+  if ((await modeToggle().getAttribute('data-mode')) !== target) await modeToggle().click();
+  await browser.waitUntil(async () => (await modeToggle().getAttribute('data-mode')) === target, { timeout: 10_000 });
+  if (target === 'write') await textarea().waitForDisplayed({ timeout: 10_000 });
+  else await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+}
+
+/** Wait until the page file on disk holds `text` (autosave or an overwrite reached it). */
+async function waitForDisk(predicate: (content: string) => boolean, msg: string) {
+  await browser.waitUntil(async () => predicate(readPage()), { timeout: 15_000, timeoutMsg: msg });
+}
+
+describe.skip('external page changes', () => {
+  before(async () => {
+    await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
+    await browser.execute(() => document.querySelector<HTMLElement>('.page-list .page-btn')!.click());
+    await browser.waitUntil(
+      async () => ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString().trim() === 'Index',
+      { timeout: 10_000 },
+    );
+    await toMode('write');
+  });
+
+  it('asks in write mode when the open page changes on disk', async () => {
+    writeFileSync(pageFile(), '# Index\n\nExternal one 137\n');
+    await dialog().waitForDisplayed({ timeout: 15_000 });
+    expect(await browser.execute(() => document.querySelector('.confirm-modal h3')?.textContent)).toBe(
+      'External changes detected',
+    );
+    await expect(button('Preview diff')).toBeExisting();
+    await expect(button('Load changes')).toBeExisting();
+    await expect(button('Overwrite')).toBeExisting();
+    // Nothing changed in the editor yet.
+    expect(await editorValue()).not.toContain('External one 137');
+  });
+
+  it('previews the diff between the draft and the file', async () => {
+    await button('Preview diff').click();
+    const diff = $('.confirm-modal .diff-wrap');
+    await diff.waitForExist({ timeout: 10_000 });
+    await browser.waitUntil(
+      () => browser.execute(() => (document.querySelector('.confirm-modal .diff-wrap')?.textContent ?? '').includes('External one 137')),
+      { timeout: 10_000, timeoutMsg: 'the diff does not show the added line' },
+    );
+    // In the preview the Preview button is gone; Load and Overwrite stay.
+    await expect(button('Preview diff')).not.toExist();
+    await expect(button('Load changes')).toBeExisting();
+  });
+
+  it('loads the changes into the editor', async () => {
+    await button('Load changes').click();
+    await dialog().waitForExist({ reverse: true, timeout: 10_000 });
+    await browser.waitUntil(async () => (await editorValue()).includes('External one 137'), {
+      timeout: 10_000,
+      timeoutMsg: 'the editor does not hold the loaded text',
+    });
+  });
+
+  it('overwrites the file with the draft', async () => {
+    await textarea().click();
+    await browser.keys(['Control', 'End']);
+    await browser.keys('\nDraft 137'.split(''));
+    await waitForDisk((c) => c.includes('Draft 137'), 'autosave never wrote the draft');
+    const draft = await editorValue();
+
+    writeFileSync(pageFile(), '# Index\n\nExternal two\n');
+    await dialog().waitForDisplayed({ timeout: 15_000 });
+    await button('Overwrite').click();
+    await dialog().waitForExist({ reverse: true, timeout: 10_000 });
+
+    await waitForDisk((c) => !c.includes('External two') && c.includes('Draft 137'), 'the draft did not overwrite the file');
+    expect(await editorValue()).toBe(draft);
+    // The app's own write does not ask again.
+    await browser.pause(1_000);
+    await expect(dialog()).not.toExist();
+  });
+
+  it('overwrites on Escape', async () => {
+    writeFileSync(pageFile(), '# Index\n\nExternal three\n');
+    await dialog().waitForDisplayed({ timeout: 15_000 });
+    await browser.keys('Escape');
+    await dialog().waitForExist({ reverse: true, timeout: 10_000 });
+    await waitForDisk((c) => !c.includes('External three') && c.includes('Draft 137'), 'Escape did not overwrite the file');
+  });
+
+  it('reloads without asking in preview mode', async () => {
+    await toMode('preview');
+    writeFileSync(pageFile(), '# Index\n\nExternal four 137\n');
+    await browser.waitUntil(
+      () => browser.execute(() => (document.querySelector('.carta-renderer')?.textContent ?? '').includes('External four 137')),
+      { timeout: 15_000, timeoutMsg: 'the preview did not reload' },
+    );
+    await expect(dialog()).not.toExist();
+    // Back in write mode the editor holds the reloaded text.
+    await toMode('write');
+    expect(await editorValue()).toContain('External four 137');
+  });
+});
