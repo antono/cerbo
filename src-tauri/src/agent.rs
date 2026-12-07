@@ -600,6 +600,11 @@ mod tests {
     /// after the answer to `subscribe`, sends `events`. The first connection
     /// is dropped once the events are sent; later ones stay open.
     fn fake_daemon(listener: UnixListener, events: Vec<Event>) {
+        fake_daemon_with(listener, events, true);
+    }
+
+    /// [`fake_daemon`], keeping the first connection open unless `drop_first`.
+    fn fake_daemon_with(listener: UnixListener, events: Vec<Event>, drop_first: bool) {
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().enumerate() {
                 let Ok(mut stream) = stream else { return };
@@ -628,7 +633,7 @@ mod tests {
                             for event in &events {
                                 write_line(&mut stream, &ServerMessage::Event { event: event.clone() });
                             }
-                            if n == 0 {
+                            if drop_first && n == 0 {
                                 return; // drop the connection: the daemon "restarts"
                             }
                         }
@@ -678,7 +683,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DaemonPaths::in_dir(dir.path().to_path_buf());
         let listener = UnixListener::bind(&paths.socket).unwrap();
-        fake_daemon(listener, vec![]);
+        // Kept open: a reconnect would take the note before the checks below.
+        fake_daemon_with(listener, vec![], false);
         let note = Note::default();
         let left = note.clone();
         // Stands in for `connect_or_replace` reporting a handover.
