@@ -397,13 +397,17 @@ export function previewTaskListPlugin(): Plugin {
             visit(tree, 'element', (node: Element) => {
               if (node.tagName !== 'li') return;
 
-              const className = node.properties?.class;
+              // hast keeps the class in `className` (an array); `class` only
+              // when a plugin set it by hand.
+              const className = node.properties?.className ?? node.properties?.class;
               const classValue = Array.isArray(className) ? className.join(' ') : String(className ?? '');
               const isTaskItem = classValue.includes('task-list-item') || classValue.includes('contains-task-list');
               if (!isTaskItem) return;
 
+              // Zero-based, as `toggleTaskListItemAtIndex` counts.
+              const index = String(taskIndex);
               node.properties['data-task-list-item'] = 'true';
-              node.properties['data-task-list-index'] = String(taskIndex);
+              node.properties['data-task-list-index'] = index;
               taskIndex += 1;
 
               visit(node, 'element', (child: Element) => {
@@ -415,7 +419,7 @@ export function previewTaskListPlugin(): Plugin {
                   delete child.properties.disabled;
                 }
                 child.properties.tabIndex = 0;
-                child.properties.value = String(taskIndex);
+                child.properties.value = index;
                 child.properties['data-task-list-checkbox'] = 'true';
                 child.properties['data-task-list-index'] = node.properties['data-task-list-index'];
                 child.properties.class = 'task-list-checkbox';
