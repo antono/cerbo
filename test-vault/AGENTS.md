@@ -11,8 +11,9 @@ stored under its UUID.
   `meta.ttl` (title, type and folder) and `annotations.ttl` (links and
   annotations taken from the text). Attachments sit in their own object
   folders.
-- `trash/` - deleted objects, in the same shape, until someone restores or
-  removes them.
+- `trash/<timestamp>-<uuid>/` - deleted objects, one folder per deletion
+  holding the object's files unchanged, until someone restores or removes
+  them.
 - `cerbo/` - a local tree of symbolic links by title, rebuilt by
   `cerbo symlink`; it is not part of the vault data.
 - `README.md` and `AGENTS.md` - guides. Cerbo rewrites only the text between
