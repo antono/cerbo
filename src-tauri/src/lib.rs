@@ -4,6 +4,7 @@ mod database;
 mod android;
 mod git;
 mod git_commit;
+mod git_setup;
 mod git_sync;
 mod index;
 mod info;
@@ -257,6 +258,9 @@ pub fn run() {
             git_sync::git_abort,
             git_sync::git_conflicts,
             git_sync::vault_fetch,
+            // git setup in Vault info
+            git_setup::git_init,
+            git_setup::git_set_remote,
             // vault
             vault::vault_add,
             vault::vault_remove,

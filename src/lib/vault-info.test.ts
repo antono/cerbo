@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
   aboutText,
+  canConfirmSetup,
   daemonText,
   diffLines,
   diffStat,
   entryRename,
   entryWho,
   formatBytes,
+  gitSetupAction,
+  originRemote,
+  remoteInput,
+  setupConfirmText,
+  syncAfterSetup,
   typeRows,
   versionLine,
   whenText,
   type AboutInfo,
   type LogEntry,
+  type VaultStats,
 } from './vault-info';
 
 const ABOUT: AboutInfo = {
@@ -118,5 +125,45 @@ describe('history', () => {
     const diff = '@@ -1,2 +1,2 @@\n line\n-old\n+new\n+more\n\\ No newline at end of file\n';
     expect(diffLines(diff).map((l) => l.kind)).toEqual(['hunk', 'ctx', 'del', 'add', 'add']);
     expect(diffStat(diff)).toEqual({ added: 2, removed: 1 });
+  });
+});
+
+describe('git setup in Vault info', () => {
+  const git = (remotes: { name: string; url: string }[]): VaultStats['git'] => ({
+    branch: 'main',
+    remotes,
+    commitCount: 137,
+    firstCommit: null,
+    lastCommit: null,
+    gitDir: '/v/.git',
+    submodule: false,
+  });
+  const ORIGIN = { name: 'origin', url: 'https://forge.example/u/notes.git' };
+
+  it('offers Enable git, Add remote or Change by the repository', () => {
+    expect(gitSetupAction(null)).toBe('enable');
+    expect(gitSetupAction(git([]))).toBe('add');
+    expect(gitSetupAction(git([{ name: 'backup', url: 'https://b.example/n.git' }]))).toBe('add');
+    expect(gitSetupAction(git([ORIGIN]))).toBe('change');
+    expect(originRemote(git([{ name: 'backup', url: 'x' }, ORIGIN]))).toEqual(ORIGIN);
+    expect(originRemote(null)).toBeNull();
+  });
+
+  it('reads the URL field', () => {
+    expect(remoteInput('  ')).toBeNull();
+    expect(remoteInput(' https://forge.example/u/notes.git ')).toBe('https://forge.example/u/notes.git');
+    expect(canConfirmSetup('enable', '')).toBe(true);
+    expect(canConfirmSetup('add', ' ')).toBe(false);
+    expect(canConfirmSetup('change', 'https://forge.example/u/notes.git')).toBe(true);
+    expect(setupConfirmText('enable')).toBe('Enable git');
+    expect(setupConfirmText('add')).toBe('Add remote');
+    expect(setupConfirmText('change')).toBe('Change remote');
+  });
+
+  it('syncs only after a remote was set or changed', () => {
+    expect(syncAfterSetup('enable', { branch: 'main', commit: 'abc', remote: false })).toBe(false);
+    expect(syncAfterSetup('enable', { branch: 'main', commit: 'abc', remote: true })).toBe(true);
+    expect(syncAfterSetup('add', { remote: ORIGIN.url, changed: true })).toBe(true);
+    expect(syncAfterSetup('change', { remote: ORIGIN.url, changed: false })).toBe(false);
   });
 });

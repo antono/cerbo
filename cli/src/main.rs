@@ -325,6 +325,14 @@ enum GitCommands {
         #[arg(long)]
         json: bool,
     },
+    /// Show the remote origin, or set it to URL (https; SSH and URLs with a user name or token are refused); nothing is pushed
+    Remote {
+        /// The new URL of origin; without it, origin is shown
+        url: Option<String>,
+        /// Output as JSON ({"remote"} when showing, {"remote", "changed"} when setting)
+        #[arg(long)]
+        json: bool,
+    },
     /// Show uncommitted changes as Cerbo objects (created, edited, renamed, moved, retyped, annotated, trashed, restored, deleted)
     Status {
         /// Output as JSON ({"clean", "objects": [{"uuid", "kind", "title", "changes", "previous_title"?}], "files": [{"path", "change"}], "other_files": [{"path"}]})
@@ -670,6 +678,24 @@ fn git_abort(ctx: &CerboContext, root: &std::path::Path) -> Result<serde_json::V
     }
     let report = cerbo_core::git::open(root).and_then(|repo| repo.abort_sync())?;
     serde_json::to_value(&report).map_err(|e| e.to_string())
+}
+
+/// `cerbo git remote URL` (spec `vault-git`, "Set the remote"): through the
+/// daemon when it runs and serves the vault (its write queue), else on the
+/// files. Nothing is fetched or pushed. Answers `{"remote", "changed"}`.
+fn git_set_remote(ctx: &CerboContext, root: &std::path::Path, url: &str) -> Result<serde_json::Value, String> {
+    use cerbo_core::git;
+    if let Some(answer) = daemon::vault_call(ctx, root, |vault| Call::GitRemote { vault, url: url.to_string() }) {
+        return answer;
+    }
+    let change = git::set_remote(root, url)?;
+    if change.changed
+        && let Ok(Some(id)) = cerbo_core::vault_identity::read(root)
+        && let Err(e) = git::fetch::forget_announced(ctx, &id)
+    {
+        eprintln!("Warning: cannot reset the announced remote head: {e}");
+    }
+    Ok(serde_json::json!({ "remote": change.remote, "changed": change.changed }))
 }
 
 /// `cerbo git merge-ttl BASE OURS THEIRS`, git's merge driver for Cerbo's
@@ -3036,6 +3062,48 @@ async fn main() -> Result<(), String> {
                             for other in &report.other_files {
                                 println!("Not vault data, not committed: {}", other.path);
                             }
+                        }
+                    }
+                    Err(why) => {
+                        if json {
+                            print_json_error(&why);
+                        } else {
+                            eprintln!("Error: {why}");
+                        }
+                        std::process::exit(1);
+                    }
+                }
+            }
+            GitCommands::Remote { url, json } => {
+                let root = git_vault_root(&ctx, vault.as_deref(), cwd_vault_id.as_deref(), resolve_root.as_deref())?;
+                let result = match url.as_deref() {
+                    None => cerbo_core::git::remote_url(&root)
+                        .map(|remote| serde_json::json!({ "remote": remote }))
+                        .map_err(String::from),
+                    Some(url) => git_set_remote(&ctx, &root, url),
+                };
+                match result {
+                    Ok(value) if json => print_json(&value),
+                    Ok(value) => {
+                        let remote = value["remote"].as_str();
+                        match (url.is_some(), value["changed"].as_bool()) {
+                            (false, _) => println!("{}", remote.unwrap_or("none")),
+                            (true, Some(false)) => {
+                                println!("Remote origin is already {}; nothing changed", remote.unwrap_or_default())
+                            }
+                            (true, _) => println!(
+                                "Remote origin: {}; nothing was pushed (cerbo git sync)",
+                                remote.unwrap_or_default()
+                            ),
+                        }
+                        if url.is_some()
+                            && let Ok(cerbo_core::git::GitState::Backed(cerbo_core::git::RepoKind::Submodule { outer })) =
+                                cerbo_core::git::detect(&root)
+                        {
+                            println!(
+                                "The vault is a submodule of {}: its .gitmodules is not changed",
+                                outer.display()
+                            );
                         }
                     }
                     Err(why) => {
