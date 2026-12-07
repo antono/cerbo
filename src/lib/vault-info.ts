@@ -32,10 +32,12 @@ export interface AboutInfo {
   license: string;
 }
 
-/** "0.1.0 (1ef7acb)", "0.1.0 (1ef7acb-dirty, debug)". */
-export function versionLine(info: Pick<AboutInfo, 'version' | 'gitRev' | 'profile'>): string {
-  const extra = [info.gitRev, info.profile === 'debug' ? 'debug' : null].filter(Boolean);
-  return extra.length > 0 ? `${info.version} (${extra.join(', ')})` : info.version;
+/**
+ * The version under the app name: "0.2.0", or "0.1.0+137.g1ef7acb" between
+ * releases (the commit is in it), with "(debug)" for a debug build.
+ */
+export function versionLine(info: Pick<AboutInfo, 'version' | 'profile'>): string {
+  return info.profile === 'debug' ? `${info.version} (debug)` : info.version;
 }
 
 /** The daemon line: "connected, 0.1.0", "connecting…", "unavailable: why". */

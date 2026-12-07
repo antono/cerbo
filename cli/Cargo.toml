@@ -5,6 +5,12 @@ name = "cerbo"
 version = "0.1.0"
 edition = "2024"
 
+# The commit count (`git rev-list --count`) of the latest release commit,
+# written by scripts/version.py set. Nix builds count the commits since the
+# release from it, for the version between releases (0.1.0+137.g03f65c3).
+[package.metadata.cerbo]
+release-rev-count = 265
+
 [[bin]]
 name = "cerbo"
 path = "src/main.rs"

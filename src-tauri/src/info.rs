@@ -27,6 +27,8 @@ pub const GIT_DATE: Option<&str> = option_env!("CERBO_GIT_DATE");
 #[serde(rename_all = "camelCase")]
 pub struct AboutInfo {
     pub name: &'static str,
+    /// The release version, with build metadata between releases
+    /// (`0.1.0+137.g03f65c3`).
     pub version: &'static str,
     pub git_rev: Option<&'static str>,
     pub git_date: Option<&'static str>,
@@ -52,7 +54,7 @@ pub fn app_about(app: AppHandle, link: State<'_, DaemonLink>) -> Result<AboutInf
     let ctx = get_context(&app)?;
     Ok(AboutInfo {
         name: "Cerbo",
-        version: env!("CARGO_PKG_VERSION"),
+        version: env!("CERBO_VERSION"),
         git_rev: GIT_REV.filter(|r| !r.is_empty()),
         git_date: GIT_DATE.filter(|d| !d.is_empty()),
         profile: if cfg!(debug_assertions) { "debug" } else { "release" },

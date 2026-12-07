@@ -819,7 +819,7 @@ impl VaultServer {
 impl ServerHandler for VaultServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().enable_resources().build())
-            .with_server_info(rmcp::model::Implementation::new("cerbo", env!("CARGO_PKG_VERSION")))
+            .with_server_info(rmcp::model::Implementation::new("cerbo", env!("CERBO_VERSION")))
             .with_instructions(format!("{INSTRUCTIONS} {}", crate::mcp_guide::SUMMARY))
     }
 

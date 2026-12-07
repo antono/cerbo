@@ -41,7 +41,7 @@ Release builds go through Nix:
 ```bash
 nix build .#cerbo            # CLI binary          -> result/bin/cerbo
 nix build .#cerbo-desktop    # desktop app         -> result/bin/cerbo-desktop
-nix flake check              # release-workflow and atomic-writes checks
+nix flake check              # release-workflow, version-script and atomic-writes checks
 ```
 
 The e2e suite runs `result/bin/cerbo-desktop`: build it with
@@ -126,10 +126,32 @@ long lists cut).
 
 ## Releases
 
-`.github/workflows/release.yml` is started by hand (workflow dispatch) with a
-`patch`, `minor` or `major` bump. It updates the version-bearing files, tags
-the commit, builds the Linux artifacts with Nix, generates release notes and
-publishes a GitHub Release.
+Cerbo follows [semver](https://semver.org). `.github/workflows/release.yml` is
+started by hand (workflow dispatch) with a bump: `auto` (the default), `patch`,
+`minor` or `major`. It updates the version-bearing files, tags the commit,
+builds the Linux artifacts with Nix, generates release notes and publishes a
+GitHub Release.
+
+`auto` reads the [Conventional Commits](https://www.conventionalcommits.org)
+since the last `v*` tag: a breaking change (`type!:` or a `BREAKING CHANGE:`
+footer) is major, a `feat` minor, anything else patch. Before 1.0.0 each level
+moves one down, as Cargo reads 0.x versions: breaking is minor, the rest patch.
+
+`scripts/version.py` does the work and runs locally too:
+
+```bash
+python3 scripts/version.py next          # the release `auto` would publish
+python3 scripts/version.py dev           # this checkout's build version
+```
+
+Builds between releases carry semver build metadata: commits since the
+release, the commit and `dirty` for uncommitted changes, as in
+`0.1.0+137.g03f65c3.dirty` (`cerbo --version`, About in the desktop app). A
+Nix build counts the commits with the flake's `revCount` and
+`release-rev-count` in `cli/Cargo.toml`. Nix gives no `revCount` for a
+`github:` flake input or a tree with uncommitted changes: such a build shows
+`0.1.0+g03f65c3` (`.dirty`). A cargo build asks `git describe` and always has
+the count.
 
 ## Repository layout
 

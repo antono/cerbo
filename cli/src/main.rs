@@ -102,7 +102,7 @@ struct PageJson {
 
 #[derive(Parser)]
 #[command(name = "cerbo")]
-#[command(version = env!("CARGO_PKG_VERSION"))]
+#[command(version = env!("CERBO_VERSION"))]
 #[command(
     about = "Semantic knowledge management tool for agents and humans",
     long_about = "Cerbo is a local-first markdown wiki: every page is an object stored by UUID \

@@ -6,11 +6,28 @@ Define the release automation used to version, build, and publish Cerbo releases
 ## Requirements
 
 ### Requirement: Manual release dispatch
-The system SHALL provide a manual GitHub Actions release workflow that starts from a user-selected semantic version bump level.
+The system SHALL provide a manual GitHub Actions release workflow that starts from a user-selected semantic version bump level, `auto` by default.
 
 #### Scenario: User starts a release
 - **WHEN** a maintainer manually triggers the workflow and selects `major`, `minor`, or `patch`
 - **THEN** the workflow SHALL compute the next semantic version from the latest tag and the selected bump level
+
+#### Scenario: Automatic bump level
+- **WHEN** a maintainer triggers the workflow with `auto`
+- **THEN** the bump level SHALL come from the Conventional Commits since the latest tag: major for a breaking change, minor for a `feat`, patch otherwise
+- **AND** while the major version is 0, each level SHALL move one down (breaking is minor, everything else patch)
+- **AND** `chore(release)` commits SHALL not count, and the workflow SHALL fail when no other commit is left
+
+### Requirement: Build version between releases
+A build of a commit that is not a release commit SHALL carry semver build metadata after the release version: the commits since the release, the short commit prefixed with `g`, and `dirty` for uncommitted changes.
+
+#### Scenario: Build after a release
+- **WHEN** the CLI or the desktop app is built 137 commits after release 0.1.0, at commit `03f65c3`, with uncommitted changes
+- **THEN** `cerbo --version` and the desktop About dialog SHALL show `0.1.0+137.g03f65c3.dirty`
+
+#### Scenario: Build of a release commit
+- **WHEN** the release commit of 0.2.0 is built without changes
+- **THEN** the version SHALL be `0.2.0`
 
 ### Requirement: Version sync before tagging
 The system SHALL update all release version metadata before creating the release tag.

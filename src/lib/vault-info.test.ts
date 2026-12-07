@@ -48,9 +48,9 @@ function entry(over: Partial<LogEntry> = {}): LogEntry {
 
 describe('about', () => {
   it('shows the commit and a debug build in the version line', () => {
-    expect(versionLine(ABOUT)).toBe('0.1.0 (1ef7acb)');
-    expect(versionLine({ ...ABOUT, gitRev: null, profile: 'debug' })).toBe('0.1.0 (debug)');
-    expect(versionLine({ ...ABOUT, gitRev: null })).toBe('0.1.0');
+    expect(versionLine(ABOUT)).toBe('0.1.0');
+    expect(versionLine({ ...ABOUT, version: '0.1.0+137.g1ef7acb' })).toBe('0.1.0+137.g1ef7acb');
+    expect(versionLine({ ...ABOUT, profile: 'debug' })).toBe('0.1.0 (debug)');
   });
 
   it('describes the daemon', () => {
@@ -61,7 +61,7 @@ describe('about', () => {
 
   it('copies every row as text', () => {
     const text = aboutText(ABOUT);
-    expect(text.split('\n')[0]).toBe('Cerbo 0.1.0 (1ef7acb)');
+    expect(text.split('\n')[0]).toBe('Cerbo 0.1.0');
     expect(text).toContain('Commit: 1ef7acb');
     expect(text).toContain('Commit date: 2026-12-07');
     expect(text).toContain('Platform: linux x86_64');

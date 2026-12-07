@@ -47,6 +47,8 @@
           rev = self.shortRev or self.dirtyShortRev or null;
           # YYYYMMDDHHMMSS of the commit (of the checkout when dirty).
           revDate = self.lastModifiedDate or null;
+          # Commits up to this one; absent for a `github:` input.
+          revCount = self.revCount or null;
         };
         inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-desktop tauri-driver;
 
@@ -83,6 +85,15 @@
           nativeBuildInputs = [ pkgs.actionlint ];
         } ''
           ${releaseWorkflowCheck}/bin/release-workflow-check
+          touch $out
+        '';
+
+        # scripts/version.py: the next release and the build version.
+        checks.version-script = pkgs.runCommand "version-script-check" {
+          nativeBuildInputs = [ pkgs.python3 ];
+          PYTHONDONTWRITEBYTECODE = "1";
+        } ''
+          python3 -m unittest discover -s ${src}/scripts -p 'test_version.py'
           touch $out
         '';
 

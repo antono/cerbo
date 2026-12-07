@@ -3,7 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+include!("../build-support/version.rs");
+
 fn main() {
+    emit_version();
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
     let cli_dir = PathBuf::from(&manifest_dir);
     let md_path = cli_dir.join("man").join("cerbo.md");

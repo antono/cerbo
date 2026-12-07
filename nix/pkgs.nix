@@ -1,18 +1,34 @@
-{ pkgs, craneLib, tauri-deps, rev ? null, revDate ? null }:
+{ pkgs, craneLib, tauri-deps, rev ? null, revDate ? null, revCount ? null }:
 let
   lib = pkgs.lib;
 
-  # The release version lives in cli/Cargo.toml (the release workflow bumps
-  # it). A build from a git checkout adds the commit: 0.1.0-unstable+1ef7acb,
-  # with "-dirty" for uncommitted changes.
-  cargoVersion = (lib.importTOML ../cli/Cargo.toml).package.version;
-  version = if rev == null then cargoVersion else "${cargoVersion}-unstable+${rev}";
+  # The release version lives in cli/Cargo.toml (scripts/version.py set, run
+  # by the release workflow, bumps it). A build between releases carries
+  # semver build metadata: commits since the release, the commit, and "dirty"
+  # for uncommitted changes: 0.1.0+137.g03f65c3, 0.1.0+137.g03f65c3.dirty.
+  # The count needs the flake's revCount, which a `github:` input and a dirty
+  # tree lack: such a build is 0.1.0+g03f65c3. On the release commit itself
+  # it is 0.1.0.
+  cargoToml = lib.importTOML ../cli/Cargo.toml;
+  cargoVersion = cargoToml.package.version;
+  releaseRevCount = cargoToml.package.metadata.cerbo.release-rev-count or null;
+  dirty = rev != null && lib.hasSuffix "-dirty" rev;
+  shortRev = if rev == null then null else lib.removeSuffix "-dirty" rev;
+  since = if revCount != null && releaseRevCount != null then revCount - releaseRevCount else null;
+  buildMeta =
+    lib.optional (since != null) (toString since)
+    ++ lib.optional (shortRev != null) "g${shortRev}"
+    ++ lib.optional dirty "dirty";
+  version =
+    if rev == null || (since == 0 && !dirty) then cargoVersion
+    else "${cargoVersion}+${lib.concatStringsSep "." buildMeta}";
 
-  # The commit and its date for the desktop's About dialog (src-tauri/build.rs
-  # reads them; the build sandbox has no .git to ask). RFC 3339 from the
-  # flake's YYYYMMDDHHMMSS.
+  # The version, the commit and its date for `cerbo --version` and the
+  # desktop's About dialog (build-support/version.rs reads them; the build
+  # sandbox has no .git to ask). The date is RFC 3339 from the flake's
+  # YYYYMMDDHHMMSS.
   revEnv =
-    lib.optionalAttrs (rev != null) { CERBO_GIT_REV = rev; }
+    lib.optionalAttrs (rev != null) { CERBO_GIT_REV = rev; CERBO_VERSION = version; }
     // lib.optionalAttrs (revDate != null) {
       CERBO_GIT_DATE =
         let d = n: l: builtins.substring n l revDate;
@@ -34,6 +50,7 @@ let
       ../cli
       ../cerboid
       ../src-tauri
+      ../build-support
       # A cli test (mcp_guide) checks these against the guides it generates.
       cerboMcpSkills
       # A cli test (docs_fixtures) checks the fixture vault and the CLI skill
