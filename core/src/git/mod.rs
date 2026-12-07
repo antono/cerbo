@@ -47,7 +47,7 @@ pub use message::{
     agent_name, merge_subject, object_trailer, quote, sanitize_body, subject, AgentJournal, ConflictKind, Message,
     Outcome, Resolution, Trigger, AGENT_EMAIL_DOMAIN, FORMAT, SUBJECT_MAX,
 };
-pub use clone::{clone_vault, CloneOptions, CloneOutcome};
+pub use clone::{clone_vault, clone_vault_to_storage, name_from_url, CloneOptions, CloneOutcome};
 pub use credentials::{Access, Credentials};
 pub use lfs::{BasicAuth, Endpoint};
 pub use fetch::{FetchReport, RemoteAhead};

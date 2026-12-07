@@ -128,12 +128,24 @@ enum Step {
 /// registered vault keeps its id). `cache_dir` is the global cache: the
 /// vault's semantic index there is marked stale, so the next query rebuilds it.
 pub fn migrate(cache_dir: &Path, root: &Path, fallback_id: impl FnOnce() -> String) -> Result<Outcome, String> {
-    run(cache_dir, root, fallback_id, &mut |_| Ok(()))
+    migrate_named(cache_dir, root, None, fallback_id)
+}
+
+/// [`migrate`], with `name` (the vault's registry name, for a registered
+/// vault) as the README heading when its block is first written (design D3).
+pub fn migrate_named(
+    cache_dir: &Path,
+    root: &Path,
+    name: Option<&str>,
+    fallback_id: impl FnOnce() -> String,
+) -> Result<Outcome, String> {
+    run(cache_dir, root, name, fallback_id, &mut |_| Ok(()))
 }
 
 fn run(
     cache_dir: &Path,
     root: &Path,
+    name: Option<&str>,
     fallback_id: impl FnOnce() -> String,
     hook: &mut dyn FnMut(Step) -> Result<(), String>,
 ) -> Result<Outcome, String> {
@@ -195,7 +207,7 @@ fn run(
         }
         fix_gitignore(root)?;
         hook(Step::GitignoreFixed)?;
-        guide_warnings = crate::guide::refresh(root);
+        guide_warnings = crate::guide::refresh_named(root, name);
         hook(Step::GuidesWritten)?;
         let mut file = crate::cerbo_toml::CerboToml::read_or_new(root)?;
         file.set_id(&progress.id)?;
@@ -695,7 +707,7 @@ mod tests {
         /// a killed process would.
         fn crash_at(&self, stop: Step, nth: usize) {
             let mut seen = 0;
-            let result = run(&self.cache(), &self.root, || panic!("has an id"), &mut |step| {
+            let result = run(&self.cache(), &self.root, None, || panic!("has an id"), &mut |step| {
                 if step == stop {
                     seen += 1;
                     if seen == nth {
@@ -889,6 +901,15 @@ mod tests {
         assert_eq!(report.id, registry_id);
         assert_eq!(crate::vault_identity::read(&vault.root).unwrap(), Some(registry_id));
         assert!(crate::prefix_map::PrefixMap::load(&vault.root).unwrap().prefixes.is_empty());
+    }
+
+    #[test]
+    fn a_registered_vault_is_headed_by_its_registry_name() {
+        let vault = OldVault::new(1);
+        let _ = fs::remove_file(vault.root.join(layout::README_FILE));
+        migrate_named(&vault.cache(), &vault.root, Some("Braindump"), || panic!("has an id")).unwrap();
+        let text = fs::read_to_string(vault.root.join(layout::README_FILE)).unwrap();
+        assert!(text.contains("\n# Braindump\n"), "{text}");
     }
 
     #[test]

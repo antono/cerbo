@@ -28,6 +28,7 @@ const ABOUT: AboutInfo = {
   daemon: { state: 'connected', daemon_version: '0.1.0' },
   configDir: '/home/u/.config/cerbo',
   cacheDir: '/home/u/.cache/cerbo',
+  storageDir: '/home/u/.local/share/cerbo/vaults',
   license: 'LGPL-3.0-or-later',
 };
 
@@ -65,6 +66,9 @@ describe('about', () => {
     expect(text).toContain('Commit: 1ef7acb');
     expect(text).toContain('Commit date: 2026-12-07');
     expect(text).toContain('Platform: linux x86_64');
+    // Spec `vault-storage`, "Show a vault's folder": the storage folder is shown.
+    expect(text).toContain('Vault storage: /home/u/.local/share/cerbo/vaults');
+    expect(aboutText({ ...ABOUT, storageDir: null })).toContain('Vault storage: unknown');
   });
 });
 

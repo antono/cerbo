@@ -438,12 +438,16 @@ fn git_commit(ctx: &CerboContext, root: &std::path::Path, body: Option<String>) 
 /// `cerbo vault clone`: clone, download the attachments, register (spec
 /// `vault-git`, "Add a vault by cloning"). An old-layout repository is kept
 /// and not registered; the output points at `cerbo migrate --git`.
-fn vault_clone(ctx: &CerboContext, url: &str, path: &str, name: Option<String>, json: bool) -> Result<(), String> {
+/// Without `path` the clone goes into the vault storage, `<storage>/<id>`
+/// (spec `vault-storage`, "Clone into storage").
+fn vault_clone(ctx: &CerboContext, url: &str, path: Option<&str>, name: Option<String>, json: bool) -> Result<(), String> {
     use cerbo_core::git::{self, CloneOptions, CloneOutcome};
-    let target = std::path::PathBuf::from(path);
     let mut creds = credentials::cli_credentials();
     let options = CloneOptions { name, init_empty: true, register_old_layout: false };
-    let outcome = git::clone_vault(ctx, url, &target, &options, &mut creds);
+    let outcome = match path {
+        Some(path) => git::clone_vault(ctx, url, std::path::Path::new(path), &options, &mut creds),
+        None => git::clone_vault_to_storage(ctx, url, &options, &mut creds),
+    };
     for note in creds.notes() {
         eprintln!("Note: {note}");
     }
@@ -496,6 +500,71 @@ fn vault_clone(ctx: &CerboContext, url: &str, path: &str, name: Option<String>, 
             }
         }
         CloneOutcome::EmptyRepository => unreachable!("the CLI initialises an empty repository"),
+    }
+    Ok(())
+}
+
+/// Print `why` (as `{"error": ...}` with `--json`) and exit 1.
+fn exit_with_error(why: &str, json: bool) -> ! {
+    if json {
+        print_json_error(why);
+    } else {
+        eprintln!("Error: {why}");
+    }
+    std::process::exit(1);
+}
+
+/// `cerbo vault create NAME [--path PATH]` (spec `vault-storage`, "Create a
+/// vault in storage"): a new flat vault in `<storage>/<id>`, or in `PATH`.
+fn vault_create(ctx: &CerboContext, name: String, path: Option<&std::path::Path>, json: bool) -> Result<(), String> {
+    let (vault, init) = cerbo_core::vault::vault_create_named(ctx, name, path, true)?;
+    for warning in &init.guide_warnings {
+        eprintln!("Warning: {warning}");
+    }
+    for (bundle, result) in &init.bundled {
+        if let Err(e) = result {
+            eprintln!("Warning: Failed to bundle {bundle}: {e}");
+        }
+    }
+    if json {
+        print_json(&VaultJson {
+            id: vault.id,
+            name: vault.name,
+            path: vault.path.to_string_lossy().to_string(),
+            is_auto: vault.is_auto,
+        });
+    } else {
+        println!("Created vault in {}", vault.path.display());
+        let active = cerbo_core::state::load_state(ctx)?.active_vault_id;
+        let marker = if active.as_deref() == Some(vault.id.as_str()) { " (current)" } else { "" };
+        println!("{}: {}{marker}", vault.id, vault.name);
+    }
+    Ok(())
+}
+
+/// `cerbo vault move VAULT [PATH]` (spec `vault-storage`, "Move a vault"). A
+/// running daemon is asked to close the vault first and keeps it closed until
+/// the move ends; this is done even with `CERBO_NO_DAEMON`, since moving the
+/// folder behind a running daemon's back would break its write queue.
+fn vault_move(ctx: &CerboContext, selector: &str, path: Option<&std::path::Path>, json: bool) -> Result<(), String> {
+    let vault = daemon::find_vault_unique(ctx, selector).map_err(|e| e.to_string())?;
+    let paths = daemon::paths(ctx);
+    #[cfg(unix)]
+    let close = |id: &str, _from: &std::path::Path| cerbo_core::vault_move::close_in_daemon(&paths, id);
+    #[cfg(not(unix))]
+    let close = |_id: &str, _from: &std::path::Path| {
+        let _ = &paths;
+        Ok::<(), String>(())
+    };
+    let report = cerbo_core::vault_move::move_vault(ctx, &vault.id, path, close)?;
+    if json {
+        let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        value["name"] = serde_json::Value::String(vault.name);
+        print_json(&value);
+    } else {
+        let how = if report.resumed { "Finished moving" } else { "Moved" };
+        println!("{how} {} from {} to {}", vault.name, report.from.display(), report.to.display());
+        println!("{}: {}", report.id, vault.name);
     }
     Ok(())
 }
@@ -831,16 +900,45 @@ enum VaultCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Add a vault by cloning its git repository (https or a local path) into PATH, a missing or empty folder, and register it
+    /// Create a new vault, in the vault storage (<storage>/<id>) unless --path is given, and register it under NAME
+    Create {
+        /// Display name of the vault
+        name: String,
+        /// Create the vault in this folder (missing or empty) instead of the vault storage
+        #[arg(long)]
+        path: Option<std::path::PathBuf>,
+        /// Output the result as JSON ({"id", "name", "path", "is_auto"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add a vault by cloning its git repository (https or a local path) into PATH, a missing or empty folder, or into the vault storage, and register it
     Clone {
         /// The repository URL (https://…; SSH is not supported) or a local repository path
         url: String,
-        /// The folder to clone into: missing or empty
-        path: String,
-        /// Display name of the vault (default: the folder name)
+        /// The folder to clone into: missing or empty (default: <storage>/<vault id>)
+        path: Option<String>,
+        /// Display name of the vault (default: the folder name; without PATH, the URL's last path segment without .git)
         #[arg(long)]
         name: Option<String>,
         /// Output the result as JSON ({"outcome": "cloned", "id", "name", "path", "initialised", "not_downloaded"} or {"outcome": "old_layout", "path", "migrate"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Move a registered vault's folder, with its git repository, to PATH (default: <storage>/<id>) and update the registry; rerun it to finish an interrupted move
+    Move {
+        /// The vault: an ID or name from `cerbo vault list`, or its path
+        vault: String,
+        /// The new folder: missing or empty (default: <storage>/<vault id>)
+        path: Option<std::path::PathBuf>,
+        /// Output the result as JSON ({"id", "name", "from", "to", "method", "resumed", "active"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the folder of a registered vault
+    Path {
+        /// The vault: an ID or name from `cerbo vault list`, or its path
+        vault: String,
+        /// Output the result as JSON ({"id", "name", "path"})
         #[arg(long)]
         json: bool,
     },
@@ -1995,10 +2093,12 @@ async fn main() -> Result<(), String> {
                 None => cwd_vault_root.clone().unwrap_or_else(|| cwd.clone()),
             };
             let registered = cerbo_core::vault::vault_id_from_path(&ctx, &root);
+            let name = cerbo_core::vault::registered_name(&ctx, &root);
             let fallback = cerbo_core::git::cerbo_identity(&ctx.config_dir);
-            let outcome = cerbo_core::git::migrate::migrate(
+            let outcome = cerbo_core::git::migrate::migrate_named(
                 &ctx.cache_dir,
                 &root,
+                name.as_deref(),
                 || registered.unwrap_or_else(cerbo_core::vault_identity::new_id),
                 fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())),
             );
@@ -2081,7 +2181,8 @@ async fn main() -> Result<(), String> {
             };
             // A vault from before vault ids keeps the id it is registered under.
             let registered = cerbo_core::vault::vault_id_from_path(&ctx, &root);
-            let outcome = cerbo_core::layout_migration::migrate(&ctx.cache_dir, &root, || {
+            let name = cerbo_core::vault::registered_name(&ctx, &root);
+            let outcome = cerbo_core::layout_migration::migrate_named(&ctx.cache_dir, &root, name.as_deref(), || {
                 registered.unwrap_or_else(cerbo_core::vault_identity::new_id)
             });
             match outcome {
@@ -2163,8 +2264,30 @@ async fn main() -> Result<(), String> {
                     println!("{}: {}{}", vault.id, vault.name, current_marker);
                 }
             }
+            VaultCommands::Create { name, path, json } => {
+                if let Err(why) = vault_create(&ctx, name, path.as_deref(), json) {
+                    exit_with_error(&why, json);
+                }
+            }
+            VaultCommands::Move { vault, path, json } => {
+                if let Err(why) = vault_move(&ctx, &vault, path.as_deref(), json) {
+                    exit_with_error(&why, json);
+                }
+            }
+            VaultCommands::Path { vault, json } => {
+                let vault = daemon::find_vault_unique(&ctx, &vault).map_err(|e| e.to_string());
+                match vault {
+                    Ok(vault) if json => print_json(&serde_json::json!({
+                        "id": vault.id,
+                        "name": vault.name,
+                        "path": vault.path.to_string_lossy(),
+                    })),
+                    Ok(vault) => println!("{}", vault.path.display()),
+                    Err(why) => exit_with_error(&why, json),
+                }
+            }
             VaultCommands::Clone { url, path, name, json } => {
-                if let Err(why) = vault_clone(&ctx, &url, &path, name, json) {
+                if let Err(why) = vault_clone(&ctx, &url, path.as_deref(), name, json) {
                     if json {
                         print_json_error(&why);
                     } else {

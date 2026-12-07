@@ -38,6 +38,7 @@ import { openTarget } from './cerbo-open';
 import { viewerFor } from './viewers/registry';
 import { parseZoom } from './zoom';
 import { applyZoom } from './zoom-host';
+import { createVaultArgs, type MoveOffer, type MoveOfferAnswer, type MoveReport, type PendingMove } from './vault-storage';
 import {
   changeWidthClass,
   dockedWidths,
@@ -265,6 +266,18 @@ export const app = $state({
   showGitCredentials: false,
   // "Add vault from git" (spec `vault-git`, "Add a vault by cloning").
   showCloneVault: false,
+  // "New vault" (spec `vault-storage`, "Create a vault in storage").
+  showNewVault: false,
+  // The offer to move the open vault into Cerbo's storage (spec
+  // `vault-storage`, "Desktop move offer"): the offer, whether the move
+  // runs, why it failed, and the vaults answered "Not now" since launch.
+  moveOffer: null as MoveOffer | null,
+  moveOfferBusy: false,
+  moveOfferError: null as string | null,
+  moveOfferNotNow: [] as string[],
+  pendingMove: null as PendingMove | null,
+  pendingMoveBusy: false,
+  pendingMoveError: null as string | null,
   // The Commit dialog of a git-backed vault (add-vault-git 9.2).
   showCommitDialog: false,
   // About Cerbo and the Vault info dialog.
@@ -343,6 +356,7 @@ export function closeAllDialogs() {
   app.showSparqlConsole = false;
   app.showGitCredentials = false;
   app.showCloneVault = false;
+  app.showNewVault = false;
   app.showCommitDialog = false;
   app.showAbout = false;
   app.showVaultInfo = false;
@@ -582,6 +596,8 @@ export async function openVault(vaultId: string): Promise<void> {
     await invoke('vault_open', { vaultId: vaultId });
     app.activeVaultId = vaultId;
     await invoke('vault_set_active', { id: vaultId });
+    // A vault outside Cerbo's storage is offered the move (design D5).
+    void checkMoveOffer(vaultId);
     await loadPages();
     app.collapsedFolders = pruneCollapsed(app.uiCollapsedFolders[vaultId] ?? [], app.pages, app.layout);
     await restoreActiveView(vaultId);
@@ -616,6 +632,129 @@ export async function openVault(vaultId: string): Promise<void> {
     setError(String(e));
   } finally {
     app.loading = false;
+  }
+}
+
+// ── Vault storage (spec `vault-storage`) ─────────────────────────────────────
+
+/**
+ * Ask whether the vault `vaultId`, just opened, is offered the move into
+ * storage. An answer for a vault that is no longer the open one is dropped.
+ */
+export async function checkMoveOffer(vaultId: string): Promise<void> {
+  try {
+    const offer = await invoke<MoveOffer | null>('vault_move_offer', { vaultId });
+    if (app.activeVaultId !== vaultId) return;
+    if (offer?.id !== app.moveOffer?.id) app.moveOfferError = null;
+    app.moveOffer = offer;
+  } catch (e) {
+    console.error('Failed to check the move offer:', e);
+  }
+}
+
+/**
+ * The person's answer to the move offer. "Not now" hides it until the next
+ * launch; "Never" is remembered for the vault in `ui.toml`; "Move" moves the
+ * vault into `<storage>/<id>` and opens it there (it is opened again after a
+ * failed move too, since the window let go of it for the move).
+ */
+export async function answerMoveOffer(answer: MoveOfferAnswer): Promise<void> {
+  const offer = app.moveOffer;
+  if (!offer || app.moveOfferBusy) return;
+  if (answer === 'notNow') {
+    app.moveOfferNotNow = [...app.moveOfferNotNow, offer.id];
+    return;
+  }
+  if (answer === 'never') {
+    try {
+      await invoke('vault_move_never', { vaultId: offer.id });
+      app.moveOffer = null;
+    } catch (e) {
+      app.moveOfferError = String(e);
+    }
+    return;
+  }
+  app.moveOfferBusy = true;
+  app.moveOfferError = null;
+  let failure: string | null = null;
+  try {
+    // Edits still waiting for their save are written while the vault is open.
+    await runEditorLeaveHooks();
+    // The move lets go of the vault first (`release_vault`), so a save typed
+    // while it runs would fail and the reopen would drop the text: the page
+    // view stays hidden (no editor, no autosave) until the vault is open
+    // again. `openVault` below clears `loading` once it has opened it.
+    app.loading = true;
+    app.loadingMessage = 'Moving vault…';
+    try {
+      await invoke<MoveReport>('vault_move', { vaultId: offer.id });
+      app.moveOffer = null;
+    } catch (e) {
+      failure = String(e);
+      // A move cut short leaves its record: offer to finish it.
+      await checkPendingMove();
+    }
+    await loadVaults();
+    await openVault(offer.id);
+  } finally {
+    app.loading = false;
+    app.moveOfferBusy = false;
+  }
+  if (failure) app.moveOfferError = failure;
+}
+
+/** Look for a move that was cut short (`move.toml`), to offer finishing it. */
+export async function checkPendingMove(): Promise<void> {
+  try {
+    app.pendingMove = await invoke<PendingMove | null>('vault_move_pending');
+  } catch (e) {
+    console.error('Failed to check for an unfinished move:', e);
+  }
+}
+
+/**
+ * "Finish move": rerun the move cut short, which finishes it, then open the
+ * vault again when it is the active one (the window let go of it).
+ */
+export async function finishPendingMove(): Promise<void> {
+  const pending = app.pendingMove;
+  if (!pending || app.pendingMoveBusy) return;
+  app.pendingMoveBusy = true;
+  app.pendingMoveError = null;
+  let failure: string | null = null;
+  try {
+    await runEditorLeaveHooks();
+    app.loading = true;
+    app.loadingMessage = 'Moving vault…';
+    try {
+      await invoke<MoveReport>('vault_move', { vaultId: pending.id });
+      app.pendingMove = null;
+    } catch (e) {
+      failure = String(e);
+    }
+    await loadVaults();
+    if (app.activeVaultId === pending.id) await openVault(pending.id);
+  } finally {
+    app.loading = false;
+    app.pendingMoveBusy = false;
+  }
+  if (failure) app.pendingMoveError = failure;
+}
+
+/** "New vault": create it (in storage when `path` is empty), then open it. */
+export async function createVault(name: string, path: string): Promise<void> {
+  const vault = await invoke<Vault>('vault_create', createVaultArgs(name, path));
+  await loadVaults();
+  await openVault(vault.id);
+}
+
+/** "Show folder": open the vault's folder in the file manager. */
+export async function showVaultFolder(vaultId: string | null = app.activeVaultId): Promise<void> {
+  if (!vaultId) return;
+  try {
+    await invoke('vault_show_folder', { vaultId });
+  } catch (e) {
+    setError(`Could not open the folder: ${String(e)}`);
   }
 }
 

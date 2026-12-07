@@ -271,7 +271,9 @@ fn run_import_inner(
     });
     report.warnings.extend(warnings);
     // The new pages go into README.md once, not once per page.
-    report.warnings.extend(crate::guide::refresh(&vault.vault_path));
+    // A README block first written here is headed by the registry name.
+    let name = crate::vault::registered_name(&vault.global, &vault.vault_path);
+    report.warnings.extend(crate::guide::refresh_named(&vault.vault_path, name.as_deref()));
     on_progress(Progress { phase: "indexing", done: 0, total: 1 });
     if let Err(e) = refresh_index(vault) {
         report

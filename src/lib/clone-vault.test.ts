@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { cloneNotice, cloneVault, folderName, formProblem, joinPath, repoName, type CloneAnswer, type Invoke } from './clone-vault';
+import { cloneNotice, cloneVault, defaultCloneName, folderName, formProblem, joinPath, repoName, type CloneAnswer, type Invoke } from './clone-vault';
 
 describe('repoName', () => {
   it('takes the last path segment without .git', () => {
@@ -25,23 +25,37 @@ describe('folderName and joinPath', () => {
 });
 
 describe('formProblem', () => {
-  it('wants a URL and a folder', () => {
-    expect(formProblem('', '/x')).toMatch(/URL/);
-    expect(formProblem('https://forge.example/u/notes.git', '  ')).toMatch(/folder/);
-    expect(formProblem('https://forge.example/u/notes.git', '/home/ann/notes')).toBeNull();
-    expect(formProblem('/srv/git/notes.git', '/home/ann/notes')).toBeNull();
+  it('wants a URL; the folder is optional (the vault storage)', () => {
+    expect(formProblem('')).toMatch(/URL/);
+    expect(formProblem('https://forge.example/u/notes.git')).toBeNull();
+    expect(formProblem('/srv/git/notes.git')).toBeNull();
   });
 
   it('refuses SSH and credentials in the URL without echoing them', () => {
-    expect(formProblem('git@forge.example:u/notes.git', '/x')).toMatch(/SSH/);
-    expect(formProblem('ssh://forge.example/u/notes.git', '/x')).toMatch(/SSH/);
-    const problem = formProblem('https://ann:tok137@forge.example/u/notes.git', '/x');
+    expect(formProblem('git@forge.example:u/notes.git')).toMatch(/SSH/);
+    expect(formProblem('ssh://forge.example/u/notes.git')).toMatch(/SSH/);
+    const problem = formProblem('https://ann:tok137@forge.example/u/notes.git');
     expect(problem).toMatch(/token/);
     expect(problem).not.toContain('tok137');
   });
 });
 
+describe('defaultCloneName', () => {
+  it('names a clone into storage from the URL, else from the folder', () => {
+    // Spec `vault-storage`, "Clone without a path": registered as `braindump`.
+    expect(defaultCloneName('https://forge.example/antono/braindump.git', '')).toBe('braindump');
+    expect(defaultCloneName('https://forge.example/antono/braindump.git', '  ')).toBe('braindump');
+    expect(defaultCloneName('https://forge.example/antono/braindump.git', '/home/ann/notes-137')).toBe('notes-137');
+  });
+});
+
 describe('cloneVault', () => {
+  it('sends an empty path for a clone into storage', async () => {
+    const invoke = vi.fn().mockResolvedValue({ status: 'emptyRepository' });
+    await cloneVault(invoke as unknown as Invoke, { url: 'https://forge.example/u/notes.git' });
+    expect(invoke.mock.calls[0][1]).toMatchObject({ path: '' });
+  });
+
   it('sends the request and empty credentials as null', async () => {
     const invoke = vi.fn().mockResolvedValue({ status: 'emptyRepository' });
     const answer = await cloneVault(invoke as unknown as Invoke, { url: ' https://forge.example/u/notes.git ', path: '/home/ann/notes ' });

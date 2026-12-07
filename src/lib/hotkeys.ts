@@ -38,6 +38,7 @@ export interface TransientState {
   showSparqlConsole: boolean;
   showGitCredentials?: boolean;
   showCloneVault?: boolean;
+  showNewVault?: boolean;
   showCommitDialog?: boolean;
   showAbout?: boolean;
   showVaultInfo?: boolean;
@@ -64,6 +65,7 @@ export function anyDialogOpen(s: TransientState): boolean {
     s.showSparqlConsole ||
     !!s.showGitCredentials ||
     !!s.showCloneVault ||
+    !!s.showNewVault ||
     !!s.showCommitDialog ||
     !!s.showAbout ||
     !!s.showVaultInfo ||

@@ -109,6 +109,9 @@
     <button class="add-vault-btn" onclick={quickAddVault}>
       Add vault to begin
     </button>
+    <button class="add-vault-btn secondary" onclick={() => (app.showNewVault = true)} data-testid="empty-new-vault">
+      New vault
+    </button>
     <button class="add-vault-btn secondary" onclick={() => (app.showCloneVault = true)} data-testid="empty-clone-vault">
       Add vault from git
     </button>

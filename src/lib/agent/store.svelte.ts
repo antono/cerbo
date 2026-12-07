@@ -158,7 +158,7 @@ export class AgentStore {
 
   #setConnection(payload: ConnectionPayload): void {
     const was = this.connection.state;
-    this.connection = { state: payload.state, message: payload.message };
+    this.connection = { state: payload.state, message: payload.message, notice: payload.notice };
     this.syncStatus();
     if (payload.state === 'connected' && was !== 'connected') void this.#onConnected();
   }

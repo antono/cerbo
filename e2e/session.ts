@@ -215,6 +215,14 @@ function projectWithUnfetchedSubmodule(root: string): string {
   return notes;
 }
 
+/** `*vault-storage*` specs (change `add-vault-storage`): the desktop offers to move the fixture vault. */
+export const VAULT_STORAGE_SPEC = 'vault-storage';
+
+/** Cerbo's vault storage in a session: `$XDG_DATA_HOME/cerbo/vaults`. */
+export function sessionStorageDir(): string {
+  return join(sessionRoot(), 'data', 'cerbo', 'vaults');
+}
+
 /** `*leftover-tree*` specs: the vault copy has a `<root>/tree.toml` pinning `archive/2025`. */
 export const LEFTOVER_TREE_SPEC = 'leftover-tree';
 export const LEFTOVER_TREE_TOML = 'pinned = ["archive/2025"]\n';
@@ -227,7 +235,14 @@ export function createSession(specs: string[]): Session {
   // 1000px and up), where the specs expect docked panels and the full toolbar.
   // The desktop restores this size at start; specs for the medium and narrow
   // layouts resize the window themselves.
-  writeFileSync(join(configDir, 'cerbo', 'ui.toml'), '[windowBounds]\nwidth = 1200.0\nheight = 760.0\n');
+  // The fixture vaults live outside Cerbo's vault storage, so the desktop
+  // would offer to move them (spec `vault-storage`, "Desktop move offer"):
+  // they were answered "Never", except in the `*vault-storage*` specs.
+  const moveOffer = specs.some((s) => basename(s).includes(VAULT_STORAGE_SPEC));
+  const never = moveOffer
+    ? ''
+    : `moveOfferNever = [${[FIXTURE_VAULT_ID, LONG_PATH_VAULT_ID, SUBMODULE_VAULT_ID].map((id) => `"${id}"`).join(', ')}]\n`;
+  writeFileSync(join(configDir, 'cerbo', 'ui.toml'), `${never}[windowBounds]\nwidth = 1200.0\nheight = 760.0\n`);
 
   const inDir = (dir: string) => specs.some((s) => s.includes(`${sep}specs${sep}${dir}${sep}`));
   const vaultGit = specs.some((s) => basename(s).startsWith(VAULT_GIT_SPEC));

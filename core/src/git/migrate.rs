@@ -99,9 +99,22 @@ pub fn migrate(
     fallback_id: impl FnOnce() -> String,
     fallback_identity: Option<(&str, &str)>,
 ) -> Result<GitMigrationOutcome, String> {
+    migrate_named(cache_dir, root, None, fallback_id, fallback_identity)
+}
+
+/// [`migrate`], with `name` (the vault's registry name, for a registered
+/// vault) as the README heading when its block is first written
+/// (see [`layout_migration::migrate_named`]).
+pub fn migrate_named(
+    cache_dir: &Path,
+    root: &Path,
+    name: Option<&str>,
+    fallback_id: impl FnOnce() -> String,
+    fallback_identity: Option<(&str, &str)>,
+) -> Result<GitMigrationOutcome, String> {
     let Some(check) = layout_migration::check(root) else {
         // Flat or not a vault: the plain migration says which.
-        return match layout_migration::migrate(cache_dir, root, fallback_id)? {
+        return match layout_migration::migrate_named(cache_dir, root, name, fallback_id)? {
             Outcome::NothingToMigrate => finish_migration_commit(root, fallback_identity),
             Outcome::Migrated(_) => unreachable!("check found no old layout"),
         };
@@ -136,7 +149,7 @@ pub fn migrate(
         }
     };
 
-    let report = match layout_migration::migrate(cache_dir, root, fallback_id)? {
+    let report = match layout_migration::migrate_named(cache_dir, root, name, fallback_id)? {
         Outcome::Migrated(report) => report,
         Outcome::NothingToMigrate => unreachable!("check found the old layout"),
     };

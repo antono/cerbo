@@ -97,6 +97,7 @@ pub mod guide;
 pub mod host_access;
 pub mod ontology;
 pub mod trash;
+pub mod storage;
 pub mod config;
 pub mod context;
 pub mod cursor_positions;
@@ -124,6 +125,7 @@ pub mod vault_stats;
 pub mod vault_identity;
 pub mod view;
 pub mod vault_import;
+pub mod vault_move;
 pub mod vault_symlink;
 pub mod uri;
 

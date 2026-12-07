@@ -54,9 +54,26 @@ fn connect(ctx: &CerboContext) -> Result<Option<Client>, String> {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
+            // An older daemon is replaced by a new one (spec
+            // `daemon-version-handover`); a newer one is never touched.
+            Err(ConnectError::VersionMismatch(_)) => {
+                let connected = rpc::launch::connect_or_replace(&paths, ClientKind::Cli, Some("cerbo"), None)
+                    .map_err(|e| format!("cannot use the running daemon: {}", e.message))?;
+                if let Some(handover) = &connected.handover {
+                    eprintln!("{}", handover_text(handover));
+                }
+                return Ok(Some(connected.client));
+            }
             Err(e) => return Err(format!("cannot use the running daemon: {e}")),
         }
     }
+}
+
+/// What a command says after it replaced a daemon of an older protocol.
+fn handover_text(handover: &rpc::launch::Handover) -> String {
+    let pid = handover.old_pid.map_or_else(String::new, |pid| format!(" (pid {pid})"));
+    let protocol = handover.old_protocol.map_or_else(String::new, |p| format!(" of protocol {p}"));
+    format!("Replaced the old cerboid{pid}{protocol} with one of protocol {} after an update", rpc::PROTOCOL_VERSION)
 }
 
 /// Run the call built for the vault at `vault_root` on the daemon.
@@ -114,36 +131,7 @@ fn running(ctx: &CerboContext) -> Result<Option<Client>, String> {
 /// process behind the socket when it is a `cerboid` (under systemd socket
 /// activation that is systemd's, which is never signalled).
 fn foreign_pid(paths: &DaemonPaths) -> Option<u32> {
-    paths.lock_pid().or_else(|| socket_peer_pid(&paths.socket))
-}
-
-#[cfg(target_os = "linux")]
-fn socket_peer_pid(socket: &Path) -> Option<u32> {
-    use std::os::fd::AsRawFd;
-    let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
-    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    // SAFETY: `cred` and `len` are valid for the call and `len` is its size.
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast::<libc::c_void>(),
-            &mut len,
-        )
-    };
-    if rc != 0 || cred.pid <= 1 {
-        return None;
-    }
-    let pid = cred.pid as u32;
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    (comm.trim() == "cerboid").then_some(pid)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn socket_peer_pid(_socket: &Path) -> Option<u32> {
-    None
+    paths.lock_pid().or_else(|| rpc::launch::socket_daemon_pid(&paths.socket))
 }
 
 /// Wait until the daemon's lock is free, then (where `/proc` tells) until its
@@ -225,26 +213,36 @@ fn status_foreign(ctx: &CerboContext, json: bool) -> Result<(), String> {
             rpc::PROTOCOL_VERSION
         ),
         None => println!(
-            "cerboid running ({pid_text}) but speaks another protocol version than this cerbo ({})",
+            "cerboid running ({pid_text}) but speaks an older protocol version than this cerbo ({})",
             rpc::PROTOCOL_VERSION
         ),
     }
-    println!("Run `cerbo daemon stop`, then `cerbo daemon start`.");
+    println!("{}", foreign_advice(info.as_ref().map(|i| i.protocol)));
     Ok(())
+}
+
+/// What `cerbo daemon status` advises about a daemon of another protocol
+/// version (`None`: too old to tell its version, so older than this cerbo).
+fn foreign_advice(daemon_protocol: Option<u32>) -> String {
+    match daemon_protocol {
+        Some(p) if p > rpc::PROTOCOL_VERSION => rpc::launch::older_client_error(p).message,
+        _ => "The next cerbo command or the desktop app replaces it with a new one; `cerbo daemon start` does it now."
+            .to_string(),
+    }
 }
 
 pub fn start(ctx: &CerboContext, json: bool) -> Result<(), String> {
     let paths = paths(ctx);
-    let (client, started) = match running(ctx)? {
-        Some(client) => (client, false),
-        None => (
-            rpc::launch::start_daemon(&paths, ClientKind::Cli, Some("cerbo"), None).map_err(|e| e.message)?,
-            true,
-        ),
-    };
+    // A daemon of an older protocol is replaced; a newer one is never touched.
+    let connected =
+        rpc::launch::connect_or_replace(&paths, ClientKind::Cli, Some("cerbo"), None).map_err(|e| e.message)?;
+    let (client, started) = (connected.client, connected.started);
     let pid = client.welcome().pid;
     if json {
-        println!("{}", json!({ "running": true, "started": started, "pid": pid, "socket": paths.socket }));
+        let replaced = connected.handover.as_ref().map(|h| json!({ "pid": h.old_pid, "protocol": h.old_protocol, "signalled": h.signalled }));
+        println!("{}", json!({ "running": true, "started": started, "pid": pid, "socket": paths.socket, "replaced": replaced }));
+    } else if let Some(handover) = &connected.handover {
+        println!("{} (pid {pid})", handover_text(handover));
     } else if started {
         println!("Started cerboid (pid {pid})");
     } else {
@@ -444,12 +442,14 @@ pub enum FindVaultError {
     NotRegistered(String),
     /// The registry could not be read (corrupt or unreadable `vaults.toml`).
     Registry(String),
+    /// Two or more registered vaults have the selector as their name.
+    Ambiguous(String),
 }
 
 impl std::fmt::Display for FindVaultError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotRegistered(m) | Self::Registry(m) => f.write_str(m),
+            Self::NotRegistered(m) | Self::Registry(m) | Self::Ambiguous(m) => f.write_str(m),
         }
     }
 }
@@ -500,6 +500,31 @@ pub fn find_vault(ctx: &CerboContext, selector: &str) -> Result<cerbo_core::vaul
         .or_else(|| vaults.iter().find(|v| wanted.is_some() && std::fs::canonicalize(&v.path).ok() == wanted))
         .cloned()
         .ok_or_else(|| FindVaultError::NotRegistered(format!("vault not found: {selector} (see `cerbo vault list`)")))
+}
+
+/// Like [`find_vault`], but a name that two or more registered vaults share
+/// (spec `vault-storage`, "Two vaults with one name") is refused with the
+/// matching `<id>: <name>  <path>` entries, unless the selector is also an
+/// exact id or a registered path. Used by commands that act on one vault and
+/// must never pick one by registry order (`cerbo vault move`, `cerbo vault path`).
+pub fn find_vault_unique(ctx: &CerboContext, selector: &str) -> Result<cerbo_core::vault::Vault, FindVaultError> {
+    let vaults = cerbo_core::vault::vault_list(ctx).map_err(FindVaultError::Registry)?.vaults;
+    if let Some(vault) = vaults.iter().find(|v| v.id == selector) {
+        return Ok(vault.clone());
+    }
+    let named: Vec<_> = vaults.iter().filter(|v| v.name == selector).collect();
+    if named.len() > 1 {
+        let wanted = std::fs::canonicalize(selector).ok();
+        if let Some(vault) = vaults.iter().find(|v| wanted.is_some() && std::fs::canonicalize(&v.path).ok() == wanted) {
+            return Ok(vault.clone());
+        }
+        let list = named.iter().map(|v| format!("  {}: {}  {}", v.id, v.name, v.path.display())).collect::<Vec<_>>().join("\n");
+        return Err(FindVaultError::Ambiguous(format!(
+            "{} vaults are named {selector}; give the id or path of one:\n{list}",
+            named.len()
+        )));
+    }
+    find_vault(ctx, selector)
 }
 
 /// The level named on the command line: none, or one of read, auto, approve.

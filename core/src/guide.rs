@@ -313,11 +313,17 @@ fn readme_body_headed(heading: &str, pages: &[PageMeta]) -> String {
     out
 }
 
-/// The vault's name in the README: the name of its root folder.
+/// The vault's name in the README when no registry name is given: the name
+/// of its root folder (as for `cerbo init` in a folder of the user's choice).
+/// A folder named by the vault's id, as in the vault storage, names nothing
+/// (spec `vault-storage`, "Vault folder is its id"), so it gives a generic
+/// name instead.
 fn vault_name(root: &Path) -> String {
     let named = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let id = crate::vault_identity::read(root).ok().flatten();
     named(root)
         .or_else(|| root.canonicalize().ok().as_deref().and_then(named))
+        .filter(|n| id.as_deref() != Some(n.as_str()))
         .unwrap_or_else(|| "Cerbo vault".to_string())
 }
 
@@ -328,13 +334,20 @@ fn vault_name(root: &Path) -> String {
 /// and the clones of one vault may sit in folders with different names, so
 /// the folder name names the vault only when the block is first written.
 pub fn refresh_readme(root: &Path) -> Result<bool, String> {
+    refresh_readme_named(root, None)
+}
+
+/// [`refresh_readme`], with `name` (the vault's registry name) as the heading
+/// when the block is first written. Without it, the folder name is used
+/// (spec `vault-storage`, design D3).
+pub fn refresh_readme_named(root: &Path, name: Option<&str>) -> Result<bool, String> {
     let ctx = crate::CerboContext { config_dir: root.to_path_buf(), cache_dir: root.to_path_buf() };
     let pages = crate::page::page_list(&ctx).map_err(|e| format!("README.md was not updated: {e}"))?;
     let path = root.join(layout::README_FILE);
     let heading = std::fs::read(&path)
         .ok()
         .and_then(|bytes| block_heading(&bytes))
-        .unwrap_or_else(|| escape_markdown(&vault_name(root)));
+        .unwrap_or_else(|| escape_markdown(&name.map_or_else(|| vault_name(root), str::to_string)));
     update_file(&path, &readme_body_headed(&heading, &pages))
 }
 
@@ -360,7 +373,34 @@ pub fn refresh_on_open(root: &Path) -> Option<String> {
 /// on its own: a broken `README.md` does not keep `AGENTS.md` from being
 /// written. Returns one message per file that could not be updated.
 pub fn refresh(root: &Path) -> Vec<String> {
-    [refresh_readme(root), refresh_agents(root)].into_iter().filter_map(Result::err).collect()
+    refresh_named(root, None)
+}
+
+/// [`refresh`], with `name` as the README heading when its block is first
+/// written (see [`refresh_readme_named`]).
+pub fn refresh_named(root: &Path, name: Option<&str>) -> Vec<String> {
+    [refresh_readme_named(root, name), refresh_agents(root)].into_iter().filter_map(Result::err).collect()
+}
+
+/// When the vault at `root` is registered as `name`: write its README block
+/// headed by `name` if the block is not there yet (design D3). An existing
+/// block keeps its heading. Does nothing outside a flat-layout vault; a file
+/// that cannot be written is reported like [`after_structure_change`] does.
+pub(crate) fn name_new_readme(root: &Path, name: &str) {
+    if !layout::is_vault(root) {
+        return;
+    }
+    // A file with broken markers counts as having a block: it is left alone.
+    let has_block = std::fs::read(root.join(layout::README_FILE)).is_ok_and(|bytes| {
+        let (_, rest) = split_bom(&bytes);
+        !matches!(locate(&lines(rest)), Ok(None))
+    });
+    if has_block {
+        return;
+    }
+    if let Err(warning) = refresh_readme_named(root, Some(name)) {
+        report(warning);
+    }
 }
 
 thread_local! {
@@ -772,6 +812,39 @@ mod tests {
             crate::vault::vault_init(&tmp.path().join("cache"), &root, false).unwrap()
         });
         assert!(!writes.iter().any(|w| w.ends_with("README.md") || w.ends_with("AGENTS.md")), "{writes:?}");
+    }
+
+    #[test]
+    fn a_given_name_heads_a_new_readme_block_and_the_folder_name_is_the_fallback() {
+        let tmp = TempDir::new().unwrap();
+        // Design D3: the registry name heads the block when first written.
+        let named = tmp.path().join("some-folder");
+        fs::create_dir_all(layout::objects_dir(&named)).unwrap();
+        refresh_readme_named(&named, Some("Brain_dump")).unwrap();
+        let readme = fs::read_to_string(named.join("README.md")).unwrap();
+        assert!(readme.starts_with(&format!("{BEGIN}\n# Brain\\_dump\n")), "{readme}");
+        // Once written, the heading stays, whatever name is given later.
+        refresh_readme_named(&named, Some("Other")).unwrap();
+        assert!(fs::read_to_string(named.join("README.md")).unwrap().contains("# Brain\\_dump\n"));
+        // No name: the folder name (`cerbo init` in a folder of the user's choice).
+        let plain = tmp.path().join("Plain");
+        fs::create_dir_all(layout::objects_dir(&plain)).unwrap();
+        refresh_readme_named(&plain, None).unwrap();
+        assert!(fs::read_to_string(plain.join("README.md")).unwrap().starts_with(&format!("{BEGIN}\n# Plain\n")));
+    }
+
+    #[test]
+    fn a_folder_named_by_the_vault_id_never_names_the_vault() {
+        // Spec `vault-storage`, "Vault folder is its id".
+        let tmp = TempDir::new().unwrap();
+        let id = crate::vault_identity::new_id();
+        let root = tmp.path().join(&id);
+        fs::create_dir_all(layout::objects_dir(&root)).unwrap();
+        crate::vault_identity::write(&root, &id).unwrap();
+        refresh_readme(&root).unwrap();
+        let readme = fs::read_to_string(root.join("README.md")).unwrap();
+        assert!(readme.starts_with(&format!("{BEGIN}\n# Cerbo vault\n")), "{readme}");
+        assert!(!readme.contains(&id), "{readme}");
     }
 
     #[test]

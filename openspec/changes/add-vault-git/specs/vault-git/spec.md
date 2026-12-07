@@ -77,7 +77,7 @@ The user SHALL be able to turn an existing vault into a git-backed vault, option
 - **THEN** the command SHALL fail and SHALL NOT change the repository
 
 ### Requirement: Add a vault by cloning
-The user SHALL be able to add a vault by giving a repository URL and a target folder that is missing or empty. Cerbo SHALL clone the repository into that folder, fetch the vault's LFS attachments, and register the vault with the id from `cerbo.toml`.
+The user SHALL be able to add a vault by giving a repository URL and, optionally, a target folder that is missing or empty. Cerbo SHALL clone the repository into that folder, fetch the vault's LFS attachments, and register the vault with the id from `cerbo.toml`. Without a target folder the vault SHALL go into the vault storage, as defined by the `vault-storage` capability (change `add-vault-storage`, "Clone into storage"); the checks of this capability apply the same way.
 
 #### Scenario: Clone a vault
 - **WHEN** the user runs `cerbo vault clone https://forge.example/u/notes.git ~/notes`

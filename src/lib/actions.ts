@@ -72,13 +72,15 @@ export interface ActionContext {
 
   /** Open or close one dialog; opening closes every other transient element. */
   toggleDialog(
-    dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'commit' | 'about' | 'vaultInfo',
+    dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
   ): void;
   /** Open page search with text already typed (`>` opens command mode). */
   openSearch(prefill: string): void;
   /** Close search when open, else open it with `prefill`. */
   toggleSearch(prefill: string): void;
   addVault(): void;
+  /** Open the open vault's folder in the file manager (spec `vault-storage`). */
+  showVaultFolder(): void;
   importVault(): void;
   toggleLeftSidebar(): void;
   toggleRightSidebar(): void;
@@ -195,6 +197,13 @@ export const ACTIONS: readonly Action[] = [
     run: (ctx) => ctx.addVault(),
   },
   {
+    id: 'vault.new',
+    label: 'New vault',
+    icon: FolderPlus,
+    synonyms: ['create vault', 'vault storage', 'empty vault'],
+    run: (ctx) => ctx.toggleDialog('newVault'),
+  },
+  {
     id: 'vault.clone',
     label: 'Add vault from git',
     icon: GitBranch,
@@ -208,6 +217,16 @@ export const ACTIONS: readonly Action[] = [
     synonyms: ['vault', 'size', 'disk', 'statistics', 'stats', 'path', 'git', 'commits', 'objects'],
     when: hasVault,
     run: (ctx) => ctx.toggleDialog('vaultInfo'),
+  },
+  {
+    id: 'vault.showFolder',
+    // "Show folder" of the vault menu; the label leaves "folder" to the
+    // folder actions in command mode.
+    label: 'Open vault in file manager',
+    icon: FolderOpen,
+    synonyms: ['show folder', 'show vault folder', 'reveal', 'open folder', 'vault path', 'vault storage', 'where'],
+    when: hasVault,
+    run: (ctx) => ctx.showVaultFolder(),
   },
   {
     id: 'vault.import',

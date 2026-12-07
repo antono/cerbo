@@ -239,23 +239,12 @@ pub fn vault_add(ctx: &CerboContext, name: String, path: String) -> Result<Vault
     if !path_buf.exists() {
         return Err(format!("vault_add: path does not exist: {path}"));
     }
-    let mut reg = load_vaults(ctx)?;
     let id = registration_id(ctx, &path_buf)?;
-    let vault = Vault {
-        id,
-        name,
-        path: path_buf,
-        is_auto: false,
-    };
-    reg.vaults.push(vault.clone());
-    save_vaults(ctx, &reg)?;
-    state::update(ctx, |st| {
-        let activate = st.active_vault_id.is_none();
-        if activate {
-            st.active_vault_id = Some(vault.id.clone());
-        }
-        Ok(((), activate))
-    })?;
+    let vault = register_with_id(ctx, name, path_buf, id)?;
+    // A vault whose README block is not written yet gets it now, headed by
+    // its registry name (design D3), not by its folder name later. A clone
+    // ([`register_with_id`] alone) is left as checked out.
+    crate::guide::name_new_readme(&vault.path, &vault.name);
     Ok(vault)
 }
 
@@ -296,6 +285,21 @@ pub(crate) fn register_with_id(ctx: &CerboContext, name: String, path: PathBuf, 
         });
     }
     Ok(vault)
+}
+
+/// The registry name of the vault at `root`: the entry with the id in its
+/// `cerbo.toml`, else the entry for its folder. `None` when it is not
+/// registered (the README heading then falls back to the folder name).
+pub fn registered_name(ctx: &CerboContext, root: &Path) -> Option<String> {
+    let by_id = crate::vault_identity::read(root)
+        .ok()
+        .flatten()
+        .and_then(|id| registered_with_id(ctx, &id).ok().flatten());
+    let by_folder = || {
+        let canon = std::fs::canonicalize(root).ok()?;
+        vault_list(ctx).ok()?.vaults.into_iter().find(|v| std::fs::canonicalize(&v.path).ok().as_ref() == Some(&canon))
+    };
+    by_id.or_else(by_folder).map(|v| v.name)
 }
 
 pub fn vault_remove(ctx: &CerboContext, id: String) -> Result<(), String> {
@@ -487,6 +491,20 @@ pub const BUNDLED_ONTOLOGIES: &[(&str, &str, &str)] = &[
 ///
 /// `cache_dir` is the global cache; the semantic index never lives in a vault.
 pub fn vault_init(cache_dir: &Path, root: &Path, bundle_ontologies: bool) -> Result<VaultInit, String> {
+    vault_init_with(cache_dir, root, bundle_ontologies, None, None)
+}
+
+/// [`vault_init`] for a vault Cerbo names and places itself: `name` (its
+/// registry name) heads the README block when first written, instead of the
+/// folder name (design D3), and `id` is the id a new `cerbo.toml` gets
+/// instead of a fresh one (the folder in storage is already named by it).
+pub(crate) fn vault_init_with(
+    cache_dir: &Path,
+    root: &Path,
+    bundle_ontologies: bool,
+    name: Option<&str>,
+    id: Option<&str>,
+) -> Result<VaultInit, String> {
     use crate::layout;
     if layout::detect(root) == layout::Layout::Old {
         return Err(layout::needs_migration_message(root));
@@ -506,7 +524,7 @@ pub fn vault_init(cache_dir: &Path, root: &Path, bundle_ontologies: bool) -> Res
     if !had_config {
         std::fs::create_dir_all(root).map_err(|e| format!("Failed to create {}: {e}", root.display()))?;
         let mut file = crate::cerbo_toml::CerboToml::new(root);
-        file.set_id(&crate::vault_identity::new_id())?;
+        file.set_id(&id.map_or_else(crate::vault_identity::new_id, str::to_string))?;
         file.set_prefixes(&Default::default())?;
         file.write()?;
     }
@@ -521,6 +539,12 @@ pub fn vault_init(cache_dir: &Path, root: &Path, bundle_ontologies: bool) -> Res
         init.created = true;
 
         if bundle_ontologies {
+            // Each bundled page refreshes the README: its block must be
+            // headed by the registry name from the first write on (design
+            // D3), not by the folder name, which in storage is the id.
+            if let Some(name) = name {
+                crate::guide::name_new_readme(root, name);
+            }
             let local_ctx = CerboContext { config_dir: root.to_path_buf(), cache_dir: cache_dir.to_path_buf() };
             for (name, prefix, url) in BUNDLED_ONTOLOGIES {
                 let namespace = crate::prefix_map::builtin_namespace(prefix).expect("bundled prefixes are built in");
@@ -532,7 +556,7 @@ pub fn vault_init(cache_dir: &Path, root: &Path, bundle_ontologies: bool) -> Res
     std::fs::create_dir_all(layout::trash_dir(root)).map_err(|e| format!("Failed to create trash dir: {}", e))?;
     crate::vault_identity::ensure(root, crate::vault_identity::new_id)?;
     ensure_gitignore(root)?;
-    init.guide_warnings = crate::guide::refresh(root);
+    init.guide_warnings = crate::guide::refresh_named(root, name);
     Ok(init)
 }
 
@@ -596,7 +620,7 @@ pub fn check_new_vault_dir(path: &Path) -> Result<(), String> {
 }
 
 /// Create a vault at `path` (empty or missing), initialise it with
-/// [`vault_init`] and register it as `name`.
+/// [`vault_init`] and register it as `name`, which also heads its README.
 pub fn vault_create(
     ctx: &CerboContext,
     path: &Path,
@@ -606,9 +630,41 @@ pub fn vault_create(
     check_new_vault_dir(path)?;
     std::fs::create_dir_all(path).map_err(|e| format!("Failed to create {}: {e}", path.display()))?;
     let root = path.canonicalize().map_err(|e| format!("Cannot resolve {}: {e}", path.display()))?;
-    let init = vault_init(&ctx.cache_dir, &root, bundle_ontologies)?;
+    let init = vault_init_with(&ctx.cache_dir, &root, bundle_ontologies, Some(&name), None)?;
     let vault = vault_add(ctx, name, root.to_string_lossy().into_owned())?;
     Ok((vault, init))
+}
+
+/// `cerbo vault create NAME [--path PATH]` (spec `vault-storage`, "Create a
+/// vault in storage"): a flat-layout vault with a new id, in `PATH` when given
+/// (missing or empty; see [`vault_create`]), else in `<storage>/<id>/`,
+/// registered as `name`. A failure in storage removes the new folder again.
+pub fn vault_create_named(
+    ctx: &CerboContext,
+    name: String,
+    path: Option<&Path>,
+    bundle_ontologies: bool,
+) -> Result<(Vault, VaultInit), String> {
+    if let Some(path) = path {
+        return vault_create(ctx, path, name, bundle_ontologies);
+    }
+    let storage = crate::storage::storage_dir(ctx)?;
+    let id = crate::vault_identity::new_id();
+    let root = crate::storage::vault_dir(&storage, &id);
+    // A fresh UUID: an existing folder of that name would be someone's data.
+    std::fs::create_dir(&root).map_err(|e| format!("Failed to create {}: {e}", root.display()))?;
+    let made = (|| {
+        let root = root.canonicalize().map_err(|e| format!("Cannot resolve {}: {e}", root.display()))?;
+        let init = vault_init_with(&ctx.cache_dir, &root, bundle_ontologies, Some(&name), Some(&id))?;
+        // Registration rolls itself back on failure, so removing the folder
+        // below never leaves a registry entry pointing at nothing.
+        let vault = register_with_id(ctx, name, root, id.clone())?;
+        Ok((vault, init))
+    })();
+    if made.is_err() {
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    made
 }
 
 // ── Unit tests ────────────────────────────────────────────────────────────────
@@ -1490,5 +1546,147 @@ mod path_tests {
         let ctx = make_ctx_with_vault(&tmp.path().join("cfg"), &vault_dir);
         // accessing through symlink should still resolve to the same vault
         assert_eq!(vault_id_from_path(&ctx, &link), Some("test-id".into()));
+    }
+}
+
+/// `vault create` in the vault storage (spec `vault-storage`).
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)]
+mod storage_tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    /// A config folder whose `storage.toml` points at a temp storage, so no
+    /// test touches the real data folder.
+    fn env() -> (TempDir, CerboContext, PathBuf) {
+        let tmp = TempDir::new().unwrap();
+        let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
+        let storage = tmp.path().join("storage");
+        fs::create_dir_all(&ctx.config_dir).unwrap();
+        fs::write(
+            crate::storage::settings_path(&ctx.config_dir),
+            format!("vaults_dir = {:?}\n", storage.display().to_string()),
+        )
+        .unwrap();
+        (tmp, ctx, storage)
+    }
+
+    fn readme(root: &Path) -> String {
+        fs::read_to_string(root.join(crate::layout::README_FILE)).unwrap()
+    }
+
+    #[test]
+    fn create_puts_a_flat_vault_in_storage_named_by_its_id() {
+        // Scenario "Create": `cerbo vault create Braindump`.
+        let (_tmp, ctx, storage) = env();
+        let (vault, init) = vault_create_named(&ctx, "Braindump".into(), None, false).unwrap();
+        assert!(init.created);
+        let root = storage.canonicalize().unwrap().join(&vault.id);
+        assert_eq!(vault.path, root);
+        assert_eq!(crate::vault_identity::read(&root).unwrap().as_deref(), Some(vault.id.as_str()));
+        assert!(crate::layout::is_vault(&root));
+        assert!(crate::layout::trash_dir(&root).is_dir());
+        let listed = vault_list(&ctx).unwrap().vaults;
+        assert_eq!(listed.len(), 1);
+        assert_eq!((listed[0].id.as_str(), listed[0].name.as_str()), (vault.id.as_str(), "Braindump"));
+        let readme = readme(&root);
+        assert!(readme.contains("\n# Braindump\n"), "{readme}");
+        assert!(!readme.contains(&vault.id), "{readme}");
+        // The first vault becomes the active one.
+        assert_eq!(crate::state::load_state(&ctx).unwrap().active_vault_id.as_deref(), Some(vault.id.as_str()));
+    }
+
+    #[test]
+    fn two_vaults_with_one_name_get_two_folders() {
+        // Scenario "Two vaults with one name".
+        let (_tmp, ctx, storage) = env();
+        let (a, _) = vault_create_named(&ctx, "Notes".into(), None, false).unwrap();
+        let (b, _) = vault_create_named(&ctx, "Notes".into(), None, false).unwrap();
+        assert_ne!(a.id, b.id);
+        let storage = storage.canonicalize().unwrap();
+        assert_eq!(a.path, storage.join(&a.id));
+        assert_eq!(b.path, storage.join(&b.id));
+        let names: Vec<_> = vault_list(&ctx).unwrap().vaults.into_iter().map(|v| v.name).collect();
+        assert_eq!(names, ["Notes", "Notes"]);
+    }
+
+    #[test]
+    fn create_with_a_path_uses_it_and_the_name_heads_the_readme() {
+        let (tmp, ctx, storage) = env();
+        let path = tmp.path().join("elsewhere").join("my-folder");
+        let (vault, _) = vault_create_named(&ctx, "Braindump".into(), Some(&path), false).unwrap();
+        assert_eq!(vault.path, path.canonicalize().unwrap());
+        assert!(readme(&path).contains("\n# Braindump\n"));
+        assert!(!storage.exists(), "the storage is not touched");
+        // A folder that is not empty is refused.
+        let full = tmp.path().join("full");
+        fs::create_dir_all(&full).unwrap();
+        fs::write(full.join("x"), "137").unwrap();
+        assert!(vault_create_named(&ctx, "X".into(), Some(&full), false).is_err());
+    }
+
+    #[test]
+    fn a_failed_create_leaves_no_folder_in_storage() {
+        let (_tmp, ctx, storage) = env();
+        // A registry that does not parse makes registration fail.
+        fs::write(ctx.config_dir.join("vaults.toml"), "vaults = [broken").unwrap();
+        assert!(vault_create_named(&ctx, "Broken".into(), None, false).is_err());
+        assert_eq!(fs::read_dir(&storage).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_failed_activation_leaves_storage_and_registry_unchanged() {
+        let (_tmp, ctx, storage) = env();
+        // The registry is written, then the active vault cannot be set.
+        fs::create_dir_all(&ctx.cache_dir).unwrap();
+        fs::write(ctx.cache_dir.join("state.toml"), "active_vault_id = [").unwrap();
+        assert!(vault_create_named(&ctx, "X".into(), None, false).is_err());
+        assert_eq!(fs::read_dir(&storage).unwrap().count(), 0);
+        assert!(vault_list(&ctx).unwrap().vaults.is_empty());
+    }
+
+    #[test]
+    fn a_registered_vault_without_a_readme_block_is_headed_by_its_registry_name() {
+        // `cerbo vault add Braindump folder` on a flat vault with no README
+        // block, then a page: the heading is the registry name (design D3).
+        let (tmp, ctx, _storage) = env();
+        let root = tmp.path().join("folder");
+        crate::layout::make_test_vault(&root);
+        let _ = fs::remove_file(root.join(crate::layout::README_FILE));
+        vault_add(&ctx, "Braindump".into(), root.to_string_lossy().into_owned()).unwrap();
+        let page_ctx = CerboContext { config_dir: root.clone(), cache_dir: ctx.cache_dir.clone() };
+        crate::page::page_create(&page_ctx, "Idea".to_string()).unwrap();
+        let text = readme(&root);
+        assert!(text.contains("\n# Braindump\n"), "{text}");
+        assert!(text.contains("Idea"), "{text}");
+        assert_eq!(registered_name(&ctx, &root).as_deref(), Some("Braindump"));
+    }
+
+    #[test]
+    fn registering_keeps_an_existing_readme_heading() {
+        let (tmp, ctx, _storage) = env();
+        let root = tmp.path().join("folder");
+        vault_init(&ctx.cache_dir, &root, false).unwrap();
+        vault_add(&ctx, "Braindump".into(), root.to_string_lossy().into_owned()).unwrap();
+        assert!(readme(&root).contains("\n# folder\n"));
+    }
+
+    #[test]
+    fn a_broken_storage_toml_fails_create_naming_it() {
+        let (_tmp, ctx, _storage) = env();
+        fs::write(crate::storage::settings_path(&ctx.config_dir), "vaults_dir = [").unwrap();
+        let err = vault_create_named(&ctx, "X".into(), None, false).unwrap_err();
+        assert!(err.contains("storage.toml"), "{err}");
+        assert!(vault_list(&ctx).unwrap().vaults.is_empty());
+    }
+
+    #[test]
+    fn init_in_a_user_folder_keeps_the_folder_name() {
+        // `cerbo init` in a folder of the user's choice (design D3).
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("Garden");
+        vault_init(&tmp.path().join("cache"), &root, false).unwrap();
+        assert!(readme(&root).contains("\n# Garden\n"));
     }
 }

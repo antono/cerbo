@@ -1202,19 +1202,25 @@ impl Manager {
     }
 
     async fn end_session(&self, session: &Arc<Session>, how: ApprovalOutcome) {
+        self.end_session_for(session, how, None).await;
+    }
+
+    /// [`Self::end_session`], telling the feed why when `reason` is given.
+    async fn end_session_for(&self, session: &Arc<Session>, how: ApprovalOutcome, reason: Option<&str>) {
         session.ending.store(true, Ordering::SeqCst);
         let live = session.live.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let reason = reason.map(str::to_string);
         let Some(live) = live else {
             let state = session.lock().meta.state;
             if !matches!(state, SessionState::Ended | SessionState::Failed) {
-                self.set_state(session, SessionState::Ended, None, None);
+                self.set_state(session, SessionState::Ended, reason, None);
             }
             return;
         };
         self.cancel_approvals_of(session, &live, how);
         live.client.shutdown().await;
         live.socket.lock().unwrap_or_else(|e| e.into_inner()).take();
-        self.set_state(session, SessionState::Ended, None, None);
+        self.set_state(session, SessionState::Ended, reason, None);
     }
 
     /// Delete an ended or failed session and its feed.
@@ -1268,6 +1274,17 @@ impl Manager {
         let sessions: Vec<Arc<Session>> = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
         for session in sessions {
             self.end_session(&session, ApprovalOutcome::Cancelled).await;
+        }
+    }
+
+    /// End every session because the daemon exits for `reason` (an update,
+    /// change `restart-stale-daemon` D2): their waiting approvals are
+    /// rejected and each session ends with `reason` in its feed.
+    pub async fn shutdown_for(&self, reason: &str) {
+        self.stopping.store(true, Ordering::SeqCst);
+        let sessions: Vec<Arc<Session>> = self.sessions.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+        for session in sessions {
+            self.end_session_for(&session, ApprovalOutcome::Rejected, Some(reason)).await;
         }
     }
 }

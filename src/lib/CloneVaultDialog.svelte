@@ -1,7 +1,9 @@
 <script lang="ts">
   /**
    * "Add vault from git" (spec `vault-git`, "Add a vault by cloning"): the
-   * repository URL, a missing or empty folder and a name. A private
+   * repository URL, a missing or empty folder and a name. Without a folder
+   * the vault goes into Cerbo's vault storage, named from the URL (spec
+   * `vault-storage`, "Clone into storage"); the dialog shows that folder. A private
    * repository asks for a user name and token in the dialog (spec
    * `vault-git-credentials`, "Asking for credentials"); they are stored once
    * the clone worked. An empty repository asks before a new vault is made in
@@ -13,7 +15,7 @@
   import { homeDir } from '@tauri-apps/api/path';
   import { GitBranch } from 'lucide-svelte';
   import { loadVaults, openVault, setError } from './stores.svelte';
-  import { cloneNotice, cloneVault, folderName, formProblem, joinPath, repoName, type CloneAnswer } from './clone-vault';
+  import { cloneNotice, cloneVault, defaultCloneName, formProblem, joinPath, repoName, type CloneAnswer } from './clone-vault';
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -29,10 +31,12 @@
   let busy = $state(false);
   let error = $state('');
   let urlInput = $state<HTMLInputElement | null>(null);
+  // Cerbo's vault storage, where the clone goes when no folder is given.
+  let storage = $state('');
   let usernameInput = $state<HTMLInputElement | null>(null);
 
-  const problem = $derived(formProblem(url, path));
-  const shownName = $derived(nameEdited ? name : folderName(path));
+  const problem = $derived(formProblem(url));
+  const shownName = $derived(nameEdited ? name : defaultCloneName(url, path));
   const canSubmit = $derived(
     !busy && problem === null && (step !== 'credentials' || (username.trim() !== '' && token !== '')),
   );
@@ -95,6 +99,9 @@
 
   onMount(() => {
     urlInput?.focus();
+    invoke<string>('vault_storage_dir')
+      .then((dir) => (storage = dir))
+      .catch(() => {});
     function handleWindowKeydown(e: KeyboardEvent) {
       e.stopPropagation();
       if (e.key === 'Escape' && !busy) {
@@ -127,12 +134,14 @@
     <form class="body" onsubmit={(e) => { e.preventDefault(); void run(); }}>
       {#if step === 'confirmInit'}
         <p data-testid="clone-empty-repository">
-          The repository is empty. Cerbo can create a new vault in <code>{path}</code>, with this repository as its
+          The repository is empty. Cerbo can create a new vault
+          {#if path.trim()}in <code>{path}</code>{:else}in its vault storage{/if}, with this repository as its
           remote. Nothing is committed until you commit.
         </p>
       {:else}
         <p class="hint">
-          Clone a vault repository into a folder that is missing or empty. Its attachments are downloaded too.
+          Clone a vault repository into Cerbo's vault storage, or into a folder that is missing or empty. Its
+          attachments are downloaded too.
         </p>
         <label class="field">
           <span class="field-label">Repository URL</span>
@@ -148,11 +157,11 @@
           />
         </label>
         <label class="field">
-          <span class="field-label">Folder</span>
+          <span class="field-label">Folder <span class="optional">(optional)</span></span>
           <div class="row">
             <input
               type="text"
-              placeholder="/home/you/notes"
+              placeholder="Cerbo's vault storage"
               bind:value={path}
               disabled={busy || step === 'credentials'}
               autocomplete="off"
@@ -161,6 +170,9 @@
             />
             <button type="button" class="secondary-btn" onclick={chooseFolder} disabled={busy || step === 'credentials'}>Choose…</button>
           </div>
+          {#if !path.trim() && storage}
+            <span class="hint" data-testid="clone-storage">Leave empty to keep the vault in <code>{storage}</code></span>
+          {/if}
         </label>
         <label class="field">
           <span class="field-label">Name</span>
@@ -282,6 +294,13 @@
     font-weight: 600;
     color: var(--muted-foreground);
     text-transform: uppercase;
+  }
+  .optional {
+    font-weight: 400;
+    text-transform: none;
+  }
+  .hint code {
+    overflow-wrap: anywhere;
   }
   .row {
     display: flex;

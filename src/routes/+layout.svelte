@@ -3,9 +3,9 @@
   import { fade } from 'svelte/transition';
   import { ModeWatcher, mode, setMode } from 'mode-watcher';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { Plus } from 'lucide-svelte';
+  import { FolderOpen, FolderPlus, Plus } from 'lucide-svelte';
   import cerboIcon from '../favicon.svg';
-  import { app, loadVaults, loadUiSettings, saveUiSettings, openVault, quickAddVault, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
+  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
   import { listen } from '@tauri-apps/api/event';
   import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
@@ -20,6 +20,8 @@
   import SparqlConsole from '#lib/SparqlConsole.svelte';
   import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
   import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
+  import NewVaultDialog from '#lib/NewVaultDialog.svelte';
+  import MoveOfferBar from '#lib/MoveOfferBar.svelte';
   import CommitDialog from '#lib/CommitDialog.svelte';
   import AboutDialog from '#lib/AboutDialog.svelte';
   import VaultInfoDialog from '#lib/VaultInfoDialog.svelte';
@@ -135,6 +137,8 @@
     await loadUiSettings();
     setMode(app.theme as 'light' | 'dark' | 'system');
     await loadVaults();
+    // A move cut short is offered to finish (its vault may not open until then).
+    await checkPendingMove();
     if (app.activeVaultId) {
       await openVault(app.activeVaultId);
     }
@@ -293,6 +297,9 @@
 
 <WindowToolbar />
 
+<!-- A vault outside Cerbo's storage is offered the move (spec `vault-storage`). -->
+<MoveOfferBar />
+
 <div class="app-shell" class:is-resizing={isResizingSidebar}>
   <!-- Sidebar: hidden with Ctrl+\ (spec `keyboard-shortcuts`). Docked in the
        wide and medium layouts; a drawer (PanelOverlay) in the narrow one. -->
@@ -408,6 +415,10 @@
   <CloneVaultDialog onClose={() => app.showCloneVault = false} />
 {/if}
 
+{#if app.showNewVault}
+  <NewVaultDialog onClose={() => app.showNewVault = false} />
+{/if}
+
 {#if app.showCommitDialog}
   <CommitDialog onClose={() => app.showCommitDialog = false} />
 {/if}
@@ -459,10 +470,21 @@
       </div>
 
       <footer class="vault-selector-footer">
-        <button class="add-vault-btn" onclick={async () => { app.showVaultSelector = false; await quickAddVault(); }} disabled={app.loading}>
+        <button class="add-vault-btn" onclick={() => { closeAllDialogs(); app.showNewVault = true; }} disabled={app.loading} data-testid="vault-selector-new">
+          <FolderPlus size={16} />
+          <span>New vault</span>
+        </button>
+        <button class="add-vault-btn secondary" onclick={async () => { app.showVaultSelector = false; await quickAddVault(); }} disabled={app.loading}>
           <Plus size={16} />
           <span>{app.loading ? 'Adding…' : 'Add vault'}</span>
         </button>
+        {#if app.activeVaultId}
+          <!-- The open vault's folder: in storage it is hidden and named by id (design D6). -->
+          <button class="add-vault-btn secondary" onclick={() => { app.showVaultSelector = false; void showVaultFolder(); }} title="Open the vault's folder in the file manager" data-testid="vault-selector-show-folder">
+            <FolderOpen size={16} />
+            <span>Show folder</span>
+          </button>
+        {/if}
       </footer>
     </div>
   </div>
@@ -669,6 +691,9 @@
   }
 
   .vault-selector-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     padding: 0.75rem;
     border-top: 1px solid var(--border);
     background: var(--sidebar-bg);
@@ -695,6 +720,21 @@
 
   .add-vault-btn:hover {
     background: var(--primary-hover);
+  }
+
+  .vault-selector-footer .add-vault-btn {
+    flex: 1 1 8rem;
+    width: auto;
+  }
+
+  .add-vault-btn.secondary {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+  }
+
+  .add-vault-btn.secondary:hover {
+    background: var(--sidebar-bg);
   }
 
   .add-vault-btn:active {

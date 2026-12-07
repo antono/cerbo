@@ -1,6 +1,8 @@
 /**
  * "Add vault from git" (spec `vault-git`, "Add a vault by cloning"): clone a
- * vault repository into a missing or empty folder and register it. The
+ * vault repository into a missing or empty folder, or into Cerbo's vault
+ * storage when no folder is given (spec `vault-storage`, "Clone into
+ * storage"), and register it. The
  * desktop layer answers with one of four outcomes; a token goes to it once,
  * when the person types it, and never comes back.
  */
@@ -24,7 +26,8 @@ export type CloneAnswer =
 
 export interface CloneRequest {
   url: string;
-  path: string;
+  /** The folder to clone into; empty or absent: the vault storage. */
+  path?: string;
   name?: string;
   initEmpty?: boolean;
   username?: string;
@@ -38,6 +41,15 @@ export function repoName(url: string): string {
   const path = url.trim().replace(/[?#].*$/, '').replace(/[/\\]+$/, '');
   const last = path.split(/[/\\:]/).pop() ?? '';
   return last.replace(/\.git$/i, '');
+}
+
+/**
+ * The name a clone gets when the person does not type one: the folder's
+ * last segment, or with no folder (into storage, where folders are ids) the
+ * repository's name from the URL (design D3 of `add-vault-storage`).
+ */
+export function defaultCloneName(url: string, path: string): string {
+  return path.trim() ? folderName(path) : repoName(url);
 }
 
 /** The default vault name for a target folder: its last segment. */
@@ -58,7 +70,7 @@ export function joinPath(folder: string, name: string): string {
  * Rust too; these catch what the person can fix before anything happens. A
  * URL holding a token is never echoed back.
  */
-export function formProblem(url: string, path: string): string | null {
+export function formProblem(url: string): string | null {
   const u = url.trim();
   if (!u) return 'Enter the repository URL.';
   if (/^(ssh|git\+ssh|ssh\+git):\/\//i.test(u) || /^[^/:]+@[^/:]+:/.test(u)) {
@@ -68,7 +80,6 @@ export function formProblem(url: string, path: string): string | null {
   if (authority?.includes('@')) {
     return 'Remove the user name or token from the URL; Cerbo asks for credentials and keeps them in the system credential store.';
   }
-  if (!path.trim()) return 'Choose the folder to clone into.';
   return null;
 }
 
@@ -76,7 +87,7 @@ export function formProblem(url: string, path: string): string | null {
 export function cloneVault(invoke: Invoke, request: CloneRequest): Promise<CloneAnswer> {
   return invoke<CloneAnswer>('vault_clone', {
     url: request.url.trim(),
-    path: request.path.trim(),
+    path: request.path?.trim() ?? '',
     name: request.name?.trim() || null,
     initEmpty: request.initEmpty ?? false,
     username: request.username?.trim() || null,

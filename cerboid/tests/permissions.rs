@@ -801,3 +801,68 @@ fn an_agent_subscription_carries_only_page_events_of_its_own_vault() {
         assert!(matches!(event, Event::PageChanged { vault, .. } if *vault == a), "{event:?}");
     }
 }
+
+// ── Exit for an update (change `restart-stale-daemon`) ───────────────────────
+
+/// Spec `daemon-version-handover` "Graceful exit on update": a write queued
+/// as the exit request arrives is on disk before the daemon exits, and a
+/// request waiting for a person is rejected naming the update.
+#[test]
+fn an_exit_for_an_update_finishes_queued_writes_and_rejects_waiting_requests() {
+    let env = env();
+    let (id, root) = env.add_vault("main");
+    let page = seed_page(&env, &id, "Hello", "before\n");
+    env.set(&id, AgentPermission::Approve);
+    let gate = Gate::closed();
+    let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut config = env.config(None);
+    let (gate_in, reached_in) = (Gate(Arc::clone(&gate.0)), Arc::clone(&reached));
+    config.before_write = Some(Arc::new(move || {
+        reached_in.store(true, std::sync::atomic::Ordering::SeqCst);
+        gate_in.pass();
+    }));
+    let daemon = cerboid::spawn(config).unwrap().expect("no other daemon runs");
+
+    let mut person = env.connect(ClientKind::App, "app");
+    person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
+    let mut agent = env.agent("opencode", &id);
+    let asked = agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None }).unwrap();
+    wait_queue(&mut person, 1);
+    // A person's write sits in the queue, held before it touches the file.
+    let mut writer = env.connect(ClientKind::Cli, "cli");
+    let write = writer.send(edit_call(&id, &page, "after\n")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !reached.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the write never reached the queue");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let objects = || cerbo_core::layout::objects_dir(&root).read_dir().unwrap().count();
+    let before = objects();
+    let info = cerbo_core::rpc::client::admin(
+        &env.paths.socket,
+        cerbo_core::rpc::AdminAction::Shutdown {
+            reason: cerbo_core::rpc::SHUTDOWN_REASON_UPDATE.into(),
+            // As a newer client asks: only such a request makes it exit.
+            from_protocol: cerbo_core::rpc::PROTOCOL_VERSION + 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(info.pid, std::process::id());
+
+    // The agent hears that its request was rejected because Cerbo was updated.
+    let error = agent.wait(asked).unwrap_err();
+    assert_eq!(error.code, CODE_REJECTED);
+    assert!(error.message.contains("Cerbo was updated"), "{}", error.message);
+    assert!(!error.message.contains("by the user"), "{}", error.message);
+    // No new connections while it exits.
+    assert!(Client::connect(&env.paths.socket, ClientKind::Cli, Some("late")).is_err());
+
+    gate.open();
+    writer.wait(write).expect("the queued write finishes");
+    daemon.join().unwrap();
+    let on_disk = std::fs::read_to_string(cerbo_core::layout::objects_dir(&root).join(&page).join("page.md")).unwrap();
+    assert_eq!(on_disk, "after\n", "the queued write is on disk before the daemon exits");
+    assert!(!env.paths.daemon_alive());
+    assert_eq!(objects(), before, "the rejected request touched nothing");
+}
