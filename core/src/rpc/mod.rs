@@ -52,7 +52,10 @@ pub mod launch;
 /// 14: the `auth` of [`Call::GitSync`] and [`Call::VaultFetch`] and the
 ///    [`CODE_AUTH_REQUIRED`] error; an older daemon would ignore the
 ///    credentials and fail without saying the remote needs them.
-pub const PROTOCOL_VERSION: u32 = 14;
+/// 15: [`Call::VaultClose`] and the [`CODE_IN_USE`] error; an older daemon
+///    would answer the call with a parse error and keep serving a vault
+///    whose folder is being moved.
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -97,6 +100,11 @@ pub const CODE_NOT_FETCHED: &str = "not_fetched";
 /// desktop asks in a dialog and calls again with `auth`. Never given to an
 /// agent: an agent's sync fails with [`CODE_FAILED`] and nobody is asked.
 pub const CODE_AUTH_REQUIRED: &str = "auth_required";
+
+/// Error code for a [`Call::VaultClose`] refused because an agent session, an
+/// agent connection or a pending approval uses the vault (spec
+/// `vault-storage`, "Move a vault"), or because another move holds it closed.
+pub const CODE_IN_USE: &str = "in_use";
 
 /// The user name and token a person typed after a [`CODE_AUTH_REQUIRED`]
 /// answer. The daemon uses them for this one call and stores them in the OS
@@ -519,6 +527,16 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auth: Option<GitAuth>,
     },
+    /// Stop serving a registered vault (id or folder) so its folder can be
+    /// moved (spec `vault-storage`, "Move a vault"; design D4): refused with
+    /// [`CODE_IN_USE`] while an agent session, an agent connection or a
+    /// pending approval uses it; otherwise its queued writes finish, its
+    /// watcher and fetch timer stop, and it stays closed for as long as this
+    /// connection is open. When the connection ends, the daemon reads the
+    /// vault list again and serves the vault where the registry then puts
+    /// it. Answers `{"vault": <id>, "path": <folder it was served from>}`.
+    /// Not for agent connections.
+    VaultClose { vault: String },
     /// Receive [`Event`]s on this connection, for one vault or all. An agent
     /// connection only gets the page events of its own vault.
     Subscribe {
@@ -999,6 +1017,7 @@ impl Call {
             | Call::Status
             | Call::Vaults
             | Call::VaultFetch { .. }
+            | Call::VaultClose { .. }
             | Call::Stop
             | Call::Subscribe { .. }
             | Call::ApprovalList { .. }
@@ -1092,18 +1111,44 @@ pub struct VaultInfo {
 // reads as "not supported".
 
 /// What an admin line asks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdminAction {
     /// Say who you are.
     Status,
     /// Say who you are, then stop after queued writes finish.
     Stop,
+    /// Say who you are, then exit gracefully for `reason` (change
+    /// `restart-stale-daemon` D2): stop accepting connections, finish the
+    /// queued writes, end agent sessions and reject pending approvals naming
+    /// the reason ([`shutdown_reason_text`]).
+    /// `{"admin":{"shutdown":{"reason":"update","from_protocol":14}}}`.
+    ///
+    /// `from_protocol` is the asking client's protocol version. The daemon
+    /// exits only when it is higher than its own (design D1, enforced on the
+    /// daemon's side too); otherwise it only answers. So a request meant for
+    /// an old daemon that reaches the new one another client has meanwhile
+    /// started is harmless: its reply carries the new protocol.
+    /// A daemon older than this variant does not understand it and answers
+    /// with an error line, which the client reads as "not supported".
+    Shutdown { reason: String, from_protocol: u32 },
 }
 
-/// The first line of an administration connection: `{"admin":"status"}` or
-/// `{"admin":"stop"}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The [`AdminAction::Shutdown`] reason a newer client gives an older daemon
+/// it replaces.
+pub const SHUTDOWN_REASON_UPDATE: &str = "update";
+
+/// What agents and sessions are told when the daemon exits for `reason`.
+pub fn shutdown_reason_text(reason: &str) -> String {
+    match reason {
+        SHUTDOWN_REASON_UPDATE => "Cerbo was updated".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// The first line of an administration connection: `{"admin":"status"}`,
+/// `{"admin":"stop"}` or `{"admin":{"shutdown":{"reason":"update","from_protocol":14}}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminRequest {
     pub admin: AdminAction,
 }
@@ -1215,6 +1260,14 @@ mod tests {
         let back: T = serde_json::from_str(&line).unwrap();
         assert_eq!(back, value);
         line
+    }
+
+    #[test]
+    fn vault_close_round_trips() {
+        let line = round_trip(Request { id: 137, call: Call::VaultClose { vault: "abc".into() } });
+        assert_eq!(line, r#"{"id":137,"method":"vault_close","params":{"vault":"abc"}}"#);
+        assert_eq!(Call::VaultClose { vault: "abc".into() }.vault(), None, "not routed as a vault call");
+        assert!(!Call::VaultClose { vault: "abc".into() }.is_write());
     }
 
     #[test]
@@ -1621,6 +1674,14 @@ mod tests {
             serde_json::to_string(&AdminRequest { admin: AdminAction::Status }).unwrap(),
             r#"{"admin":"status"}"#
         );
+        assert_eq!(
+            serde_json::to_string(&AdminRequest {
+                admin: AdminAction::Shutdown { reason: SHUTDOWN_REASON_UPDATE.into(), from_protocol: 137 }
+            })
+            .unwrap(),
+            r#"{"admin":{"shutdown":{"reason":"update","from_protocol":137}}}"#
+        );
+        assert_eq!(shutdown_reason_text(SHUTDOWN_REASON_UPDATE), "Cerbo was updated");
         let reply: AdminReply =
             serde_json::from_str(r#"{"admin":{"protocol":137,"version":"9","pid":1,"uptime_secs":2}}"#).unwrap();
         assert_eq!(reply.admin.protocol, 137);

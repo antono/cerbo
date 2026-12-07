@@ -98,19 +98,35 @@ pub enum Started {
 #[derive(Clone)]
 pub struct ShutdownCtl {
     tx: Arc<watch::Sender<bool>>,
+    /// Why the daemon exits, when it was told one ([`Self::trigger_for`]):
+    /// the text agents and sessions are given.
+    reason: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl ShutdownCtl {
     pub fn new() -> Self {
-        Self { tx: Arc::new(watch::channel(false).0) }
+        Self { tx: Arc::new(watch::channel(false).0), reason: Arc::default() }
     }
 
     pub fn trigger(&self) {
         self.tx.send_replace(true);
     }
 
+    /// Stop, ending agent sessions and rejecting pending approvals with
+    /// `reason` (change `restart-stale-daemon` D2: "Cerbo was updated"). The
+    /// first reason given wins.
+    pub fn trigger_for(&self, reason: &str) {
+        self.reason.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| reason.to_string());
+        self.trigger();
+    }
+
     pub fn is_triggered(&self) -> bool {
         *self.tx.borrow()
+    }
+
+    /// The reason given to [`Self::trigger_for`], if any.
+    pub fn reason(&self) -> Option<String> {
+        self.reason.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     async fn triggered(&self) {
@@ -180,6 +196,9 @@ struct Shared {
     /// Approval requests of agents that wait for a person, counted per session
     /// (agents on a session socket) or per vault (agents on the main socket).
     pending: Arc<PendingCounts>,
+    /// Open agent connections, counted per vault id they are bound to: a
+    /// vault an agent works in is not closed for a move.
+    agent_conns: Arc<PendingCounts>,
     before_write: Option<Arc<dyn Fn() + Send + Sync>>,
     registry: Registry,
     events: broadcast::Sender<Event>,
@@ -274,6 +293,7 @@ async fn serve(
         approval_timeout: config.approval_timeout,
         max_pending_per_agent: config.max_pending_per_agent,
         pending: Arc::new(PendingCounts::default()),
+        agent_conns: Arc::new(PendingCounts::default()),
         before_write: config.before_write.clone(),
         registry,
         events,
@@ -303,10 +323,20 @@ async fn serve(
     // writes").
     drop(listener);
     poller.abort();
-    // Agents end with the daemon; their waiting requests are cancelled.
-    shared.sessions.shutdown().await;
-    // Requests nobody answered end now; their agents are told the daemon stopped.
-    shared.approvals.cancel_all();
+    match ctl.reason() {
+        // An exit for a reason (an update): sessions end and waiting requests
+        // are rejected, both naming it.
+        Some(reason) => {
+            shared.sessions.shutdown_for(&reason).await;
+            shared.approvals.reject_all();
+        }
+        None => {
+            // Agents end with the daemon; their waiting requests are cancelled.
+            shared.sessions.shutdown().await;
+            // Requests nobody answered end now; their agents are told the daemon stopped.
+            shared.approvals.cancel_all();
+        }
+    }
     shared.registry.close_all().await;
     if tokio::time::timeout(DRAIN_LIMIT, shared.inflight.wait_idle()).await.is_err() {
         eprintln!("cerboid: stopping with requests still unanswered");
@@ -328,6 +358,19 @@ struct FetchGuard {
 impl Drop for FetchGuard {
     fn drop(&mut self) {
         self.shared.registry.end_fetch(&self.root);
+    }
+}
+
+/// Holds a vault closed for a move ([`Call::VaultClose`]) until dropped:
+/// with the connection that closed it, or at once when the close is refused.
+struct CloseGuard {
+    shared: Arc<Shared>,
+    id: String,
+}
+
+impl Drop for CloseGuard {
+    fn drop(&mut self) {
+        self.shared.registry.reopen(&self.id);
     }
 }
 
@@ -402,6 +445,8 @@ struct Conn {
     closed: watch::Receiver<bool>,
     /// Sessions this connection made with `ephemeral`: they end with it.
     owned: Arc<std::sync::Mutex<Vec<String>>>,
+    /// Vaults this connection closed for a move: reopened when it ends.
+    closes: Arc<std::sync::Mutex<Vec<CloseGuard>>>,
 }
 
 /// How many approval requests wait for a person, by key. An agent can open
@@ -415,6 +460,12 @@ struct PendingCounts(std::sync::Mutex<HashMap<String, usize>>);
 struct PendingSlot {
     counts: Arc<PendingCounts>,
     key: String,
+}
+
+impl PendingCounts {
+    fn count(&self, key: &str) -> usize {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).get(key).copied().unwrap_or(0)
+    }
 }
 
 impl PendingSlot {
@@ -494,8 +545,15 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
                 let mut line = serde_json::to_vec(&AdminReply { admin: info }).unwrap_or_default();
                 line.push(b'\n');
                 let _ = writer.0.lock().await.write_all(&line).await;
-                if action == AdminAction::Stop {
-                    shared.shutdown.trigger();
+                match action {
+                    AdminAction::Status => {}
+                    AdminAction::Stop => shared.shutdown.trigger(),
+                    // Only a newer client may make this daemon exit for
+                    // it (design D1); anyone else just learns who answers.
+                    AdminAction::Shutdown { reason, from_protocol } if from_protocol > PROTOCOL_VERSION => {
+                        shared.shutdown.trigger_for(&rpc::shutdown_reason_text(&reason));
+                    }
+                    AdminAction::Shutdown { .. } => {}
                 }
                 return;
             }
@@ -545,7 +603,17 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
 
     let (closed_tx, closed_rx) = watch::channel(false);
     let session = forced.as_ref().map(|b| b.session.clone());
-    let conn = Conn { hello: client, session, bound, closed: closed_rx, owned: Arc::new(std::sync::Mutex::new(Vec::new())) };
+    // Counted while the connection is open: a vault an agent works in is not
+    // closed for a move.
+    let _agent_slot = bound.as_ref().and_then(|id| PendingSlot::take(&shared.agent_conns, id.clone(), usize::MAX));
+    let conn = Conn {
+        hello: client,
+        session,
+        bound,
+        closed: closed_rx,
+        owned: Arc::new(std::sync::Mutex::new(Vec::new())),
+        closes: Arc::new(std::sync::Mutex::new(Vec::new())),
+    };
     let mut close = shared.close_connections.subscribe();
     let mut subscription: Option<tokio::task::JoinHandle<()>> = None;
 
@@ -637,6 +705,9 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
     if let Some(task) = subscription {
         task.abort();
     }
+    // Vaults it closed for a move are served again, from wherever the
+    // registry now puts them.
+    conn.closes.lock().unwrap_or_else(|e| e.into_inner()).clear();
     // Sessions made for this connection alone end with it.
     let owned: Vec<String> = std::mem::take(&mut *conn.owned.lock().unwrap_or_else(|e| e.into_inner()));
     for id in owned {
@@ -757,6 +828,17 @@ fn subscribe(
 // ── Dispatch ─────────────────────────────────────────────────────────────────
 
 impl Shared {
+    /// The answer to an agent whose request `what` was rejected: by the
+    /// person, or by the daemon exiting for a reason (an update), which it
+    /// names (change `restart-stale-daemon` D2).
+    fn rejection(&self, what: &str, tail: &str) -> RpcError {
+        let message = match self.shutdown.reason() {
+            Some(reason) => format!("{what} was rejected: {reason}; {tail}"),
+            None => format!("{what} was rejected by the user; {tail}"),
+        };
+        RpcError::new(rpc::CODE_REJECTED, message)
+    }
+
     /// Start `call`. Writes are put on their vault's queue before this
     /// returns, so requests from one connection are applied in the order they
     /// arrived.
@@ -838,6 +920,7 @@ impl Shared {
                 Ok(ready(self.approvals.answer(approval, approve).map(|()| Value::Null)))
             }
             Call::VaultFetch { vault, auth } => self.begin_vault_fetch(vault, auth),
+            Call::VaultClose { vault } => self.begin_vault_close(vault, conn),
             call => {
                 let selector = call.vault().expect("every other call names a vault").to_string();
                 let vault = self.resolve(&selector)?;
@@ -926,6 +1009,7 @@ impl Shared {
                 | Call::ApprovalAnswer { .. }
                 | Call::AgentChanges { .. }
                 | Call::VaultFetch { .. }
+                | Call::VaultClose { .. }
         ) {
             return Some(forbidden("agent connections cannot make this call"));
         }
@@ -954,6 +1038,72 @@ impl Shared {
             return Err(RpcError::new(rpc::CODE_NOT_FETCHED, why));
         }
         Err(RpcError::new(rpc::CODE_UNKNOWN_VAULT, format!("unknown vault: {selector}")))
+    }
+
+    /// What uses the vault `id` so that it may not be closed for a move: a
+    /// running agent session, an open agent connection or a pending
+    /// approval. `None` when nothing does.
+    fn vault_in_use(&self, id: &str) -> Option<String> {
+        let running = self
+            .sessions
+            .list(Some(id))
+            .into_iter()
+            .filter(|s| matches!(s.state, rpc::SessionState::Starting | rpc::SessionState::Idle | rpc::SessionState::Working))
+            .count();
+        if running > 0 {
+            return Some(format!("{running} agent session(s) run in it; end them first"));
+        }
+        let pending = self.approvals.list(Some(id)).len();
+        if pending > 0 {
+            return Some(format!("{pending} agent change(s) wait for approval; answer them first"));
+        }
+        let agents = self.agent_conns.count(id);
+        if agents > 0 {
+            return Some(format!("{agents} agent(s) are connected to it; stop them first"));
+        }
+        None
+    }
+
+    /// [`Call::VaultClose`]: stop serving a registered vault for a move, for
+    /// as long as `conn` stays open. The vault is hidden first, so no new
+    /// request or session reaches it while it is looked at; when something
+    /// uses it, it is shown again unchanged and the close is refused.
+    fn begin_vault_close(self: &Arc<Self>, selector: String, conn: &Conn) -> Result<Fut, RpcError> {
+        if self.shutdown.is_triggered() {
+            return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping"));
+        }
+        let (id, root) = match self.registry.registered_entry(&selector) {
+            Some(entry) => entry,
+            None => {
+                let handle = self.registry.resolve(&selector).ok_or_else(|| {
+                    RpcError::new(rpc::CODE_UNKNOWN_VAULT, format!("unknown vault: {selector}"))
+                })?;
+                (handle.info.id.clone(), handle.root.clone())
+            }
+        };
+        self.registry.mark_closed(&id).map_err(|why| RpcError::new(rpc::CODE_IN_USE, why))?;
+        let guard = CloseGuard { shared: Arc::clone(self), id: id.clone() };
+        if let Some(why) = self.vault_in_use(&id) {
+            drop(guard);
+            return Err(RpcError::new(rpc::CODE_IN_USE, format!("the vault {} is in use: {why}", root.display())));
+        }
+        let handle = self.registry.take_closed(&id);
+        let closes = Arc::clone(&conn.closes);
+        let closed = conn.closed.clone();
+        Ok(Box::pin(async move {
+            // Writes already queued, and a background fetch already
+            // running, finish before the folder moves.
+            if let Some(handle) = handle {
+                handle.queue.close_and_drain().await;
+                handle.stop_fetch().await;
+            }
+            closes.lock().unwrap_or_else(|e| e.into_inner()).push(guard);
+            // The connection ended meanwhile: nobody holds the vault closed.
+            if *closed.borrow() {
+                closes.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            Ok(json!({ "vault": id, "path": root.to_string_lossy() }))
+        }))
     }
 
     /// [`Call::VaultFetch`]: fetch a registered vault that is an
@@ -1169,7 +1319,7 @@ impl Shared {
                         }
                         ApprovalOutcome::Rejected => {
                             log(false, "rejected");
-                            Err(RpcError::new(rpc::CODE_REJECTED, "the request was rejected by the user; nothing was touched"))
+                            Err(this.rejection("the request", "nothing was touched"))
                         }
                         ApprovalOutcome::TimedOut => {
                             log(false, "timed_out");
@@ -1350,7 +1500,7 @@ impl Shared {
                             }
                         }
                         ApprovalOutcome::Rejected => {
-                            Err(RpcError::new(rpc::CODE_REJECTED, "the change was rejected by the user; the vault is unchanged"))
+                            Err(this.rejection("the change", "the vault is unchanged"))
                         }
                         ApprovalOutcome::TimedOut => Err(RpcError::new(
                             rpc::CODE_TIMED_OUT,
@@ -1477,7 +1627,7 @@ impl Shared {
                     Ok(report)
                 }
                 ApprovalOutcome::Rejected => {
-                    Err(RpcError::new(rpc::CODE_REJECTED, format!("the push was rejected by the user; {kept}")))
+                    Err(this.rejection("the push", kept))
                 }
                 ApprovalOutcome::TimedOut => Err(RpcError::new(
                     rpc::CODE_TIMED_OUT,

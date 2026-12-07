@@ -32,6 +32,12 @@ pub struct VaultHandle {
 }
 
 impl VaultHandle {
+    /// Stop the background fetch and wait for one that is running, so no git
+    /// write reaches the vault folder from it afterwards.
+    pub async fn stop_fetch(&self) {
+        self._fetcher.stop().await;
+    }
+
     /// Hold the index gate for the duration of an index operation.
     pub fn index_guard(&self) -> std::sync::MutexGuard<'_, ()> {
         self.index_gate.lock().unwrap_or_else(|e| e.into_inner())
@@ -68,6 +74,9 @@ struct Inner {
     /// half-checked-out vault is never served, and a failed fetch that
     /// empties the folder again leaves nothing served behind.
     fetching: Vec<PathBuf>,
+    /// Ids of vaults closed for a move ([`Registry::mark_closed`]): neither
+    /// listed nor served, whatever the vault list says, until reopened.
+    closed: Vec<String>,
 }
 
 pub struct Registry {
@@ -79,7 +88,7 @@ pub struct Registry {
 impl Registry {
     /// Load the vault list and start serving it.
     pub fn new(ctx: CerboContext, watch: WatchSettings) -> Result<Self, String> {
-        let registry = Self { ctx, watch, inner: Mutex::new(Inner { vaults: Vec::new(), stamp: [None, None], retry: false, reported: Vec::new(), registered: Vec::new(), fetching: Vec::new() }) };
+        let registry = Self { ctx, watch, inner: Mutex::new(Inner { vaults: Vec::new(), stamp: [None, None], retry: false, reported: Vec::new(), registered: Vec::new(), fetching: Vec::new(), closed: Vec::new() }) };
         registry.refresh()?;
         Ok(registry)
     }
@@ -99,6 +108,16 @@ impl Registry {
         let mut changed = false;
         let mut skipped = false;
         for vault in &listed {
+            if inner.closed.contains(&vault.id) {
+                // A handle not taken yet stays as it is (hidden by `list`);
+                // the vault is served again once the move is over, wherever
+                // it is then.
+                if let Some(handle) = inner.vaults.iter().find(|h| h.info.id == vault.id) {
+                    next.push(Arc::clone(handle));
+                }
+                skipped = true;
+                continue;
+            }
             if inner.fetching.contains(&vault.path) {
                 // Served once its fetch is over; look again then.
                 skipped = true;
@@ -171,6 +190,54 @@ impl Registry {
         inner.retry = true;
     }
 
+    /// Close the vault `id` for a move (spec `vault-storage`, "Move a
+    /// vault"): from now on it is neither listed nor found, so no new
+    /// request or session reaches it, but its handle stays until
+    /// [`Self::take_closed`], so a move refused after this
+    /// ([`Self::reopen`]) leaves it served as it was. Refused when it is
+    /// closed already or being fetched.
+    pub fn mark_closed(&self, id: &str) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.closed.iter().any(|c| c == id) {
+            return Err(format!("the vault {id} is being moved already"));
+        }
+        if let Some((_, root)) = inner.registered.iter().find(|(r, _)| r == id)
+            && inner.fetching.contains(root)
+        {
+            return Err(format!("the vault data at {} is being fetched", root.display()));
+        }
+        inner.closed.push(id.to_string());
+        Ok(())
+    }
+
+    /// Stop serving the vault `id` closed by [`Self::mark_closed`]: its
+    /// handle leaves the registry (its watcher and fetch timer stop with
+    /// it) and is returned so the caller can drain its write queue.
+    pub fn take_closed(&self, id: &str) -> Option<Arc<VaultHandle>> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let at = inner.vaults.iter().position(|h| h.info.id == id)?;
+        let handle = inner.vaults.remove(at);
+        inner.retry = true;
+        drop(inner);
+        let _ = self.watch.events.send(Event::VaultsChanged);
+        Some(handle)
+    }
+
+    /// The move of `id` is over, done or not: list and serve it again at the
+    /// next check, from the folder the vault list then names.
+    pub fn reopen(&self, id: &str) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.closed.retain(|c| c != id);
+        inner.retry = true;
+        let kept = inner.vaults.iter().any(|h| h.info.id == id);
+        drop(inner);
+        // Refused before its handle was taken: it is listed again at once.
+        // Otherwise the next check opens it and says so.
+        if kept {
+            let _ = self.watch.events.send(Event::VaultsChanged);
+        }
+    }
+
     fn open(&self, vault: &cerbo_core::vault::Vault) -> VaultHandle {
         let root = vault.path.clone();
         let vault_ctx = VaultContext { vault_path: root.clone(), global: self.ctx.clone() };
@@ -240,7 +307,8 @@ impl Registry {
 
     /// The vaults served now.
     pub fn list(&self) -> Vec<Arc<VaultHandle>> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).vaults.clone()
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.vaults.iter().filter(|h| !inner.closed.contains(&h.info.id)).cloned().collect()
     }
 
     /// Every registered vault as (id, root), served or not: a vault that

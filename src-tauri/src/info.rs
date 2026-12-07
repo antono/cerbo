@@ -44,6 +44,9 @@ pub struct AboutInfo {
     pub daemon: crate::agent::ConnectionStatus,
     pub config_dir: String,
     pub cache_dir: String,
+    /// The vault storage folder (spec `vault-storage`); `None` when it cannot
+    /// be resolved (a `storage.toml` that does not parse, say).
+    pub storage_dir: Option<String>,
     pub license: &'static str,
 }
 
@@ -64,6 +67,7 @@ pub fn app_about(app: AppHandle, link: State<'_, DaemonLink>) -> Result<AboutInf
         daemon: link.status(),
         config_dir: ctx.config_dir.to_string_lossy().into_owned(),
         cache_dir: ctx.cache_dir.to_string_lossy().into_owned(),
+        storage_dir: cerbo_core::storage::storage_dir(&ctx).ok().map(|d| d.to_string_lossy().into_owned()),
         license: "LGPL-3.0-or-later",
     })
 }

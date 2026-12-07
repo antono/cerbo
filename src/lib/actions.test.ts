@@ -40,6 +40,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     openSearch: vi.fn(),
     toggleSearch: vi.fn(),
     addVault: vi.fn(),
+    showVaultFolder: vi.fn(),
     importVault: vi.fn(),
     toggleLeftSidebar: vi.fn(),
     toggleRightSidebar: vi.fn(),
@@ -114,6 +115,18 @@ describe('action registry', () => {
       expect(actionLabel(action, ctx)).not.toBe('');
       expect(actionIcon(action, ctx)).toBeTruthy();
     }
+  });
+
+  it('offers New vault and Show vault folder (spec `vault-storage`)', () => {
+    const ctx = context();
+    actionById('vault.new').run(ctx);
+    expect(ctx.toggleDialog).toHaveBeenCalledWith('newVault');
+    actionById('vault.showFolder').run(ctx);
+    expect(ctx.showVaultFolder).toHaveBeenCalled();
+    // Without a vault there is no folder to show; a new vault can be made.
+    const ids = availableActions(context({ hasVault: false, currentUuid: null })).map((a) => a.id);
+    expect(ids).not.toContain('vault.showFolder');
+    expect(ids).toContain('vault.new');
   });
 
   it('keeps Delete last in the page menu, marked destructive', () => {

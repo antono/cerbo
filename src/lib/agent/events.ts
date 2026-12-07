@@ -22,6 +22,8 @@ export interface ConnectionPayload {
   state: 'connecting' | 'connected' | 'unavailable';
   message?: string;
   daemon_version?: string;
+  /** A short note for the status area (the desktop replaced an older daemon after an update). */
+  notice?: string;
 }
 
 /** The list of approvals still waiting, after `event`. Idempotent: a repeat changes nothing. */

@@ -9,6 +9,7 @@ mod info;
 mod page;
 mod paths;
 mod semantic;
+mod storage;
 mod vault;
 mod view;
 mod window;
@@ -266,6 +267,13 @@ pub fn run() {
             vault::vault_relocate,
             vault::vault_update_last_page,
             vault::vault_objects_list,
+            storage::vault_storage_dir,
+            storage::vault_create,
+            storage::vault_move_offer,
+            storage::vault_move_pending,
+            storage::vault_move_never,
+            storage::vault_move,
+            storage::vault_show_folder,
             vault::vault_import_detect,
             vault::vault_import_plan,
             vault::vault_import_run,

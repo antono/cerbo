@@ -19,6 +19,7 @@ import {
   openPrevPage,
   openSearch,
   quickAddVault,
+  showVaultFolder,
   triggerImportVault,
   revealPage,
   saveUiSettings,
@@ -44,6 +45,7 @@ const DIALOG_FLAGS = {
   sparqlConsole: 'showSparqlConsole',
   gitCredentials: 'showGitCredentials',
   cloneVault: 'showCloneVault',
+  newVault: 'showNewVault',
   commit: 'showCommitDialog',
   about: 'showAbout',
   vaultInfo: 'showVaultInfo',
@@ -103,6 +105,10 @@ export const appActions: ActionContext = {
   addVault() {
     closeAllDialogs();
     void quickAddVault();
+  },
+  showVaultFolder() {
+    closeAllDialogs();
+    void showVaultFolder();
   },
   importVault() {
     triggerImportVault();

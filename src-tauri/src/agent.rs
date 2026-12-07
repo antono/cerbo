@@ -20,7 +20,7 @@ use crate::get_context;
 use cerbo_core::agent as agent_registry;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
-use cerbo_core::rpc::launch::connect_or_start;
+use cerbo_core::rpc::launch::connect_or_replace;
 use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
 use serde::Serialize;
 use serde_json::Value;
@@ -41,6 +41,14 @@ pub const GIT_EVENT: &str = "git-event";
 
 /// The name the daemon logs and shows in approval prompts for this client.
 const CLIENT_NAME: &str = "cerbo-desktop";
+
+/// What the status area says after the app replaced a daemon of an older
+/// protocol version (change `restart-stale-daemon` D3).
+pub const HANDOVER_NOTE: &str = "Restarted Cerbo's background service after an update";
+
+/// A note for the next `connected` status, left by the connector (the
+/// handover note).
+type Note = Arc<Mutex<Option<String>>>;
 
 /// How the event thread paces itself.
 #[derive(Debug, Clone, Copy)]
@@ -78,17 +86,20 @@ pub struct ConnectionStatus {
     pub message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daemon_version: Option<String>,
+    /// A short note for the status area, such as [`HANDOVER_NOTE`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 impl ConnectionStatus {
     fn connecting() -> Self {
-        Self { state: "connecting", message: None, daemon_version: None }
+        Self { state: "connecting", message: None, daemon_version: None, notice: None }
     }
-    fn connected(version: String) -> Self {
-        Self { state: "connected", message: None, daemon_version: Some(version) }
+    fn connected(version: String, notice: Option<String>) -> Self {
+        Self { state: "connected", message: None, daemon_version: Some(version), notice }
     }
     fn unavailable(message: String) -> Self {
-        Self { state: "unavailable", message: Some(message), daemon_version: None }
+        Self { state: "unavailable", message: Some(message), daemon_version: None, notice: None }
     }
 }
 
@@ -113,6 +124,8 @@ struct Shared {
     /// The window listens for remote changes ([`DaemonLink::show_remote_changes`]):
     /// the event connection subscribes with `remote_changes` from then on.
     remote_changes: AtomicBool,
+    /// Shown with the next `connected` status.
+    note: Note,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -129,6 +142,12 @@ impl DaemonLink {
     /// Connect to the daemon at `paths` with `connect`, report to `sink`, and
     /// keep doing so until the process ends. Returns at once.
     pub fn spawn(paths: DaemonPaths, connect: Connector, sink: Sink, timing: Timing) -> Self {
+        Self::spawn_with_note(paths, connect, sink, timing, Note::default())
+    }
+
+    /// [`Self::spawn`] with a note `connect` may leave for the next
+    /// `connected` status (the handover note).
+    fn spawn_with_note(paths: DaemonPaths, connect: Connector, sink: Sink, timing: Timing, note: Note) -> Self {
         let (wake_tx, wake_rx) = channel();
         let shared = Arc::new(Shared {
             paths,
@@ -137,6 +156,7 @@ impl DaemonLink {
             pool: Mutex::new(Vec::new()),
             wake: Mutex::new(wake_tx),
             remote_changes: AtomicBool::new(false),
+            note,
         });
         let thread_shared = shared.clone();
         std::thread::Builder::new()
@@ -151,8 +171,17 @@ impl DaemonLink {
     pub fn for_app(app: &AppHandle) -> Result<Self, String> {
         let ctx = get_context(app)?;
         let paths = DaemonPaths::for_user(&ctx.cache_dir);
-        let connect: Connector =
-            Arc::new(|paths| connect_or_start(paths, ClientKind::App, Some(CLIENT_NAME), None));
+        // A daemon of an older protocol is replaced on the way (spec
+        // `daemon-version-handover`), and the status area says so.
+        let note = Note::default();
+        let left = note.clone();
+        let connect: Connector = Arc::new(move |paths| {
+            let connected = connect_or_replace(paths, ClientKind::App, Some(CLIENT_NAME), None)?;
+            if connected.handover.is_some() {
+                *lock(&left) = Some(HANDOVER_NOTE.to_string());
+            }
+            Ok(connected.client)
+        });
         let handle = app.clone();
         let sink: Sink = Arc::new(move |notice| {
             let result = match &notice {
@@ -164,7 +193,7 @@ impl DaemonLink {
                 eprintln!("Warning: could not tell the window about the daemon: {e}");
             }
         });
-        Ok(Self::spawn(paths, connect, sink, Timing::default()))
+        Ok(Self::spawn_with_note(paths, connect, sink, Timing::default(), note))
     }
 
     pub fn status(&self) -> ConnectionStatus {
@@ -292,7 +321,8 @@ fn pump(shared: &Shared, sink: &Sink, timing: &Timing) -> Result<std::convert::I
     // client that asked for it, so it must not be taken before it can be shown.
     let mut remote_changes = shared.remote_changes.load(Ordering::SeqCst);
     client.call(Call::Subscribe { vault: None, remote_changes }).map_err(|e| format!("subscribe: {}", e.message))?;
-    set_status(shared, sink, ConnectionStatus::connected(client.welcome().daemon_version.clone()));
+    let notice = lock(&shared.note).take();
+    set_status(shared, sink, ConnectionStatus::connected(client.welcome().daemon_version.clone(), notice));
     loop {
         if !remote_changes && shared.remote_changes.load(Ordering::SeqCst) {
             remote_changes = true;
@@ -641,6 +671,34 @@ mod tests {
             .collect();
         assert_eq!(states, ["connected", "event", "unavailable", "connecting", "connected", "event"]);
         assert_eq!(link.status().state, "connected");
+    }
+
+    #[test]
+    fn a_handover_left_by_the_connector_is_noted_in_the_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DaemonPaths::in_dir(dir.path().to_path_buf());
+        let listener = UnixListener::bind(&paths.socket).unwrap();
+        fake_daemon(listener, vec![]);
+        let note = Note::default();
+        let left = note.clone();
+        // Stands in for `connect_or_replace` reporting a handover.
+        let connect: Connector = Arc::new(move |paths| {
+            *lock(&left) = Some(HANDOVER_NOTE.to_string());
+            Client::connect(&paths.socket, ClientKind::App, Some("test")).map_err(|e| RpcError::failed(e.to_string()))
+        });
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let sink: Sink = Arc::new(move |notice| {
+            let _ = lock(&tx).send(notice);
+        });
+        let link = DaemonLink::spawn_with_note(paths, connect, sink, fast(), note);
+        let first = collect(&rx, 1);
+        let Notice::Connection(status) = &first[0] else { panic!("{first:?}") };
+        assert_eq!(status.state, "connected");
+        assert_eq!(status.notice.as_deref(), Some(HANDOVER_NOTE));
+        assert_eq!(link.status().notice.as_deref(), Some(HANDOVER_NOTE));
+        let json = serde_json::to_value(link.status()).unwrap();
+        assert_eq!(json["notice"], "Restarted Cerbo's background service after an update");
     }
 
     #[test]

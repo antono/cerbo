@@ -192,10 +192,12 @@ fn migrate_registered(ctx: &CerboContext, vault_id: &str, git: bool) -> Result<M
     let path = vault::get_vault_path(ctx, vault_id).ok_or_else(|| format!("vault not found: {vault_id}"))?;
     // A vault from before vault ids keeps the id it is registered under.
     let registered = vault_id.to_string();
+    // A README block first written by the migration is headed by the registry name.
+    let name = vault::registered_with_id(ctx, vault_id).ok().flatten().map(|v| v.name);
     if git {
         let fallback = cerbo_core::git::cerbo_identity(&ctx.config_dir);
         let identity = fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str()));
-        return match git_migration::migrate(&ctx.cache_dir, &path, move || registered, identity)? {
+        return match git_migration::migrate_named(&ctx.cache_dir, &path, name.as_deref(), move || registered, identity)? {
             GitMigrationOutcome::NothingToMigrate => {
                 Ok(MigrationDone { objects: 0, trash: 0, guide_warnings: Vec::new(), git: None })
             }
@@ -210,7 +212,7 @@ fn migrate_registered(ctx: &CerboContext, vault_id: &str, git: bool) -> Result<M
             }
         };
     }
-    match layout_migration::migrate(&ctx.cache_dir, &path, move || registered)? {
+    match layout_migration::migrate_named(&ctx.cache_dir, &path, name.as_deref(), move || registered)? {
         Outcome::NothingToMigrate => Ok(MigrationDone { objects: 0, trash: 0, guide_warnings: Vec::new(), git: None }),
         Outcome::Migrated(report) => Ok(MigrationDone {
             objects: report.objects,

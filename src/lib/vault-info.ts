@@ -29,6 +29,8 @@ export interface AboutInfo {
   daemon: DaemonStatus;
   configDir: string;
   cacheDir: string;
+  /** Cerbo's vault storage (spec `vault-storage`); null when it cannot be resolved. */
+  storageDir: string | null;
   license: string;
 }
 
@@ -61,6 +63,7 @@ export function aboutRows(info: AboutInfo): [string, string][] {
     ['Protocol', String(info.protocol)],
     ['Config', info.configDir],
     ['Cache', info.cacheDir],
+    ['Vault storage', info.storageDir ?? 'unknown'],
     ['License', info.license],
   );
   return rows;

@@ -1243,3 +1243,83 @@ fn under_bubblewrap_the_agent_cannot_write_the_vault_directly() {
     // /tmp inside the sandbox is private.
     assert!(!Path::new("/tmp/outside-marker-137").exists());
 }
+
+/// Change `restart-stale-daemon`: a daemon that exits for an update ends its
+/// sessions and rejects their waiting approvals, saying "Cerbo was updated".
+#[test]
+fn an_exit_for_an_update_ends_sessions_and_rejects_their_approvals_with_the_reason() {
+    let env = env();
+    env.script(json!({"turns": [
+        [{"do": "permission", "title": "rm -rf notes", "allow": [{"do": "text", "text": "ran it"}], "reject": [{"do": "text", "text": "not allowed"}]}]
+    ]}));
+    let (vault, _) = env.add_vault("Notes");
+    env.set(&vault, AgentPermission::Auto);
+    let daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    send(&mut person, &info.id, "first");
+    let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::ApprovalRequested { .. }));
+    let card = approval_of(&events);
+
+    cerbo_core::rpc::client::admin(
+        &env.paths.socket,
+        cerbo_core::rpc::AdminAction::Shutdown {
+            reason: cerbo_core::rpc::SHUTDOWN_REASON_UPDATE.into(),
+            // As a newer client asks: only such a request makes it exit.
+            from_protocol: cerbo_core::rpc::PROTOCOL_VERSION + 1,
+        },
+    )
+    .unwrap();
+    let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::State { state: SessionState::Ended, .. }));
+    assert!(
+        events.iter().any(|e| matches!(e, SessionEventBody::ApprovalResolved { approval_id, outcome: ApprovalOutcome::Rejected } if *approval_id == card.id)),
+        "{events:?}"
+    );
+    assert!(
+        matches!(events.last(), Some(SessionEventBody::State { state: SessionState::Ended, reason: Some(reason), .. }) if reason == "Cerbo was updated"),
+        "{events:?}"
+    );
+    daemon.join().unwrap();
+    assert!(!env.paths.daemon_alive());
+}
+
+#[test]
+fn a_vault_with_a_running_session_is_not_closed_for_a_move() {
+    // Spec `vault-storage`, "Move a vault": refused while an agent session
+    // uses the vault.
+    let env = env();
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    assert_eq!(info.state, SessionState::Idle);
+
+    let mut mover = env.person();
+    let err = mover.call(Call::VaultClose { vault: vault.clone() }).unwrap_err();
+    assert_eq!(err.code, cerbo_core::rpc::CODE_IN_USE);
+    assert!(err.message.contains("agent session"), "{}", err.message);
+    // Refused: the vault is still served, and its session still works.
+    let served: Vec<cerbo_core::rpc::VaultInfo> = serde_json::from_value(person.call(Call::Vaults).unwrap()).unwrap();
+    assert!(served.iter().any(|v| v.id == vault));
+    person.call(Call::PageList { vault: vault.clone() }).unwrap();
+
+    // Once the session ended, the vault can be closed.
+    person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match mover.call(Call::VaultClose { vault: vault.clone() }) {
+            Ok(_) => break,
+            Err(e) if Instant::now() < deadline => {
+                assert_eq!(e.code, cerbo_core::rpc::CODE_IN_USE, "{}", e.message);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("the vault was never closed: {}", e.message),
+        }
+    }
+    // A closed vault takes no new session.
+    let err = person
+        .call(Call::SessionCreate { vault: vault.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false })
+        .unwrap_err();
+    assert_eq!(err.code, cerbo_core::rpc::CODE_UNKNOWN_VAULT, "{}", err.message);
+}

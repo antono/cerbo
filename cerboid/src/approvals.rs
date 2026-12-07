@@ -147,6 +147,15 @@ impl Approvals {
         self.lock().values().map(|p| p.info.clone()).filter(|i| vault.is_none_or(|v| i.vault == v)).collect()
     }
 
+    /// End every request as rejected (the daemon exits for a reason, such as
+    /// an update, that its agents are told).
+    pub fn reject_all(&self) {
+        let ids: Vec<u64> = self.lock().keys().copied().collect();
+        for id in ids {
+            self.resolve(id, ApprovalOutcome::Rejected);
+        }
+    }
+
     /// End every request as cancelled (the daemon is stopping).
     pub fn cancel_all(&self) {
         let ids: Vec<u64> = self.lock().keys().copied().collect();
@@ -232,5 +241,16 @@ mod tests {
         queue.cancel_all();
         assert!(queue.list(None).is_empty());
         assert_eq!(rx_a.await.unwrap(), ApprovalOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn reject_all_rejects_every_waiting_request() {
+        let (queue, _events) = queue();
+        let (_, rx_a) = queue.request(sample("a"), Duration::from_secs(60));
+        let (_, rx_b) = queue.request(sample("b"), Duration::from_secs(60));
+        queue.reject_all();
+        assert!(queue.list(None).is_empty());
+        assert_eq!(rx_a.await.unwrap(), ApprovalOutcome::Rejected);
+        assert_eq!(rx_b.await.unwrap(), ApprovalOutcome::Rejected);
     }
 }

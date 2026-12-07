@@ -37,9 +37,17 @@ git2 = { version = "0.21.0", default-features = false, features = ["vendored-lib
 # `vault-git-credentials`): keyring-core plus one store crate per platform.
 keyring-core = "1.1"
 
+[target.'cfg(unix)'.dependencies]
+# Signalling a stale daemon and checking who owns its socket (`rpc::launch`).
+libc = "0.2"
+
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 # Secret Service over D-Bus, pure Rust (zbus), so no libdbus to link.
 zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# The platform data folder, home of the default vault storage (`storage`).
+dirs = "7"
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 apple-native-keyring-store = { version = "1.0", features = ["keychain"] }

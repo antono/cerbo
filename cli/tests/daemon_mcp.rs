@@ -1009,7 +1009,7 @@ fn a_daemon_of_another_protocol_version_is_refused_not_bypassed() {
         let out = env.cmd().args(&args).current_dir(&root).output().unwrap();
         assert!(!out.status.success(), "{args:?} must not fall back to the files");
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("restart the daemon"), "{args:?}: {stderr}");
+        assert!(stderr.contains("cannot use the running daemon"), "{args:?}: {stderr}");
     }
     assert!(!pages_on_disk(&env, &root).contains("Sneaky"), "nothing was written behind the daemon");
 }
@@ -1157,7 +1157,8 @@ fn status_and_stop_end_a_daemon_that_speaks_protocol_1_by_its_pid() {
     assert_eq!(status["protocol_mismatch"], true);
     assert_eq!(status["pid"], old.child_pid);
     let text = env.cerbo_ok(&["daemon", "status"]);
-    assert!(text.contains("cerbo daemon stop"), "{text}");
+    assert!(text.contains("older protocol version"), "{text}");
+    assert!(text.contains("replaces it with a new one"), "{text}");
 
     // The daemon cannot be spoken to, yet `stop` ends it: by the pid in its lock file.
     let stopped = env.cerbo_ok(&["daemon", "stop", "--json"]);
@@ -1186,6 +1187,50 @@ fn a_daemon_of_another_protocol_that_knows_admin_lines_is_asked_not_signalled() 
     let stopped: Value = serde_json::from_str(&env.cerbo_ok(&["daemon", "stop", "--json"])).unwrap();
     assert_eq!(stopped["signalled"], false, "the daemon was asked to stop, not killed");
     assert!(old.asked_to_stop.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+// ── An older daemon is replaced (change `restart-stale-daemon`) ──────────────
+
+#[test]
+fn daemon_start_replaces_a_daemon_of_an_older_protocol() {
+    let Some(bin) = cerboid_binary() else {
+        eprintln!("skipped: no cerboid binary next to {} (build it with `cargo build -p cerboid`)", env!("CARGO_BIN_EXE_cerbo"));
+        return;
+    };
+    let env = Env::new();
+    // Knows `status` and `stop` but not the newer `shutdown` line.
+    let old = OldDaemon::start(&env, true);
+
+    let out = env.cmd().env(cerbo_core::rpc::launch::DAEMON_BIN_ENV, &bin).args(["daemon", "start"]).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        stdout.contains(&format!("Replaced the old cerboid (pid {}) of protocol 1", old.child_pid)),
+        "{stdout}"
+    );
+    assert!(old.asked_to_stop.load(std::sync::atomic::Ordering::SeqCst), "asked, not signalled");
+    assert!(old.is_gone());
+    let status: Value = serde_json::from_str(&env.cerbo_ok(&["daemon", "status", "--json"])).unwrap();
+    assert_eq!(status["protocol"], cerbo_core::rpc::PROTOCOL_VERSION);
+    assert!(env.cerbo_ok(&["daemon", "stop"]).contains("Stopped"));
+}
+
+#[test]
+fn a_command_never_signals_a_process_that_does_not_own_the_daemon_socket() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    // Too old for administration lines; its pid file names a `sleep` that
+    // does not own the socket.
+    let old = OldDaemon::start(&env, false);
+
+    let out = env.cmd().args(["page", "create", "Sneaky"]).current_dir(&root).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(&format!("process {}", old.child_pid)), "{stderr}");
+    assert!(stderr.contains("nothing was signalled"), "{stderr}");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!old.is_gone(), "the process in the pid file still runs");
+    assert!(!pages_on_disk(&env, &root).contains("Sneaky"));
 }
 
 // ── An agent that goes away takes its pending change with it ─────────────────

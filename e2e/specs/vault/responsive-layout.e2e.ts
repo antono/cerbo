@@ -230,7 +230,13 @@ describe('responsive layout', () => {
       // The sheet has no tab bar of its own: it uses the right panel's icon strip.
       expect(await $$('[data-testid^="sheet-tab-"]').length).toBe(0);
       const tabs = await sheet.$$('[data-testid^="right-tab-"][role="tab"]').map((t) => t.getAttribute('data-testid'));
-      expect(tabs).toEqual(['right-tab-attachments', 'right-tab-links', 'right-tab-outline', 'right-tab-agent']);
+      expect(tabs).toEqual([
+        'right-tab-attachments',
+        'right-tab-links',
+        'right-tab-outline',
+        'right-tab-agent',
+        'right-tab-history',
+      ]);
       await sheet.$('[data-testid="right-tab-attachments"]').click();
       await expect(sheet.$('.attachments-panel')).toBeDisplayed();
 

@@ -75,8 +75,9 @@ impl Prompt for Given {
     }
 }
 
-/// Clone `url` into `path` and register it (spec `vault-git`, "Add a vault by
-/// cloning"). `username` and `token` are what the dialog asked for after an
+/// Clone `url` into `path`, or into the vault storage when `path` is empty,
+/// and register it (spec `vault-git`, "Add a vault by cloning"; spec
+/// `vault-storage`, "Clone into storage"). `username` and `token` are what the dialog asked for after an
 /// `authRequired` answer; they are stored in the OS credential store only
 /// once the clone worked. `initEmpty` confirms initialising a new vault in
 /// an empty repository.
@@ -110,13 +111,16 @@ fn clone_answer(
     given: Option<BasicAuth>,
     store: Result<std::sync::Arc<dyn credentials::CredentialStore>, String>,
 ) -> Result<CloneAnswer, String> {
-    if path.trim().is_empty() {
-        return Err("choose a folder to clone into".to_string());
-    }
     let rejected = given.is_some();
     let mut creds = Credentials::new(store).with_prompt(Box::new(Given(given)));
     let options = CloneOptions { name, init_empty, register_old_layout: true };
-    match core_git::clone_vault(ctx, url, std::path::Path::new(path.trim()), &options, &mut creds) {
+    // No folder: into the vault storage, `<storage>/<id>`, named from the
+    // URL (spec `vault-storage`, "Clone into storage").
+    let cloned = match path.trim() {
+        "" => core_git::clone_vault_to_storage(ctx, url, &options, &mut creds),
+        path => core_git::clone_vault(ctx, url, std::path::Path::new(path), &options, &mut creds),
+    };
+    match cloned {
         Ok(CloneOutcome::Cloned { vault, initialised, lfs, .. }) => Ok(CloneAnswer::Cloned {
             vault,
             initialised,
@@ -203,6 +207,36 @@ mod clone_tests {
         assert_eq!(vault.id, ID);
         let json = serde_json::to_value(CloneAnswer::AuthRequired { message: "m".into(), rejected: true }).unwrap();
         assert_eq!(json, serde_json::json!({ "status": "authRequired", "message": "m", "rejected": true }));
+    }
+
+    /// [`machine`] with its vault storage in `<tmp>/storage`, never the real data folder.
+    fn machine_with_storage(tmp: &std::path::Path) -> (cerbo_core::CerboContext, std::path::PathBuf) {
+        let ctx = machine(tmp);
+        let storage = tmp.join("storage");
+        std::fs::write(
+            cerbo_core::storage::settings_path(&ctx.config_dir),
+            format!("vaults_dir = {:?}\n", storage.display().to_string()),
+        )
+        .unwrap();
+        (ctx, storage)
+    }
+
+    #[test]
+    fn no_folder_clones_into_storage_named_by_the_id_and_the_url() {
+        // Spec `vault-storage`, "Clone into storage", scenario "Clone without a path".
+        let tmp = TempDir::new().unwrap();
+        let (ctx, storage) = machine_with_storage(tmp.path());
+        let toml = format!("id = \"{ID}\"\n");
+        let url = bare(tmp.path(), &[("cerbo.toml", toml.as_str()), ("vault/.keep", "")]);
+        let answer = clone_answer(&ctx, &url, "  ", None, false, None, store()).unwrap();
+        let CloneAnswer::Cloned { vault, .. } = answer else { panic!("{answer:?}") };
+        assert_eq!(vault.path, storage.canonicalize().unwrap().join(ID));
+        assert_eq!(vault.name, "srv", "the name comes from the URL");
+        // Scenario "Duplicate id": refused, nothing left in storage.
+        let err = clone_answer(&ctx, &url, "", None, false, None, store()).unwrap_err();
+        assert!(err.contains(&vault.path.display().to_string()), "{err}");
+        let left: Vec<_> = std::fs::read_dir(&storage).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, [std::ffi::OsString::from(ID)]);
     }
 
     #[test]

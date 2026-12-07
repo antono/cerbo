@@ -25,6 +25,8 @@ use cerbo_core::git::fetch;
 use cerbo_core::rpc::Event;
 use cerbo_core::CerboContext;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
@@ -62,9 +64,26 @@ impl Interval {
     }
 }
 
-/// A vault's timer; dropping it stops the timer.
+/// A vault's timer; dropping it stops the timer. A fetch already running
+/// on its blocking task cannot be aborted: [`FetchTimer::stop`] waits for it.
 pub struct FetchTimer {
     task: tokio::task::JoinHandle<()>,
+    /// Held by a running fetch, from before it starts until it ends.
+    running: Arc<tokio::sync::Mutex<()>>,
+    /// Set by [`FetchTimer::stop`]: no fetch starts after it.
+    stopped: Arc<AtomicBool>,
+}
+
+impl FetchTimer {
+    /// Stop the timer and wait until no fetch writes into the vault's git
+    /// directory any more (a vault closed for a move, spec `vault-storage`).
+    pub async fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.task.abort();
+        // A fetch that took the lock before `stopped` was set runs to its
+        // end; one that takes it after sees `stopped` and does nothing.
+        let _idle = self.running.lock().await;
+    }
 }
 
 impl Drop for FetchTimer {
@@ -85,12 +104,22 @@ pub struct Target {
 
 /// Start the timer of one vault on the current runtime.
 pub fn start(target: Target, interval: Interval, events: broadcast::Sender<Event>) -> FetchTimer {
+    let root = target.root.clone();
+    spawn_timer(root, interval, move || fetch_once(&target, &events))
+}
+
+/// The timer loop: run the blocking `job` at once, then every interval.
+fn spawn_timer(root: PathBuf, interval: Interval, job: impl Fn() + Send + Sync + 'static) -> FetchTimer {
+    let running = Arc::new(tokio::sync::Mutex::new(()));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let job = Arc::new(job);
+    let (lock, flag) = (Arc::clone(&running), Arc::clone(&stopped));
     let task = tokio::spawn(async move {
         loop {
             let every = match interval {
                 Interval::Every(every) => Some(every),
                 Interval::FromVault => {
-                    let root = target.root.clone();
+                    let root = root.clone();
                     let minutes = tokio::task::spawn_blocking(move || fetch::fetch_interval_minutes(&root))
                         .await
                         .unwrap_or(fetch::DEFAULT_FETCH_INTERVAL_MINUTES);
@@ -103,13 +132,22 @@ pub fn start(target: Target, interval: Interval, events: broadcast::Sender<Event
                 tokio::time::sleep(OFF_RECHECK).await;
                 continue;
             };
-            let this = target.clone();
-            let events = events.clone();
-            let _ = tokio::task::spawn_blocking(move || fetch_once(&this, &events)).await;
+            // The guard moves into the blocking task, so it is held until
+            // the fetch ends even when this loop is aborted meanwhile.
+            let guard = Arc::clone(&lock).lock_owned().await;
+            if flag.load(Ordering::SeqCst) {
+                return;
+            }
+            let job = Arc::clone(&job);
+            let _ = tokio::task::spawn_blocking(move || {
+                let _guard = guard;
+                job();
+            })
+            .await;
             tokio::time::sleep(every).await;
         }
     });
-    FetchTimer { task }
+    FetchTimer { task, running, stopped }
 }
 
 /// Fetch the vault once and announce a new remote head. Blocking.
@@ -175,5 +213,41 @@ mod tests {
         assert_eq!(Interval::from_test_value(Some("0")), Interval::FromVault);
         assert_eq!(Interval::from_test_value(Some("soon")), Interval::FromVault);
         assert_eq!(Interval::from_test_value(Some("137")), Interval::Every(Duration::from_millis(137)));
+    }
+
+    /// Closing a vault for a move waits for a fetch that is running, and no
+    /// fetch starts after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn stop_waits_for_a_running_fetch() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::mpsc;
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let started_tx = std::sync::Mutex::new(started_tx);
+        let runs = Arc::new(AtomicUsize::new(0));
+        let finished = Arc::new(AtomicBool::new(false));
+        let (r, f) = (Arc::clone(&runs), Arc::clone(&finished));
+        let timer = spawn_timer(PathBuf::from("/nowhere"), Interval::Every(Duration::from_millis(1)), move || {
+            r.fetch_add(1, Ordering::SeqCst);
+            let _ = started_tx.lock().unwrap().send(());
+            // The gate: the fetch runs until the test releases it.
+            let _ = release_rx.lock().unwrap().recv();
+            f.store(true, Ordering::SeqCst);
+        });
+        tokio::task::spawn_blocking(move || started_rx.recv().unwrap()).await.unwrap();
+        let stop = tokio::spawn(async move {
+            timer.stop().await;
+            timer
+        });
+        tokio::time::sleep(Duration::from_millis(137)).await;
+        assert!(!stop.is_finished(), "stop answers only after the running fetch ends");
+        release_tx.send(()).unwrap();
+        let timer = stop.await.unwrap();
+        assert!(finished.load(Ordering::SeqCst));
+        let after = runs.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), after, "no fetch starts after stop");
+        drop(timer);
     }
 }
