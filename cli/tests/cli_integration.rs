@@ -507,7 +507,7 @@ fn test_import_ontology() {
 
     // Import a new ontology
     let output = ctx.cmd()
-        .args(["import-ontology", "https://schema.org/version/latest/schema.ttl"])
+        .args(["import-ontology", "https://schema.org/version/latest/schemaorg-current-https.ttl"])
         .current_dir(ctx.tmp_dir.path())
         .output()
         .unwrap();
@@ -517,8 +517,26 @@ fn test_import_ontology() {
     assert!(output_str.contains("UUID:"));
 }
 
+/// Serves `body` to every request on a local port, for as long as the test
+/// process runs, and returns its `http://127.0.0.1:<port>/vocab.ttl` address.
+fn serve_document(body: &'static str) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(body.as_bytes()));
+        }
+    });
+    format!("http://{addr}/vocab.ttl")
+}
+
 /// A vault made by hand (no network-bound `cerbo init`) with an empty v2 map,
-/// plus a local ontology document reachable through a `file://` URL.
+/// plus an ontology document served on a local port (imports fetch only
+/// http and https).
 fn setup_offline_vault() -> (TestContext, String) {
     let ctx = setup();
     std::fs::create_dir_all(ctx.config_dir.join("objects")).unwrap();
@@ -527,9 +545,7 @@ fn setup_offline_vault() -> (TestContext, String) {
         r#"{"version":2,"prefixes":{}}"#,
     )
     .unwrap();
-    let doc = ctx.tmp_dir.path().join("vocab.ttl");
-    std::fs::write(&doc, "@prefix ex: <https://example.org/vocab#> .\nex:Person a <http://www.w3.org/2000/01/rdf-schema#Class> .\n").unwrap();
-    let url = format!("file://{}", doc.display());
+    let url = serve_document("@prefix ex: <https://example.org/vocab#> .\nex:Person a <http://www.w3.org/2000/01/rdf-schema#Class> .\n");
     (ctx, url)
 }
 

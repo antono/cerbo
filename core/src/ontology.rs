@@ -252,21 +252,11 @@ pub fn add_type(
 /// Largest ontology file an import takes, in bytes.
 const IMPORT_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
-/// Fetch `url` with curl: http and https only (also after a redirect), a size
-/// limit and a time limit, so a bad address cannot read a local file or hold
-/// the vault's write queue.
+/// Fetch `url`: http and https only (also after a redirect), a size limit and
+/// a time limit, so a bad address cannot read a local file or hold the
+/// vault's write queue.
 fn fetch_url(url: &str) -> Result<String, String> {
-    let output = std::process::Command::new("curl")
-        .args(["-sS", "-L", "--fail", "--max-time", "30", "--max-filesize"])
-        .arg(IMPORT_MAX_BYTES.to_string())
-        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
-        .arg(url)
-        .output()
-        .map_err(|e| format!("cannot run curl: {e}"))?;
-    if !output.status.success() {
-        return Err(format!("cannot fetch {url}: {}", String::from_utf8_lossy(&output.stderr).trim()));
-    }
-    String::from_utf8(output.stdout).map_err(|_| format!("{url} is not UTF-8 text"))
+    crate::http::fetch_text(url, IMPORT_MAX_BYTES, std::time::Duration::from_secs(30))
 }
 
 /// Import an ontology file from `url` as an Ontology object. With

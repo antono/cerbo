@@ -738,23 +738,15 @@ pub fn object_import_ontology(
     Ok(uuid)
 }
 
-/// Fetch URL content using curl (more compatible with tokio)
+/// Largest ontology file `object_import_ontology` takes, in bytes (the
+/// bundled schema.org vocabulary is about 1 MB).
+const ONTOLOGY_MAX_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Fetch an ontology file over http or https.
 fn fetch_url_content(url: &str) -> Result<String, String> {
-    let output = std::process::Command::new("curl")
-        .arg("-s")  // silent mode
-        .arg("-L")  // follow redirects
-        .arg(url)
-        .output()
-        .map_err(|e| format!("Failed to execute curl: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("curl error for {}: {}", url, stderr));
-    }
-
-    String::from_utf8(output.stdout)
-        .map_err(|e| format!("Invalid UTF-8 in response: {}", e))
+    crate::http::fetch_text(url, ONTOLOGY_MAX_BYTES, std::time::Duration::from_secs(60))
 }
+
 pub fn object_read(ctx: &CerboContext, uuid: &str) -> Result<String, String> {
     let obj_dir = object_path(ctx, uuid);
     let page_path = obj_dir.join("page.md");

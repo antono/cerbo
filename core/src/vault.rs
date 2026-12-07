@@ -312,7 +312,7 @@ pub struct VaultInit {
 /// The ontologies `cerbo init` bundles: (name, prefix, URL). Both prefixes are
 /// built in, so the map entry only records which object documents them.
 pub const BUNDLED_ONTOLOGIES: &[(&str, &str, &str)] = &[
-    ("Schema.org", "schema", "https://schema.org/version/latest/schema.ttl"),
+    ("Schema.org", "schema", "https://schema.org/version/latest/schemaorg-current-https.ttl"),
     ("FOAF", "foaf", "http://xmlns.com/foaf/spec/index.rdf"),
 ];
 
