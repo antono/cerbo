@@ -446,6 +446,7 @@ fn noun_of(kind: ObjectKind) -> &'static str {
         ObjectKind::Attachment => "attachment",
         ObjectKind::View => "view",
         ObjectKind::Ontology => "ontology",
+        ObjectKind::Database => "database",
     }
 }
 

@@ -421,6 +421,25 @@ pub fn attachment_open(
         .map_err(|e| e.to_string())
 }
 
+/// The bytes of attachment `uuid`, for a viewer that cannot read the file
+/// through the asset protocol (pdf.js reads bytes, and the window's CSP lets
+/// no script fetch local files). Only an attachment's own file is read; one
+/// that was never downloaded (an LFS pointer) is refused.
+#[tauri::command]
+pub async fn attachment_bytes(app: AppHandle, uuid: String) -> Result<tauri::ipc::Response, String> {
+    let ctx = get_vault_ctx(&app)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let path = object::attachment_file_path(&ctx, &uuid)?;
+        if let Some(why) = object::not_downloaded_error(&ctx, &uuid) {
+            return Err(why);
+        }
+        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

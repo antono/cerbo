@@ -8,6 +8,8 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { writeLargePage } from './fixtures/large-page.ts';
+import { DATABASE_VIEWER_SPEC, writeDatabaseFixture } from './fixtures/database.ts';
+import { ATTACHMENT_VIEWERS_SPEC, writeAttachmentsFixture } from './fixtures/attachments.ts';
 
 const repoRoot = resolve(import.meta.dirname, '..');
 
@@ -257,6 +259,8 @@ export function createSession(specs: string[]): Session {
     if (specs.some((s) => basename(s).includes(LEFTOVER_TREE_SPEC))) {
       writeFileSync(join(vaultDir, 'tree.toml'), LEFTOVER_TREE_TOML);
     }
+    if (specs.some((s) => basename(s).includes(DATABASE_VIEWER_SPEC))) writeDatabaseFixture(vaultDir);
+    if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC))) writeAttachmentsFixture(vaultDir);
     if (vaultGit) {
       committedRepository(vaultDir);
       mkdirSync(join(root, 'home'), { recursive: true });

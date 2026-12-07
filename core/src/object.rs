@@ -13,6 +13,7 @@ pub enum ObjectType {
     Attachment, // Binary file
     Ontology,  // Ontology definition
     View,      // Alternative sidebar tree over pages (spec `vault-views`)
+    Database,  // Tables of rows: `schema.toml` + `tables/*.csv`
 }
 
 impl ObjectType {
@@ -23,6 +24,7 @@ impl ObjectType {
             ObjectType::Attachment => "Attachment",
             ObjectType::Ontology => "Ontology",
             ObjectType::View => "View",
+            ObjectType::Database => "Database",
         }
     }
 
@@ -38,6 +40,7 @@ impl ObjectType {
             ObjectType::Attachment => "MediaObject",
             ObjectType::Ontology => "DefinedTermSet",
             ObjectType::View => "ItemList",
+            ObjectType::Database => "Dataset",
         })
     }
 
@@ -50,6 +53,7 @@ impl ObjectType {
             ObjectType::Attachment,
             ObjectType::Ontology,
             ObjectType::View,
+            ObjectType::Database,
         ]
         .into_iter()
         .find(|t| t.class_iri().as_str() == iri)
@@ -415,7 +419,7 @@ pub fn object_create(
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
 
     // Create page.md for Product/Source/Ontology types (not Attachment)
-    if !matches!(obj_type, ObjectType::Attachment) {
+    if !matches!(obj_type, ObjectType::Attachment | ObjectType::Database) {
         let page_path = obj_dir.join("page.md");
         let content = format!("# {}\n", title);
         crate::fsio::write_atomic_str(&page_path, &content)
@@ -472,7 +476,7 @@ pub fn object_create_with_metadata(
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
 
     // Create page.md for Product/Source/Ontology types (not Attachment)
-    if !matches!(obj_type, ObjectType::Attachment) {
+    if !matches!(obj_type, ObjectType::Attachment | ObjectType::Database) {
         let page_path = obj_dir.join("page.md");
         let content = format!("# {}\n", title);
         crate::fsio::write_atomic_str(&page_path, &content)

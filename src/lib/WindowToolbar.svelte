@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { objectTypeLabel } from './object-label';
   /**
    * The one bar at the top of the window (change `unify-window-toolbar`, spec
    * `desktop-window-toolbar`, design D2). Every control runs a registry action
@@ -40,6 +41,13 @@
 
   let vault = $derived(activeVault());
   let page = $derived(app.pages.find((p) => p.uuid === app.currentUuid));
+  // The object a viewer plugin shows in place of the page (a database, a PDF).
+  let viewed = $derived(app.viewer ? app.vaultObjects.find((o) => o.uuid === app.viewer!.uuid) ?? null : null);
+  // The title always names the type of what is open: "Note", "Database", "PDF"…
+  let pageType = $derived.by(() => {
+    const o = page && app.vaultObjects.find((v) => v.uuid === page.uuid);
+    return o ? objectTypeLabel(o) : 'Note';
+  });
   let segments = $derived(pathSegments(page?.virtualPath));
 
   // Layout for the window width (spec `desktop-responsive-layout`). Wide shows
@@ -197,10 +205,19 @@
     </button>
   {/if}
 
+  <!-- An object a viewer shows: its type and title. -->
+  {#if app.viewer && viewed}
+    <nav class="page-path" aria-label="Open object" data-testid="toolbar-path">
+      <span class="object-type" data-testid="toolbar-object-type">{objectTypeLabel(viewed)}</span>
+      <span class="tb-title" data-testid="toolbar-object-title" title={viewed.title}>
+        <span class="title-text">{viewed.title}</span>
+      </span>
+    </nav>
   <!-- Path of the open page: folder segments reveal their folder, the title
        opens the page menu. -->
-  {#if page}
+  {:else if page}
     <nav class="page-path" aria-label="Page path" data-testid="toolbar-path">
+      <span class="object-type" data-testid="toolbar-object-type">{pageType}</span>
       {#if narrow}
         <!-- narrow: the title alone -->
       {:else if medium}
@@ -392,6 +409,27 @@
     flex-shrink: 0;
     padding: 0 0.1rem;
     opacity: 0.6;
+  }
+
+  /* The type of what is open ("Note", "Database", "PDF"), before its path. */
+  .object-type {
+    flex-shrink: 0;
+    margin-right: 0.35rem;
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 0.7rem;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .tb-title {
+    display: inline-flex;
+    min-width: 0;
+    color: var(--fg);
+    font-weight: 500;
+    padding: 0 0.25rem;
   }
 
   .page-title {

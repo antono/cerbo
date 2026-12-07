@@ -35,6 +35,7 @@ import { askCredentials } from './git-auth.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
+import { viewerFor } from './viewers/registry';
 import { parseZoom } from './zoom';
 import { applyZoom } from './zoom-host';
 import {
@@ -159,6 +160,9 @@ export const app = $state({
   prefixMap: null as PrefixMap | null,
   currentUuid: null as string | null,
   currentContent: '',
+  // An object shown by a viewer plugin in place of the page editor (a
+  // database, say); null while the page editor shows `currentUuid`.
+  viewer: null as { uuid: string; viewer: string } | null,
   backlinks: [] as BacklinkEntry[],
   backlinksStatus: 'ready' as BacklinksStatus,
   backlinksMessage: '',
@@ -603,6 +607,7 @@ export async function openVault(vaultId: string): Promise<void> {
       await openPage(indexPage ? indexPage.uuid : app.pages[0].uuid);
     } else {
       app.currentUuid = null;
+      app.viewer = null;
       app.currentContent = '';
       app.backlinks = [];
       app.outgoingLinks = [];
@@ -626,6 +631,7 @@ export function cancelMigration(): void {
     app.activeVaultId = null;
     app.pages = [];
     app.currentUuid = null;
+    app.viewer = null;
     app.currentContent = '';
   }
 }
@@ -657,6 +663,7 @@ export function cancelFetch(): void {
     app.activeVaultId = null;
     app.pages = [];
     app.currentUuid = null;
+    app.viewer = null;
     app.currentContent = '';
   }
 }
@@ -793,6 +800,7 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 
   try {
     const content = await invoke<string>('page_read', { uuid });
+    app.viewer = null;
     app.currentUuid = uuid;
     app.currentContent = content;
     revealPage(uuid);
@@ -811,14 +819,22 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 
 /**
  * Open object `uuid` of the open vault the way its kind is opened: a page in
- * the editor, an attachment in the system's default application, a view in
- * the sidebar. Used by `cerbo:` links in pages and in the agent's replies.
+ * the editor, an object a viewer plugin shows (a database) in its viewer, an
+ * attachment in the system's default application, a view in the sidebar. Used by `cerbo:` links in pages and in the agent's replies.
  */
 export async function openCerboObject(uuid: string): Promise<void> {
-  const target = openTarget(uuid, { pages: app.pages, objects: app.vaultObjects, views: app.views });
+  const target = openTarget(uuid, {
+    pages: app.pages,
+    objects: app.vaultObjects,
+    views: app.views,
+    viewerFor: (object) => viewerFor(object)?.id ?? null,
+  });
   switch (target.kind) {
     case 'page':
       await openPage(target.uuid);
+      break;
+    case 'viewer':
+      app.viewer = { uuid: target.uuid, viewer: target.viewer };
       break;
     case 'attachment':
       try {
@@ -1208,6 +1224,7 @@ export async function deletePage(uuid: string): Promise<void> {
         await openPage(app.pages[0].uuid);
       } else {
         app.currentUuid = null;
+        app.viewer = null;
         app.currentContent = '';
         app.backlinks = [];
         app.outgoingLinks = [];

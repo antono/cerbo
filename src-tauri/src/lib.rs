@@ -1,4 +1,5 @@
 mod agent;
+mod database;
 #[cfg(target_os = "android")]
 mod android;
 mod git;
@@ -298,6 +299,8 @@ pub fn run() {
             view::view_update,
             view::view_delete,
             view::view_nodes,
+            // databases
+            database::database_read,
             page::cursor_position_save,
             page::cursor_position_load,
             page::attachment_list,
@@ -306,6 +309,7 @@ pub fn run() {
             page::attachment_fetch,
             page::clipboard_file_paths,
             page::attachment_delete,
+            page::attachment_bytes,
             page::attachment_open,
             ui_settings_load,
             ui_settings_save,
