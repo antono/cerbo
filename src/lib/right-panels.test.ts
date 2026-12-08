@@ -5,6 +5,7 @@ import {
   DEFAULT_RIGHT_PANEL,
   parseRightPanel,
   RIGHT_PANELS,
+  rightPanelsFor,
   tabBadge,
   tabForKey,
   tabShortcutOutcome,
@@ -14,6 +15,11 @@ import {
 describe('RIGHT_PANELS', () => {
   it('lists Attachments, Links, Outline, Agent in this order', () => {
     expect(RIGHT_PANELS.map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'agent', 'history']);
+  });
+
+  it('leaves the Agent tab out of a mobile build', () => {
+    expect(rightPanelsFor(true).map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'history']);
+    expect(rightPanelsFor(false)).toEqual(RIGHT_PANELS);
   });
 
   it('gives every tab a distinct hotkey and an icon', () => {

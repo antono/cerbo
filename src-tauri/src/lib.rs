@@ -210,7 +210,9 @@ pub fn run() {
                 .ok();
             app.manage(AppPresence(presence));
             agent::start(app.handle());
-            // A missing or unreadable size only means the default one.
+            // A missing or unreadable size only means the default one. A phone
+            // has no window size to restore.
+            #[cfg(desktop)]
             if let Err(e) = window::restore_size(app.handle()) {
                 eprintln!("Warning: could not restore the window size: {e}");
             }

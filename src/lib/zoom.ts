@@ -6,12 +6,22 @@
  * and keeps it in `ui.toml` across restarts.
  */
 
+import { IS_MOBILE } from './platform';
+
 export const ZOOM_MIN = 0.5;
-export const ZOOM_MAX = 2;
+/** The largest zoom: 200%, or 150% in a mobile build, where a phone's top
+ *  bar no longer fits its width beyond that (at 175% its right end was cut). */
+export const ZOOM_MAX = zoomMaxFor(IS_MOBILE);
 export const ZOOM_DEFAULT = 1;
 
+export function zoomMaxFor(mobile: boolean): number {
+  return mobile ? 1.5 : 2;
+}
+
 /** The levels Zoom in and Zoom out step through, like a browser's. */
-export const ZOOM_LEVELS: readonly number[] = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+export const ZOOM_LEVELS: readonly number[] = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].filter(
+  (level) => level <= ZOOM_MAX,
+);
 
 /** `zoom` kept within `ZOOM_MIN`..`ZOOM_MAX`; anything not a finite number is 100%. */
 export function clampZoom(zoom: number): number {

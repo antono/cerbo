@@ -5,6 +5,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { FolderOpen, FolderPlus, GitBranch, Plus, X } from 'lucide-svelte';
   import { IS_MOBILE } from '#lib/platform.js';
+  import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
   import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
   import { listen } from '@tauri-apps/api/event';
@@ -198,6 +199,9 @@
       win.setTheme(mode.current === 'dark' ? 'dark' : 'light').catch(() => {
         // Ignore errors if not running in Tauri or permission denied
       });
+      // Android's bars, once the new theme's colors are applied.
+      const dark = mode.current === 'dark';
+      requestAnimationFrame(() => syncSystemBars(dark));
     }
   });
 

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ZOOM_LEVELS, ZOOM_MAX, ZOOM_MIN, clampZoom, parseZoom, zoomIn, zoomOut, zoomPercent } from './zoom';
+import { ZOOM_LEVELS, ZOOM_MAX, ZOOM_MIN, clampZoom, parseZoom, zoomIn, zoomMaxFor, zoomOut, zoomPercent } from './zoom';
 
 describe('zoom', () => {
+  it('goes up to 200%, or 150% in a mobile build', () => {
+    expect(zoomMaxFor(false)).toBe(2);
+    expect(zoomMaxFor(true)).toBe(1.5);
+    expect(ZOOM_MAX).toBe(2);
+  });
+
   it('clamps to 50%..200% and treats junk as 100%', () => {
     expect(clampZoom(1.37)).toBe(1.37);
     expect(clampZoom(0.1)).toBe(ZOOM_MIN);

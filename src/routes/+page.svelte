@@ -7,6 +7,7 @@
   import { appActions } from '#lib/action-host.js';
   import { maxPanelWidth, rightPanelMax, RIGHT_MIN } from '#lib/layout.js';
   import { controlTitle } from '#lib/toolbar.js';
+  import { IS_MOBILE } from '#lib/platform.js';
 
   // The edit/preview toggle floats at the bottom right of the editor, on every
   // window width (spec `desktop-window-toolbar`, "Edit and preview toggle").
@@ -106,10 +107,13 @@
 {:else}
   <div class="empty-state">
     <p>Welcome to Cerbo. Add a vault to begin.</p>
-    <button class="add-vault-btn" onclick={quickAddVault}>
-      Add vault to begin
-    </button>
-    <button class="add-vault-btn secondary" onclick={() => (app.showNewVault = true)} data-testid="empty-new-vault">
+    <!-- On a phone there is no folder to add: New vault is the first step. -->
+    {#if !IS_MOBILE}
+      <button class="add-vault-btn" onclick={quickAddVault}>
+        Add vault to begin
+      </button>
+    {/if}
+    <button class="add-vault-btn" class:secondary={!IS_MOBILE} onclick={() => (app.showNewVault = true)} data-testid="empty-new-vault">
       New vault
     </button>
     <button class="add-vault-btn secondary" onclick={() => (app.showCloneVault = true)} data-testid="empty-clone-vault">

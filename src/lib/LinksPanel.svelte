@@ -10,6 +10,7 @@
   import { INDEX_READY_EVENT } from './backlinks';
   import LinkListSection from './LinkListSection.svelte';
   import SimilarNotesSection from './SimilarNotesSection.svelte';
+  import { IS_MOBILE } from './platform';
 
   let { uuid, visible = true }: { uuid: string; visible?: boolean } = $props();
 
@@ -52,7 +53,10 @@
       loadingText="Loading outgoing links…"
       emptyText="This page links to no pages."
     />
-    <SimilarNotesSection {uuid} {visible} />
+    <!-- Similar notes need ONNX Runtime, which a mobile build does not ship yet. -->
+    {#if !IS_MOBILE}
+      <SimilarNotesSection {uuid} {visible} />
+    {/if}
   </div>
 </div>
 

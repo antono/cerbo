@@ -10,6 +10,7 @@
 
 import { Bot, History, List, Paperclip, TextQuote } from 'lucide-svelte';
 import type { Hotkey } from './actions';
+import { IS_MOBILE } from './platform';
 
 export type RightPanelId = 'attachments' | 'links' | 'outline' | 'agent' | 'history';
 
@@ -25,17 +26,28 @@ export interface RightPanelDef {
   hotkey: Hotkey;
   /** Which badge the tab carries, if any. */
   badge?: 'count' | 'status';
+  /** Left out of a mobile build (`IS_MOBILE`). */
+  desktopOnly?: boolean;
 }
 
-/** Tab order: left to right in the strip. */
-export const RIGHT_PANELS: readonly RightPanelDef[] = [
+/** Every sub-panel, in tab order: left to right in the strip. */
+export const ALL_RIGHT_PANELS: readonly RightPanelDef[] = [
   { id: 'attachments', label: 'Attachments', icon: Paperclip, hotkey: { mod: true, alt: true, code: 'Digit1' }, badge: 'count' },
   { id: 'links', label: 'Links', icon: List, hotkey: { mod: true, alt: true, code: 'Digit2' } },
   { id: 'outline', label: 'Outline', icon: TextQuote, hotkey: { mod: true, alt: true, code: 'Digit3' } },
-  { id: 'agent', label: 'Agent', icon: Bot, hotkey: { mod: true, alt: true, code: 'Digit4' }, badge: 'status' },
+  // The agent runs in cerboid, a separate program a phone cannot start.
+  { id: 'agent', label: 'Agent', icon: Bot, hotkey: { mod: true, alt: true, code: 'Digit4' }, badge: 'status', desktopOnly: true },
   // Last, so the older tabs keep their hotkeys.
   { id: 'history', label: 'History', icon: History, hotkey: { mod: true, alt: true, code: 'Digit5' } },
 ];
+
+/** The sub-panels this build shows; `mobile` is for tests. */
+export function rightPanelsFor(mobile: boolean): readonly RightPanelDef[] {
+  return ALL_RIGHT_PANELS.filter((p) => !(mobile && p.desktopOnly));
+}
+
+/** The tabs of this build, in order. */
+export const RIGHT_PANELS: readonly RightPanelDef[] = rightPanelsFor(IS_MOBILE);
 
 /** The tab shown when nothing valid is saved. */
 export const DEFAULT_RIGHT_PANEL: RightPanelId = 'links';
