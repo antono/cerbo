@@ -13,6 +13,7 @@ import {
   app,
   closeAllDialogs,
   goBack,
+  newPage,
   goForward,
   isPanelShown,
   openNextPage,
@@ -39,7 +40,6 @@ import { runSync } from './git-sync.svelte';
 
 const DIALOG_FLAGS = {
   search: 'showSearch',
-  newPage: 'showNewPageForm',
   vaultSelector: 'showVaultSelector',
   help: 'showHelp',
   sparqlConsole: 'showSparqlConsole',
@@ -133,6 +133,9 @@ export const appActions: ActionContext = {
   },
   prevPage() {
     void openPrevPage();
+  },
+  newPage() {
+    void newPage();
   },
   renamePage() {
     triggerRename();

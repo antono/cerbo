@@ -67,7 +67,7 @@ WebKitWebDriver (both in the dev shell) with WebdriverIO:
 nix build .#cerbo-desktop   # the app under test, at ./result
 nix build .#cerboid -o result-cerboid   # the daemon the app starts
 cargo build -p cerbo --bins # cerbo-fake-agent, the scripted ACP agent of the Agent tab specs
-bun run test:e2e            # runs e2e/specs; uses xvfb-run when DISPLAY is unset
+bun run test:e2e            # runs e2e/specs on Xvfb (CERBO_E2E_SHOW=1: on the real display)
 ```
 
 For day-to-day runs, `bun run test:e2e:local` (in the dev shell) builds the

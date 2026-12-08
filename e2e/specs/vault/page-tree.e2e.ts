@@ -1,4 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Spec `desktop-page-tree`: a page created in a folder nests in the sidebar,
 // and moving it to the root through the Move dialog makes the folder vanish.
@@ -21,12 +22,7 @@ describe('sidebar page tree', () => {
     const index = $('.page-list .page-btn');
     await index.waitForDisplayed({ timeout: 30_000 });
 
-    await browser.keys(['Control', 'n']);
-    const title = $('#new-page-title');
-    await title.waitForDisplayed({ timeout: 10_000 });
-    await title.setValue('Ownership');
-    await $('#new-page-path').setValue('notes/rust');
-    await browser.keys('Enter');
+    await createPage('Ownership', 'notes/rust');
 
     await browser.waitUntil(async () => (await folderCount()) === 2, { timeout: 10_000 });
     await expect($('.page-list .item.folder[data-path="notes"] .label')).toHaveElementProperty('textContent', 'notes');

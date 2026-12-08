@@ -51,6 +51,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     goForward: vi.fn(),
     nextPage: vi.fn(),
     prevPage: vi.fn(),
+    newPage: vi.fn(),
     renamePage: vi.fn(),
     movePage: vi.fn(),
     deletePage: vi.fn(),

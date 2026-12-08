@@ -1,4 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Page navigation: back and forward through the pages opened (`nav.back`
 // Alt+←, `nav.forward` Alt+→), the next and previous page in sidebar order
@@ -19,16 +20,6 @@ async function expectOpened(title: string) {
     timeout: 10_000,
     timeoutMsg: `"${title}" is not the open page`,
   });
-}
-
-async function createPage(title: string) {
-  await browser.keys(['Control', 'n']);
-  const input = $('#new-page-title');
-  await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue(title);
-  await browser.keys('Enter');
-  await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
-  await expectOpened(title);
 }
 
 async function clickPageRow(title: string) {

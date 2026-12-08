@@ -1,4 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Spec `desktop-window-toolbar` (change `unify-window-toolbar`, tasks 2.3,
 // 2.4, 2.6, 2.7): the page menu, folder segments, the save dot, the ⋯ menu
@@ -34,13 +35,7 @@ describe('window toolbar', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
     // A page inside a nested folder, for the path segments.
-    await browser.keys(['Control', 'n']);
-    const title = $('#new-page-title');
-    await title.waitForDisplayed({ timeout: 10_000 });
-    await title.setValue(FOLDER_PAGE);
-    await $('#new-page-path').setValue(FOLDER);
-    await browser.keys('Enter');
-    await title.waitForDisplayed({ reverse: true, timeout: 10_000 });
+    await createPage(FOLDER_PAGE, FOLDER);
     await openPageRow(FOLDER_PAGE);
   });
 

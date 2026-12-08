@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Runs the desktop e2e suite; uses a virtual X display when none is available.
+# Runs the desktop e2e suite on a virtual X display, so the app window never
+# shows on the desktop or takes the focus. CERBO_E2E_SHOW=1 runs it on the
+# real display instead, to watch it.
 set -euo pipefail
 cd "$(dirname "$0")"
+# wdio comes from node_modules, also when run outside `bun run` (e2e-local.sh).
+export PATH="$PWD/../node_modules/.bin:$PATH"
 
-if [ -z "${DISPLAY:-}" ]; then
-  # Xvfb defaults to 100 DPI and a 640x480 screen. WebKitGTK then runs at a
-  # devicePixelRatio of 100/96, and WebDriver clicks land left of their
-  # target; the 1200px session window would not fit either.
-  exec xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" wdio run wdio.conf.ts "$@"
+if [ "${CERBO_E2E_SHOW:-}" = 1 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  exec wdio run wdio.conf.ts "$@"
 fi
-exec wdio run wdio.conf.ts "$@"
+
+# GTK prefers Wayland when it can reach a compositor: keep the app on Xvfb.
+unset WAYLAND_DISPLAY
+# Xvfb defaults to 100 DPI and a 640x480 screen. WebKitGTK then runs at a
+# devicePixelRatio of 100/96, and WebDriver clicks land left of their
+# target; the 1200px session window would not fit either.
+exec xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" wdio run wdio.conf.ts "$@"

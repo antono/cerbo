@@ -30,7 +30,7 @@
     triggerDelete,
     triggerMove,
     triggerRenameFolder,
-    triggerNewPageIn,
+    newPage,
     triggerNewFolder,
     toggleFolder,
     collapseFolder,
@@ -165,7 +165,7 @@
     if (row.kind === 'folder') {
       const path = row.path;
       const items: RowMenuItem[] = [
-        { label: 'New page here', icon: FilePlus, onSelect: () => triggerNewPageIn(path) },
+        { label: 'New page here', icon: FilePlus, onSelect: () => void newPage(path) },
         { label: 'New folder here', icon: FolderPlus, onSelect: () => triggerNewFolder(path) },
         { label: 'Rename folder', icon: Pencil, onSelect: () => triggerRenameFolder(path) },
         ...orderItems(row),
@@ -187,7 +187,7 @@
   }
 
   const addItems: RowMenuItem[] = [
-    { label: 'New page', icon: FilePlus, onSelect: () => triggerNewPageIn('') },
+    { label: 'New page', icon: FilePlus, onSelect: () => void newPage() },
     { label: 'New folder', icon: FolderPlus, onSelect: () => triggerNewFolder('') },
   ];
 
@@ -527,7 +527,7 @@
               <button
                 class="icon-btn small"
                 title="New page here"
-                onclick={(e) => { e.stopPropagation(); triggerNewPageIn(row.path); }}
+                onclick={(e) => { e.stopPropagation(); void newPage(row.path); }}
               >
                 <FilePlus size={12} />
               </button>

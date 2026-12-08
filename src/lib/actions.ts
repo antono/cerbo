@@ -72,7 +72,7 @@ export interface ActionContext {
 
   /** Open or close one dialog; opening closes every other transient element. */
   toggleDialog(
-    dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
+    dialog: 'search' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
   ): void;
   /** Open page search with text already typed (`>` opens command mode). */
   openSearch(prefill: string): void;
@@ -92,6 +92,8 @@ export interface ActionContext {
   goForward(): void;
   nextPage(): void;
   prevPage(): void;
+  /** Make an "Untitled" page at once and open it (no dialog). */
+  newPage(): void;
   renamePage(): void;
   movePage(): void;
   deletePage(): void;
@@ -333,7 +335,7 @@ export const ACTIONS: readonly Action[] = [
     hotkey: { mod: true, key: 'n', overDialogs: true },
     synonyms: ['create page', 'add page'],
     when: hasVault,
-    run: (ctx) => ctx.toggleDialog('newPage'),
+    run: (ctx) => ctx.newPage(),
     helpLabel: 'Create new page',
   },
   {

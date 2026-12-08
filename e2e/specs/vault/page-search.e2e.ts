@@ -1,4 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Page search (`search.pages`, Ctrl+P): the list of pages filtered by title,
 // arrow keys to move, Enter to open, Ctrl+Enter or the empty-state button to
@@ -31,16 +32,6 @@ async function expectOpened(title: string) {
     timeout: 10_000,
     timeoutMsg: `"${title}" is not the open page`,
   });
-}
-
-async function createPage(title: string) {
-  await browser.keys(['Control', 'n']);
-  const input = $('#new-page-title');
-  await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue(title);
-  await browser.keys('Enter');
-  await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
-  await expectOpened(title);
 }
 
 async function openSearch() {

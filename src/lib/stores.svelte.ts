@@ -223,7 +223,6 @@ export const app = $state({
   // running "Search pages") takes the new prefill when this changes.
   searchOpens: 0,
   showExitPrompt: false,
-  showNewPageForm: false,
   showVaultSelector: false,
   showHelp: false,
   // Open toolbar menu (page ▾ or ⋯). Shared so `closeAllDialogs` closes it and
@@ -232,11 +231,13 @@ export const app = $state({
   renameUuid: null as string | null,
   renameTitle: '',
   confirmDeleteUuid: null as string | null,
-  // Sidebar tree (spec `desktop-page-tree`): the page being moved, the folder
-  // being renamed, and the folder a new page is created in.
+  // Sidebar tree (spec `desktop-page-tree`): the page being moved and the
+  // folder being renamed.
   moveUuid: null as string | null,
   renameFolderPath: null as string | null,
-  newPagePath: '',
+  // A page just made by `newPage`: the editor selects its title on open, so
+  // typing names it.
+  selectTitleUuid: null as string | null,
   // Collapsed folders of the open vault; only collapsed ones are stored.
   collapsedFolders: [] as string[],
   // Collapsed folders of every vault, as loaded from ui.toml.
@@ -346,7 +347,6 @@ export function closeAllDialogs() {
   app.showSearch = false;
   app.searchPrefill = '';
   app.showExitPrompt = false;
-  app.showNewPageForm = false;
   app.showVaultSelector = false;
   app.showHelp = false;
   app.toolbarMenu = null;
@@ -362,7 +362,6 @@ export function closeAllDialogs() {
   app.showVaultInfo = false;
   app.moveUuid = null;
   app.renameFolderPath = null;
-  app.newPagePath = '';
   app.showNewFolder = false;
   app.newFolderPath = '';
   app.showImportVault = false;
@@ -1324,10 +1323,31 @@ export function triggerRenameFolder(path: string) {
   app.renameFolderPath = path;
 }
 
-export function triggerNewPageIn(path: string) {
+/** The title a page made by `newPage` starts with. */
+export const NEW_PAGE_TITLE = 'Untitled';
+
+/**
+ * Make a page at once, with no dialog: titled "Untitled", in folder `path` of
+ * the tree, opened in Write mode with its title selected. In a view the page
+ * is also added to that view, so it shows where it was made.
+ */
+export async function newPage(path = ''): Promise<string | undefined> {
   closeAllDialogs();
-  app.newPagePath = path;
-  app.showNewPageForm = true;
+  const viewId = inView() ? app.activeViewId : null;
+  try {
+    const uuid = await vaultWrite(() =>
+      invoke<string>('page_create', { title: NEW_PAGE_TITLE, slug: null, virtualPath: path || null }),
+    );
+    if (viewId) await addPageToView(viewId, uuid);
+    await loadPages();
+    app.selectTitleUuid = uuid;
+    app.editorTab = 'write';
+    await openPage(uuid);
+    return uuid;
+  } catch (e) {
+    setError(String(e));
+    return undefined;
+  }
 }
 
 // Page changes run off the main thread in the desktop layer; queue them so they
@@ -1344,9 +1364,9 @@ export async function savePage(uuid: string, content: string): Promise<string | 
   }
 }
 
-export async function createPage(title: string, slug?: string, virtualPath?: string): Promise<string> {
+export async function createPage(title: string): Promise<string> {
   if (!app.activeVaultId) throw new Error('No active vault');
-  const uuid = await vaultWrite(() => invoke<string>('page_create', { title, slug, virtualPath }));
+  const uuid = await vaultWrite(() => invoke<string>('page_create', { title, slug: null, virtualPath: null }));
   await loadPages();
   app.editorTab = 'write';
   await openPage(uuid);

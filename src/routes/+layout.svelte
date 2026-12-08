@@ -10,7 +10,6 @@
   import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
   import GlobalSearch from '#lib/GlobalSearch.svelte';
-  import NewPageDialog from '#lib/NewPageDialog.svelte';
   import RenamePageDialog from '#lib/RenamePageDialog.svelte';
   import MovePageDialog from '#lib/MovePageDialog.svelte';
   import RenameFolderDialog from '#lib/RenameFolderDialog.svelte';
@@ -150,7 +149,7 @@
     function handleKeydown(e: KeyboardEvent) {
       // 1. Escape: Close active dialogs/forms
       if (e.key === 'Escape') {
-        if (app.showSearch || app.showNewPageForm || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
+        if (app.showSearch || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
           closeAllDialogs();
           return;
         }
@@ -357,10 +356,6 @@
 
 {#if app.showSearch}
   <GlobalSearch onClose={() => app.showSearch = false} />
-{/if}
-
-{#if app.showNewPageForm}
-  <NewPageDialog onClose={() => { app.showNewPageForm = false; app.newPagePath = ''; }} />
 {/if}
 
 {#if app.renameUuid}

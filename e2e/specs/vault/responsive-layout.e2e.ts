@@ -1,4 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Spec `desktop-responsive-layout` (change `unify-window-toolbar`, tasks
 // 4.2–4.4): the medium floating panel and collapsed path, the narrow drawer,
@@ -22,16 +23,6 @@ async function resizeTo(width: number, height: number, widthClass: 'wide' | 'med
     timeout: 10_000,
     timeoutMsg: `layout did not switch to ${widthClass} at ${width}px`,
   });
-}
-
-async function createPage(title: string, path = '') {
-  await browser.keys(['Control', 'n']);
-  const input = $('#new-page-title');
-  await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue(title);
-  if (path) await $('#new-page-path').setValue(path);
-  await browser.keys('Enter');
-  await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
 }
 
 /** Click the tree row of page `title`, in the docked tree or the drawer. */

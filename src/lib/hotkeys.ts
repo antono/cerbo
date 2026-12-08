@@ -29,7 +29,6 @@ export function confirmationOpen(state: { showExitPrompt: boolean; confirmDelete
 export interface TransientState {
   showSearch: boolean;
   showExitPrompt: boolean;
-  showNewPageForm: boolean;
   showVaultSelector: boolean;
   showHelp: boolean;
   toolbarMenu: string | null;
@@ -56,7 +55,6 @@ export function anyDialogOpen(s: TransientState): boolean {
   return (
     s.showSearch ||
     s.showExitPrompt ||
-    s.showNewPageForm ||
     s.showVaultSelector ||
     s.showHelp ||
     s.toolbarMenu !== null ||

@@ -1,4 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Specs `desktop-tree-editing` and `sidebar-navigation` (preview mode):
 // reorder and move rows by pointer drag, keyboard and menu, folder drag, the
@@ -44,18 +45,6 @@ function folderRow(path: string) {
 
 function focusedLabel(): Promise<string | null> {
   return browser.execute(() => document.activeElement?.closest('.item')?.querySelector('.label')?.textContent ?? null);
-}
-
-async function createPage(title: string, path = '') {
-  await browser.keys(['Control', 'n']);
-  const input = $('#new-page-title');
-  await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue(title);
-  if (path) await $('#new-page-path').setValue(path);
-  await browser.keys('Enter');
-  await browser.waitUntil(async () => (await rows()).some((r) => r.endsWith(title)), { timeout: 10_000 });
-  // The next Ctrl+N must not race the closing dialog.
-  await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
 }
 
 /** New folder lives in the toolbar's ⋯ menu (spec `desktop-window-toolbar`). */
