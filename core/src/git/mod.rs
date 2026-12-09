@@ -66,7 +66,7 @@ pub use show::{
 };
 pub use status::{Change, FileChange, FileStatus, ObjectKind, ObjectStatus, VaultStatus};
 pub use commit::{
-    cerbo_identity, commit, settings_path, CommitOutcome, CommitReport, CommitRequest, SETTINGS_FILE,
+    cerbo_identity, commit, current_identity, set_cerbo_identity, settings_path, CommitOutcome, CommitReport, CommitRequest, SETTINGS_FILE,
 };
 pub use log::{
     canonical_uuid, parse_object_trailer, parse_trailers, split_message, FileTrailer, LogEntry, ObjectTrailer, ResolvedTrailer,

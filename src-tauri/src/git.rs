@@ -36,6 +36,31 @@ pub fn git_logout(host: String) -> Result<LogoutReport, String> {
     Ok(LogoutReport { host, removed })
 }
 
+// ── Commit identity ──────────────────────────────────────────────────────────
+
+/// The name and email commits are made with.
+#[derive(Debug, Serialize)]
+pub struct GitIdentity {
+    name: String,
+    email: String,
+}
+
+/// The identity commits get now (git config, else Cerbo's `git.toml`), or
+/// `None` when a commit would fail for want of one: the app asks before
+/// committing, syncing or migrating with git.
+#[tauri::command]
+pub fn git_identity(app: AppHandle) -> Result<Option<GitIdentity>, String> {
+    let ctx = get_context(&app)?;
+    Ok(cerbo_core::git::current_identity(&ctx.config_dir).map(|(name, email)| GitIdentity { name, email }))
+}
+
+/// Save the name and email as Cerbo's own identity in `git.toml`.
+#[tauri::command]
+pub fn git_identity_set(app: AppHandle, name: String, email: String) -> Result<(), String> {
+    let ctx = get_context(&app)?;
+    cerbo_core::git::set_cerbo_identity(&ctx.config_dir, &name, &email).map_err(String::from)
+}
+
 // ── Add vault from git ───────────────────────────────────────────────────────
 
 use cerbo_core::git::credentials::{Prompt, PromptRequest};

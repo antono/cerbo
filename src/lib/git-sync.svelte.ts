@@ -15,6 +15,7 @@ import { AGENT_EVENT } from './agent/events';
 import { changesNotDownloadedAttachment } from './object-refresh';
 import { credentialArgs, withCredentials } from './git-auth';
 import { askCredentials } from './git-auth.svelte';
+import { ensureGitIdentity } from './git-identity.svelte';
 import {
   GIT_EVENT,
   applyRemoteAhead,
@@ -144,6 +145,9 @@ function syncWithCredentials(vaultId: string): Promise<SyncReport> {
  * conflict list.
  */
 export async function runSync(vaultId: string): Promise<void> {
+  if (syncState.running) return;
+  // A merge commit needs an author.
+  if (!(await ensureGitIdentity('sync'))) return;
   if (syncState.running) return;
   syncState.running = vaultId;
   setOutcome(vaultId, null);

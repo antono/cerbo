@@ -239,21 +239,56 @@ fn origin(url: &str) -> Option<String> {
 }
 
 /// The origin the remote's credentials may be sent to for `url`: its
-/// [`origin`] when it is `https://`, or plain `http://` on the loopback
-/// interface (a server on this machine, where nothing crosses a network).
-/// `None` for any other `http://` URL: credentials never go in cleartext.
+/// [`origin`] when it is `https://`, or plain `http://` where the network
+/// itself carries nothing in cleartext: the loopback interface (a server on
+/// this machine) and a Tailscale tailnet ([`is_tailnet_host`]), whose
+/// traffic WireGuard encrypts. `None` for any other `http://` URL:
+/// credentials never go in cleartext.
 pub(crate) fn credential_origin(url: &str) -> Option<String> {
     let origin = origin(url)?;
     if origin.starts_with("https://") {
         return Some(origin);
     }
+    let host = http_host(&origin)?;
+    (matches!(host, "localhost" | "127.0.0.1" | "::1") || is_tailnet_host(host)).then_some(origin)
+}
+
+/// The host of a plain `http://` origin (`http://host[:port]`), without
+/// the brackets of an IPv6 address.
+fn http_host(origin: &str) -> Option<&str> {
     let authority = origin.strip_prefix("http://")?;
-    let host = if let Some(rest) = authority.strip_prefix('[') {
-        rest.split(']').next()?
-    } else {
-        authority.rsplit_once(':').map_or(authority, |(h, _)| h)
-    };
-    matches!(host, "localhost" | "127.0.0.1" | "::1").then_some(origin)
+    if let Some(rest) = authority.strip_prefix('[') {
+        return rest.split(']').next();
+    }
+    Some(authority.rsplit_once(':').map_or(authority, |(h, _)| h))
+}
+
+/// Whether `url` is plain `http://` to a host credentials are not sent to
+/// ([`credential_origin`]): the remote has to be given by its `https://` URL.
+pub(crate) fn is_cleartext_http(url: &str) -> bool {
+    origin(url.trim()).is_some_and(|o| o.starts_with("http://")) && credential_origin(url.trim()).is_none()
+}
+
+/// A Tailscale address: a MagicDNS name (`machine.tailnet.ts.net`), an IPv4
+/// address in 100.64.0.0/10 or an IPv6 one in fd7a:115c:a1e0::/48. Plain
+/// http to one stays inside the tailnet's WireGuard tunnels (Funnel, which
+/// publishes a `ts.net` name to the internet, serves https only).
+pub(crate) fn is_tailnet_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if let Some(name) = host.strip_suffix(".ts.net") {
+        return !name.is_empty() && !name.ends_with('.');
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => {
+            let [a, b, ..] = ip.octets();
+            a == 100 && (64..128).contains(&b)
+        }
+        Ok(std::net::IpAddr::V6(ip)) => {
+            let s = ip.segments();
+            s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0
+        }
+        Err(_) => false,
+    }
 }
 
 fn is_http(url: &str) -> bool {
@@ -771,5 +806,21 @@ mod tests {
         assert_eq!(credential_origin("http://[::1]:9/x"), Some("http://[::1]:9".into()));
         assert_eq!(credential_origin("http://127.0.0.1.evil.example/x"), None);
         assert_eq!(credential_origin("ftp://forge.example/x"), None);
+    }
+
+    #[test]
+    fn credentials_go_over_plain_http_inside_a_tailnet() {
+        assert_eq!(credential_origin("http://nas.tail137.ts.net/x.git"), Some("http://nas.tail137.ts.net".into()));
+        assert_eq!(credential_origin("http://NAS.tail137.ts.net:3000/x"), Some("http://nas.tail137.ts.net:3000".into()));
+        assert_eq!(credential_origin("http://100.101.102.103:3000/x"), Some("http://100.101.102.103:3000".into()));
+        assert_eq!(credential_origin("http://[fd7a:115c:a1e0::137]/x"), Some("http://[fd7a:115c:a1e0::137]".into()));
+        assert_eq!(credential_origin("http://ts.net/x"), None);
+        assert_eq!(credential_origin("http://nas.ts.net.evil.example/x"), None);
+        assert_eq!(credential_origin("http://evilts.net/x"), None);
+        assert_eq!(credential_origin("http://100.137.0.1/x"), None);
+        assert_eq!(credential_origin("http://100.63.0.1/x"), None);
+        assert!(is_cleartext_http("http://forge.example/x"));
+        assert!(!is_cleartext_http("http://nas.tail137.ts.net/x"));
+        assert!(!is_cleartext_http("https://forge.example/x"));
     }
 }

@@ -241,6 +241,8 @@ pub fn run() {
             // git credentials (settings)
             git::git_credentials_overview,
             git::git_logout,
+            git::git_identity,
+            git::git_identity_set,
             git::vault_clone,
             // git status, Commit dialog, commit at exit
             git_commit::git_status,

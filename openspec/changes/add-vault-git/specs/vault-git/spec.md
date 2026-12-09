@@ -163,6 +163,11 @@ A commit SHALL use the user's identity as author and committer, taken from git's
 - **WHEN** a commit is requested and no git identity or Cerbo identity is set
 - **THEN** the commit SHALL fail with an error that says how to set one
 
+#### Scenario: The app asks for an identity
+- **WHEN** a person commits, syncs, enables git or migrates with git in the app and no git identity or Cerbo identity is set (as on a phone, which has no git config)
+- **THEN** the app SHALL ask for a name and email before the operation, save them as Cerbo's identity (`[user]` in `git.toml`, keeping the file's other settings) and then run the operation; Cancel SHALL run nothing
+- **AND** "Git name and email" in the menu SHALL change Cerbo's identity at any time
+
 ### Requirement: Background fetch
 While a git-backed vault is open in the desktop app or watched by cerboid, Cerbo SHALL fetch `origin` when the vault opens and then every 15 minutes. The interval SHALL be configurable, and 0 SHALL turn background fetch off. Fetch SHALL NOT change the working tree, the local branch or the index.
 

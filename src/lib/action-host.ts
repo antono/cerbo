@@ -44,6 +44,7 @@ const DIALOG_FLAGS = {
   help: 'showHelp',
   sparqlConsole: 'showSparqlConsole',
   gitCredentials: 'showGitCredentials',
+  gitIdentity: 'showGitIdentity',
   cloneVault: 'showCloneVault',
   newVault: 'showNewVault',
   commit: 'showCommitDialog',
