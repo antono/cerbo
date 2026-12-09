@@ -43,6 +43,11 @@ const KNOWN_OLD_ENTRIES: &[&str] =
 /// folder of that name is not ours and stops the migration.
 const LEGACY_INDEX_FILE: &str = "index.json";
 
+/// The prefix map of builds before `ontology-map.toml`. An empty one (what a
+/// new vault got) holds nothing and goes with `.cerbo/`; one with prefixes
+/// stops the migration, since Cerbo no longer reads the JSON form.
+const LEGACY_MAP_FILE: &str = "ontology-map.json";
+
 /// Root entries an old-layout vault may hold besides its data and still count
 /// as a folder of its own (spec: "holds only vault files").
 const OLD_VAULT_FILES: &[&str] = &[".cerbo", layout::SYMLINK_DIR, ".gitignore", ".gitattributes", ".git"];
@@ -251,10 +256,17 @@ fn check_old_entries(root: &Path) -> Result<(), String> {
         .into_iter()
         .filter(|name| !KNOWN_OLD_ENTRIES.contains(&name.as_str()) && !crate::fsio::is_temp_name(name))
         .filter(|name| !(name == LEGACY_INDEX_FILE && is_plain_file(&dir.join(name))))
+        .filter(|name| !(name == LEGACY_MAP_FILE && is_empty_legacy_map(&dir.join(name))))
         .map(|name| format!(".cerbo/{name}"))
         .collect();
     if unknown.is_empty() {
         return Ok(());
+    }
+    if unknown.iter().any(|n| n == &format!(".cerbo/{LEGACY_MAP_FILE}")) && is_plain_file(&dir.join(LEGACY_MAP_FILE)) {
+        return Err(format!(
+            "cannot migrate {}: .cerbo/{LEGACY_MAP_FILE} holds prefixes in the old JSON form, which Cerbo no longer reads. Move them into .cerbo/ontology-map.toml as [prefixes.<name>] tables, remove the JSON file and run 'cerbo migrate' again; nothing was moved",
+            root.display()
+        ));
     }
     unknown.sort();
     Err(format!(
@@ -262,6 +274,21 @@ fn check_old_entries(root: &Path) -> Result<(), String> {
         root.display(),
         unknown.join(", ")
     ))
+}
+
+/// Whether `path` is an old JSON prefix map with no prefixes in it.
+fn is_empty_legacy_map(path: &Path) -> bool {
+    if !is_plain_file(path) {
+        return false;
+    }
+    let Ok(raw) = std::fs::read_to_string(path) else { return false };
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw) else { return false };
+    map.keys().all(|k| k == "version" || k == "prefixes")
+        && match map.get("prefixes") {
+            None => true,
+            Some(serde_json::Value::Object(prefixes)) => prefixes.is_empty(),
+            Some(_) => false,
+        }
 }
 
 /// Refuse when a target path holds content that did not come from this
@@ -440,6 +467,10 @@ fn remove_old_files(root: &Path) -> Result<(), String> {
     let legacy_index = old::cerbo_dir(root).join(LEGACY_INDEX_FILE);
     if is_plain_file(&legacy_index) {
         remove_file(&legacy_index)?;
+    }
+    let legacy_map = old::cerbo_dir(root).join(LEGACY_MAP_FILE);
+    if is_empty_legacy_map(&legacy_map) {
+        remove_file(&legacy_map)?;
     }
     for dir in [old::objects_dir(root), old::trash_dir(root), old::cerbo_dir(root)] {
         for name in read_names(&dir)?.into_iter().filter(|n| crate::fsio::is_temp_name(n)) {
@@ -876,6 +907,30 @@ mod tests {
         let before = snapshot(&vault.root);
         let err = vault.migrate().unwrap_err();
         assert!(err.contains(".cerbo/index.json"), "{err}");
+        assert_eq!(snapshot(&vault.root), before);
+    }
+
+    /// Older builds wrote an empty `.cerbo/ontology-map.json` into new vaults
+    /// (a phone vault from 2026-11-30 has one); it holds nothing to keep.
+    #[test]
+    fn empty_legacy_json_map_is_removed_not_refused() {
+        let vault = OldVault::new(2);
+        fs::write(old::cerbo_dir(&vault.root).join("ontology-map.json"), "{\n  \"version\": 2,\n  \"prefixes\": {}\n}").unwrap();
+        let before = snapshot(&old::objects_dir(&vault.root));
+        let Outcome::Migrated(_) = vault.migrate().unwrap() else { panic!("expected a migration") };
+        assert_migrated(&vault, &before, 2);
+        assert!(!old::cerbo_dir(&vault.root).exists());
+    }
+
+    /// Prefixes in the JSON form are not read, so they are not dropped either.
+    #[test]
+    fn legacy_json_map_with_prefixes_blocks_and_nothing_moves() {
+        let vault = OldVault::new(2);
+        let json = r#"{"version": 2, "prefixes": {"ex": {"namespace": "https://example.org/137#"}}}"#;
+        fs::write(old::cerbo_dir(&vault.root).join("ontology-map.json"), json).unwrap();
+        let before = snapshot(&vault.root);
+        let err = vault.migrate().unwrap_err();
+        assert!(err.contains("old JSON form"), "{err}");
         assert_eq!(snapshot(&vault.root), before);
     }
 

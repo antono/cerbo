@@ -348,6 +348,13 @@ Older builds kept a title-to-UUID lookup in `.cerbo/index.json`. Nothing reads
 it any more (titles are resolved from `meta.ttl`). `cerbo migrate` removes it
 together with the rest of `.cerbo/`.
 
+### `ontology-map.json`
+
+Builds before `.cerbo/ontology-map.toml` kept the prefix map as JSON. Cerbo no
+longer reads it. `cerbo migrate` removes one with no prefixes (what new vaults
+got) and refuses one that has prefixes, so they are not lost: move them into
+`.cerbo/ontology-map.toml` as `[prefixes.<name>]` tables first.
+
 ### Slug-based vaults
 
 Vaults from before the UUID store kept `<slug>/page.md` and `[[Title]]` links.
