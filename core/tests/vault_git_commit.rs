@@ -372,3 +372,28 @@ fn first_folder_commits_the_default_view_object() {
     let message = message_of(&v.repo(), &report.commit);
     assert!(message.contains(&format!("\nCerbo-Object: view {view} edited \"All notes\"\n")), "{message}");
 }
+
+#[test]
+fn saving_cerbo_identity_keeps_other_settings_and_refuses_bad_input() {
+    let tmp = TempDir::new().unwrap();
+    let config_dir = tmp.path().join("config");
+    assert!(git::set_cerbo_identity(&config_dir, "  ", "a@example.com").is_err());
+    assert!(git::set_cerbo_identity(&config_dir, "Ada", "no-at-sign").is_err());
+    assert!(git::set_cerbo_identity(&config_dir, "Ada\nEvil", "a@example.com").is_err());
+    assert_eq!(git::cerbo_identity(&config_dir), None);
+
+    git::set_cerbo_identity(&config_dir, " Ada Lovelace ", "ada@example.com").unwrap();
+    assert_eq!(git::cerbo_identity(&config_dir), Some(("Ada Lovelace".into(), "ada@example.com".into())));
+
+    std::fs::write(
+        git::settings_path(&config_dir),
+        "[user]\nname = \"Ada\"\nemail = \"ada@example.com\"\nsigningkey = \"137\"\n\n[other]\nkeep = true\n",
+    )
+    .unwrap();
+    git::set_cerbo_identity(&config_dir, "Grace Hopper", "grace@example.com").unwrap();
+    let raw = std::fs::read_to_string(git::settings_path(&config_dir)).unwrap();
+    let table: toml::Table = toml::from_str(&raw).unwrap();
+    assert_eq!(table["user"]["name"].as_str(), Some("Grace Hopper"));
+    assert_eq!(table["user"]["signingkey"].as_str(), Some("137"));
+    assert_eq!(table["other"]["keep"].as_bool(), Some(true));
+}

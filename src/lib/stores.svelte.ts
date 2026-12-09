@@ -32,6 +32,7 @@ import type { MigrationCheck, MigrationDone } from './vault-migration';
 import { fetchedVaultId, notDownloadedText, type FetchedVault, type NotFetched } from './vault-fetch';
 import { credentialArgs, withCredentials } from './git-auth';
 import { askCredentials } from './git-auth.svelte';
+import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
@@ -265,6 +266,8 @@ export const app = $state({
   showSparqlConsole: false,
   // Git credentials settings (spec `vault-git-credentials`).
   showGitCredentials: false,
+  // Commit identity: the name and email commits are made with (git-identity.svelte.ts).
+  showGitIdentity: false,
   // "Add vault from git" (spec `vault-git`, "Add a vault by cloning").
   showCloneVault: false,
   // "New vault" (spec `vault-storage`, "Create a vault in storage").
@@ -355,6 +358,7 @@ export function closeAllDialogs() {
   app.confirmDeleteUuid = null;
   app.showSparqlConsole = false;
   app.showGitCredentials = false;
+  app.showGitIdentity = false;
   app.showCloneVault = false;
   app.showNewVault = false;
   app.showCommitDialog = false;
@@ -783,6 +787,8 @@ export function cancelMigration(): void {
 export async function runMigration(git = false): Promise<void> {
   const pending = app.migration;
   if (!pending) return;
+  // Committing needs an author; Cancel there leaves the dialog open.
+  if (git && !(await ensureGitIdentity('migration'))) return;
   const done = await invoke<MigrationDone>('vault_migrate', { vaultId: pending.vaultId, git });
   app.migration = null;
   const warnings = guideWarningMessage(done.guideWarnings);

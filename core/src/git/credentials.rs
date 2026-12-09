@@ -650,7 +650,12 @@ enum AuthState {
     Refused,
     /// Asked for by a host other than the allowed origin.
     OtherHost,
+    /// Asked for over plain http to a host credentials never go to.
+    Cleartext,
 }
+
+/// Why the operation ended when a plain http remote asked for credentials.
+const CLEARTEXT: &str = "the remote needs credentials, and Cerbo sends them only over https, to this machine or to a Tailscale address; give the remote by its https:// URL";
 
 /// Why the operation ended when another host asked for the credentials.
 const OTHER_HOST: &str = "the remote redirected to another host, which asks for credentials; Cerbo sends the credentials only to the remote's own host";
@@ -670,7 +675,12 @@ impl AuthTracker {
             }
             let Some(allowed) = allowed else {
                 // Plain http to another machine, or no remote URL: no
-                // credentials go there.
+                // credentials go there. Typing a token would not help, so
+                // plain http is not an auth error that asks for one.
+                if lfs::is_cleartext_http(url) {
+                    self.state.set(AuthState::Cleartext);
+                    return Err(git2::Error::from_str(CLEARTEXT));
+                }
                 self.state.set(AuthState::Missing);
                 return Err(git2::Error::from_str("the remote needs credentials; Cerbo sends them only over https"));
             };
@@ -701,6 +711,9 @@ impl AuthTracker {
         let state = self.state.get();
         if state == AuthState::OtherHost {
             return GitError::Other(OTHER_HOST.to_string());
+        }
+        if state == AuthState::Cleartext {
+            return GitError::Other(CLEARTEXT.to_string());
         }
         let auth_failed = matches!(state, AuthState::Missing | AuthState::Refused)
             || e.code() == git2::ErrorCode::Auth

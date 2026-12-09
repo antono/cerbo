@@ -17,6 +17,7 @@
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { Copy, Database, FolderOpen } from 'lucide-svelte';
   import { app } from './stores.svelte';
+  import { ensureGitIdentity } from './git-identity.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { runSync } from './git-sync.svelte';
   import { authState } from './git-auth.svelte';
@@ -88,6 +89,7 @@
     busy = true;
     setupError = '';
     try {
+      if (action === 'enable' && !(await ensureGitIdentity('first commit'))) return;
       const url = remoteInput(urlText);
       const answer =
         action === 'enable'
@@ -128,7 +130,7 @@
     }
     function handleWindowKeydown(e: KeyboardEvent) {
       // The sign-in dialog of a Sync started here answers its own Esc.
-      if (authState.question) return;
+      if (authState.question || app.showGitIdentity) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();

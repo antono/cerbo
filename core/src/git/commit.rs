@@ -49,6 +49,47 @@ pub fn cerbo_identity(config_dir: &Path) -> Option<(String, String)> {
     Some((name, email))
 }
 
+/// Save `name` and `email` as Cerbo's own identity (`[user]` in
+/// `<config_dir>/git.toml`), keeping the file's other settings. Where there
+/// is no git config, as on a phone, this is how commits get an author.
+pub fn set_cerbo_identity(config_dir: &Path, name: &str, email: &str) -> Result<(), GitError> {
+    let (name, email) = (name.trim(), email.trim());
+    if name.is_empty() || email.is_empty() {
+        return Err(GitError::Other("both a name and an email are needed".to_string()));
+    }
+    if name.contains(['\n', '\r', '<', '>']) || email.contains(['\n', '\r', '<', '>']) || !email.contains('@') {
+        return Err(GitError::Other("that is not a name and an email git can use".to_string()));
+    }
+    let path = settings_path(config_dir);
+    let mut table: toml::Table = match std::fs::read_to_string(&path) {
+        Ok(raw) => toml::from_str(&raw).map_err(|e| GitError::Other(format!("{} cannot be read: {e}", path.display())))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(e) => return Err(GitError::Other(format!("{} cannot be read: {e}", path.display()))),
+    };
+    let user = table.entry("user").or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let toml::Value::Table(user) = user else {
+        return Err(GitError::Other(format!("[user] in {} is not a table", path.display())));
+    };
+    user.insert("name".to_string(), toml::Value::String(name.to_string()));
+    user.insert("email".to_string(), toml::Value::String(email.to_string()));
+    let text = toml::to_string(&table).map_err(|e| GitError::Other(e.to_string()))?;
+    std::fs::create_dir_all(config_dir).map_err(|e| GitError::Other(format!("{}: {e}", config_dir.display())))?;
+    crate::fsio::write_atomic(&path, text.as_bytes()).map_err(|e| GitError::Other(format!("{}: {e}", path.display())))
+}
+
+/// The identity commits get now, outside any one repository: the global
+/// and system git config's, else Cerbo's own ([`cerbo_identity`]). `None`
+/// when neither is set, so a commit would fail with
+/// [`GitError::NoIdentity`].
+pub fn current_identity(config_dir: &Path) -> Option<(String, String)> {
+    let from_git = git2::Config::open_default().ok().and_then(|c| {
+        let name = c.get_string("user.name").ok().filter(|s| !s.trim().is_empty())?;
+        let email = c.get_string("user.email").ok().filter(|s| !s.trim().is_empty())?;
+        Some((name, email))
+    });
+    from_git.or_else(|| cerbo_identity(config_dir))
+}
+
 /// What a commit request asks for.
 #[derive(Debug, Clone)]
 pub struct CommitRequest<'a> {

@@ -67,6 +67,8 @@
     // The dialog owns the keyboard while it is open: no app hotkey runs
     // behind it. Escape cancels; Enter runs the primary action when allowed.
     function handleWindowKeydown(e: KeyboardEvent) {
+      // The identity dialog asked from here answers its own keys.
+      if (app.showGitIdentity) return;
       const target = e.target as HTMLElement | null;
       e.stopPropagation();
       if (e.key === 'Escape') {

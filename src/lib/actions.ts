@@ -45,6 +45,7 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  UserRound,
 } from 'lucide-svelte';
 import { isMac } from './hotkeys';
 import { RIGHT_PANELS, type RightPanelId } from './right-panels';
@@ -72,7 +73,7 @@ export interface ActionContext {
 
   /** Open or close one dialog; opening closes every other transient element. */
   toggleDialog(
-    dialog: 'search' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
+    dialog: 'search' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'gitIdentity' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
   ): void;
   /** Open page search with text already typed (`>` opens command mode). */
   openSearch(prefill: string): void;
@@ -466,6 +467,13 @@ export const ACTIONS: readonly Action[] = [
     icon: KeyRound,
     synonyms: ['git', 'token', 'logout', 'sign out', 'forget', 'password', 'remote'],
     run: (ctx) => ctx.toggleDialog('gitCredentials'),
+  },
+  {
+    id: 'git.identity',
+    label: 'Git name and email',
+    icon: UserRound,
+    synonyms: ['git', 'author', 'identity', 'user name', 'email', 'commit author'],
+    run: (ctx) => ctx.toggleDialog('gitIdentity'),
   },
   {
     id: 'help.shortcuts',

@@ -13,6 +13,7 @@
   import { app, runEditorLeaveHooks } from './stores.svelte';
   import { agentStore } from './agent/store.svelte';
   import { refreshGitStatus } from './git.svelte';
+  import { ensureGitIdentity } from './git-identity.svelte';
   import { errorText } from './git-status';
   import {
     changedNote,
@@ -89,6 +90,7 @@
     error = '';
     changed = '';
     try {
+      if (!(await ensureGitIdentity('commit'))) return;
       await runEditorLeaveHooks();
       await commitChanges(invoke, vaultId, body, request.fingerprint);
       void refreshGitStatus(vaultId);
@@ -126,6 +128,8 @@
   onMount(() => {
     void load();
     function handleWindowKeydown(e: KeyboardEvent) {
+      // The identity dialog asked from here answers its own keys.
+      if (app.showGitIdentity) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
