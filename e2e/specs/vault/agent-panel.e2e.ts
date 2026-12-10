@@ -2,6 +2,7 @@ import { $, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
 
 // Spec `desktop-agent-panel` and `agent-sessions` (change `add-agent-panel`,
 // task 5.1): the Agent tab against the real daemon, which the harness
@@ -48,7 +49,14 @@ async function openAgentTab() {
   });
 }
 
+/** Open the panel's Settings (permission, host paths) if it is closed. */
+async function openSettings() {
+  if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
+  await byTestId('agent-permission').waitForDisplayed({ timeout: 5_000 });
+}
+
 async function permission(): Promise<string | null> {
+  await openSettings();
   return byTestId('agent-permission').getAttribute('data-value');
 }
 
@@ -151,7 +159,16 @@ describe('the Agent tab with a scripted agent', () => {
 
   it('is connected, shows the picked agent and starts read only', async () => {
     await expect(byTestId('agent-connection')).toHaveAttribute('data-state', 'connected');
-    expect(await byTestId('agent-picker').getValue()).toBe('opencode');
+    await openSettings();
+    expect(await byTestId('agent-picker').getAttribute('data-value')).toBe('opencode');
+    // The picker opens the app's own list (not a native one) with both agents.
+    await byTestId('agent-picker').click();
+    const opencode = $('[data-testid="agent-picker-option"][data-value="opencode"]');
+    await opencode.waitForDisplayed({ timeout: 5_000 });
+    expect(await $$('[data-testid="agent-picker-option"]').length).toBe(2);
+    if (process.env.CERBO_E2E_SHOT_PICKER) await browser.saveScreenshot(process.env.CERBO_E2E_SHOT_PICKER);
+    await browser.keys('Escape');
+    await opencode.waitForDisplayed({ reverse: true, timeout: 5_000 });
     expect(await permission()).toBe('read');
     await expect(byTestId('agent-feed-empty')).toBeExisting();
   });
@@ -160,9 +177,16 @@ describe('the Agent tab with a scripted agent', () => {
     writeAgentScript({
       turns: [
         [
-          { do: 'tool_call', id: 't-1', title: 'Look at the page', kind: 'read', status: 'in_progress' },
+          {
+            do: 'tool_call',
+            id: 't-1',
+            title: 'Look at the page',
+            kind: 'read',
+            status: 'in_progress',
+            raw_input: { path: 'notes/137.md', limit: 137 },
+          },
           { do: 'tool_update', id: 't-1', status: 'completed', text: 'looked' },
-          { do: 'text', text: 'Hello from the scripted agent 137', chunk_size: 6 },
+          { do: 'text', text: 'Hello from the scripted agent 137\n\n```ts\nconst n = 137;\n```\n', chunk_size: 6 },
         ],
       ],
     });
@@ -176,6 +200,16 @@ describe('the Agent tab with a scripted agent', () => {
     await row.waitForExist({ timeout: 10_000 });
     await expect(row).toHaveAttribute('data-status', 'done');
     expect(await row.getProperty('textContent')).toContain('Look at the page');
+    // The row shows what the call works on and opens to its whole input and output.
+    expect(await row.getProperty('textContent')).toContain('notes/137.md');
+    await byTestId('agent-tool-toggle').click();
+    await byTestId('agent-tool-input').waitForDisplayed({ timeout: 5_000 });
+    expect(await byTestId('agent-tool-input').getText()).toContain('"limit": 137');
+    expect(await byTestId('agent-tool-output').getText()).toBe('looked');
+    // A code block in the reply has a header with its language and a Copy button.
+    await byTestId('agent-code-copy').waitForExist({ timeout: 10_000 });
+    expect(await $('.code-lang').getText()).toBe('ts');
+    if (process.env.CERBO_E2E_SCREENSHOT) await browser.saveScreenshot(process.env.CERBO_E2E_SCREENSHOT);
     // The composer is free again once the turn ended.
     await byTestId('agent-send').waitForExist({ timeout: 10_000 });
     // The panel warns exactly when the agent runs without the sandbox; the
@@ -187,6 +221,7 @@ describe('the Agent tab with a scripted agent', () => {
   });
 
   it('asks before widening the permission, and not before narrowing it', async () => {
+    await openSettings();
     await byTestId('agent-permission-approve').click();
     const confirm = byTestId('agent-permission-confirm');
     await confirm.waitForExist({ timeout: 5_000 });
@@ -307,5 +342,40 @@ describe('the Agent tab with a scripted agent', () => {
     // The first message, then one per `startAndSend`.
     expect(items.length).toBeGreaterThanOrEqual(4);
     expect(new Set(items.map((s) => s.id)).size).toBe(items.length);
+  });
+
+  it('works on a phone: the sheet, Settings and the agent picker fit the screen', async () => {
+    await asPhone();
+    try {
+      await $('[data-testid="toolbar-more"]').click();
+      const entry = $('.row-menu .menu-item[data-action="panel.right"]');
+      await entry.waitForDisplayed({ timeout: 5_000 });
+      await entry.click();
+      const sheet = byTestId('right-panel-sheet');
+      await sheet.waitForDisplayed({ timeout: 5_000 });
+      await sheet.$('[data-testid="right-tab-agent"]').click();
+      await byTestId('agent-panel').waitForDisplayed({ timeout: 10_000 });
+
+      for (const id of ['agent-new-session', 'agent-sessions-toggle', 'agent-settings-toggle', 'agent-send']) {
+        await expectOnScreen(`[data-testid="${id}"]`);
+      }
+      await openSettings();
+      await expectOnScreen('[data-testid="agent-permission"]');
+      await expectOnScreen('[data-testid="agent-host"]');
+
+      await byTestId('agent-picker').click();
+      const option = $('[data-testid="agent-picker-option"][data-value="claude"]');
+      await option.waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="agent-picker-option"][data-value="claude"]');
+      await browser.keys('Escape');
+      await option.waitForExist({ reverse: true, timeout: 5_000 });
+
+      if (await sheet.isExisting()) {
+        await browser.keys('Escape');
+        await sheet.waitForExist({ reverse: true, timeout: 5_000 });
+      }
+    } finally {
+      await asDesktop();
+    }
   });
 });

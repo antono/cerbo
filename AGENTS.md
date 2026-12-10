@@ -94,6 +94,41 @@ accordingly. The man page ships with the `cerbo` CLI tool.
 and is **not committed to git** (listed in `.gitignore`). Never edit `cerbo.1`
 directly; changes will be lost on the next build.
 
+## UI Components (shadcn-svelte)
+
+The design system is [shadcn-svelte](https://shadcn-svelte.com) (style
+`vega`, see `components.json`) on bits-ui and Tailwind v4. Its components
+live in `src/lib/components/ui/` and are added with its CLI, never written by
+hand. The CLI does not read SvelteKit 3's `"extends": "$app/tsconfig"`, so
+point `tsconfig.json` at `./.svelte-kit/tsconfig.json` while it runs and put
+it back afterwards:
+
+```bash
+nix develop --command bunx shadcn-svelte@latest add <component> -y --no-deps-install
+```
+
+The CLI writes `$lib/...` imports; this app imports through `#lib/*`
+(`package.json` `imports`), with a file and its extension. Rewrite them in the
+added files, e.g. `$lib/utils` → `#lib/utils.js` and
+`$lib/components/ui/separator/index.js` → `#lib/components/ui/separator/index.js`.
+
+Its colour tokens (`--color-popover`, `--color-accent`, ...) are mapped onto
+the app's own variables in `src/app.css` (`@theme inline`); do not let the CLI
+rewrite them. New UI uses these components (for a dropdown,
+`#lib/components/OptionSelect.svelte`); no native `<select>`.
+
+## Mobile e2e
+
+Every view and feature is tested e2e on a phone-sized window as well as on
+the desktop one. Use `e2e/specs/phone.ts`: `asPhone()` / `asDesktop()` to
+switch sizes, `expectOnScreen()` for anything the person must reach
+(buttons, list options, dialog footers) and `expectScrollsToEnd()` for
+content that may be taller than the screen. A dialog also gets a run where
+`enlarge()` makes it taller than the screen and `expectReachable()` still
+reaches its buttons (the real phones are Android Pixels, whose system bars
+and text size WebDriver cannot reproduce). A change to a view or a feature
+is not done until its phone test passes.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on

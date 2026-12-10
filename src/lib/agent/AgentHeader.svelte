@@ -1,58 +1,42 @@
 <script lang="ts">
-  /** The tab header: agent picker, connection state, New session and the Sessions list. */
-  import { History, Plus } from 'lucide-svelte';
+  /** The tab header: the agent, connection state, New session, Sessions and Settings (where the agent is picked). */
+  import { History, Plus, Settings } from 'lucide-svelte';
   import { AGENT_LABELS, type ConnectionState } from './status';
-  import type { AgentInfo, AgentKind } from './types';
+  import type { AgentKind } from './types';
 
   let {
-    agents,
     selected,
     connection,
     notice,
     sessionsOpen,
-    onPick,
+    settingsOpen = false,
+    settingsHint = '',
     onNew,
     onToggleSessions,
+    onToggleSettings,
   }: {
-    agents: AgentInfo[] | null;
     selected: AgentKind | null;
     connection: ConnectionState;
     /** A short note about the connection, such as a restart after an update. */
     notice?: string;
     sessionsOpen: boolean;
-    onPick: (agent: AgentKind) => void;
+    settingsOpen?: boolean;
+    /** What the settings are now, for the button's tooltip. */
+    settingsHint?: string;
     onNew: () => void;
     onToggleSessions: () => void;
+    onToggleSettings: () => void;
   } = $props();
 
-  const KINDS: AgentKind[] = ['opencode', 'claude'];
   const CONNECTION_LABEL: Record<ConnectionState, string> = {
     connected: 'Connected',
     connecting: 'Connecting…',
     unavailable: 'Not connected',
   };
-
-  function available(kind: AgentKind): boolean {
-    return agents?.find((a) => a.agent === kind)?.available ?? false;
-  }
 </script>
 
 <div class="header" data-testid="agent-header">
-  <select
-    class="picker"
-    data-testid="agent-picker"
-    aria-label="Agent"
-    disabled={!agents}
-    value={selected ?? ''}
-    onchange={(e) => onPick(e.currentTarget.value as AgentKind)}
-  >
-    {#if selected === null}<option value="" disabled>No agent</option>{/if}
-    {#each KINDS as kind (kind)}
-      <option value={kind} disabled={!available(kind)}>
-        {AGENT_LABELS[kind]}{available(kind) ? '' : ' (not found)'}
-      </option>
-    {/each}
-  </select>
+  <span class="agent" data-testid="agent-current">{selected ? AGENT_LABELS[selected] : 'No agent'}</span>
 
   <span class="conn" data-testid="agent-connection" data-state={connection} role="status" title={notice}>
     <span class="dot" aria-hidden="true"></span>
@@ -73,6 +57,17 @@
   >
     <History size={15} />
   </button>
+  <button
+      class="icon-btn"
+      class:on={settingsOpen}
+      data-testid="agent-settings-toggle"
+      aria-label="Agent settings"
+      aria-expanded={settingsOpen}
+      title={settingsHint ? `Agent settings · ${settingsHint}` : 'Agent settings'}
+      onclick={onToggleSettings}
+    >
+      <Settings size={15} />
+    </button>
 </div>
 {#if notice}
   <p class="notice" data-testid="agent-connection-notice" role="status">{notice}</p>
@@ -88,15 +83,14 @@
     flex-shrink: 0;
   }
 
-  .picker {
+  .agent {
     min-width: 0;
     flex: 1 1 auto;
-    padding: 0.2rem 0.3rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 0.75rem;
+    font-weight: 600;
   }
 
   .notice {

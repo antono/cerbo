@@ -43,7 +43,8 @@ export function agentCarta(): Carta {
     sanitizer: sanitizeAgentHtml,
     theme: THEME,
     shikiOptions: { themes: [THEME.light, THEME.dark] },
-    extensions: [mermaidPlugin(), code({ theme: THEME })],
+    // The language class names the block in its header (see `codeBlocks`).
+    extensions: [mermaidPlugin(), code({ theme: THEME, addLanguageClass: true } as Parameters<typeof code>[0])],
   });
   return instance;
 }
@@ -103,4 +104,67 @@ export function linkAction(
   }
   node.addEventListener('click', onClick);
   return { destroy: () => node.removeEventListener('click', onClick) };
+}
+
+const COPY_ICON =
+  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+const CHECK_ICON =
+  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+/** The language of a code block from its `language-*` class, or ''. */
+export function codeLanguage(pre: Element): string {
+  const code = pre.querySelector('code');
+  for (const cls of [...(code?.classList ?? []), ...pre.classList]) {
+    if (cls.startsWith('language-')) return cls.slice('language-'.length);
+  }
+  return '';
+}
+
+/**
+ * Gives every code block inside `node` a header with its language and a Copy
+ * button, again whenever the rendered HTML is replaced. The buttons are added
+ * here, after sanitizing, because the agent's HTML may not carry any.
+ */
+export function codeBlocks(node: HTMLElement) {
+  function decorate() {
+    for (const pre of node.querySelectorAll<HTMLPreElement>('pre')) {
+      if (pre.parentElement?.classList.contains('code-block')) continue;
+      const doc = node.ownerDocument;
+      const wrap = doc.createElement('div');
+      wrap.className = 'code-block';
+      const head = doc.createElement('div');
+      head.className = 'code-head';
+      const lang = doc.createElement('span');
+      lang.className = 'code-lang';
+      lang.textContent = codeLanguage(pre);
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'code-copy';
+      btn.dataset.testid = 'agent-code-copy';
+      btn.title = 'Copy code';
+      btn.setAttribute('aria-label', 'Copy code');
+      btn.innerHTML = COPY_ICON;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        navigator.clipboard
+          .writeText(pre.textContent ?? '')
+          .then(() => {
+            btn.innerHTML = CHECK_ICON;
+            btn.title = 'Copied';
+            setTimeout(() => {
+              btn.innerHTML = COPY_ICON;
+              btn.title = 'Copy code';
+            }, 1500);
+          })
+          .catch((e) => console.error('[agent] copy failed', e));
+      });
+      head.append(lang, btn);
+      pre.replaceWith(wrap);
+      wrap.append(head, pre);
+    }
+  }
+  decorate();
+  const observer = new MutationObserver(decorate);
+  observer.observe(node, { childList: true, subtree: true });
+  return { destroy: () => observer.disconnect() };
 }

@@ -49,9 +49,12 @@ const TITLE_CHARS: usize = 80;
 /// How much of an earlier conversation is handed to an agent that cannot load
 /// its own session, in characters (the end of it is kept).
 const TRANSCRIPT_CHARS: usize = 12_000;
-/// The longest tool input or output shown in a feed row, in characters. Also
-/// the longest tool title and the longest title of an approval card.
+/// The longest tool title and the longest title of an approval card, in
+/// characters.
 const SUMMARY_CHARS: usize = 400;
+/// The longest tool input or output kept in a feed event, in characters: the
+/// row shows a line of it and the whole of it when expanded.
+const TOOL_TEXT_CHARS: usize = 16 * 1024;
 /// The longest text of one `agent_text` or `agent_thought` event, in
 /// characters: what the agent sends beyond it is cut. Agents stream small
 /// chunks; this only stops one huge chunk from filling the feed.
@@ -309,7 +312,7 @@ fn summarize_value(value: &Value) -> String {
         Value::String(s) => s.clone(),
         other => other.to_string(),
     };
-    truncate(&text, SUMMARY_CHARS)
+    truncate(&text, TOOL_TEXT_CHARS)
 }
 
 /// The title of a session from its first message: the first non-empty line.
@@ -999,7 +1002,7 @@ impl Manager {
                     .flatten()
                     .and_then(|_| result_count(text.as_deref(), update.raw_output.as_ref()))
                     .map(count_summary);
-                let text = count.or_else(|| text.map(|t| truncate(&t, SUMMARY_CHARS)));
+                let text = count.or_else(|| text.map(|t| truncate(&t, TOOL_TEXT_CHARS)));
                 self.emit(session, SessionEventBody::ToolUpdate { id, status, output_summary: text });
             }
             // History replay, plans, mode and usage updates: not part of the feed.

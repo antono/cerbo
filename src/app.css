@@ -1,7 +1,40 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* Dark mode follows the `.dark` class mode-watcher sets on <html>. */
+@custom-variant dark (&:is(.dark *));
 
 @theme {
   --font-sans: "Inter", "system-ui", "-apple-system", "sans-serif";
+}
+
+/* shadcn-svelte (`$lib/components/ui`, see components.json): its token names
+   mapped onto the app's own colours, so its components follow both themes
+   without a second palette. */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--bg);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--bg);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--accent);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-hover);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: #ef4444;
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  /* Dialogs use `var(--radius-lg, 12px)`: keep that value once it is emitted. */
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 }
 
 :root {
@@ -71,6 +104,14 @@ body {
   flex-direction: column;
   background: var(--bg);
   border: 1px solid var(--window-border);
+}
+
+/* Every dialog backdrop scrolls when its dialog is taller than the screen
+   (large system text, a short phone screen), so the dialog's buttons stay
+   reachable. Dialogs cap their own height and scroll their body first. */
+.modal-backdrop {
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 html.window-maximized body {

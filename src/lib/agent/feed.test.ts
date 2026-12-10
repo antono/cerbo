@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, toolStatusKind, windowItems } from './feed';
+import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, prettyToolText, toolPreview, toolStatusKind, windowItems } from './feed';
 import { EDIT_APPROVAL, EDIT_TURN, TOOL_APPROVAL, log } from './fixtures';
 
 describe('buildSessionView', () => {
@@ -221,5 +221,21 @@ describe('clipText', () => {
   it('does not split a surrogate pair', () => {
     const r = clipText('a'.repeat(9) + '\u{1F600}', 10);
     expect(r.text).toBe('a'.repeat(9));
+  });
+});
+
+describe('tool rows', () => {
+  it('previews the field that says what a call works on', () => {
+    expect(toolPreview('{"description":"x","command":"ls -la\\nmore"}')).toBe('ls -la');
+    expect(toolPreview('{"file_path":"/a/b.md","limit":137}')).toBe('/a/b.md');
+    expect(toolPreview('{"n":137,"other":"first string"}')).toBe('first string');
+    expect(toolPreview('plain text\nsecond')).toBe('plain text');
+    expect(toolPreview(undefined)).toBe('');
+  });
+
+  it('indents JSON and leaves text alone', () => {
+    expect(prettyToolText('{"a":137}')).toBe('{\n  "a": 137\n}');
+    expect(prettyToolText('{not json')).toBe('{not json');
+    expect(prettyToolText('hello')).toBe('hello');
   });
 });

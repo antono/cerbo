@@ -293,6 +293,7 @@ describe('remote changes and sync conflicts', () => {
       timeout: 30_000,
       timeoutMsg: 'the Agent tab never became ready',
     });
+    if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
     await byTestId('agent-permission-auto').click();
     const confirm = byTestId('agent-permission-confirm');
     if (await confirm.isExisting()) await confirm.$('.btn-danger').click();

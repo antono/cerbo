@@ -241,7 +241,8 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 15vh 16px 0;
+    /* The dialog fits the visible screen (phones too): a capped top gap, room below. */
+    padding: min(15dvh, 6rem) 16px 16px;
     z-index: 1000;
   }
   .dialog-modal {
@@ -253,6 +254,8 @@
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
     display: flex;
     flex-direction: column;
+    max-height: 100%;
+    min-height: 0;
   }
   .header {
     display: flex;
@@ -275,6 +278,9 @@
     display: flex;
     flex-direction: column;
     gap: 0.9rem;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
   }
   .body p {
     margin: 0;

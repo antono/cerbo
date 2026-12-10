@@ -250,3 +250,40 @@ export function diffLines(diff: string): { kind: DiffLineKind; text: string }[] 
       return { kind, text };
     });
 }
+
+/** Keys of a tool's JSON input that best say what the call is about, in order. */
+const PREVIEW_KEYS = ['command', 'cmd', 'file_path', 'path', 'filePath', 'page', 'url', 'query', 'pattern', 'title', 'description'];
+
+/** The input of a tool call as JSON, or null when it is plain text. */
+function parseJson(text: string): unknown {
+  const t = text.trim();
+  if (!(t.startsWith('{') || t.startsWith('['))) return null;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return null;
+  }
+}
+
+/** One line that says what a tool call works on, for its collapsed row. */
+export function toolPreview(input: string | undefined): string {
+  if (!input) return '';
+  const value = parseJson(input);
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>;
+    const key = PREVIEW_KEYS.find((k) => typeof obj[k] === 'string' && obj[k] !== '');
+    const first = key ? obj[key] : Object.values(obj).find((v) => typeof v === 'string' && v !== '');
+    if (typeof first === 'string') return firstLine(first);
+  }
+  return firstLine(input);
+}
+
+function firstLine(text: string): string {
+  return text.trim().split('\n', 1)[0] ?? '';
+}
+
+/** A tool's input or output as shown expanded: JSON indented, text as it is. */
+export function prettyToolText(text: string): string {
+  const value = parseJson(text);
+  return value === null ? text : JSON.stringify(value, null, 2);
+}
