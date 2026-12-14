@@ -119,6 +119,10 @@ pub fn migrate_named(
             Outcome::Migrated(_) => unreachable!("check found no old layout"),
         };
     };
+    // Refused before a repository or a safety commit is made.
+    if let Some(reason) = &check.too_old {
+        return Err(format!("cannot migrate {}: {reason}; nothing was moved", root.display()));
+    }
     if !can_commit(&check) {
         return Err(shared_error(&check));
     }

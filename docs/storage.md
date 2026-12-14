@@ -366,6 +366,13 @@ drops `/.cerbo/trash/` from `.gitignore`, writes the guide files and removes
 `.cerbo/`. It never overwrites anything and can be rerun after an
 interruption; see `man cerbo`.
 
+A vault from before 30 November 2026 cannot be migrated. It keeps its prefix
+map in `.cerbo/ontology-map.json` and its pages call themselves
+`cerbo://objects/<uuid>` (with `cerbo://ontology/` terms), forms nothing reads
+since `unify-cerbo-uris`. `cerbo migrate` refuses it before moving anything or
+making a commit, and the dialog shows the reason with Cancel only. Import its
+notes again with `cerbo import-vault`.
+
 `cerbo migrate --git` (and the dialog's "Create repository and migrate", or
 "Commit and migrate" for a vault that already is its own repository) first
 commits the old layout, creating a repository at the vault root when there is
