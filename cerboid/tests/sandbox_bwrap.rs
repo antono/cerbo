@@ -222,7 +222,12 @@ fn the_agent_sees_a_read_only_vault_a_private_world_and_only_its_session_socket(
     assert_eq!(get("secret"), "secret-137", "the agenix secrets are readable at their real path: {report}");
     assert_eq!(get("ssh_agent"), "connected", "{report}");
     assert_eq!(get("ssh_dir_at_real_path"), "true", "{report}");
-    assert_eq!(get("ssh_g"), "user u137;hostname 10.0.0.137", "ssh reads ~/.ssh/config: {report}");
+    // The Nix build sandbox has no ssh: there only the files are checked.
+    if cerboid::agents::which("ssh", env.path.as_ref()).is_some() {
+        assert_eq!(get("ssh_g"), "user u137;hostname 10.0.0.137", "ssh reads ~/.ssh/config: {report}");
+    } else {
+        eprintln!("SKIPPED ssh -G: no ssh on PATH here");
+    }
     let names = get("env");
     assert!(!names.contains("LEAK_137"), "the environment is cleared: {names}");
     assert!(
