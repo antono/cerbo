@@ -28,6 +28,7 @@ fn acp_sandbox_child() {
     let real_home = lines.next().unwrap_or("").to_string();
     let runtime_socket = lines.next().unwrap_or("").to_string();
     let main_socket = lines.next().unwrap_or("").to_string();
+    let ssh_real = lines.next().unwrap_or("").to_string();
 
     let mut report = String::new();
     let mut say = |k: &str, v: String| report.push_str(&format!("{k}={v}\n"));
@@ -58,6 +59,23 @@ fn acp_sandbox_child() {
     let mut names: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
     names.sort();
     say("env", names.join(","));
+    // The user's own setup: ~/.ssh read-only, the ssh-agent, the agenix secrets.
+    let ssh = Path::new(&home).join(".ssh");
+    say("ssh_config_has_host", std::fs::read_to_string(ssh.join("config")).unwrap_or_default().contains("t137").to_string());
+    say("ssh_dir_writable", std::fs::write(ssh.join("probe"), "x").is_ok().to_string());
+    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+    say("secret", std::fs::read_to_string(Path::new(&runtime).join("agenix/key137")).unwrap_or_default().trim().to_string());
+    let agent = std::env::var("SSH_AUTH_SOCK").unwrap_or_default();
+    say("ssh_agent", UnixStream::connect(&agent).map(|_| "connected".to_string()).unwrap_or_else(|e| format!("error: {e}")));
+    // ssh reads `~/.ssh` of the passwd entry, the real home: the share is
+    // there too. This test's share is not the passwd home's, so `-F` names it.
+    say("ssh_dir_at_real_path", Path::new(ssh_real.as_str()).join("config").exists().to_string());
+    let ssh_g = std::process::Command::new("ssh").args(["-F", &ssh.join("config").to_string_lossy(), "-G", "t137"]).output();
+    say("ssh_g", match ssh_g {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.starts_with("hostname ") || l.starts_with("user ")).collect::<Vec<_>>().join(";"),
+        Ok(o) => format!("failed: {}", String::from_utf8_lossy(&o.stderr).replace('\n', " ")),
+        Err(e) => format!("error: {e}"),
+    });
 
     let greeting = UnixStream::connect(&socket).and_then(|mut s| {
         let mut text = String::new();
@@ -117,7 +135,7 @@ fn the_agent_sees_a_read_only_vault_a_private_world_and_only_its_session_socket(
     });
 
     let real_home = std::env::var("HOME").unwrap_or_default();
-    std::fs::write(socket_dir.join(EXPECT), format!("{real_home}\n{runtime_socket}\n{}\n", main_socket.display())).unwrap();
+    std::fs::write(socket_dir.join(EXPECT), format!("{real_home}\n{runtime_socket}\n{}\n{}\n", main_socket.display(), base.join("fakehome/.ssh").display())).unwrap();
 
     let login = base.join("real-auth.json");
     std::fs::write(&login, "{\"token\":\"137\"}").unwrap();
@@ -127,6 +145,25 @@ fn the_agent_sees_a_read_only_vault_a_private_world_and_only_its_session_socket(
 
     let env = HostEnv::from_process();
     let agent_home = sandbox::prepare_home(&base.join("agents"), AgentKind::Opencode).unwrap();
+    // A user's own setup to share: ~/.ssh, an ssh-agent and agenix secrets
+    // under the runtime directory, as on the real host.
+    let fake_home = base.join("fakehome");
+    std::fs::create_dir_all(fake_home.join(".ssh")).unwrap();
+    std::fs::write(fake_home.join(".ssh/config"), "Host t137\n  HostName 10.0.0.137\n  User u137\n").unwrap();
+    let runtime = base.join("rt");
+    std::fs::create_dir_all(runtime.join("agenix.d/1")).unwrap();
+    std::fs::write(runtime.join("agenix.d/1/key137"), "secret-137\n").unwrap();
+    std::os::unix::fs::symlink(runtime.join("agenix.d/1"), runtime.join("agenix")).unwrap();
+    std::fs::create_dir_all(runtime.join("gcr")).unwrap();
+    let _ssh_agent = UnixListener::bind(runtime.join("gcr/ssh")).unwrap();
+    std::fs::write(runtime.join("not-shared"), "x").unwrap();
+    let host = HostEnv {
+        home: Some(fake_home.clone()),
+        xdg_runtime_dir: Some(runtime.clone()),
+        ssh_auth_sock: Some(runtime.join("gcr/ssh")),
+        ..Default::default()
+    };
+    let shares = sandbox::host_shares(AgentKind::Opencode, &host, &RealFs);
     let spec = SessionSpec {
         kind: AgentKind::Opencode,
         agent_binary: std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap(),
@@ -138,6 +175,7 @@ fn the_agent_sees_a_read_only_vault_a_private_world_and_only_its_session_socket(
         real_home: env.home.clone(),
         host_path: env.path.clone(),
         protected: Vec::new(),
+        shares,
     };
     let launch = sandbox::plan(&Confinement::Bwrap(bwrap), &spec, &RealFs).unwrap();
     assert!(launch.sandboxed);
@@ -178,11 +216,18 @@ fn the_agent_sees_a_read_only_vault_a_private_world_and_only_its_session_socket(
     assert_eq!(get("home_writable"), "true");
     assert_eq!(get("login_content"), "{\"token\":\"137\"}");
     assert_eq!(get("login_writable"), "true");
+    assert_eq!(get("ssh_config_has_host"), "true", "{report}");
+    assert_eq!(get("ssh_dir_writable"), "false", "~/.ssh is read-only: {report}");
+    assert!(!fake_home.join(".ssh/probe").exists());
+    assert_eq!(get("secret"), "secret-137", "the agenix secrets are readable at their real path: {report}");
+    assert_eq!(get("ssh_agent"), "connected", "{report}");
+    assert_eq!(get("ssh_dir_at_real_path"), "true", "{report}");
+    assert_eq!(get("ssh_g"), "user u137;hostname 10.0.0.137", "ssh reads ~/.ssh/config: {report}");
     let names = get("env");
     assert!(!names.contains("LEAK_137"), "the environment is cleared: {names}");
     assert!(
         names.split(',').all(|n| {
-            matches!(n, "PATH" | "HOME" | "LANG" | "PWD" | "SHLVL" | "_" | "CERBO_SOCKET" | "CERBO_BIN")
+            matches!(n, "PATH" | "HOME" | "LANG" | "PWD" | "SHLVL" | "_" | "CERBO_SOCKET" | "CERBO_BIN" | "SSH_AUTH_SOCK")
                 || n.starts_with("XDG_")
                 || n.starts_with("OPENCODE_")
         }),
@@ -195,4 +240,64 @@ fn a_missing_bwrap_refuses_the_session_with_the_reason() {
     use cerbo_core::agent::SandboxMode;
     let err = sandbox::confinement(SandboxMode::Bwrap, Some("/nonexistent/bwrap".into())).unwrap_err();
     assert!(err.contains("CERBO_BWRAP"), "{err}");
+}
+
+/// The user's real ssh from inside the sandbox, as the agent gets it: the real
+/// `~/.ssh`, ssh-agent and system ssh config. Connects to `CERBO_SSH_PROBE_HOST`
+/// (BatchMode, runs `true`) and prints what happened. Run by hand:
+///
+/// ```text
+/// CERBO_SSH_PROBE_HOST=beast cargo test -p cerboid --test sandbox_bwrap -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "uses the real ~/.ssh and ssh-agent, and CERBO_SSH_PROBE_HOST"]
+fn real_ssh_works_from_the_sandbox() {
+    let Some(bwrap) = bwrap_or_skip() else { return };
+    let Some(probe_host) = std::env::var("CERBO_SSH_PROBE_HOST").ok().filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))) else {
+        eprintln!("SKIPPED: CERBO_SSH_PROBE_HOST is not set");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(tmp.path()).unwrap();
+    // The "agent" is bash; OpenCode's argument `acp` makes it run the vault's `acp`.
+    let vault = base.join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    // A header helper of an MCP server (CERBO_HEADERS_HELPER), run as Claude
+    // Code runs it; only whether it produced a header is printed, never the key.
+    let helper = std::env::var("CERBO_HEADERS_HELPER").ok().filter(|h| h.starts_with("/nix/store/")).map_or(String::new(), |h| {
+        format!("{h} | grep -q Authorization && echo \"headers helper: ok\" || echo \"headers helper: failed\"\n")
+    });
+    std::fs::write(
+        vault.join("acp"),
+        format!(
+            "echo \"ssh-agent: $(ssh-add -l 2>&1 | wc -l) key(s), rc=$?\"\n\
+             ssh -o BatchMode=yes -o ConnectTimeout=5 {probe_host} true; echo \"ssh {probe_host} rc=$?\"\n\
+             {helper}"
+        ),
+    )
+    .unwrap();
+    let socket_dir = base.join("sock");
+    std::fs::create_dir_all(&socket_dir).unwrap();
+    let env = HostEnv::from_process();
+    let shares = sandbox::host_shares(AgentKind::Opencode, &env, &RealFs);
+    eprintln!("shared: ssh {:?}, ssh-agent {:?}, runtime {:?}", shares.ssh_dir, shares.ssh_auth_sock, shares.runtime_paths);
+    let bash = std::fs::canonicalize(cerboid::agents::which("bash", env.path.as_ref()).expect("bash on PATH")).unwrap();
+    let spec = SessionSpec {
+        kind: AgentKind::Opencode,
+        agent_binary: bash,
+        vault: vault.clone(),
+        socket_dir,
+        agent_home: sandbox::prepare_home(&base.join("agents"), AgentKind::Opencode).unwrap(),
+        cerbo_bin: std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap(),
+        login_file: None,
+        real_home: env.home.clone(),
+        host_path: env.path.clone(),
+        protected: Vec::new(),
+        shares,
+    };
+    let launch = sandbox::plan(&Confinement::Bwrap(bwrap), &spec, &RealFs).unwrap();
+    let output = launch.command().output().unwrap();
+    let out = String::from_utf8_lossy(&output.stdout);
+    eprintln!("{out}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(out.contains(&format!("ssh {probe_host} rc=0")), "ssh from the sandbox failed");
 }

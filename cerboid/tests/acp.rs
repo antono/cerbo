@@ -852,14 +852,14 @@ fn fixture_mcp() -> McpServer {
     )
 }
 
-/// The recorded session of the real Claude adapter (0.106.0): what the daemon
+/// The recorded session of the real Claude adapter (0.109.1): what the daemon
 /// sends on `session/new` is exactly what that adapter was started with, and the
 /// start mode the vault's settings picked is put back.
 #[tokio::test]
 async fn the_real_claude_adapter_session_replays_with_the_locked_down_meta_and_the_mode_pin() {
     let env = Env::new();
     let record = env.path("out.jsonl");
-    let log = fixture("claude-agent-acp-0.106.0-session.jsonl");
+    let log = fixture("claude-agent-acp-0.109.1-session.jsonl");
     let (client, _events) = AcpClient::spawn(replay_command(&log), replay_opts(&record)).unwrap();
     let init = client.initialize().await.unwrap();
     assert_eq!(init.agent_info.as_ref().unwrap().name, "@agentclientprotocol/claude-agent-acp");
@@ -876,7 +876,8 @@ async fn the_real_claude_adapter_session_replays_with_the_locked_down_meta_and_t
     let expected = replay::parse_log(&std::fs::read_to_string(&log).unwrap()).unwrap();
     let sent_meta = expected.iter().find(|e| e.msg["method"] == "session/new").unwrap().msg["params"]["_meta"].clone();
     assert_eq!(sent_meta, meta);
-    assert_eq!(sent_meta["claudeCode"]["options"]["strictMcpConfig"], true);
+    // The user's own MCP servers come along; the vault's do not (real_agents.rs).
+    assert_eq!(sent_meta["claudeCode"]["options"]["strictMcpConfig"], false);
 }
 
 #[tokio::test]

@@ -192,8 +192,6 @@ struct Live {
     /// The agent's own id of the session.
     acp_session: String,
     caps: AgentCapabilities,
-    /// The agent runs under bwrap: its shell cannot reach the user's files.
-    sandboxed: bool,
     /// The agent only answers in text (`text_only` of `session_create`): it
     /// has no `cerbo` tools and every tool permission it asks for is refused.
     text_only: bool,
@@ -593,6 +591,11 @@ impl Manager {
         let cerbo_bin = sandbox::resolve_cerbo_bin(self.settings.cerbo_bin_env.clone(), self.settings.current_exe.clone()).map_err(failed)?;
         let agents_root = sandbox::agents_root(&self.settings.host).map_err(failed)?;
         let agent_home = sandbox::prepare_home(&agents_root, agent).map_err(failed)?;
+        // The user's own MCP servers and ssh: each call of them still asks.
+        let shares = sandbox::host_shares(agent, &self.settings.host, &RealFs);
+        if agent == AgentKind::Claude {
+            sandbox::share_claude_mcp(&agent_home, &shares.claude_mcp).map_err(failed)?;
+        }
         let vault_root = std::fs::canonicalize(&vault.root).map_err(|e| failed(format!("{}: {e}", vault.root.display())))?;
 
         let id = old.as_ref().map_or_else(|| uuid::Uuid::new_v4().hyphenated().to_string(), |m| m.id.clone());
@@ -612,6 +615,7 @@ impl Manager {
             real_home: self.settings.host.home.clone(),
             host_path: self.settings.host.path.clone(),
             protected: self.protected_dirs(&registry),
+            shares,
         };
         let launch = sandbox::plan(&confinement, &spec, &RealFs).map_err(failed)?;
         // The daemon may have begun to stop while this waited.
@@ -878,7 +882,6 @@ impl Manager {
             client: Arc::clone(&client),
             acp_session,
             caps,
-            sandboxed: matches!(confinement, Confinement::Bwrap(_)),
             text_only,
             socket: Mutex::new(Some(guard)),
             tool_approvals: Mutex::new(HashSet::new()),
@@ -1088,7 +1091,7 @@ impl Manager {
             return;
         }
         let mode = agent::get_permission(&self.ctx, &session.vault);
-        if permission::decide(mode, live.sandboxed, &request.tool_call) == permission::Decision::Allow
+        if permission::decide(mode, &request.tool_call) == permission::Decision::Allow
             && let Some(option) = permission::option_for(ApprovalOutcome::Approved, &request.options)
         {
             let _ = request.select(&option);

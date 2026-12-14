@@ -118,6 +118,22 @@ CERBO_REAL_OPENCODE=$(command -v opencode) \
   cargo test -p cerboid --test real_agents -- --ignored --nocapture
 ```
 
+They also check the shares of the user's own setup: an MCP server in the fake
+home (a Claude personal plugin, a user-scope Claude server, an OpenCode `mcp`
+entry) must start, and one in a hostile vault's `.mcp.json` must not.
+`CERBO_RECORD_DIR` keeps the recorded exchange; the Claude one is the replay
+fixture `cerboid/tests/fixtures/acp/claude-agent-acp-<version>-session.jsonl`
+(machine paths replaced by `/vault` and `/nix/store/cerbo/bin/cerbo`).
+
+ssh with your real `~/.ssh` and ssh-agent from inside the sandbox (connects to
+the host you name and runs `true`; `CERBO_HEADERS_HELPER` also runs an MCP
+header helper and prints only whether it made a header):
+
+```bash
+CERBO_SSH_PROBE_HOST=beast \
+  cargo test -p cerboid --test sandbox_bwrap -- --ignored --nocapture
+```
+
 `nixpkgs#claude-agent-acp` is unfree: build it with
 `NIXPKGS_ALLOW_UNFREE=1 nix build --impure nixpkgs#claude-agent-acp`. Set
 `CERBO_RECORD_DIR` to keep the recorded ACP exchange of each agent; the replay

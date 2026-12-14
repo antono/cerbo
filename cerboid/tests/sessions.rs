@@ -70,6 +70,7 @@ impl Env {
                 home: Some(self.tmp.path().join("home")),
                 xdg_data_home: Some(self.data.clone()),
                 claude_config_dir: None,
+                ..Default::default()
             },
             bwrap_env: bwrap,
             // Any executable file will do: the fake agent never starts it here.
