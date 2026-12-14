@@ -1015,6 +1015,12 @@ fn cerbo_cmd(bin: &std::path::Path, xdg_home: &std::path::Path) -> Command {
     cmd.env("XDG_CONFIG_HOME", xdg_home.join("config"))
         .env("XDG_CACHE_HOME", xdg_home.join("cache"))
         .env("XDG_RUNTIME_DIR", xdg_home.join("run"));
+    // `$TMPDIR` is a temp root the CLI never auto-registers vaults in. In the
+    // Nix build sandbox it is `/build`, which also holds `target/tmp` (see
+    // `vault_tmp_dir`), so give the binary its own, holding no test vault.
+    let tmp = xdg_home.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    cmd.env("TMPDIR", tmp);
     cmd
 }
 
