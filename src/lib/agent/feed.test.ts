@@ -48,6 +48,23 @@ describe('buildSessionView', () => {
     });
   });
 
+  it('takes the input and title an update fills in later', () => {
+    const view = buildSessionView(
+      log(
+        { type: 'tool_call', id: 't', title: 'Fetch', kind: 'fetch', status: 'pending' },
+        { type: 'tool_update', id: 't', status: 'in_progress', title: 'Fetch https://example.org/137', input_summary: '{"url":"https://example.org/137"}' },
+        { type: 'tool_update', id: 't', status: 'completed', output_summary: 'page' },
+      ),
+    );
+    expect(view.items[0]).toMatchObject({
+      kind: 'tool',
+      title: 'Fetch https://example.org/137',
+      input: '{"url":"https://example.org/137"}',
+      status: 'completed',
+      output: 'page',
+    });
+  });
+
   it('ignores an update for an unknown tool call', () => {
     const view = buildSessionView(log({ type: 'tool_update', id: 'nope', status: 'completed' }));
     expect(view.items).toEqual([]);

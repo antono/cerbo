@@ -177,12 +177,14 @@ describe('the Agent tab with a scripted agent', () => {
     writeAgentScript({
       turns: [
         [
+          // As Claude Code does: the call comes with an empty input, which an
+          // update fills in together with a better title.
+          { do: 'tool_call', id: 't-1', title: 'Read', kind: 'read', status: 'pending', raw_input: {} },
           {
-            do: 'tool_call',
+            do: 'tool_update',
             id: 't-1',
-            title: 'Look at the page',
-            kind: 'read',
             status: 'in_progress',
+            title: 'Look at the page',
             raw_input: { path: 'notes/137.md', limit: 137 },
           },
           { do: 'tool_update', id: 't-1', status: 'completed', text: 'looked' },

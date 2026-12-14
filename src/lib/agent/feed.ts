@@ -121,7 +121,13 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
         const i = toolIndex(body.id);
         const row = i >= 0 ? items[i] : null;
         if (row && row.kind === 'tool') {
-          items[i] = { ...row, status: body.status, output: body.output_summary ?? row.output };
+          items[i] = {
+            ...row,
+            status: body.status,
+            title: body.title ?? row.title,
+            input: body.input_summary ?? row.input,
+            output: body.output_summary ?? row.output,
+          };
         }
         break;
       }

@@ -36,7 +36,7 @@
 //! - `echo`: the text blocks of the prompt as an agent message, `echo: ...`
 //! - `plan` {entries}
 //! - `tool_call` {id, title?, kind?, status?, raw_input?}
-//! - `tool_update` {id, status?, text?, raw_output?}
+//! - `tool_update` {id, status?, title?, text?, raw_input?, raw_output?}
 //! - `mcp_call` {server?, tool, arguments?, id?}: really starts the stdio entry
 //!   of `mcpServers` it was given (`server` by name, default the first), does
 //!   MCP initialize, notifications/initialized and tools/call, and reports
@@ -76,7 +76,7 @@ enum Step {
     Echo,
     Plan { entries: Value },
     ToolCall { id: String, title: Option<String>, kind: Option<String>, status: Option<String>, raw_input: Option<Value> },
-    ToolUpdate { id: String, status: Option<String>, text: Option<String>, raw_output: Option<Value> },
+    ToolUpdate { id: String, status: Option<String>, title: Option<String>, text: Option<String>, raw_input: Option<Value>, raw_output: Option<Value> },
     McpCall { server: Option<String>, tool: String, arguments: Option<Value>, id: Option<String> },
     Permission {
         id: Option<String>,
@@ -503,10 +503,16 @@ impl Agent {
                 }
                 self.update(sid, u);
             }
-            Step::ToolUpdate { id, status, text, raw_output } => {
+            Step::ToolUpdate { id, status, title, text, raw_input, raw_output } => {
                 let mut u = json!({"sessionUpdate": "tool_call_update", "toolCallId": id});
                 if let Some(s) = status {
                     u["status"] = json!(s);
+                }
+                if let Some(t) = title {
+                    u["title"] = json!(t);
+                }
+                if let Some(r) = raw_input {
+                    u["rawInput"] = r.clone();
                 }
                 if let Some(t) = text {
                     u["content"] = json!([{"type": "content", "content": {"type": "text", "text": t}}]);

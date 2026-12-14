@@ -307,6 +307,12 @@ fn truncate(text: &str, max_chars: usize) -> String {
     out
 }
 
+/// The summary of a tool's input; `None` for none or an empty `{}`, which is
+/// what Claude Code sends before the input is known.
+fn input_summary(raw: Option<&Value>) -> Option<String> {
+    raw.filter(|v| !v.as_object().is_some_and(|o| o.is_empty())).map(summarize_value)
+}
+
 fn summarize_value(value: &Value) -> String {
     let text = match value {
         Value::String(s) => s.clone(),
@@ -978,7 +984,7 @@ impl Manager {
                         title: truncate(&call.title, SUMMARY_CHARS),
                         kind: clip(call.kind.as_ref().map_or("other", |k| k.as_str()), ID_CHARS),
                         status: clip(call.status.as_ref().map_or("pending", |s| s.as_str()), ID_CHARS),
-                        input_summary: call.raw_input.as_ref().map(summarize_value),
+                        input_summary: input_summary(call.raw_input.as_ref()),
                     },
                 );
             }
@@ -1003,7 +1009,9 @@ impl Manager {
                     .and_then(|_| result_count(text.as_deref(), update.raw_output.as_ref()))
                     .map(count_summary);
                 let text = count.or_else(|| text.map(|t| truncate(&t, TOOL_TEXT_CHARS)));
-                self.emit(session, SessionEventBody::ToolUpdate { id, status, output_summary: text });
+                let title = update.title.as_deref().filter(|t| !t.is_empty()).map(|t| truncate(t, SUMMARY_CHARS));
+                let input = input_summary(update.raw_input.as_ref());
+                self.emit(session, SessionEventBody::ToolUpdate { id, status, output_summary: text, title, input_summary: input });
             }
             // History replay, plans, mode and usage updates: not part of the feed.
             SessionUpdate::UserMessageChunk { .. } | SessionUpdate::Plan { .. } | SessionUpdate::Other { .. } => {}

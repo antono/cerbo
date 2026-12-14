@@ -371,9 +371,37 @@ fn tool_calls_become_rows() {
     let (id, title, kind, status, input) = call.expect("a tool call row");
     assert_eq!((id.as_str(), title.as_str(), kind.as_str(), status.as_str()), ("t1", "Read page", "read", "in_progress"));
     assert!(input.as_deref().unwrap().contains("p137"));
-    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolUpdate { id, status, output_summary }
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolUpdate { id, status, output_summary, .. }
         if id == "t1" && status == "completed" && output_summary.as_deref() == Some("page text"))));
     assert_eq!(texts(&events), "done");
+}
+
+#[test]
+fn a_tool_input_sent_after_the_call_reaches_the_row() {
+    // Claude Code announces a call with `rawInput: {}` and sends the input,
+    // and a better title, in an update.
+    let env = env();
+    env.script(json!({"turns": [[
+        {"do": "tool_call", "id": "t1", "title": "Fetch", "kind": "fetch", "status": "pending", "raw_input": {}},
+        {"do": "tool_update", "id": "t1", "status": "in_progress", "title": "Fetch https://example.org/137", "raw_input": {"url": "https://example.org/137"}},
+        {"do": "tool_update", "id": "t1", "status": "completed", "text": "page"},
+        {"do": "text", "text": "done"}
+    ]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    send(&mut person, &info.id, "go");
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let empty = events.iter().find_map(|e| match e {
+        SessionEventBody::ToolCall { input_summary, .. } => Some(input_summary.clone()),
+        _ => None,
+    });
+    assert_eq!(empty, Some(None), "an empty {{}} is no input");
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolUpdate { id, title, input_summary, .. }
+        if id == "t1" && title.as_deref() == Some("Fetch https://example.org/137")
+            && input_summary.as_deref().is_some_and(|i| i.contains("example.org/137")))));
 }
 
 // ── The session socket (D9) ──────────────────────────────────────────────────

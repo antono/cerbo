@@ -80,7 +80,7 @@ export type SessionEventBody =
       status: string;
       input_summary?: string;
     }
-  | { type: "tool_update"; id: string; status: string; output_summary?: string }
+  | { type: "tool_update"; id: string; status: string; output_summary?: string; title?: string; input_summary?: string }
   | { type: "approval_requested"; approval: ApprovalInfo }
   | { type: "approval_resolved"; approval_id: number; outcome: ApprovalOutcome }
   | { type: "page_changed"; path: string }

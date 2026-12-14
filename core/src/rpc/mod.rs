@@ -387,6 +387,13 @@ pub enum SessionEventBody {
         status: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output_summary: Option<String>,
+        /// A new title, when the agent names the call only once its input is known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The input, when the agent sends it after the call itself (Claude Code
+        /// announces a call with an empty `{}` and fills it in an update).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input_summary: Option<String>,
     },
     ApprovalRequested { approval: Box<ApprovalInfo> },
     ApprovalResolved { approval_id: u64, outcome: ApprovalOutcome },
@@ -1559,7 +1566,7 @@ mod tests {
                 "tool_call",
             ),
             (
-                SessionEventBody::ToolUpdate { id: "t1".into(), status: "completed".into(), output_summary: None },
+                SessionEventBody::ToolUpdate { id: "t1".into(), status: "completed".into(), output_summary: None, title: None, input_summary: None },
                 "tool_update",
             ),
             (SessionEventBody::ApprovalRequested { approval: Box::new(tool_approval()) }, "approval_requested"),
