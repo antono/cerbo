@@ -58,10 +58,16 @@
   >
     <div class="header">
       <KeyRound size={18} class="icon" />
-      <span class="title">Sign in to the remote</span>
+      <span class="title" data-testid="git-sign-in-title">Sign in to {#if authState.remote}<span class="host">{authState.remote.host}</span>{:else}the remote{/if}</span>
     </div>
 
     <form class="body" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+      {#if authState.remote}
+        <p class="remote">
+          <span class="field-label">Remote</span>
+          <span class="mono" data-testid="git-sign-in-remote">{authState.remote.url}</span>
+        </p>
+      {/if}
       {#if authState.question?.rejected}
         <p class="error-msg" role="alert">The server refused that user name and token.</p>
       {/if}
@@ -142,6 +148,21 @@
   }
   .body p {
     margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .header .title .host {
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--fg);
+  }
+  .remote {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .remote .mono {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.85rem;
     overflow-wrap: anywhere;
   }
   .hint {

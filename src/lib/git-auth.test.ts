@@ -1,5 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AUTH_REQUIRED, credentialArgs, isAuthRequired, withCredentials, type CredentialsQuestion } from './git-auth';
+import { AUTH_REQUIRED, credentialArgs, isAuthRequired, remoteLabel, withCredentials, type CredentialsQuestion } from './git-auth';
+
+describe('remoteLabel', () => {
+  it('names the host and port the dialog signs in to', () => {
+    expect(remoteLabel('http://beast.tail137.ts.net:3333/ann/notes.git')).toEqual({
+      host: 'beast.tail137.ts.net:3333',
+      url: 'http://beast.tail137.ts.net:3333/ann/notes.git',
+    });
+    expect(remoteLabel('https://github.com/ann/notes.git')?.host).toBe('github.com');
+  });
+
+  it('never shows a user name or token in the URL', () => {
+    const label = remoteLabel('https://ann:tok-137@forge.example/ann/notes.git?x=1#y');
+    expect(label).toEqual({ host: 'forge.example', url: 'https://forge.example/ann/notes.git' });
+  });
+
+  it('gives nothing for a missing or non-http URL', () => {
+    expect(remoteLabel(null)).toBeNull();
+    expect(remoteLabel('git@github.com:ann/notes.git')).toBeNull();
+    expect(remoteLabel('not a url')).toBeNull();
+  });
+});
 
 // Spec `vault-git-credentials` "Asking for credentials": the desktop asks in
 // a dialog when a Sync or a Fetch needs credentials, and runs it again.
