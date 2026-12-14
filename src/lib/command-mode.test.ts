@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTIONS, actionLabel, hotkeyText, type ActionContext } from './actions';
 import {
+  withSearchMode,
   clearRecentActions,
   commandResults,
   commandTerm,
@@ -28,6 +29,7 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     toggleSearch: vi.fn(),
     addVault: vi.fn(),
     showVaultFolder: vi.fn(),
+    removeVault: vi.fn(),
     importVault: vi.fn(),
     toggleLeftSidebar: vi.fn(),
     toggleRightSidebar: vi.fn(),
@@ -70,6 +72,16 @@ describe('command query', () => {
   it('takes the text after >, trimmed and lower-cased', () => {
     expect(commandTerm('>  SPARQL ')).toBe('sparql');
     expect(commandTerm('>')).toBe('');
+  });
+});
+
+describe('the Pages / Commands switch', () => {
+  it('adds or drops the prefix and keeps the text', () => {
+    expect(withSearchMode('theme', true)).toBe('>theme');
+    expect(withSearchMode('> theme', false)).toBe('theme');
+    expect(withSearchMode('>', false)).toBe('');
+    expect(withSearchMode('>137', true)).toBe('>137');
+    expect(withSearchMode('137', false)).toBe('137');
   });
 });
 

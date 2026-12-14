@@ -29,8 +29,14 @@ fn write_vault(root: &Path, extra: &str) {
     .unwrap();
 }
 
+/// A folder for a test vault outside the system temp folders, which the
+/// CLI never auto-registers: cargo's per-target `target/tmp`.
+fn vault_tmp_dir() -> TempDir {
+    TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+}
+
 fn setup() -> TestContext {
-    let tmp_dir = TempDir::new().unwrap();
+    let tmp_dir = vault_tmp_dir();
     let xdg_dir = TempDir::new().unwrap();
     // The vault root: the folder holding `cerbo.toml`, `vault/` and `trash/`.
     let config_dir = tmp_dir.path().to_path_buf();
@@ -1294,6 +1300,59 @@ fn test_vault_remove_works_on_auto_vault() {
     assert_eq!(vaults2.as_array().unwrap().len(), 0, "vault should be gone after remove");
 }
 
+/// `vault remove --missing` drops the auto-registered vault whose folder was
+/// deleted (a scratch folder, say), and `vault list` marks it before.
+#[test]
+fn test_vault_remove_missing() {
+    let ctx = setup();
+    let xdg = TempDir::new().unwrap();
+    let scratch = vault_tmp_dir();
+    let vault = scratch.path().join("v");
+    std::fs::create_dir_all(&vault).unwrap();
+    let run = |args: &[&str], dir: &std::path::Path| {
+        let out = cerbo_cmd(&ctx.bin_path, xdg.path()).args(args).current_dir(dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    run(&["init"], &vault);
+    run(&["page", "list"], &vault); // auto-registers it
+    drop(scratch);
+
+    let plain = TempDir::new().unwrap();
+    assert!(run(&["vault", "list"], plain.path()).contains("(auto) (missing)"));
+    let listed: serde_json::Value = serde_json::from_str(&run(&["vault", "list", "--json"], plain.path())).unwrap();
+    assert_eq!(listed[0]["missing"], true);
+
+    let removed: serde_json::Value =
+        serde_json::from_str(&run(&["vault", "remove", "--missing", "--json"], plain.path())).unwrap();
+    assert_eq!(removed["removed"].as_array().unwrap().len(), 1);
+    let listed: serde_json::Value = serde_json::from_str(&run(&["vault", "list", "--json"], plain.path())).unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 0);
+    assert!(run(&["vault", "remove", "--missing"], plain.path()).contains("No vault is missing its folder"));
+}
+
+/// A vault in a system temp folder (an agent's scratch dir) is used by the
+/// commands run in it but never auto-registered.
+#[test]
+fn test_vault_in_temp_folder_is_not_auto_registered() {
+    let ctx = setup();
+    let xdg = TempDir::new().unwrap();
+    let scratch = TempDir::new_in("/tmp").unwrap();
+    let run = |args: &[&str], dir: &std::path::Path| {
+        let out = cerbo_cmd(&ctx.bin_path, xdg.path()).args(args).current_dir(dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    run(&["init"], scratch.path());
+    run(&["page", "create", "Scratch 137"], scratch.path());
+    let (pages, warnings) = run(&["page", "list"], scratch.path());
+    assert!(pages.contains("Scratch 137"), "{pages}");
+    assert!(!warnings.contains("not registered"), "{warnings}");
+
+    let listed: serde_json::Value = serde_json::from_str(&run(&["vault", "list", "--json"], scratch.path()).0).unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 0, "a temp vault was registered: {listed}");
+}
+
 #[test]
 fn test_no_vault_no_active_returns_error() {
     let ctx = setup();
@@ -2179,7 +2238,7 @@ fn test_index_vault_by_id() {
 fn test_index_without_arguments_indexes_every_vault() {
     let ctx = setup_empty_vault();
     let first = create_page(&ctx, "First");
-    let other = TempDir::new().unwrap();
+    let other = vault_tmp_dir();
     write_vault(other.path(), "");
     let output = ctx.cmd().args(["page", "create", "Second"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -2209,7 +2268,7 @@ fn test_index_without_arguments_indexes_every_vault() {
 fn test_index_continues_past_a_failing_vault() {
     let ctx = setup_empty_vault();
     create_page(&ctx, "Held");
-    let other = TempDir::new().unwrap();
+    let other = vault_tmp_dir();
     write_vault(other.path(), "");
     let output = ctx.cmd().args(["page", "create", "Free"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

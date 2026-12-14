@@ -12,6 +12,18 @@ pub fn vault_remove(app: AppHandle, id: String) -> Result<(), String> {
     vault::vault_remove(&get_context(&app)?, id)
 }
 
+/// Ids of the registered vaults whose folder is gone, for the vault selector.
+#[tauri::command]
+pub fn vault_missing(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(vault::missing_vaults(&get_context(&app)?)?.into_iter().map(|v| v.id).collect())
+}
+
+/// Remove every registered vault whose folder is gone; files are untouched.
+#[tauri::command]
+pub fn vault_remove_missing(app: AppHandle) -> Result<Vec<Vault>, String> {
+    vault::vault_remove_missing(&get_context(&app)?)
+}
+
 #[tauri::command]
 pub fn vault_list(app: AppHandle) -> Result<VaultsFile, String> {
     vault::vault_list(&get_context(&app)?)

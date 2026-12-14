@@ -232,6 +232,11 @@ export const app = $state({
   renameUuid: null as string | null,
   renameTitle: '',
   confirmDeleteUuid: null as string | null,
+  // "Remove from list" asks first (VaultRemoveDialog): one vault, or every
+  // vault whose folder is gone. `fromSelector` reopens the vault selector after.
+  confirmRemoveVault: null as { ids: string[]; missing: boolean; fromSelector: boolean } | null,
+  // Registered vaults whose folder is gone, refreshed when the selector opens.
+  missingVaultIds: [] as string[],
   // Sidebar tree (spec `desktop-page-tree`): the page being moved and the
   // folder being renamed.
   moveUuid: null as string | null,
@@ -356,6 +361,7 @@ export function closeAllDialogs() {
   app.renameUuid = null;
   app.renameTitle = '';
   app.confirmDeleteUuid = null;
+  app.confirmRemoveVault = null;
   app.showSparqlConsole = false;
   app.showGitCredentials = false;
   app.showGitIdentity = false;
@@ -759,6 +765,71 @@ export async function showVaultFolder(vaultId: string | null = app.activeVaultId
   } catch (e) {
     setError(`Could not open the folder: ${String(e)}`);
   }
+}
+
+// ── Removing vaults from the list ─────────────────────────────────────────────
+
+/** Ask the backend which registered vaults have lost their folder. */
+export async function refreshMissingVaults(): Promise<void> {
+  try {
+    app.missingVaultIds = await invoke<string[]>('vault_missing');
+  } catch (e) {
+    setError(String(e));
+  }
+}
+
+/**
+ * Ask before removing `ids` from the list (one vault, or with `missing` every
+ * vault whose folder is gone). Their files are never touched.
+ */
+export function askRemoveVaults(ids: string[], opts: { missing?: boolean; fromSelector?: boolean } = {}): void {
+  if (ids.length === 0) return;
+  closeAllDialogs();
+  app.confirmRemoveVault = { ids, missing: !!opts.missing, fromSelector: !!opts.fromSelector };
+}
+
+/** Leave the window without a vault, as Cancel in the migration dialog does. */
+function closeOpenVault(): void {
+  app.activeVaultId = null;
+  app.pages = [];
+  app.currentUuid = null;
+  app.viewer = null;
+  app.currentContent = '';
+}
+
+/**
+ * Remove the vaults the confirmation asked about from the registry. When the
+ * open vault goes, the one the backend makes active is opened, or the window
+ * is left without a vault. Files stay where they are.
+ */
+export async function removeVaults(): Promise<void> {
+  const pending = app.confirmRemoveVault;
+  if (!pending) return;
+  const openId = app.activeVaultId;
+  const closesOpen = !!openId && pending.ids.includes(openId);
+  // Unsaved edits of the open vault are saved while it is still registered.
+  if (closesOpen) await runEditorLeaveHooks();
+  if (pending.missing) {
+    await invoke('vault_remove_missing');
+  } else {
+    for (const id of pending.ids) await invoke('vault_remove', { id });
+  }
+  app.confirmRemoveVault = null;
+  await loadVaults();
+  await refreshMissingVaults();
+  if (closesOpen) {
+    const next = app.activeVaultId;
+    closeOpenVault();
+    if (next) await openVault(next);
+  }
+  if (pending.fromSelector) app.showVaultSelector = true;
+}
+
+/** Cancel in the remove confirmation: nothing changes. */
+export function cancelRemoveVaults(): void {
+  const pending = app.confirmRemoveVault;
+  app.confirmRemoveVault = null;
+  if (pending?.fromSelector) app.showVaultSelector = true;
 }
 
 /**

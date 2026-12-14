@@ -338,6 +338,27 @@ pub fn vault_remove(ctx: &CerboContext, id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the folder of a registered vault is gone (deleted, or a
+/// scratch folder cleaned up). Such an entry can only be removed.
+pub fn is_missing(vault: &Vault) -> bool {
+    !vault.path.is_dir()
+}
+
+/// The registered vaults (manual and auto) whose folder is gone.
+pub fn missing_vaults(ctx: &CerboContext) -> Result<Vec<Vault>, String> {
+    Ok(vault_list(ctx)?.vaults.into_iter().filter(is_missing).collect())
+}
+
+/// Remove every registered vault whose folder is gone, as [`vault_remove`]
+/// does for one, and return them. No file is touched: there is none.
+pub fn vault_remove_missing(ctx: &CerboContext) -> Result<Vec<Vault>, String> {
+    let missing = missing_vaults(ctx)?;
+    for v in &missing {
+        vault_remove(ctx, v.id.clone())?;
+    }
+    Ok(missing)
+}
+
 pub fn vault_list(ctx: &CerboContext) -> Result<VaultsFile, String> {
     let mut manual = load_vaults(ctx)?;
     for v in &mut manual.vaults {
@@ -726,6 +747,62 @@ mod tests {
 
         let json = serde_json::to_value(&objects[0]).unwrap();
         assert!(json.get("file").is_some(), "{json}");
+    }
+
+    /// A folder inside a temp root counts as temporary, also through a
+    /// symlinked root; a folder beside it does not.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_in_a_temp_root_is_temporary() {
+        let tmp = TempDir::new().unwrap();
+        let temp = tmp.path().join("temp");
+        let vault = temp.join("agent-session").join("v");
+        let home = tmp.path().join("home").join("v");
+        fs::create_dir_all(&vault).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(&temp, tmp.path().join("temp-link")).unwrap();
+
+        assert!(is_in_temp(&vault, &[temp.clone()]));
+        assert!(is_in_temp(&vault, &[tmp.path().join("temp-link")]));
+        assert!(!is_in_temp(&home, &[temp]));
+        assert!(temp_roots().contains(&PathBuf::from("/tmp")));
+    }
+
+    /// A vault whose folder is gone is listed as missing and removed with the
+    /// others like it; one whose folder is there stays.
+    #[test]
+    fn remove_missing_drops_only_vaults_without_a_folder() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
+        let here = tmp.path().join("here");
+        crate::layout::make_test_vault(&here);
+        let id_here = crate::vault_identity::read(&here).unwrap().unwrap();
+        let gone = |id: &str, name: &str| Vault {
+            id: id.into(),
+            name: name.into(),
+            path: tmp.path().join(name),
+            is_auto: false,
+        };
+        let mut kept = gone(&id_here, "here");
+        kept.path = here.clone();
+        save_vaults(&ctx, &VaultsFile { vaults: vec![kept, gone("00000000-0000-4000-8000-000000000237", "deleted")] })
+            .unwrap();
+        save_auto_vaults(&ctx, &VaultsFile { vaults: vec![gone("00000000-0000-4000-8000-000000000238", "scratch")] })
+            .unwrap();
+        state::update(&ctx, |st| {
+            st.active_vault_id = Some("00000000-0000-4000-8000-000000000237".into());
+            Ok(((), true))
+        })
+        .unwrap();
+
+        let names = |v: Vec<Vault>| v.into_iter().map(|v| v.name).collect::<Vec<_>>();
+        assert_eq!(names(missing_vaults(&ctx).unwrap()), ["deleted", "scratch"]);
+        assert_eq!(names(vault_remove_missing(&ctx).unwrap()), ["deleted", "scratch"]);
+        assert_eq!(names(vault_list(&ctx).unwrap().vaults), ["here"]);
+        assert!(here.join("cerbo.toml").is_file(), "files are left alone");
+        // The removed active vault hands over to the one left.
+        assert_eq!(state::load_state(&ctx).unwrap().active_vault_id, Some(id_here));
+        assert!(vault_remove_missing(&ctx).unwrap().is_empty());
     }
 
     #[test]
@@ -1276,6 +1353,25 @@ pub fn find_vault_root(start: &Path) -> Option<(PathBuf, crate::layout::Layout)>
 }
 
 // ── Auto-registration ─────────────────────────────────────────────────────────
+
+/// The system's temporary folders: `/tmp`, `/var/tmp` and `$TMPDIR`.
+pub fn temp_roots() -> Vec<PathBuf> {
+    let mut roots = vec![PathBuf::from("/tmp"), PathBuf::from("/var/tmp"), std::env::temp_dir()];
+    roots.dedup();
+    roots
+}
+
+/// Whether `path` lies inside one of `roots` (both compared canonically,
+/// so `/tmp` behind a symlink still counts). A vault there is a scratch
+/// folder (a test, an agent session) that is soon gone: commands run in it
+/// use it, but it is never auto-registered.
+pub fn is_in_temp(path: &Path, roots: &[PathBuf]) -> bool {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    roots.iter().any(|root| {
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        path.starts_with(&root)
+    })
+}
 
 /// Silently record a CWD-discovered vault in `vaults.auto.toml`.
 /// Idempotent: no write if path already appears in either registry.

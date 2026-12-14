@@ -106,11 +106,15 @@ One button SHALL switch the open page between edit and preview. It SHALL show an
 
 ### Requirement: Overflow menu
 
-The ⋯ menu SHALL contain, each with its hotkey where one exists: the theme switch (labelled with the theme it switches to), SPARQL console, New folder, Keyboard shortcuts, and Quit. No other toolbar control SHALL duplicate these entries.
+The ⋯ menu SHALL contain, each with its hotkey where one exists: "Show all commands" first (the way into command mode without a keyboard), the theme switch (labelled with the theme it switches to), SPARQL console, New folder, Keyboard shortcuts, and Quit. No other toolbar control SHALL duplicate these entries.
 
 #### Scenario: Open SPARQL console by mouse
 - **WHEN** the user opens ⋯ and picks "SPARQL console"
 - **THEN** the SPARQL console SHALL open
+
+#### Scenario: Commands from a touch screen
+- **WHEN** the window is 390px wide and the user taps ⋯, then "Show all commands"
+- **THEN** page search SHALL open in command mode with `>` typed
 
 #### Scenario: Theme entry names the target theme
 - **WHEN** the dark theme is active and the user opens ⋯

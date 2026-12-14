@@ -16,7 +16,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { Copy, Database, FolderOpen } from 'lucide-svelte';
-  import { app } from './stores.svelte';
+  import { app, askRemoveVaults } from './stores.svelte';
   import { ensureGitIdentity } from './git-identity.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { runSync } from './git-sync.svelte';
@@ -283,6 +283,13 @@
 
     <div class="dialog-footer">
       <div class="shortcuts"><span><kbd>esc</kbd> to close</span></div>
+      <!-- Unregisters only; the confirmation says the files stay. -->
+      <button
+        type="button"
+        class="secondary-btn"
+        data-testid="vault-info-remove"
+        onclick={() => app.activeVaultId && askRemoveVaults([app.activeVaultId])}
+      >Remove from list</button>
       <button type="button" class="primary-btn" onclick={onClose}>Close</button>
     </div>
   </div>
@@ -420,10 +427,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.5rem;
     padding: 0.75rem 1rem;
     border-top: 1px solid var(--border);
   }
   .shortcuts {
+    margin-right: auto;
     font-size: 0.75rem;
     color: var(--muted-foreground);
   }

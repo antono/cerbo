@@ -21,6 +21,15 @@ export function commandTerm(query: string): string {
   return query.slice(COMMAND_PREFIX.length).trim().toLowerCase();
 }
 
+/**
+ * The query after the Pages / Commands switch of the search box (touch
+ * screens have no `>` hotkey): the typed text is kept, only the prefix changes.
+ */
+export function withSearchMode(query: string, commands: boolean): string {
+  const text = isCommandQuery(query) ? query.slice(COMMAND_PREFIX.length).trimStart() : query;
+  return commands ? COMMAND_PREFIX + text : text;
+}
+
 // Most recent first. In memory only: design D5 does not persist it.
 let recent: string[] = [];
 

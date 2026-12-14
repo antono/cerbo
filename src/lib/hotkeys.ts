@@ -21,8 +21,12 @@ export function isSparqlConsoleKey(e: KeyboardEvent): boolean {
 }
 
 /** Global shortcuts stay off while a confirmation modal owns the keyboard. */
-export function confirmationOpen(state: { showExitPrompt: boolean; confirmDeleteUuid: string | null }): boolean {
-  return state.showExitPrompt || state.confirmDeleteUuid !== null;
+export function confirmationOpen(state: {
+  showExitPrompt: boolean;
+  confirmDeleteUuid: string | null;
+  confirmRemoveVault?: unknown;
+}): boolean {
+  return state.showExitPrompt || state.confirmDeleteUuid !== null || !!state.confirmRemoveVault;
 }
 
 /** The transient-element flags `anyDialogOpen` reads. */
@@ -34,6 +38,8 @@ export interface TransientState {
   toolbarMenu: string | null;
   renameUuid: string | null;
   confirmDeleteUuid: string | null;
+  /** The vault "Remove from list" asks about (`VaultRemoveDialog`). */
+  confirmRemoveVault?: unknown;
   showSparqlConsole: boolean;
   showGitCredentials?: boolean;
   showCloneVault?: boolean;
@@ -60,6 +66,7 @@ export function anyDialogOpen(s: TransientState): boolean {
     s.toolbarMenu !== null ||
     s.renameUuid !== null ||
     s.confirmDeleteUuid !== null ||
+    !!s.confirmRemoveVault ||
     s.showSparqlConsole ||
     !!s.showGitCredentials ||
     !!s.showCloneVault ||

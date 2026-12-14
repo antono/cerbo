@@ -11,6 +11,7 @@ import { clampZoom } from './zoom';
 import { applyZoom } from './zoom-host';
 import {
   app,
+  askRemoveVaults,
   closeAllDialogs,
   goBack,
   newPage,
@@ -110,6 +111,9 @@ export const appActions: ActionContext = {
   showVaultFolder() {
     closeAllDialogs();
     void showVaultFolder();
+  },
+  removeVault() {
+    if (app.activeVaultId) askRemoveVaults([app.activeVaultId]);
   },
   importVault() {
     triggerImportVault();

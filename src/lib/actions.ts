@@ -21,6 +21,7 @@ import {
   FilePlus,
   FolderInput,
   FolderOpen,
+  FolderX,
   FolderPlus,
   GitBranch,
   GitCommitHorizontal,
@@ -82,6 +83,8 @@ export interface ActionContext {
   addVault(): void;
   /** Open the open vault's folder in the file manager (spec `vault-storage`). */
   showVaultFolder(): void;
+  /** Ask to remove the open vault from the list (its files stay). */
+  removeVault(): void;
   importVault(): void;
   toggleLeftSidebar(): void;
   toggleRightSidebar(): void;
@@ -230,6 +233,15 @@ export const ACTIONS: readonly Action[] = [
     synonyms: ['show folder', 'show vault folder', 'reveal', 'open folder', 'vault path', 'vault storage', 'where'],
     when: hasVault,
     run: (ctx) => ctx.showVaultFolder(),
+  },
+  {
+    id: 'vault.remove',
+    label: 'Remove vault from list',
+    icon: FolderX,
+    synonyms: ['delete vault', 'forget vault', 'unregister', 'remove vault', 'close vault'],
+    when: hasVault,
+    destructive: true,
+    run: (ctx) => ctx.removeVault(),
   },
   {
     id: 'vault.import',
@@ -507,6 +519,8 @@ export const PAGE_MENU: readonly string[] = ['page.rename', 'page.move', 'page.c
 
 /** Entries of the toolbar's ⋯ menu (spec "Overflow menu"). */
 export const OVERFLOW_MENU: readonly string[] = [
+  // The way into command mode without a keyboard (phones, touch screens).
+  'search.commands',
   'theme.toggle',
   'view.zoomIn',
   'view.zoomOut',

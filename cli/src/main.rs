@@ -88,7 +88,8 @@ fn print_vaults_template(ctx: &CerboContext, vaults_file: &cerbo_core::vault::Va
     for v in &vaults_file.vaults {
         let auto_marker = if v.is_auto { " (auto)" } else { "" };
         let current_marker = if Some(v.id.clone()) == active { " (current)" } else { "" };
-        println!("{}: {}{}{}", v.id, v.name, auto_marker, current_marker);
+        let missing_marker = if cerbo_core::vault::is_missing(v) { " (missing)" } else { "" };
+        println!("{}: {}{}{}{}", v.id, v.name, auto_marker, current_marker, missing_marker);
     }
 
     Ok(())
@@ -540,6 +541,7 @@ fn vault_create(ctx: &CerboContext, name: String, path: Option<&std::path::Path>
             name: vault.name,
             path: vault.path.to_string_lossy().to_string(),
             is_auto: vault.is_auto,
+            missing: None,
         });
     } else {
         println!("Created vault in {}", vault.path.display());
@@ -968,10 +970,14 @@ enum VaultCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Remove a vault from the registry (manual or auto); its files are kept
+    /// Remove a vault from the registry (manual or auto), or with --missing every vault whose folder is gone; files are kept
     Remove {
-        /// Vault ID, as shown by `cerbo vault list`
-        id: String,
+        /// Vault ID or name from `cerbo vault list`, or its path
+        #[arg(required_unless_present = "missing", conflicts_with = "missing")]
+        vault: Option<String>,
+        /// Remove every registered vault whose folder no longer exists
+        #[arg(long)]
+        missing: bool,
         /// Output the result as JSON
         #[arg(long)]
         json: bool,
@@ -2048,7 +2054,13 @@ async fn main() -> Result<(), String> {
     // never from the current directory, and a refused import writes nothing.
     // The daemon, MCP and approval commands never look at the current directory.
     // An old-layout vault is never registered: only `cerbo migrate` touches it.
-    let registers_cwd_vault = !cwd_is_old && !matches!(
+    // Nor is one in a temporary folder (a test, an agent's scratch dir): it
+    // would linger in the list after the folder is cleaned up. Commands run
+    // in it still use it (see `resolve_root`).
+    let cwd_in_temp = cwd_vault_root
+        .as_deref()
+        .is_some_and(|root| cerbo_core::vault::is_in_temp(root, &cerbo_core::vault::temp_roots()));
+    let registers_cwd_vault = !cwd_is_old && !cwd_in_temp && !matches!(
         cli.command,
         Commands::ImportVault { .. }
             | Commands::Migrate { .. }
@@ -2259,6 +2271,7 @@ async fn main() -> Result<(), String> {
                 let vaults_file = cerbo_core::vault::vault_list(&ctx)?;
                 if json {
                     let vaults_json: Vec<VaultJson> = vaults_file.vaults.into_iter().map(|v| VaultJson {
+                        missing: Some(cerbo_core::vault::is_missing(&v)),
                         id: v.id,
                         name: v.name,
                         path: v.path.to_string_lossy().to_string(),
@@ -2278,6 +2291,7 @@ async fn main() -> Result<(), String> {
                         name: vault.name,
                         path: vault.path.to_string_lossy().to_string(),
                         is_auto: vault.is_auto,
+                        missing: None,
                     };
                     print_json(&vault_json);
                 } else {
@@ -2322,12 +2336,39 @@ async fn main() -> Result<(), String> {
                     std::process::exit(1);
                 }
             }
-            VaultCommands::Remove { id, json } => {
-                cerbo_core::vault::vault_remove(&ctx, id)?;
+            VaultCommands::Remove { vault: None, missing: true, json } => {
+                let removed = cerbo_core::vault::vault_remove_missing(&ctx)?;
+                if json {
+                    let removed: Vec<VaultJson> = removed
+                        .into_iter()
+                        .map(|v| VaultJson {
+                            id: v.id,
+                            name: v.name,
+                            path: v.path.to_string_lossy().to_string(),
+                            is_auto: v.is_auto,
+                            missing: None,
+                        })
+                        .collect();
+                    print_json(&serde_json::json!({ "removed": removed }));
+                } else if removed.is_empty() {
+                    println!("No vault is missing its folder");
+                } else {
+                    for v in &removed {
+                        println!("Removed {}: {}  {}", v.id, v.name, v.path.display());
+                    }
+                }
+            }
+            VaultCommands::Remove { vault, json, .. } => {
+                let selector = vault.unwrap_or_default();
+                let vault = match daemon::find_vault_unique(&ctx, &selector) {
+                    Ok(vault) => vault,
+                    Err(why) => exit_with_error(&why.to_string(), json),
+                };
+                cerbo_core::vault::vault_remove(&ctx, vault.id.clone())?;
                 if json {
                     print_json_success("Vault removed");
                 } else {
-                    println!("Removed vault");
+                    println!("Removed {}: {} from the list; its files are kept in {}", vault.id, vault.name, vault.path.display());
                 }
             }
             VaultCommands::Active { id, json } => {
@@ -2346,6 +2387,7 @@ async fn main() -> Result<(), String> {
                         name: vault.name,
                         path: vault.path.to_string_lossy().to_string(),
                         is_auto: vault.is_auto,
+                        missing: None,
                     };
                     print_json(&vault_json);
                 } else {
@@ -3454,6 +3496,9 @@ struct VaultJson {
     name: String,
     path: String,
     is_auto: bool,
+    /// The vault's folder is gone; only in `vault list`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing: Option<bool>,
 }
 
 #[derive(Serialize)]
