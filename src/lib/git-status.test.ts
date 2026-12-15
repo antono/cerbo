@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeCount, changesText, errorText, fetchedAgo, indicatorView, type GitStatus } from './git-status';
+import { changeCount, changesText, errorText, fetchedAgo, indicatorView, syncButtonView, type GitStatus } from './git-status';
 
 // Change `add-vault-git`, task 9.1: the git status indicator shows the
 // changes to commit, ahead/behind against `origin` as last fetched, and the
@@ -78,5 +78,26 @@ describe('git status indicator', () => {
   it('reads the message of a failed command', () => {
     expect(errorText({ code: 'failed', message: 'no daemon' })).toBe('no daemon');
     expect(errorText('plain')).toBe('plain');
+  });
+});
+
+describe('Sync button', () => {
+  it('is not shown without a remote', () => {
+    expect(syncButtonView(status({ has_remote: false, ahead: null, behind: null }))).toBeNull();
+  });
+
+  it('is quiet when up to date', () => {
+    expect(syncButtonView(status())).toEqual({ pending: false, title: 'Sync with remote: pull and push' });
+  });
+
+  it('stands out with commits to push or pull, and names them', () => {
+    expect(syncButtonView(status({ ahead: 2, behind: 137 }))).toEqual({
+      pending: true,
+      title: 'Sync with remote: pull and push (2 to push, 137 to pull)',
+    });
+    expect(syncButtonView(status({ ahead: null, behind: null }))).toEqual({
+      pending: true,
+      title: 'Sync with remote: pull and push (branch not on the remote yet)',
+    });
   });
 });

@@ -528,6 +528,7 @@ export const OVERFLOW_MENU: readonly string[] = [
   'sparql.console',
   'folder.new',
   'vault.info',
+  'git.sync',
   'git.credentials',
   'help.shortcuts',
   'app.about',

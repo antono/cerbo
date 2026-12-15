@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionRoot, sessionVaultDir, writeAgentScript } from '../../session.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
 import { INDEX_UUID, editIndex, git, setCerboIdentity, startClean, waitForChanges } from './vault-git-helpers.ts';
 
 // Change `add-vault-git`, tasks 9.3 and 9.4: spec `vault-git` "Notify about
@@ -192,6 +193,35 @@ describe('remote changes and sync conflicts', () => {
     expect(await waitForOutcome('done')).toBe('Synced: 1 new commit pulled.');
     expect(head()).toBe(laptopHead);
     await dismissNotices();
+  });
+
+  it('pushes local commits with the toolbar Sync button, on the desktop and on a phone', async () => {
+    const syncButton = byTestId('git-sync');
+    for (const [size, setSize] of [
+      ['desktop', asDesktop],
+      ['phone', asPhone],
+    ] as const) {
+      await setSize();
+      commitLeftovers();
+      commitIndexLocally(`toolbar ${size} line`, `Toolbar sync from ${size}`);
+      await waitForChanges(0);
+      await browser.waitUntil(async () => (await syncButton.getAttribute('data-pending')) === '1', {
+        timeout: 20_000,
+        timeoutMsg: `the ${size} Sync button never showed a commit to push`,
+      });
+      expect(await syncButton.getAttribute('title')).toContain('1 to push');
+      await expectOnScreen('[data-testid="git-sync"]');
+
+      await syncButton.click();
+      expect(await waitForOutcome('done')).toBe('Synced: local commits pushed.');
+      expect(remoteHead()).toBe(head());
+      await browser.waitUntil(async () => (await syncButton.getAttribute('data-pending')) === '0', {
+        timeout: 20_000,
+        timeoutMsg: `the ${size} Sync button still shows something to push`,
+      });
+      await dismissNotices();
+    }
+    await asDesktop();
   });
 
   it('refuses to sync uncommitted changes and offers to commit first, then merges and pushes', async () => {

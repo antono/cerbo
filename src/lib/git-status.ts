@@ -99,6 +99,32 @@ export function indicatorView(status: GitStatus, now: number): IndicatorView {
   return { count, ahead, behind, fetched, title: parts.join(', ') };
 }
 
+/** What the toolbar's Sync button shows. */
+export interface SyncButtonView {
+  /** Commits to push or to pull, or the branch is not on the remote yet. */
+  pending: boolean;
+  /** The tooltip and accessible name. */
+  title: string;
+}
+
+/**
+ * The Sync button of a vault with a remote; null without one (nothing to
+ * sync with).
+ */
+export function syncButtonView(status: GitStatus): SyncButtonView | null {
+  if (!status.has_remote) return null;
+  const parts: string[] = [];
+  if (status.ahead === null && status.behind === null) {
+    parts.push('branch not on the remote yet');
+  } else {
+    if (status.ahead) parts.push(`${status.ahead} to push`);
+    if (status.behind) parts.push(`${status.behind} to pull`);
+  }
+  const pending = parts.length > 0;
+  const title = `Sync with remote: pull and push${pending ? ` (${parts.join(', ')})` : ''}`;
+  return { pending, title };
+}
+
 /** The text of a failed Tauri command: its `message`, or the value itself. */
 export function errorText(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e && typeof (e as { message: unknown }).message === 'string') {
