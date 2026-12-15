@@ -902,6 +902,30 @@
     app.editorTab = app.editorTab === 'write' ? 'preview' : 'write';
   }
 
+  /**
+   * A double click on the rendered page enters write mode, like `i`. Links,
+   * buttons, inputs (task checkboxes) and other controls keep their own double
+   * click; the word selection the double click made is dropped.
+   */
+  function handlePreviewDblClick(e: MouseEvent) {
+    if (app.editorTab !== 'preview') return;
+    const target = e.target as Element | null;
+    if (!target?.closest('.carta-renderer')) return;
+    if (target.closest('a, button, input, select, textarea, label, [contenteditable="true"], [role="button"]')) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    app.editorTab = 'write';
+  }
+
+  // A listener rather than `ondblclick`: the container is no control itself,
+  // the keyboard way in is `i`.
+  $effect(() => {
+    const el = editorContainer;
+    if (!el) return;
+    el.addEventListener('dblclick', handlePreviewDblClick);
+    return () => el.removeEventListener('dblclick', handlePreviewDblClick);
+  });
+
   // `Ctrl+E` and the toolbar toggle switch mode through the store; route them
   // here so the caret is stored before the write view goes away.
   $effect(() => onEditorModeToggle(toggleMode));
