@@ -91,5 +91,5 @@ The desktop SHALL NOT register the `slug_from_title` Tauri command. The concept 
 #### Scenario: slug_from_title is not invocable
 - **WHEN** any frontend code calls `invoke('slug_from_title', ...)`
 - **THEN** the call SHALL fail with a command-not-found error
-- **THEN** no slug preview SHALL be shown in the new-page or rename dialogs
+- **THEN** no slug preview SHALL be shown when a page is created or renamed
 

@@ -25,6 +25,9 @@ pub struct HostEnv {
     pub home: Option<PathBuf>,
     pub xdg_data_home: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
+    pub xdg_config_home: Option<PathBuf>,
+    pub xdg_runtime_dir: Option<PathBuf>,
+    pub ssh_auth_sock: Option<PathBuf>,
 }
 
 impl HostEnv {
@@ -35,12 +38,34 @@ impl HostEnv {
             home: var("HOME").map(PathBuf::from),
             xdg_data_home: var("XDG_DATA_HOME").map(PathBuf::from),
             claude_config_dir: var("CLAUDE_CONFIG_DIR").map(PathBuf::from),
+            xdg_config_home: var("XDG_CONFIG_HOME").map(PathBuf::from),
+            xdg_runtime_dir: var("XDG_RUNTIME_DIR").map(PathBuf::from),
+            ssh_auth_sock: var("SSH_AUTH_SOCK").map(PathBuf::from),
         }
     }
 
     /// The user's data directory (`$XDG_DATA_HOME`, else `~/.local/share`).
     pub fn data_home(&self) -> Option<PathBuf> {
         self.xdg_data_home.clone().or_else(|| self.home.as_ref().map(|h| h.join(".local/share")))
+    }
+
+    /// The user's config directory (`$XDG_CONFIG_HOME`, else `~/.config`).
+    pub fn config_home(&self) -> Option<PathBuf> {
+        self.xdg_config_home.clone().or_else(|| self.home.as_ref().map(|h| h.join(".config")))
+    }
+
+    /// Claude Code's own directory (`$CLAUDE_CONFIG_DIR`, else `~/.claude`).
+    pub fn claude_dir(&self) -> Option<PathBuf> {
+        self.claude_config_dir.clone().or_else(|| self.home.as_ref().map(|h| h.join(".claude")))
+    }
+
+    /// Claude Code's state file with the user-scope `mcpServers`:
+    /// `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`.
+    pub fn claude_state_file(&self) -> Option<PathBuf> {
+        match &self.claude_config_dir {
+            Some(dir) => Some(dir.join(".claude.json")),
+            None => self.home.as_ref().map(|h| h.join(".claude.json")),
+        }
     }
 }
 
@@ -248,6 +273,7 @@ mod tests {
             home: Some(home.to_path_buf()),
             xdg_data_home: None,
             claude_config_dir: None,
+            ..Default::default()
         }
     }
 

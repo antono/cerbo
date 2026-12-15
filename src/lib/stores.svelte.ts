@@ -226,7 +226,6 @@ export const app = $state({
   // running "Search pages") takes the new prefill when this changes.
   searchOpens: 0,
   showExitPrompt: false,
-  showNewPageForm: false,
   showVaultSelector: false,
   showHelp: false,
   // Open toolbar menu (page ▾ or ⋯). Shared so `closeAllDialogs` closes it and
@@ -235,11 +234,18 @@ export const app = $state({
   renameUuid: null as string | null,
   renameTitle: '',
   confirmDeleteUuid: null as string | null,
-  // Sidebar tree (spec `desktop-page-tree`): the page being moved, the folder
-  // being renamed, and the folder a new page is created in.
+  // "Remove from list" asks first (VaultRemoveDialog): one vault, or every
+  // vault whose folder is gone. `fromSelector` reopens the vault selector after.
+  confirmRemoveVault: null as { ids: string[]; missing: boolean; fromSelector: boolean } | null,
+  // Registered vaults whose folder is gone, refreshed when the selector opens.
+  missingVaultIds: [] as string[],
+  // Sidebar tree (spec `desktop-page-tree`): the page being moved and the
+  // folder being renamed.
   moveUuid: null as string | null,
   renameFolderPath: null as string | null,
-  newPagePath: '',
+  // A page just made by `newPage`: the editor selects its title on open, so
+  // typing names it.
+  selectTitleUuid: null as string | null,
   // Collapsed folders of the open vault; only collapsed ones are stored.
   collapsedFolders: [] as string[],
   // Collapsed folders of every vault, as loaded from ui.toml.
@@ -351,13 +357,13 @@ export function closeAllDialogs() {
   app.showSearch = false;
   app.searchPrefill = '';
   app.showExitPrompt = false;
-  app.showNewPageForm = false;
   app.showVaultSelector = false;
   app.showHelp = false;
   app.toolbarMenu = null;
   app.renameUuid = null;
   app.renameTitle = '';
   app.confirmDeleteUuid = null;
+  app.confirmRemoveVault = null;
   app.showSparqlConsole = false;
   app.showGitCredentials = false;
   app.showGitIdentity = false;
@@ -368,7 +374,6 @@ export function closeAllDialogs() {
   app.showVaultInfo = false;
   app.moveUuid = null;
   app.renameFolderPath = null;
-  app.newPagePath = '';
   app.showNewFolder = false;
   app.newFolderPath = '';
   app.showImportVault = false;
@@ -762,6 +767,71 @@ export async function showVaultFolder(vaultId: string | null = app.activeVaultId
   } catch (e) {
     setError(`Could not open the folder: ${String(e)}`);
   }
+}
+
+// ── Removing vaults from the list ─────────────────────────────────────────────
+
+/** Ask the backend which registered vaults have lost their folder. */
+export async function refreshMissingVaults(): Promise<void> {
+  try {
+    app.missingVaultIds = await invoke<string[]>('vault_missing');
+  } catch (e) {
+    setError(String(e));
+  }
+}
+
+/**
+ * Ask before removing `ids` from the list (one vault, or with `missing` every
+ * vault whose folder is gone). Their files are never touched.
+ */
+export function askRemoveVaults(ids: string[], opts: { missing?: boolean; fromSelector?: boolean } = {}): void {
+  if (ids.length === 0) return;
+  closeAllDialogs();
+  app.confirmRemoveVault = { ids, missing: !!opts.missing, fromSelector: !!opts.fromSelector };
+}
+
+/** Leave the window without a vault, as Cancel in the migration dialog does. */
+function closeOpenVault(): void {
+  app.activeVaultId = null;
+  app.pages = [];
+  app.currentUuid = null;
+  app.viewer = null;
+  app.currentContent = '';
+}
+
+/**
+ * Remove the vaults the confirmation asked about from the registry. When the
+ * open vault goes, the one the backend makes active is opened, or the window
+ * is left without a vault. Files stay where they are.
+ */
+export async function removeVaults(): Promise<void> {
+  const pending = app.confirmRemoveVault;
+  if (!pending) return;
+  const openId = app.activeVaultId;
+  const closesOpen = !!openId && pending.ids.includes(openId);
+  // Unsaved edits of the open vault are saved while it is still registered.
+  if (closesOpen) await runEditorLeaveHooks();
+  if (pending.missing) {
+    await invoke('vault_remove_missing');
+  } else {
+    for (const id of pending.ids) await invoke('vault_remove', { id });
+  }
+  app.confirmRemoveVault = null;
+  await loadVaults();
+  await refreshMissingVaults();
+  if (closesOpen) {
+    const next = app.activeVaultId;
+    closeOpenVault();
+    if (next) await openVault(next);
+  }
+  if (pending.fromSelector) app.showVaultSelector = true;
+}
+
+/** Cancel in the remove confirmation: nothing changes. */
+export function cancelRemoveVaults(): void {
+  const pending = app.confirmRemoveVault;
+  app.confirmRemoveVault = null;
+  if (pending?.fromSelector) app.showVaultSelector = true;
 }
 
 /**
@@ -1340,10 +1410,31 @@ export function triggerRenameFolder(path: string) {
   app.renameFolderPath = path;
 }
 
-export function triggerNewPageIn(path: string) {
+/** The title a page made by `newPage` starts with. */
+export const NEW_PAGE_TITLE = 'Untitled';
+
+/**
+ * Make a page at once, with no dialog: titled "Untitled", in folder `path` of
+ * the tree, opened in Write mode with its title selected. In a view the page
+ * is also added to that view, so it shows where it was made.
+ */
+export async function newPage(path = ''): Promise<string | undefined> {
   closeAllDialogs();
-  app.newPagePath = path;
-  app.showNewPageForm = true;
+  const viewId = inView() ? app.activeViewId : null;
+  try {
+    const uuid = await vaultWrite(() =>
+      invoke<string>('page_create', { title: NEW_PAGE_TITLE, slug: null, virtualPath: path || null }),
+    );
+    if (viewId) await addPageToView(viewId, uuid);
+    await loadPages();
+    app.selectTitleUuid = uuid;
+    app.editorTab = 'write';
+    await openPage(uuid);
+    return uuid;
+  } catch (e) {
+    setError(String(e));
+    return undefined;
+  }
 }
 
 // Page changes run off the main thread in the desktop layer; queue them so they
@@ -1360,9 +1451,9 @@ export async function savePage(uuid: string, content: string): Promise<string | 
   }
 }
 
-export async function createPage(title: string, slug?: string, virtualPath?: string): Promise<string> {
+export async function createPage(title: string): Promise<string> {
   if (!app.activeVaultId) throw new Error('No active vault');
-  const uuid = await vaultWrite(() => invoke<string>('page_create', { title, slug, virtualPath }));
+  const uuid = await vaultWrite(() => invoke<string>('page_create', { title, slug: null, virtualPath: null }));
   await loadPages();
   app.editorTab = 'write';
   await openPage(uuid);

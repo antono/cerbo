@@ -1,6 +1,7 @@
 import { $, browser, expect } from '@wdio/globals';
 import { sessionVaultDir } from '../../session.ts';
 import { editIndex, git, setCerboIdentity, startClean, waitForChanges } from './vault-git-helpers.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, expectScrollsToEnd } from '../phone.ts';
 
 // The History tab of the right panel (the commits that changed the open
 // page, with each commit's diff), the Vault info dialog and the About dialog,
@@ -64,5 +65,49 @@ describe('History, Vault info and About', () => {
     expect(await text('about-commit')).toMatch(/^[0-9a-f]{7}(-dirty)?$/);
     await browser.keys('Escape');
     await byTestId('about-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
+  describe('on a phone', () => {
+    before(asPhone);
+    after(asDesktop);
+
+    // The dialogs fit the screen, their body scrolls and Close stays reachable.
+    for (const [query, action, id] of [
+      ['vault info', 'vault.info', 'vault-info-dialog'],
+      ['about', 'app.about', 'about-dialog'],
+    ] as const) {
+      it(`fits ${id} on the screen with its buttons reachable`, async () => {
+        await runCommand(query, action);
+        await byTestId(id).waitForDisplayed({ timeout: 10_000 });
+        // Wait for the content that makes it tall.
+        await byTestId(id === 'about-dialog' ? 'about-commit' : 'vault-info-commits').waitForExist({ timeout: 15_000 });
+        await expectOnScreen(`[data-testid="${id}"]`);
+        await expectScrollsToEnd(`[data-testid="${id}"] .body`);
+        await expectOnScreen(`[data-testid="${id}"] .dialog-footer .primary-btn`);
+        await byTestId(id).$('.dialog-footer .primary-btn').click();
+        await byTestId(id).waitForExist({ reverse: true, timeout: 5_000 });
+      });
+
+      // Taller than the screen: the backdrop scrolls, so Close can still be
+      // reached.
+      it(`reaches the buttons of ${id} when it is taller than the screen`, async () => {
+        await runCommand(query, action);
+        await byTestId(id).waitForDisplayed({ timeout: 10_000 });
+        await byTestId(id === 'about-dialog' ? 'about-commit' : 'vault-info-commits').waitForExist({ timeout: 15_000 });
+        const undo = await enlarge(`[data-testid="${id}"]`);
+        try {
+          const tall = await browser.execute(
+            (s) => (document.querySelector(s)?.getBoundingClientRect().bottom ?? 0) > window.innerHeight,
+            `[data-testid="${id}"]`,
+          );
+          expect(tall).toBe(true);
+          await expectReachable(`[data-testid="${id}"] .dialog-footer .primary-btn`);
+          await byTestId(id).$('.dialog-footer .primary-btn').click();
+          await byTestId(id).waitForExist({ reverse: true, timeout: 5_000 });
+        } finally {
+          await undo();
+        }
+      });
+    }
   });
 });

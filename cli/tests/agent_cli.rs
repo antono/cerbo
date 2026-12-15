@@ -84,6 +84,7 @@ impl Env {
                 home: Some(self.xdg.path().join("home")),
                 xdg_data_home: Some(self.xdg.path().join("data")),
                 claude_config_dir: None,
+                ..Default::default()
             },
             bwrap_env: bwrap,
             cerbo_bin_env: Some(CERBO.into()),

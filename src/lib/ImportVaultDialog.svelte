@@ -7,6 +7,7 @@
   import { homeDir } from '@tauri-apps/api/path';
   import { listen } from '@tauri-apps/api/event';
   import { app, loadVaults, openVault, closeAllDialogs } from './stores.svelte';
+  import Select from '#lib/components/OptionSelect.svelte';
   import {
     SOURCE_FORMATS, defaultVaultName, formatBytes, formatMismatch, plural, progressFraction, progressLabel,
     type Detection, type ImportProgress, type ImportReport, type SourceFormat,
@@ -192,11 +193,13 @@
           {#if app.vaults.length > 0}
             <label class="radio"><input type="radio" bind:group={targetKind} value="existing" /> Add to an existing vault</label>
             {#if targetKind === 'existing'}
-              <select class="text" bind:value={existingId} aria-label="Existing vault">
-                {#each app.vaults as v (v.id)}
-                  <option value={v.id}>{v.name} ({v.path})</option>
-                {/each}
-              </select>
+              <Select
+                label="Existing vault"
+                testid="import-existing-vault"
+                value={existingId}
+                options={app.vaults.map((v) => ({ value: v.id, label: v.name, hint: v.path }))}
+                onChange={(v) => (existingId = v)}
+              />
             {/if}
           {/if}
         </div>

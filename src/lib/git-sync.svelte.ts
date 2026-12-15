@@ -16,6 +16,7 @@ import { changesNotDownloadedAttachment } from './object-refresh';
 import { credentialArgs, withCredentials } from './git-auth';
 import { askCredentials } from './git-auth.svelte';
 import { ensureGitIdentity } from './git-identity.svelte';
+import type { VaultStats } from './vault-info';
 import {
   GIT_EVENT,
   applyRemoteAhead,
@@ -135,8 +136,14 @@ export function dismissNotice(vaultId: string): void {
 function syncWithCredentials(vaultId: string): Promise<SyncReport> {
   return withCredentials(
     (typed) => invoke<SyncReport>('git_sync', { vaultId, ...credentialArgs(typed) }),
-    askCredentials('Sync'),
+    askCredentials('Sync', () => originUrl(vaultId)),
   );
+}
+
+/** The URL of the vault's `origin`, for the sign-in dialog; null when it has none. */
+async function originUrl(vaultId: string): Promise<string | null> {
+  const info = await invoke<VaultStats>('vault_info', { vaultId });
+  return info.git?.remotes.find((r) => r.name === 'origin')?.url ?? null;
 }
 
 /**

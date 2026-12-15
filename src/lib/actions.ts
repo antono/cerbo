@@ -21,6 +21,7 @@ import {
   FilePlus,
   FolderInput,
   FolderOpen,
+  FolderX,
   FolderPlus,
   GitBranch,
   GitCommitHorizontal,
@@ -74,7 +75,7 @@ export interface ActionContext {
 
   /** Open or close one dialog; opening closes every other transient element. */
   toggleDialog(
-    dialog: 'search' | 'newPage' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'gitIdentity' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
+    dialog: 'search' | 'vaultSelector' | 'help' | 'sparqlConsole' | 'gitCredentials' | 'gitIdentity' | 'cloneVault' | 'newVault' | 'commit' | 'about' | 'vaultInfo',
   ): void;
   /** Open page search with text already typed (`>` opens command mode). */
   openSearch(prefill: string): void;
@@ -83,6 +84,8 @@ export interface ActionContext {
   addVault(): void;
   /** Open the open vault's folder in the file manager (spec `vault-storage`). */
   showVaultFolder(): void;
+  /** Ask to remove the open vault from the list (its files stay). */
+  removeVault(): void;
   importVault(): void;
   toggleLeftSidebar(): void;
   toggleRightSidebar(): void;
@@ -94,6 +97,8 @@ export interface ActionContext {
   goForward(): void;
   nextPage(): void;
   prevPage(): void;
+  /** Make an "Untitled" page at once and open it (no dialog). */
+  newPage(): void;
   renamePage(): void;
   movePage(): void;
   deletePage(): void;
@@ -237,6 +242,15 @@ export const ACTIONS: readonly Action[] = [
     desktopOnly: true,
   },
   {
+    id: 'vault.remove',
+    label: 'Remove vault from list',
+    icon: FolderX,
+    synonyms: ['delete vault', 'forget vault', 'unregister', 'remove vault', 'close vault'],
+    when: hasVault,
+    destructive: true,
+    run: (ctx) => ctx.removeVault(),
+  },
+  {
     id: 'vault.import',
     label: 'Import vault…',
     icon: Import,
@@ -343,7 +357,7 @@ export const ACTIONS: readonly Action[] = [
     hotkey: { mod: true, key: 'n', overDialogs: true },
     synonyms: ['create page', 'add page'],
     when: hasVault,
-    run: (ctx) => ctx.toggleDialog('newPage'),
+    run: (ctx) => ctx.newPage(),
     helpLabel: 'Create new page',
   },
   {
@@ -517,6 +531,8 @@ export const PAGE_MENU: readonly string[] = ['page.rename', 'page.move', 'page.c
 
 /** Entries of the toolbar's ⋯ menu (spec "Overflow menu"). */
 export const OVERFLOW_MENU: readonly string[] = [
+  // The way into command mode without a keyboard (phones, touch screens).
+  'search.commands',
   'theme.toggle',
   'view.zoomIn',
   'view.zoomOut',
@@ -524,6 +540,7 @@ export const OVERFLOW_MENU: readonly string[] = [
   'sparql.console',
   'folder.new',
   'vault.info',
+  'git.sync',
   'git.credentials',
   'help.shortcuts',
   'app.about',

@@ -1,4 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
+import { expectOnScreen } from '../phone.ts';
 
 // Spec `desktop-responsive-layout` (change `unify-window-toolbar`, tasks
 // 4.2–4.4): the medium floating panel and collapsed path, the narrow drawer,
@@ -22,16 +24,6 @@ async function resizeTo(width: number, height: number, widthClass: 'wide' | 'med
     timeout: 10_000,
     timeoutMsg: `layout did not switch to ${widthClass} at ${width}px`,
   });
-}
-
-async function createPage(title: string, path = '') {
-  await browser.keys(['Control', 'n']);
-  const input = $('#new-page-title');
-  await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue(title);
-  if (path) await $('#new-page-path').setValue(path);
-  await browser.keys('Enter');
-  await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
 }
 
 /** Click the tree row of page `title`, in the docked tree or the drawer. */
@@ -138,6 +130,23 @@ describe('responsive layout', () => {
         timeout: 10_000,
         timeoutMsg: `"${PAGE_A}" did not open from the drawer`,
       });
+    });
+
+    it('opens the view switcher list inside the drawer, on the screen', async () => {
+      await tb('toolbar-left-panel').click();
+      const drawer = byTestId('tree-drawer');
+      await drawer.waitForDisplayed({ timeout: 5_000 });
+      await byTestId('view-switcher-select').click();
+      // A vault may hold several views: the first option stands for the list.
+      const option = $('[data-testid="view-switcher-select-option"]:first-child');
+      await option.waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="view-switcher-select-option"]');
+      await browser.keys('Escape');
+      await option.waitForExist({ reverse: true, timeout: 5_000 });
+      if (await drawer.isExisting()) {
+        await tb('toolbar-left-panel').click();
+        await drawer.waitForExist({ reverse: true, timeout: 5_000 });
+      }
     });
 
     it('closes an overlay with Esc, its toggle and an outside click', async () => {

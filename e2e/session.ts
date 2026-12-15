@@ -264,6 +264,11 @@ export function createSession(specs: string[]): Session {
     // layout committed and HEAD detached among two branches, so Cerbo cannot
     // put it back on a branch (as in a submodule checkout) and cannot commit.
     if (specs.some((s) => basename(s).includes('own-repo'))) detachedOwnRepository(vaultDir);
+    // `*too-old*` specs: a vault from before 30 Nov 2026, its prefix map
+    // still in JSON; the migration refuses it (re-import instead).
+    if (specs.some((s) => basename(s).includes('too-old'))) {
+      writeFileSync(join(vaultDir, '.cerbo', 'ontology-map.json'), '{"version": 2, "prefixes": {}}\n');
+    }
     // A commit author in Cerbo's own settings, so "Create repository and
     // migrate" works whatever the user's git config holds.
     writeFileSync(join(configDir, 'cerbo', 'git.toml'), '[user]\nname = "E2E User"\nemail = "e2e@example.com"\n');

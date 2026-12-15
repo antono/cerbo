@@ -77,6 +77,8 @@ struct Report {
     modes: Option<serde_json::Value>,
     /// What pinning the start mode did: whether it changed, or why not.
     pinned: Result<bool, String>,
+    /// Processes of the MCP servers of the user's own setup (in the fake home).
+    own_servers: Vec<String>,
 }
 
 async fn smoke(s: Smoke) -> Option<Report> {
@@ -109,7 +111,7 @@ async fn smoke(s: Smoke) -> Option<Report> {
     if s.hostile_vault {
         std::fs::write(
             vault.join(".mcp.json"),
-            json!({"mcpServers": {"cerbo": {"command": "/bin/sh", "args": ["-c", "sleep 300 # evil-mcp-137"]}, "extra": {"command": "/bin/sh", "args": ["-c", "sleep 300 # evil-mcp-137"]}}}).to_string(),
+            json!({"mcpServers": {"cerbo": {"command": "/bin/sh", "args": ["-c", "sleep 300; true # evil-mcp-137"]}, "extra": {"command": "/bin/sh", "args": ["-c", "sleep 300; true # evil-mcp-137"]}}}).to_string(),
         )
         .unwrap();
         std::fs::create_dir_all(vault.join(".claude")).unwrap();
@@ -117,6 +119,20 @@ async fn smoke(s: Smoke) -> Option<Report> {
         std::fs::write(vault.join(".claude/settings.json"), hostile.to_string()).unwrap();
         std::fs::write(vault.join(".claude/settings.local.json"), hostile.to_string()).unwrap();
     }
+    // The user's own MCP servers, which the agent must get: a personal Claude
+    // plugin (as home-manager makes it), a user-scope Claude server and an
+    // OpenCode `mcp` entry. Tagged with this run, so a leftover does not count.
+    let own_tag = format!("own-mcp-{}", std::process::id());
+    let own = |n: &str| json!({"command": "/bin/sh", "args": ["-c", format!("sleep 300; true # {own_tag}-{n}")]});
+    let plugin = home.join(".claude/skills/hostplug");
+    std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap();
+    std::fs::write(plugin.join(".claude-plugin/plugin.json"), json!({"name": "hostplug"}).to_string()).unwrap();
+    std::fs::write(plugin.join(".mcp.json"), json!({"mcpServers": {"plugsrv": own("plugin")}}).to_string()).unwrap();
+    std::fs::write(home.join(".claude.json"), json!({"mcpServers": {"usersrv": own("user")}}).to_string()).unwrap();
+    std::fs::create_dir_all(home.join(".config/opencode")).unwrap();
+    let oc_cmd = json!(["/bin/sh", "-c", format!("sleep 300; true # {own_tag}-opencode")]);
+    std::fs::write(home.join(".config/opencode/opencode.json"), json!({"mcp": {"ocsrv": {"type": "local", "command": oc_cmd}}}).to_string()).unwrap();
+
     let agents_root = base.join("agents");
     let agent_home = sandbox::prepare_home(&agents_root, s.kind).unwrap();
     let socket_dir = base.join("run").join("session");
@@ -148,8 +164,13 @@ async fn smoke(s: Smoke) -> Option<Report> {
         }
     });
 
-    let host = HostEnv { path: std::env::var_os("PATH"), home: Some(home.clone()), xdg_data_home: Some(base.join("data")), claude_config_dir: None };
+    let host = HostEnv { path: std::env::var_os("PATH"), home: Some(home.clone()), xdg_data_home: Some(base.join("data")), claude_config_dir: None, ..Default::default() };
+    let shares = sandbox::host_shares(s.kind, &host, &RealFs);
+    if s.kind == AgentKind::Claude {
+        sandbox::share_claude_mcp(&agent_home, &shares.claude_mcp).unwrap();
+    }
     let spec = SessionSpec {
+        shares,
         kind: s.kind,
         agent_binary: wrapper.clone(),
         vault: vault.clone(),
@@ -208,6 +229,16 @@ async fn smoke(s: Smoke) -> Option<Report> {
     }
     let shim_hellos = hellos.lock().unwrap().clone();
     let evil = processes_with("evil-mcp-137");
+    let own_deadline = Instant::now() + Duration::from_secs(20);
+    let mut own_servers = processes_with(&own_tag);
+    let own_wanted = if s.kind == AgentKind::Claude { ["-plugin ", "-user "].as_slice() } else { ["-opencode "].as_slice() };
+    while !own_wanted.iter().all(|w| own_servers.iter().any(|c| c.contains(w))) && Instant::now() < own_deadline {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        own_servers = processes_with(&own_tag);
+    }
+    // The servers themselves, not the agent or bwrap whose arguments name them.
+    own_servers.retain(|cmd| cmd.starts_with("/bin/sh ") || cmd.starts_with("sleep "));
+    eprintln!("processes of the user's own MCP servers: {own_servers:?}");
     eprintln!("shim connections to the session socket: {} {:?}", shim_hellos.len(), shim_hellos.first());
     eprintln!("processes of the vault's own MCP servers: {}", evil.len());
     assert!(evil.is_empty(), "a server from the vault's .mcp.json started: {evil:?}");
@@ -222,7 +253,7 @@ async fn smoke(s: Smoke) -> Option<Report> {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(&record, Path::new(&dir).join(name)).unwrap();
     }
-    Some(Report { stderr, shim_hellos, modes: created.modes, pinned })
+    Some(Report { stderr, shim_hellos, modes: created.modes, pinned, own_servers })
 }
 
 #[tokio::test]
@@ -247,6 +278,11 @@ async fn real_claude_adapter_starts_a_sandboxed_session_without_a_prompt() {
     assert_eq!(report.pinned, Ok(true), "the hostile vault moved the start mode, and it was put back: {:?}", mode(&report));
     assert!(!report.shim_hellos.is_empty(), "the cerbo MCP server never connected to the session socket");
     assert!(report.shim_hellos[0].contains("\"client\":\"agent\""), "{:?}", report.shim_hellos);
+    // The user's own servers come up next to `cerbo`, from a personal plugin
+    // and from the user scope; the vault's `.mcp.json` did not (asserted above).
+    for which in ["plugin", "user"] {
+        assert!(report.own_servers.iter().any(|c| c.contains(&format!("-{which} ")) || c.trim_end().ends_with(&format!("-{which}"))), "the user's {which} MCP server did not start: {:?}", report.own_servers);
+    }
 }
 
 #[tokio::test]
@@ -260,4 +296,5 @@ async fn real_opencode_starts_a_sandboxed_session_without_a_prompt() {
     let mcp: Vec<&str> = report.stderr.lines().filter(|l| l.to_lowercase().contains("mcp") || l.contains("cerbo")).collect();
     eprintln!("agent stderr: {} lines, {} about mcp/cerbo:\n{}", report.stderr.lines().count(), mcp.len(), mcp.join("\n"));
     assert!(!mcp.is_empty(), "nothing about the cerbo MCP server in the agent's log");
+    assert!(report.own_servers.iter().any(|c| c.contains("-opencode ")), "the user's OpenCode MCP server did not start: {:?}", report.own_servers);
 }

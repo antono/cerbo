@@ -2,6 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createPage } from './new-page-helpers.ts';
 
 // Spec `desktop-right-panel` and `desktop-outline-panel` (change
 // `add-right-panel-tabs`): the icon tab strip, switching, the remembered tab,
@@ -17,15 +18,6 @@ const TAB_IDS = ['attachments', 'links', 'outline', 'agent', 'history'];
 
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
 const tab = (id: string) => byTestId(`right-tab-${id}`);
-
-async function createPage(title: string) {
-  await browser.keys(['Control', 'n']);
-  const input = $('#new-page-title');
-  await input.waitForDisplayed({ timeout: 10_000 });
-  await input.setValue(title);
-  await browser.keys('Enter');
-  await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
-}
 
 async function clickPageRow(title: string) {
   await browser.waitUntil(

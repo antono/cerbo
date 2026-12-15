@@ -49,9 +49,12 @@ const TITLE_CHARS: usize = 80;
 /// How much of an earlier conversation is handed to an agent that cannot load
 /// its own session, in characters (the end of it is kept).
 const TRANSCRIPT_CHARS: usize = 12_000;
-/// The longest tool input or output shown in a feed row, in characters. Also
-/// the longest tool title and the longest title of an approval card.
+/// The longest tool title and the longest title of an approval card, in
+/// characters.
 const SUMMARY_CHARS: usize = 400;
+/// The longest tool input or output kept in a feed event, in characters: the
+/// row shows a line of it and the whole of it when expanded.
+const TOOL_TEXT_CHARS: usize = 16 * 1024;
 /// The longest text of one `agent_text` or `agent_thought` event, in
 /// characters: what the agent sends beyond it is cut. Agents stream small
 /// chunks; this only stops one huge chunk from filling the feed.
@@ -189,8 +192,6 @@ struct Live {
     /// The agent's own id of the session.
     acp_session: String,
     caps: AgentCapabilities,
-    /// The agent runs under bwrap: its shell cannot reach the user's files.
-    sandboxed: bool,
     /// The agent only answers in text (`text_only` of `session_create`): it
     /// has no `cerbo` tools and every tool permission it asks for is refused.
     text_only: bool,
@@ -304,12 +305,18 @@ fn truncate(text: &str, max_chars: usize) -> String {
     out
 }
 
+/// The summary of a tool's input; `None` for none or an empty `{}`, which is
+/// what Claude Code sends before the input is known.
+fn input_summary(raw: Option<&Value>) -> Option<String> {
+    raw.filter(|v| !v.as_object().is_some_and(|o| o.is_empty())).map(summarize_value)
+}
+
 fn summarize_value(value: &Value) -> String {
     let text = match value {
         Value::String(s) => s.clone(),
         other => other.to_string(),
     };
-    truncate(&text, SUMMARY_CHARS)
+    truncate(&text, TOOL_TEXT_CHARS)
 }
 
 /// The title of a session from its first message: the first non-empty line.
@@ -584,6 +591,11 @@ impl Manager {
         let cerbo_bin = sandbox::resolve_cerbo_bin(self.settings.cerbo_bin_env.clone(), self.settings.current_exe.clone()).map_err(failed)?;
         let agents_root = sandbox::agents_root(&self.settings.host).map_err(failed)?;
         let agent_home = sandbox::prepare_home(&agents_root, agent).map_err(failed)?;
+        // The user's own MCP servers and ssh: each call of them still asks.
+        let shares = sandbox::host_shares(agent, &self.settings.host, &RealFs);
+        if agent == AgentKind::Claude {
+            sandbox::share_claude_mcp(&agent_home, &shares.claude_mcp).map_err(failed)?;
+        }
         let vault_root = std::fs::canonicalize(&vault.root).map_err(|e| failed(format!("{}: {e}", vault.root.display())))?;
 
         let id = old.as_ref().map_or_else(|| uuid::Uuid::new_v4().hyphenated().to_string(), |m| m.id.clone());
@@ -603,6 +615,7 @@ impl Manager {
             real_home: self.settings.host.home.clone(),
             host_path: self.settings.host.path.clone(),
             protected: self.protected_dirs(&registry),
+            shares,
         };
         let launch = sandbox::plan(&confinement, &spec, &RealFs).map_err(failed)?;
         // The daemon may have begun to stop while this waited.
@@ -869,7 +882,6 @@ impl Manager {
             client: Arc::clone(&client),
             acp_session,
             caps,
-            sandboxed: matches!(confinement, Confinement::Bwrap(_)),
             text_only,
             socket: Mutex::new(Some(guard)),
             tool_approvals: Mutex::new(HashSet::new()),
@@ -975,7 +987,7 @@ impl Manager {
                         title: truncate(&call.title, SUMMARY_CHARS),
                         kind: clip(call.kind.as_ref().map_or("other", |k| k.as_str()), ID_CHARS),
                         status: clip(call.status.as_ref().map_or("pending", |s| s.as_str()), ID_CHARS),
-                        input_summary: call.raw_input.as_ref().map(summarize_value),
+                        input_summary: input_summary(call.raw_input.as_ref()),
                     },
                 );
             }
@@ -999,8 +1011,10 @@ impl Manager {
                     .flatten()
                     .and_then(|_| result_count(text.as_deref(), update.raw_output.as_ref()))
                     .map(count_summary);
-                let text = count.or_else(|| text.map(|t| truncate(&t, SUMMARY_CHARS)));
-                self.emit(session, SessionEventBody::ToolUpdate { id, status, output_summary: text });
+                let text = count.or_else(|| text.map(|t| truncate(&t, TOOL_TEXT_CHARS)));
+                let title = update.title.as_deref().filter(|t| !t.is_empty()).map(|t| truncate(t, SUMMARY_CHARS));
+                let input = input_summary(update.raw_input.as_ref());
+                self.emit(session, SessionEventBody::ToolUpdate { id, status, output_summary: text, title, input_summary: input });
             }
             // History replay, plans, mode and usage updates: not part of the feed.
             SessionUpdate::UserMessageChunk { .. } | SessionUpdate::Plan { .. } | SessionUpdate::Other { .. } => {}
@@ -1077,7 +1091,7 @@ impl Manager {
             return;
         }
         let mode = agent::get_permission(&self.ctx, &session.vault);
-        if permission::decide(mode, live.sandboxed, &request.tool_call) == permission::Decision::Allow
+        if permission::decide(mode, &request.tool_call) == permission::Decision::Allow
             && let Some(option) = permission::option_for(ApprovalOutcome::Approved, &request.options)
         {
             let _ = request.select(&option);

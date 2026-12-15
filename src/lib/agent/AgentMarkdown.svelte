@@ -7,7 +7,7 @@
   import { untrack } from 'svelte';
   import { app, openCerboObjectIn } from '../stores.svelte';
   import { mermaid } from '../mermaid-plugin';
-  import { agentCarta, linkAction } from './markdown';
+  import { agentCarta, codeBlocks, linkAction } from './markdown';
 
   let { text }: { text: string } = $props();
 
@@ -47,6 +47,7 @@
   class="agent-markdown markdown-body"
   data-testid="agent-markdown"
   use:mermaid
+  use:codeBlocks
   use:linkAction={{ vaultId: () => app.activeVaultId, openObject: openCerboObjectIn }}
 >
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in agentCarta -->
@@ -129,6 +130,51 @@
     background: var(--accent);
     overflow-x: auto;
     font-size: 0.75rem;
+  }
+
+  .agent-markdown :global(.code-block) {
+    margin: 0.4em 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .agent-markdown :global(.code-block pre) {
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .agent-markdown :global(.code-head) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 22px;
+    padding: 0 0.2rem 0 0.6em;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted-foreground);
+    font-size: 0.68rem;
+  }
+
+  .agent-markdown :global(.code-copy) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .agent-markdown :global(.code-copy:hover),
+  .agent-markdown :global(.code-copy:focus-visible) {
+    background: var(--accent-hover);
+    color: var(--fg);
+    outline: none;
   }
 
   .agent-markdown :global(pre code) {

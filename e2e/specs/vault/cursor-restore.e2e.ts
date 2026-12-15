@@ -1,4 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Spec `editor-position-restore`: the caret and scroll of the write view come
 // back to where editing a page ended, after opening another page, after
@@ -78,12 +79,7 @@ describe('caret restore', () => {
 
   it('opens a second page in write mode', async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
-    await browser.keys(['Control', 'n']);
-    const input = $('#new-page-title');
-    await input.waitForDisplayed({ timeout: 10_000 });
-    await input.setValue(SECOND);
-    await browser.keys('Enter');
-    await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
+    await createPage(SECOND);
     await waitForEditorOf(SECOND);
   });
 

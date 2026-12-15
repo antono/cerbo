@@ -18,6 +18,12 @@ export interface MigrationCheck {
   rootFiles: string[];
   /** An interrupted migration is waiting to be finished. */
   resuming: boolean;
+  /**
+   * Why the vault cannot be migrated at all: it was made by a Cerbo from
+   * before 30 November 2026, whose page format nothing reads now. The dialog
+   * then shows this and offers Cancel only.
+   */
+  tooOld: string | null;
 }
 
 /** The repository and commits of a migration with git (`cerbo migrate --git`). */
@@ -66,7 +72,7 @@ export function isShared(check: MigrationCheck): boolean {
  * repository, and has no repository yet.
  */
 export function canCreateRepository(check: MigrationCheck): boolean {
-  return !isShared(check) && !check.ownRepo;
+  return canMigrate(check) && !isShared(check) && !check.ownRepo;
 }
 
 /**
@@ -78,7 +84,12 @@ export function canCreateRepository(check: MigrationCheck): boolean {
  * migration.
  */
 export function commitsAroundMigrate(check: MigrationCheck): boolean {
-  return !isShared(check) && check.ownRepo;
+  return canMigrate(check) && !isShared(check) && check.ownRepo;
+}
+
+/** The dialog offers Migrate at all: not for a vault too old to migrate. */
+export function canMigrate(check: MigrationCheck): boolean {
+  return check.tooOld === null;
 }
 
 /** Migrate stays disabled until the user confirms the warnings of a shared vault. */

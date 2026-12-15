@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { $, $$, browser } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // Edits are written 800 ms after the last one. Leaving the page sooner must
 // not lose them: another page, or another vault, is opened in the same script
@@ -55,12 +56,7 @@ async function editAndClick(line: string, selector: string) {
 describe('edits survive leaving the page before the autosave delay', () => {
   it('opens a second page in write mode', async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
-    await browser.keys(['Control', 'n']);
-    const input = $('#new-page-title');
-    await input.waitForDisplayed({ timeout: 10_000 });
-    await input.setValue(SECOND);
-    await browser.keys('Enter');
-    await input.waitForDisplayed({ reverse: true, timeout: 10_000 });
+    await createPage(SECOND);
     await waitForEditorOf(SECOND);
   });
 

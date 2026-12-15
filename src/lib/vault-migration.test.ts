@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canCreateRepository,
+  canMigrate,
   commitsAroundMigrate,
   isShared,
   listNames,
@@ -27,6 +28,7 @@ function check(overrides: Partial<MigrationCheck> = {}): MigrationCheck {
     extraFiles: [],
     rootFiles: ROOT_FILES,
     resuming: false,
+    tooOld: null,
     ...overrides,
   };
 }
@@ -98,6 +100,19 @@ describe("git choices of the migration dialog", () => {
       check({ extraFiles: ["notes.txt"] }),
       check({ ownRepo: true, extraFiles: ["Cargo.toml"] }),
     ]) {
+      expect(canCreateRepository(c)).toBe(false);
+      expect(commitsAroundMigrate(c)).toBe(false);
+    }
+  });
+});
+
+describe("a vault too old to migrate", () => {
+  const reason = "it was made by a Cerbo from before 30 November 2026 (.cerbo/ontology-map.json)";
+
+  it("offers no migration and no repository, whatever its folder", () => {
+    expect(canMigrate(check())).toBe(true);
+    for (const c of [check({ tooOld: reason }), check({ tooOld: reason, ownRepo: true })]) {
+      expect(canMigrate(c)).toBe(false);
       expect(canCreateRepository(c)).toBe(false);
       expect(commitsAroundMigrate(c)).toBe(false);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, toolStatusKind, windowItems } from './feed';
+import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, prettyToolText, toolPreview, toolStatusKind, windowItems } from './feed';
 import { EDIT_APPROVAL, EDIT_TURN, TOOL_APPROVAL, log } from './fixtures';
 
 describe('buildSessionView', () => {
@@ -45,6 +45,23 @@ describe('buildSessionView', () => {
       input: 'vendor',
       status: 'completed',
       output: '3 results',
+    });
+  });
+
+  it('takes the input and title an update fills in later', () => {
+    const view = buildSessionView(
+      log(
+        { type: 'tool_call', id: 't', title: 'Fetch', kind: 'fetch', status: 'pending' },
+        { type: 'tool_update', id: 't', status: 'in_progress', title: 'Fetch https://example.org/137', input_summary: '{"url":"https://example.org/137"}' },
+        { type: 'tool_update', id: 't', status: 'completed', output_summary: 'page' },
+      ),
+    );
+    expect(view.items[0]).toMatchObject({
+      kind: 'tool',
+      title: 'Fetch https://example.org/137',
+      input: '{"url":"https://example.org/137"}',
+      status: 'completed',
+      output: 'page',
     });
   });
 
@@ -221,5 +238,21 @@ describe('clipText', () => {
   it('does not split a surrogate pair', () => {
     const r = clipText('a'.repeat(9) + '\u{1F600}', 10);
     expect(r.text).toBe('a'.repeat(9));
+  });
+});
+
+describe('tool rows', () => {
+  it('previews the field that says what a call works on', () => {
+    expect(toolPreview('{"description":"x","command":"ls -la\\nmore"}')).toBe('ls -la');
+    expect(toolPreview('{"file_path":"/a/b.md","limit":137}')).toBe('/a/b.md');
+    expect(toolPreview('{"n":137,"other":"first string"}')).toBe('first string');
+    expect(toolPreview('plain text\nsecond')).toBe('plain text');
+    expect(toolPreview(undefined)).toBe('');
+  });
+
+  it('indents JSON and leaves text alone', () => {
+    expect(prettyToolText('{"a":137}')).toBe('{\n  "a": 137\n}');
+    expect(prettyToolText('{not json')).toBe('{not json');
+    expect(prettyToolText('hello')).toBe('hello');
   });
 });

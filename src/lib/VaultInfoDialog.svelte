@@ -16,7 +16,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { Copy, Database, FolderOpen } from 'lucide-svelte';
-  import { app } from './stores.svelte';
+  import { app, askRemoveVaults } from './stores.svelte';
   import { ensureGitIdentity } from './git-identity.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { runSync } from './git-sync.svelte';
@@ -283,6 +283,13 @@
 
     <div class="dialog-footer">
       <div class="shortcuts"><span><kbd>esc</kbd> to close</span></div>
+      <!-- Unregisters only; the confirmation says the files stay. -->
+      <button
+        type="button"
+        class="secondary-btn"
+        data-testid="vault-info-remove"
+        onclick={() => app.activeVaultId && askRemoveVaults([app.activeVaultId])}
+      >Remove from list</button>
       <button type="button" class="primary-btn" onclick={onClose}>Close</button>
     </div>
   </div>
@@ -297,19 +304,21 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 10vh 16px 0;
+    /* The dialog fits the visible screen (phones too): a capped top gap, room below. */
+    padding: min(15dvh, 6rem) 16px 16px;
     z-index: 1000;
   }
   .dialog-modal {
     width: 100%;
     max-width: 560px;
-    max-height: 80vh;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg, 12px);
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
     display: flex;
     flex-direction: column;
+    max-height: 100%;
+    min-height: 0;
   }
   .header {
     display: flex;
@@ -340,6 +349,8 @@
     display: flex;
     flex-direction: column;
     gap: 1.1rem;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
   }
   h4 {
@@ -416,10 +427,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.5rem;
     padding: 0.75rem 1rem;
     border-top: 1px solid var(--border);
   }
   .shortcuts {
+    margin-right: auto;
     font-size: 0.75rem;
     color: var(--muted-foreground);
   }

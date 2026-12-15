@@ -237,6 +237,18 @@ fn other_files_next_to_the_vault_refuse_without_creating_a_repository() {
     assert_eq!(layout::detect(&v.root), layout::Layout::Old, "nothing moved");
 }
 
+/// A vault from before 30 Nov 2026 is refused before a repository or a
+/// safety commit is made (it once got the safety commit, then failed).
+#[test]
+fn a_pre_uri_vault_refuses_without_creating_a_repository() {
+    let v = OldVault::new(1);
+    fs::write(old::cerbo_dir(&v.root).join("ontology-map.json"), "{}").unwrap();
+    let err = v.migrate().unwrap_err();
+    assert!(err.contains("cerbo import-vault"), "{err}");
+    assert!(!v.root.join(".git").exists(), "no repository is created");
+    assert_eq!(layout::detect(&v.root), layout::Layout::Old, "nothing moved");
+}
+
 #[test]
 fn a_vault_inside_a_code_project_refuses_without_committing() {
     let tmp = TempDir::new().unwrap();

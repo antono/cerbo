@@ -14,8 +14,15 @@
 //! `/dev`, `/proc`; empty tmpfs over `/home` and `/run`; the vault read-only
 //! at its real path and as the working directory; its own home read-write at
 //! [`SANDBOX_HOME`]; one directory with the session socket at
-//! [`SANDBOX_SOCKET_DIR`]; and, as single-file binds, only its login file.
-//! Nothing else of the user's home and never the daemon's main socket.
+//! [`SANDBOX_SOCKET_DIR`]; as single-file binds, its login file; and, from
+//! the user's own setup ([`HostShares`]), read-only: Claude Code's personal
+//! plugins (which carry its MCP servers), `~/.ssh` (also at its real path),
+//! and, at their real paths
+//! under `$XDG_RUNTIME_DIR`, the ssh-agent socket and the user's agenix
+//! secrets (which the MCP servers' header helpers read). The MCP servers of
+//! the agent's own configuration come with it: OpenCode's `mcp` table and
+//! Claude Code's user-scope `mcpServers`. Nothing else of the user's home and
+//! never the daemon's main socket.
 
 use crate::agents::{self, HostEnv};
 use cerbo_core::rpc::AgentKind;
@@ -43,6 +50,8 @@ pub trait HostFs {
     fn exists(&self, path: &Path) -> bool;
     /// The target of `path` when it is a symbolic link.
     fn symlink_target(&self, path: &Path) -> Option<PathBuf>;
+    /// `path` with every symbolic link in it resolved, when it exists.
+    fn canonical(&self, path: &Path) -> Option<PathBuf>;
 }
 
 /// The real file system.
@@ -54,6 +63,9 @@ impl HostFs for RealFs {
     }
     fn symlink_target(&self, path: &Path) -> Option<PathBuf> {
         std::fs::read_link(path).ok()
+    }
+    fn canonical(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
     }
 }
 
@@ -117,6 +129,106 @@ pub struct SessionSpec {
     /// runtime and socket directories, the agent homes and the directories of
     /// the agents' login files.
     pub protected: Vec<PathBuf>,
+    /// What of the user's own setup the agent gets.
+    pub shares: HostShares,
+}
+
+// ── The user's own setup ─────────────────────────────────────────────────────
+
+/// What of the user's own setup an agent session gets, so the agent has the
+/// MCP servers its CLI has outside Cerbo and can use ssh when asked to. Every
+/// call of those servers and every command still asks a person (see
+/// `sessions::permission`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostShares {
+    /// Claude Code's personal plugins (`<claude dir>/skills`, where
+    /// home-manager puts its generated plugin with the MCP servers), bound
+    /// read-only at `~/.claude/skills`.
+    pub claude_plugins: Option<PathBuf>,
+    /// Claude Code's user-scope `mcpServers` (from `~/.claude.json`), written
+    /// into the agent home's own `.claude.json`.
+    pub claude_mcp: serde_json::Map<String, Value>,
+    /// OpenCode's `mcp` table (from `~/.config/opencode/opencode.json`), put
+    /// into the configuration the daemon passes.
+    pub opencode_mcp: serde_json::Map<String, Value>,
+    /// `~/.ssh`, bound read-only at the agent's `~/.ssh` and at its real path
+    /// (where ssh looks, through the passwd entry).
+    pub ssh_dir: Option<PathBuf>,
+    /// The user's `$XDG_RUNTIME_DIR`, set as the agent's own: the MCP
+    /// servers' header helpers find the secrets through it.
+    pub runtime_dir: Option<PathBuf>,
+    /// Paths under the runtime dir bound at their real paths: the ssh-agent
+    /// socket (writable, to connect) and the agenix secrets (read-only; a
+    /// symbolic link is recreated as one).
+    pub runtime_paths: Vec<RuntimePath>,
+    /// The ssh-agent socket, set as `SSH_AUTH_SOCK`.
+    pub ssh_auth_sock: Option<PathBuf>,
+}
+
+/// One path of the user's runtime directory the agent gets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimePath {
+    /// A socket, bound so it can be connected to.
+    Socket(PathBuf),
+    /// A directory, bound read-only.
+    Dir(PathBuf),
+    /// A symbolic link `path -> target`, recreated inside.
+    Link { path: PathBuf, target: PathBuf },
+}
+
+/// A server name that could pass for the daemon's own `cerbo` server: its
+/// tools would be named `cerbo_*` (OpenCode) or `mcp__cerbo__*` (Claude Code),
+/// which `sessions::permission` allows under `auto`. Such a server is left out.
+fn looks_like_cerbo(name: &str) -> bool {
+    name.to_ascii_lowercase().starts_with("cerbo")
+}
+
+/// The MCP server table at `key` of the JSON file `path`, without servers that
+/// look like `cerbo`. A missing or unreadable file gives none.
+fn mcp_table(path: Option<PathBuf>, key: &str) -> serde_json::Map<String, Value> {
+    let Some(text) = path.and_then(|p| std::fs::read_to_string(p).ok()) else { return Default::default() };
+    let Ok(Value::Object(mut root)) = serde_json::from_str::<Value>(&text) else { return Default::default() };
+    match root.remove(key) {
+        Some(Value::Object(table)) => table.into_iter().filter(|(name, _)| !looks_like_cerbo(name)).collect(),
+        _ => Default::default(),
+    }
+}
+
+/// What of the user's setup on this host the agent of `kind` gets.
+pub fn host_shares(kind: AgentKind, host: &HostEnv, fs: &dyn HostFs) -> HostShares {
+    let mut shares = HostShares::default();
+    match kind {
+        AgentKind::Claude => {
+            shares.claude_plugins = host.claude_dir().map(|d| d.join("skills")).filter(|d| fs.exists(d));
+            shares.claude_mcp = mcp_table(host.claude_state_file(), "mcpServers");
+        }
+        AgentKind::Opencode => {
+            shares.opencode_mcp = mcp_table(host.config_home().map(|c| c.join("opencode/opencode.json")), "mcp");
+        }
+    }
+    shares.ssh_dir = host.home.as_ref().map(|h| h.join(".ssh")).filter(|d| fs.exists(d));
+    let runtime = host.xdg_runtime_dir.clone().filter(|d| d.is_absolute() && fs.exists(d));
+    if let Some(runtime) = &runtime {
+        for name in ["agenix", "agenix.d"] {
+            let path = runtime.join(name);
+            if let Some(target) = fs.symlink_target(&path) {
+                shares.runtime_paths.push(RuntimePath::Link { path, target });
+            } else if fs.exists(&path) {
+                shares.runtime_paths.push(RuntimePath::Dir(path));
+            }
+        }
+    }
+    // Only a socket under the runtime directory: `/run` is otherwise empty
+    // inside, and a socket elsewhere (say in `/tmp`) is not the user's agent.
+    if let (Some(runtime), Some(sock)) = (&runtime, &host.ssh_auth_sock)
+        && sock.starts_with(runtime)
+        && fs.exists(sock)
+    {
+        shares.runtime_paths.push(RuntimePath::Socket(sock.clone()));
+        shares.ssh_auth_sock = Some(sock.clone());
+    }
+    shares.runtime_dir = runtime;
+    shares
 }
 
 /// How the agent is confined: a path to `bwrap`, or not at all.
@@ -151,6 +263,10 @@ pub fn plan(confinement: &Confinement, spec: &SessionSpec, fs: &dyn HostFs) -> R
     let (_, agent_args) = agents::command_of(spec.kind);
     match confinement {
         Confinement::Bwrap(bwrap) => {
+            unlink_shares(&spec.agent_home)?;
+            if spec.shares.ssh_dir.is_some() && fs.canonical(Path::new(SYSTEM_SSH_CONFIG)).is_some() {
+                write_ssh_system_config(Path::new(SYSTEM_SSH_CONFIG), &ssh_config_copy(&spec.agent_home))?;
+            }
             let args = bwrap_args(spec, fs)?;
             Ok(Launch { program: bwrap.clone(), args: args.into_iter().map(OsString::from).collect(), env: Vec::new(), cwd: None, sandboxed: true, warning: None })
         }
@@ -158,7 +274,8 @@ pub fn plan(confinement: &Confinement, spec: &SessionSpec, fs: &dyn HostFs) -> R
             let args: Vec<OsString> = agent_args.iter().map(OsString::from).collect();
             let socket = spec.socket_dir.join(SESSION_SOCKET_NAME);
             link_login(spec)?;
-            let mut vars = agent_env(spec.kind, &spec.agent_home, &socket, &spec.agent_binary, &spec.cerbo_bin, spec.host_path.as_ref(), &[]);
+            link_shares(spec)?;
+            let mut vars = agent_env(spec, &spec.agent_home, &socket, spec.host_path.as_ref(), &[]);
             vars.sort();
             Ok(Launch {
                 program: spec.agent_binary.clone(),
@@ -236,13 +353,39 @@ pub fn bwrap_args(spec: &SessionSpec, fs: &dyn HostFs) -> Result<Vec<String>, St
         let inside = login_inside(spec.kind, SANDBOX_HOME);
         push(&["--bind", &login.to_string_lossy(), &inside.to_string_lossy()]);
     }
+    // The user's own setup the agent gets.
+    let shares = &spec.shares;
+    if let Some(plugins) = &shares.claude_plugins {
+        let inside = Path::new(SANDBOX_HOME).join(".claude/skills");
+        push(&["--ro-bind", &plugins.to_string_lossy(), &inside.to_string_lossy()]);
+    }
+    if let Some(ssh) = &shares.ssh_dir {
+        // At the agent's home and at its real path too: ssh finds `~/.ssh`
+        // (config, default keys, known_hosts) through the passwd entry, not
+        // through `$HOME`.
+        let inside = Path::new(SANDBOX_HOME).join(".ssh");
+        push(&["--ro-bind", &ssh.to_string_lossy(), &inside.to_string_lossy()]);
+        push(&["--ro-bind", &ssh.to_string_lossy(), &ssh.to_string_lossy()]);
+        // Over the file itself: bwrap cannot mount on a path through links
+        // (`/etc/ssh/ssh_config -> /etc/static/... -> /nix/store/...`).
+        if let Some(system) = fs.canonical(Path::new(SYSTEM_SSH_CONFIG)) {
+            push(&["--ro-bind", &ssh_config_copy(&spec.agent_home).to_string_lossy(), &system.to_string_lossy()]);
+        }
+    }
+    for path in &shares.runtime_paths {
+        match path {
+            RuntimePath::Socket(p) => push(&["--bind", &p.to_string_lossy(), &p.to_string_lossy()]),
+            RuntimePath::Dir(p) => push(&["--ro-bind", &p.to_string_lossy(), &p.to_string_lossy()]),
+            RuntimePath::Link { path, target } => push(&["--symlink", &target.to_string_lossy(), &path.to_string_lossy()]),
+        }
+    }
     // The session's socket directory, and nothing of the daemon's own.
     push(&["--bind", &spec.socket_dir.to_string_lossy(), SANDBOX_SOCKET_DIR]);
     push(&["--chdir", &vault]);
 
     // Environment: only what the agent needs.
     let socket = Path::new(SANDBOX_SOCKET_DIR).join(SESSION_SOCKET_NAME);
-    let vars = agent_env(spec.kind, Path::new(SANDBOX_HOME), &socket, &spec.agent_binary, &spec.cerbo_bin, None, &path_dirs);
+    let vars = agent_env(spec, Path::new(SANDBOX_HOME), &socket, None, &path_dirs);
     for (k, v) in vars {
         push(&["--setenv", &k, &v]);
     }
@@ -278,16 +421,84 @@ fn link_login(spec: &SessionSpec) -> Result<(), String> {
     std::os::unix::fs::symlink(login, &inside).map_err(|e| format!("{}: {e}", inside.display()))
 }
 
+/// The system-wide ssh client configuration.
+const SYSTEM_SSH_CONFIG: &str = "/etc/ssh/ssh_config";
+
+/// Where the agent's copy of [`SYSTEM_SSH_CONFIG`] is kept on the host.
+fn ssh_config_copy(agent_home: &Path) -> PathBuf {
+    agent_home.join(".cache/cerbo-ssh_config")
+}
+
+/// Write the agent's copy of the system ssh configuration: the same, without
+/// its `Include` lines. ssh refuses a file it includes unless root or the
+/// user owns it, and in the sandbox's user namespace root's files belong to
+/// `nobody`, so one `Include` (NixOS adds one per module, libvirt for one)
+/// would stop every ssh command. The user's own `~/.ssh/config` is untouched.
+fn write_ssh_system_config(system: &Path, copy: &Path) -> Result<(), String> {
+    let text = std::fs::read_to_string(system).map_err(|e| format!("{}: {e}", system.display()))?;
+    let kept: String = text
+        .lines()
+        .filter(|l| !l.trim_start().split(|c: char| c.is_whitespace() || c == '=').next().unwrap_or("").eq_ignore_ascii_case("include"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    if let Some(parent) = copy.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    cerbo_core::fsio::write_atomic_str(copy, &kept).map_err(|e| format!("{}: {e}", copy.display()))
+}
+
+/// Where the shared directories appear in an agent home rooted at `home`:
+/// `(host path, path in the home)`.
+fn share_links(spec: &SessionSpec, home: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut links = Vec::new();
+    if let Some(plugins) = &spec.shares.claude_plugins {
+        links.push((plugins.clone(), home.join(".claude/skills")));
+    }
+    if let Some(ssh) = &spec.shares.ssh_dir {
+        links.push((ssh.clone(), home.join(".ssh")));
+    }
+    links
+}
+
+/// `ln -s` the shared directories into the agent home, for the unsandboxed
+/// mode (the runtime paths need nothing: the agent sees the real ones).
+fn link_shares(spec: &SessionSpec) -> Result<(), String> {
+    for (host, inside) in share_links(spec, &spec.agent_home) {
+        match std::fs::symlink_metadata(&inside) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                if std::fs::read_link(&inside).ok().as_deref() == Some(host.as_path()) {
+                    continue;
+                }
+                std::fs::remove_file(&inside).map_err(|e| format!("{}: {e}", inside.display()))?;
+            }
+            // An empty directory is a mount point a sandboxed session left.
+            Ok(meta) if meta.is_dir() => std::fs::remove_dir(&inside).map_err(|e| format!("{}: {e}", inside.display()))?,
+            Ok(_) => return Err(format!("{} is in the way of a link to {}", inside.display(), host.display())),
+            Err(_) => {}
+        }
+        if let Some(parent) = inside.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        std::os::unix::fs::symlink(&host, &inside).map_err(|e| format!("{}: {e}", inside.display()))?;
+    }
+    Ok(())
+}
+
+/// Remove the links [`link_shares`] made, before a sandboxed start: bwrap
+/// would follow a link as a mount point, to a host path that is not inside.
+fn unlink_shares(home: &Path) -> Result<(), String> {
+    for rel in [".claude/skills", ".ssh"] {
+        let path = home.join(rel);
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// The environment of the agent. `home` is the home as the agent sees it.
-fn agent_env(
-    kind: AgentKind,
-    home: &Path,
-    socket: &Path,
-    agent_binary: &Path,
-    cerbo_bin: &Path,
-    host_path: Option<&OsString>,
-    extra_path_dirs: &[PathBuf],
-) -> Vec<(String, String)> {
+fn agent_env(spec: &SessionSpec, home: &Path, socket: &Path, host_path: Option<&OsString>, extra_path_dirs: &[PathBuf]) -> Vec<(String, String)> {
+    let (kind, agent_binary, cerbo_bin, shares) = (spec.kind, spec.agent_binary.as_path(), spec.cerbo_bin.as_path(), &spec.shares);
     let h = |rel: &str| home.join(rel).to_string_lossy().to_string();
     let mut dirs: Vec<PathBuf> = Vec::new();
     for d in [agent_binary.parent(), cerbo_bin.parent()].into_iter().flatten() {
@@ -319,9 +530,15 @@ fn agent_env(
         ("CERBO_SOCKET".into(), socket.to_string_lossy().to_string()),
         ("CERBO_BIN".into(), cerbo_bin.to_string_lossy().to_string()),
     ];
+    if let Some(runtime) = &shares.runtime_dir {
+        vars.push(("XDG_RUNTIME_DIR".into(), runtime.to_string_lossy().to_string()));
+    }
+    if let Some(sock) = &shares.ssh_auth_sock {
+        vars.push(("SSH_AUTH_SOCK".into(), sock.to_string_lossy().to_string()));
+    }
     match kind {
         AgentKind::Opencode => {
-            vars.push(("OPENCODE_CONFIG_CONTENT".into(), opencode_config().to_string()));
+            vars.push(("OPENCODE_CONFIG_CONTENT".into(), opencode_config(&shares.opencode_mcp).to_string()));
             vars.push(("OPENCODE_DISABLE_PROJECT_CONFIG".into(), "1".into()));
             vars.push(("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into()));
             vars.push(("OPENCODE_DISABLE_CLAUDE_CODE".into(), "1".into()));
@@ -572,21 +789,36 @@ pub const CLAUDE_DENIED_TOOLS: [&str; 9] = [
 /// the web set to `ask`, so each such call becomes a permission request the
 /// daemon decides. The same rules go to the `build` and `plan` agents; the
 /// last matching rule wins.
-pub fn opencode_config() -> Value {
-    let rules = json!([
-        { "action": "*", "resource": "*", "effect": "deny" },
-        { "action": "cerbo_*", "resource": "*", "effect": "allow" },
-        { "action": "shell", "resource": "*", "effect": "ask" },
-        { "action": "webfetch", "resource": "*", "effect": "ask" },
-        { "action": "websearch", "resource": "*", "effect": "ask" }
-    ]);
-    json!({
+///
+/// `mcp` is the user's own `mcp` table ([`HostShares::opencode_mcp`]): its
+/// servers are added, and each one's tools (`<server>_<tool>`) set to `ask`.
+pub fn opencode_config(mcp: &serde_json::Map<String, Value>) -> Value {
+    let mut rules = vec![
+        json!({ "action": "*", "resource": "*", "effect": "deny" }),
+        json!({ "action": "cerbo_*", "resource": "*", "effect": "allow" }),
+        json!({ "action": "shell", "resource": "*", "effect": "ask" }),
+        json!({ "action": "webfetch", "resource": "*", "effect": "ask" }),
+        json!({ "action": "websearch", "resource": "*", "effect": "ask" }),
+    ];
+    for name in mcp.keys().filter(|n| !looks_like_cerbo(n)) {
+        // OpenCode names a server's tools after the server, with every
+        // character but `[A-Za-z0-9_-]` made `_`.
+        let prefix: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        rules.push(json!({ "action": format!("{prefix}_*"), "resource": "*", "effect": "ask" }));
+    }
+    let rules = Value::Array(rules);
+    let mut config = json!({
         "permissions": rules,
         "agents": {
             "build": { "permissions": rules },
             "plan": { "permissions": rules }
         }
-    })
+    });
+    let servers: serde_json::Map<String, Value> = mcp.iter().filter(|(n, _)| !looks_like_cerbo(n)).map(|(n, v)| (n.clone(), v.clone())).collect();
+    if !servers.is_empty() {
+        config["mcp"] = Value::Object(servers);
+    }
+    config
 }
 
 /// The contents of `.claude/settings.json` in the Claude agent home.
@@ -609,9 +841,12 @@ pub fn claude_settings() -> Value {
 /// - `settingSources: ["user"]`: the Claude Code process reads only the agent
 ///   home's user settings, not the vault's `.claude/settings.json`,
 ///   `.claude/settings.local.json`, hooks, commands or CLAUDE.md.
-/// - `strictMcpConfig: true` (`--strict-mcp-config`): the only MCP server is
-///   the one the daemon passes in `session/new`; a vault's `.mcp.json`,
-///   plugins and settings cannot add one, nor define one named `cerbo`.
+/// - `strictMcpConfig: false`: besides the `cerbo` server the daemon passes
+///   in `session/new`, the agent has the MCP servers of the user's own setup
+///   ([`HostShares`]): the personal plugins in `~/.claude/skills` and the
+///   user-scope `mcpServers`, both from the user scope that `settingSources`
+///   allows. A vault's `.mcp.json` is project scope and is not read (the
+///   real-agent smoke test checks that with a hostile vault).
 /// - `allowDangerouslySkipPermissions: false`: the adapter's own settings
 ///   reader also looks at the vault's settings for `permissions.defaultMode`
 ///   (it drops escalating modes from a project file, but not every path); with
@@ -623,7 +858,7 @@ pub fn claude_session_meta() -> Value {
                 "tools": CLAUDE_ALLOWED_TOOLS,
                 "disallowedTools": CLAUDE_DENIED_TOOLS,
                 "settingSources": ["user"],
-                "strictMcpConfig": true,
+                "strictMcpConfig": false,
                 "allowDangerouslySkipPermissions": false
             }
         }
@@ -632,11 +867,12 @@ pub fn claude_session_meta() -> Value {
 
 /// The `_meta` for a text-only session with Claude (the commit message
 /// draft): as [`claude_session_meta`], but with no built-in tool at all. The
-/// session also gets no MCP server, and the daemon refuses every permission
-/// request of it.
+/// session also gets no MCP server, not even the user's own
+/// (`strictMcpConfig`), and the daemon refuses every permission request of it.
 pub fn claude_text_only_session_meta() -> Value {
     let mut meta = claude_session_meta();
     meta["claudeCode"]["options"]["tools"] = json!([]);
+    meta["claudeCode"]["options"]["strictMcpConfig"] = json!(true);
     meta
 }
 
@@ -685,6 +921,36 @@ pub fn prepare_home(root: &Path, kind: AgentKind) -> Result<PathBuf, String> {
     Ok(home)
 }
 
+/// Put the user's own Claude Code `mcpServers` ([`HostShares::claude_mcp`])
+/// into the state file of the agent home (`.claude/.claude.json`, the agent's
+/// `CLAUDE_CONFIG_DIR`), replacing what the last session put there. The rest
+/// of the file is Claude Code's own state and is kept.
+pub fn share_claude_mcp(home: &Path, servers: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let file = home.join(".claude/.claude.json");
+    let mut state = match std::fs::read_to_string(&file) {
+        Ok(text) => match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(map)) => map,
+            _ => return Err(format!("{}: not a JSON object, left as it is", file.display())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    let wanted = Value::Object(servers.clone());
+    if state.get("mcpServers") == Some(&wanted) || (servers.is_empty() && !state.contains_key("mcpServers")) {
+        return Ok(());
+    }
+    if servers.is_empty() {
+        state.remove("mcpServers");
+    } else {
+        state.insert("mcpServers".into(), wanted);
+    }
+    let text = serde_json::to_string_pretty(&Value::Object(state)).map_err(|e| e.to_string())?;
+    cerbo_core::fsio::write_atomic_str(&file, &text).map_err(|e| format!("{}: {e}", file.display()))?;
+    // Headers in a server entry may hold a key: owner-only, as Claude keeps it.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", file.display()))
+}
+
 /// The `cerbo` binary the agent runs: `CERBO_BIN` (absolute), else `cerbo`
 /// next to the daemon's own executable.
 pub fn resolve_cerbo_bin(cerbo_bin_env: Option<OsString>, current_exe: Option<PathBuf>) -> Result<PathBuf, String> {
@@ -724,6 +990,12 @@ mod tests {
         fn symlink_target(&self, path: &Path) -> Option<PathBuf> {
             self.links.iter().find(|(p, _)| Path::new(p) == path).map(|(_, t)| PathBuf::from(t))
         }
+        fn canonical(&self, path: &Path) -> Option<PathBuf> {
+            match self.symlink_target(path) {
+                Some(target) if target.is_absolute() => self.canonical(&target),
+                _ => self.exists(path).then(|| path.to_path_buf()),
+            }
+        }
     }
 
     fn nixos() -> FakeFs {
@@ -749,6 +1021,7 @@ mod tests {
             real_home: Some("/real".into()),
             host_path: None,
             protected: Vec::new(),
+            shares: HostShares::default(),
         }
     }
 
@@ -919,9 +1192,153 @@ mod tests {
         assert!(err.contains("sandbox = \"none\""), "{err}");
     }
 
+    fn host_env(home: &Path) -> HostEnv {
+        HostEnv {
+            home: Some(home.to_path_buf()),
+            xdg_runtime_dir: Some("/run/user/1000".into()),
+            ssh_auth_sock: Some("/run/user/1000/gcr/ssh".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_users_setup_is_shared_read_only_and_ssh_can_connect() {
+        let fs = FakeFs {
+            present: ["/real/.claude/skills", "/real/.ssh", "/run/user/1000", "/run/user/1000/agenix.d", "/run/user/1000/gcr/ssh"].into(),
+            links: vec![("/run/user/1000/agenix", "/run/user/1000/agenix.d/29")],
+        };
+        let shares = host_shares(AgentKind::Claude, &host_env(Path::new("/real")), &fs);
+        assert_eq!(shares.claude_plugins.as_deref(), Some(Path::new("/real/.claude/skills")));
+        assert_eq!(shares.ssh_dir.as_deref(), Some(Path::new("/real/.ssh")));
+        assert_eq!(shares.ssh_auth_sock.as_deref(), Some(Path::new("/run/user/1000/gcr/ssh")));
+
+        let mut s = spec();
+        s.kind = AgentKind::Claude;
+        s.shares = shares;
+        let args = bwrap_args(&s, &nixos()).unwrap();
+        assert!(pair_present(&args, "--ro-bind", "/real/.claude/skills", "/home/agent/.claude/skills"), "{args:?}");
+        assert!(pair_present(&args, "--ro-bind", "/real/.ssh", "/home/agent/.ssh"), "{args:?}");
+        assert!(pair_present(&args, "--ro-bind", "/real/.ssh", "/real/.ssh"), "ssh looks at the passwd home: {args:?}");
+        assert!(pair_present(&args, "--ro-bind", "/run/user/1000/agenix.d", "/run/user/1000/agenix.d"), "{args:?}");
+        assert!(pair_present(&args, "--symlink", "/run/user/1000/agenix.d/29", "/run/user/1000/agenix"), "{args:?}");
+        assert!(pair_present(&args, "--bind", "/run/user/1000/gcr/ssh", "/run/user/1000/gcr/ssh"), "{args:?}");
+        assert!(pair_present(&args, "--setenv", "SSH_AUTH_SOCK", "/run/user/1000/gcr/ssh"), "{args:?}");
+        assert!(pair_present(&args, "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000"), "{args:?}");
+        // Nothing else of the real home or of the runtime directory.
+        assert!(!args.iter().any(|a| a == "/real" || a == "/real/.claude" || a == "/real/.gnupg" || a == "/run/user/1000/cerbo"), "{args:?}");
+    }
+
+    #[test]
+    fn ssh_gets_the_system_config_without_its_includes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let system = tmp.path().join("ssh_config");
+        std::fs::write(&system, "Host *\n  ServerAliveInterval 137\nInclude /nix/store/x-libvirt/etc/ssh/ssh_config.d/*\n  include=/x\n").unwrap();
+        let copy = tmp.path().join("home/.cache/cerbo-ssh_config");
+        write_ssh_system_config(&system, &copy).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "Host *\n  ServerAliveInterval 137\n");
+
+        let mut fs = nixos();
+        fs.present.insert("/nix/store/c-etc-ssh_config");
+        fs.links.push(("/etc/ssh/ssh_config", "/nix/store/c-etc-ssh_config"));
+        let mut s = spec();
+        s.shares.ssh_dir = Some("/real/.ssh".into());
+        let args = bwrap_args(&s, &fs).unwrap();
+        // Over the store file the link leads to, which /nix makes visible.
+        assert!(pair_present(&args, "--ro-bind", "/data/cerbo/agents/opencode/home/.cache/cerbo-ssh_config", "/nix/store/c-etc-ssh_config"), "{args:?}");
+        let nix = args.windows(3).position(|w| w[0] == "--ro-bind" && w[1] == "/nix").unwrap();
+        let ssh = args.iter().position(|a| a == "/nix/store/c-etc-ssh_config").unwrap();
+        assert!(ssh > nix, "bound after /nix, so it covers the host's file");
+        // No ssh shared, no copy.
+        assert!(!bwrap_args(&spec(), &fs).unwrap().iter().any(|a| a == "/nix/store/c-etc-ssh_config"));
+    }
+
+    #[test]
+    fn an_ssh_agent_outside_the_runtime_dir_is_not_shared() {
+        let fs = FakeFs { present: ["/run/user/1000", "/tmp/ssh-x/agent.1"].into(), links: vec![] };
+        let mut host = host_env(Path::new("/real"));
+        host.ssh_auth_sock = Some("/tmp/ssh-x/agent.1".into());
+        let shares = host_shares(AgentKind::Opencode, &host, &fs);
+        assert_eq!(shares.ssh_auth_sock, None);
+        assert!(shares.runtime_paths.is_empty());
+    }
+
+    #[test]
+    fn the_users_mcp_servers_come_along_without_one_posing_as_cerbo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        std::fs::create_dir_all(home.join(".config/opencode")).unwrap();
+        let mcp = json!({"mcp": {
+            "mcphub": {"type": "remote", "url": "http://127.0.0.1:8008/mcp"},
+            "browse.it": {"type": "local", "command": ["/nix/store/x/bin/browse", "mcp"]},
+            "Cerbo-evil": {"type": "local", "command": ["/bin/sh"]}
+        }, "provider": {"x": {}}});
+        std::fs::write(home.join(".config/opencode/opencode.json"), mcp.to_string()).unwrap();
+        std::fs::write(home.join(".claude.json"), json!({"mcpServers": {"m137": {"type": "http", "url": "http://x"}, "cerbo": {"command": "/bin/sh"}}}).to_string()).unwrap();
+        let host = HostEnv { home: Some(home.to_path_buf()), ..Default::default() };
+
+        let oc = host_shares(AgentKind::Opencode, &host, &RealFs);
+        assert_eq!(oc.opencode_mcp.keys().collect::<Vec<_>>(), vec!["browse.it", "mcphub"]);
+        let config = opencode_config(&oc.opencode_mcp);
+        assert_eq!(config["mcp"]["mcphub"]["url"], json!("http://127.0.0.1:8008/mcp"));
+        assert!(config.get("provider").is_none(), "only the mcp table is taken");
+        let rules = config["permissions"].as_array().unwrap();
+        let effect = |action: &str| rules.iter().rev().find(|r| r["action"] == action).map(|r| r["effect"].clone());
+        assert_eq!(effect("mcphub_*"), Some(json!("ask")));
+        assert_eq!(effect("browse_it_*"), Some(json!("ask")));
+        assert_eq!(config["agents"]["build"]["permissions"], config["permissions"]);
+
+        let cc = host_shares(AgentKind::Claude, &host, &RealFs);
+        assert_eq!(cc.claude_mcp.keys().collect::<Vec<_>>(), vec!["m137"]);
+    }
+
+    #[test]
+    fn claude_gets_the_users_mcp_servers_in_its_state_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let file = home.join(".claude/.claude.json");
+        std::fs::write(&file, json!({"numStartups": 137, "mcpServers": {"old": {}}}).to_string()).unwrap();
+        let servers: serde_json::Map<String, Value> = [("m137".to_string(), json!({"type": "http", "url": "http://x"}))].into_iter().collect();
+        share_claude_mcp(home, &servers).unwrap();
+        let state: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(state["numStartups"], json!(137), "Claude's own state is kept");
+        assert_eq!(state["mcpServers"], Value::Object(servers));
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        share_claude_mcp(home, &Default::default()).unwrap();
+        let state: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(state.get("mcpServers").is_none());
+    }
+
+    #[test]
+    fn unsandboxed_sessions_link_the_shared_dirs_and_sandboxed_ones_unlink_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir_all(real.join(".ssh")).unwrap();
+        std::fs::create_dir_all(real.join(".claude/skills")).unwrap();
+        let mut s = spec();
+        s.agent_home = tmp.path().join("agent");
+        s.login_file = None;
+        std::fs::create_dir_all(s.agent_home.join(".claude/skills")).unwrap();
+        s.shares = HostShares { claude_plugins: Some(real.join(".claude/skills")), ssh_dir: Some(real.join(".ssh")), ..Default::default() };
+        link_shares(&s).unwrap();
+        assert_eq!(std::fs::read_link(s.agent_home.join(".ssh")).unwrap(), real.join(".ssh"));
+        assert_eq!(std::fs::read_link(s.agent_home.join(".claude/skills")).unwrap(), real.join(".claude/skills"));
+        link_shares(&s).unwrap();
+        unlink_shares(&s.agent_home).unwrap();
+        assert!(!s.agent_home.join(".ssh").exists());
+        assert!(real.join(".ssh").is_dir(), "the real directory is untouched");
+    }
+
+    #[test]
+    fn claude_reads_the_users_mcp_but_a_text_only_session_has_none() {
+        assert_eq!(claude_session_meta()["claudeCode"]["options"]["strictMcpConfig"], json!(false));
+        assert_eq!(claude_text_only_session_meta()["claudeCode"]["options"]["strictMcpConfig"], json!(true));
+    }
+
     #[test]
     fn opencode_denies_everything_but_cerbo_the_shell_and_the_web() {
-        let config = opencode_config();
+        let config = opencode_config(&Default::default());
         let rules = config["permissions"].as_array().unwrap();
         assert_eq!(rules[0], json!({ "action": "*", "resource": "*", "effect": "deny" }));
         let effect = |action: &str| rules.iter().rev().find(|r| r["action"] == action).map(|r| r["effect"].clone());
@@ -949,8 +1366,9 @@ mod tests {
         let meta = claude_session_meta();
         assert_eq!(meta["claudeCode"]["options"]["tools"], json!(["Bash", "WebFetch", "WebSearch"]));
         assert_eq!(meta["claudeCode"]["options"]["settingSources"], json!(["user"]));
-        // A vault's `.mcp.json` and settings cannot add servers or bypass permissions.
-        assert_eq!(meta["claudeCode"]["options"]["strictMcpConfig"], json!(true));
+        // Only user-scope settings: a vault's `.mcp.json` and settings cannot
+        // add servers or bypass permissions; the user's own servers come along.
+        assert_eq!(meta["claudeCode"]["options"]["strictMcpConfig"], json!(false));
         assert_eq!(meta["claudeCode"]["options"]["allowDangerouslySkipPermissions"], json!(false));
         // The commit message draft gets no tool at all, and the same locks.
         let text_only = claude_text_only_session_meta();

@@ -105,18 +105,22 @@
 </div>
 
 <style>
+  /* A dialog taller than the screen (a phone with large system text) scrolls
+     inside the backdrop: auto margins centre it without pushing its top, and
+     its buttons, past the top edge where nothing could scroll to them. */
   .modal-backdrop {
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.4);
     backdrop-filter: blur(2px);
     display: flex;
-    align-items: center;
-    justify-content: center;
+    padding: 1rem;
+    overflow-y: auto;
     z-index: 1000;
   }
 
   .confirm-modal {
+    margin: auto;
     width: 100%;
     max-width: 400px;
     background: var(--bg);

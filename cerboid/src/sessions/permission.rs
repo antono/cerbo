@@ -9,13 +9,13 @@
 //!   socket and so stay under the daemon's own checks;
 //! - reading the web (kind `fetch`: Claude's `WebSearch` and `WebFetch`,
 //!   OpenCode's `webfetch`), which changes nothing on this machine;
-//! - shell commands (kind `execute`), but only while the agent runs under
-//!   bwrap, where the vault is read-only and only the agent's own home is
-//!   writable. Without the sandbox a command would run with the user's full
-//!   access, so it always asks.
 //!
-//! Anything else (a tool this code does not recognise) still asks. Ambiguity
-//! always asks.
+//! Shell commands (kind `execute`) always ask, in the sandbox too: it holds
+//! the user's `~/.ssh`, ssh-agent and the secrets of their MCP servers, so a
+//! command can reach other machines as the user. So do the tools of the
+//! user's own MCP servers (`sandbox::HostShares`), which act with the user's
+//! accounts. Anything else (a tool this code does not recognise) still asks.
+//! Ambiguity always asks.
 //!
 //! What goes back to the agent is `allow_once` or `reject_once`, never an
 //! `always` option: a permission is decided again each time.
@@ -33,15 +33,12 @@ pub enum Decision {
     Ask,
 }
 
-/// The decision for `tool` under the vault's `mode`; `sandboxed` says the
-/// agent runs under bwrap.
-pub fn decide(mode: AgentPermission, sandboxed: bool, tool: &ToolCallUpdate) -> Decision {
+/// The decision for `tool` under the vault's `mode`.
+pub fn decide(mode: AgentPermission, tool: &ToolCallUpdate) -> Decision {
     if mode != AgentPermission::Auto {
         return Decision::Ask;
     }
-    let allowed = is_vault_tool(tool)
-        || matches!(tool.kind, Some(ToolKind::Fetch))
-        || (sandboxed && matches!(tool.kind, Some(ToolKind::Execute)));
+    let allowed = is_vault_tool(tool) || matches!(tool.kind, Some(ToolKind::Fetch));
     if allowed { Decision::Allow } else { Decision::Ask }
 }
 
@@ -57,11 +54,12 @@ pub fn decide(mode: AgentPermission, sandboxed: bool, tool: &ToolCallUpdate) -> 
 /// The name is all a permission request shows: ACP does not say which server a
 /// tool belongs to, so a second MCP server that called itself `cerbo` could not
 /// be told apart here. That is closed at the source instead of by matching: the
-/// Claude session is started with `strictMcpConfig` (only the server the daemon
-/// passes exists; a vault's `.mcp.json`, settings and plugins add none, see
-/// `sandbox::claude_session_meta`) and OpenCode with
-/// `OPENCODE_DISABLE_PROJECT_CONFIG` (a vault's `opencode.json` and `.opencode/`
-/// are not read), and neither agent's home holds an MCP server of its own.
+/// Claude session reads only user-scope settings (a vault's `.mcp.json` and
+/// settings add no server, see `sandbox::claude_session_meta`) and OpenCode
+/// runs with `OPENCODE_DISABLE_PROJECT_CONFIG` (a vault's `opencode.json` and
+/// `.opencode/` are not read). The user's own servers that the agent gets are
+/// left out when their name starts with `cerbo` (`sandbox::host_shares`), and
+/// a Claude plugin's tools are named `mcp__plugin_<plugin>_<server>__*`.
 pub fn is_vault_tool(tool: &ToolCallUpdate) -> bool {
     let kind_ok = matches!(
         tool.kind,
@@ -122,33 +120,46 @@ mod tests {
 
     #[test]
     fn auto_allows_only_the_cerbo_tools() {
-        assert_eq!(decide(AgentPermission::Auto, true, &tool(ToolKind::Edit, "cerbo_edit_page")), Decision::Allow);
-        assert_eq!(decide(AgentPermission::Auto, true, &tool(ToolKind::Read, "cerbo_read_page {\"page\":\"x\"}")), Decision::Allow);
-        assert_eq!(decide(AgentPermission::Auto, true, &tool(ToolKind::Search, "mcp__cerbo__search_text")), Decision::Allow);
+        assert_eq!(decide(AgentPermission::Auto, &tool(ToolKind::Edit, "cerbo_edit_page")), Decision::Allow);
+        assert_eq!(decide(AgentPermission::Auto, &tool(ToolKind::Read, "cerbo_read_page {\"page\":\"x\"}")), Decision::Allow);
+        assert_eq!(decide(AgentPermission::Auto, &tool(ToolKind::Search, "mcp__cerbo__search_text")), Decision::Allow);
         let mut named = tool(ToolKind::Edit, "Edit page");
         named.name = Some("cerbo_edit_page".into());
-        assert_eq!(decide(AgentPermission::Auto, true, &named), Decision::Allow);
+        assert_eq!(decide(AgentPermission::Auto, &named), Decision::Allow);
     }
 
     #[test]
-    fn auto_allows_the_web_and_sandboxed_commands() {
-        assert_eq!(decide(AgentPermission::Auto, true, &tool(ToolKind::Fetch, "Search \"rust\"")), Decision::Allow);
-        assert_eq!(decide(AgentPermission::Auto, false, &tool(ToolKind::Fetch, "Fetch https://example.org/137")), Decision::Allow);
-        assert_eq!(decide(AgentPermission::Auto, true, &tool(ToolKind::Execute, "ls -la")), Decision::Allow);
+    fn auto_allows_the_web() {
+        assert_eq!(decide(AgentPermission::Auto, &tool(ToolKind::Fetch, "Search \"rust\"")), Decision::Allow);
+        assert_eq!(decide(AgentPermission::Auto, &tool(ToolKind::Fetch, "Fetch https://example.org/137")), Decision::Allow);
     }
 
     #[test]
-    fn commands_without_the_sandbox_always_ask() {
+    fn commands_always_ask() {
+        // The sandbox holds ~/.ssh and the ssh-agent: `ssh` must ask.
         for mode in [AgentPermission::Auto, AgentPermission::Approve, AgentPermission::Read] {
-            assert_eq!(decide(mode, false, &tool(ToolKind::Execute, "ls -la")), Decision::Ask, "{mode}");
+            assert_eq!(decide(mode, &tool(ToolKind::Execute, "ls -la")), Decision::Ask, "{mode}");
+            assert_eq!(decide(mode, &tool(ToolKind::Execute, "ssh beast uptime")), Decision::Ask, "{mode}");
+        }
+    }
+
+    #[test]
+    fn the_users_own_mcp_tools_ask_under_auto() {
+        for t in [
+            tool(ToolKind::OtherKind, "mcp__plugin_hm_mcphub__hylki-compose_message"),
+            tool(ToolKind::Read, "mcp__plugin_hm_mcphub__cerbo-read_page"),
+            tool(ToolKind::Read, "mcphub_cerbo-read_page"),
+            tool(ToolKind::Edit, "browse_click"),
+        ] {
+            assert_eq!(decide(AgentPermission::Auto, &t), Decision::Ask, "{t:?}");
         }
     }
 
     #[test]
     fn the_web_and_commands_ask_outside_auto() {
         for mode in [AgentPermission::Approve, AgentPermission::Read] {
-            assert_eq!(decide(mode, true, &tool(ToolKind::Fetch, "Web search")), Decision::Ask, "{mode}");
-            assert_eq!(decide(mode, true, &tool(ToolKind::Execute, "ls")), Decision::Ask, "{mode}");
+            assert_eq!(decide(mode, &tool(ToolKind::Fetch, "Web search")), Decision::Ask, "{mode}");
+            assert_eq!(decide(mode, &tool(ToolKind::Execute, "ls")), Decision::Ask, "{mode}");
         }
     }
 
@@ -164,18 +175,18 @@ mod tests {
             tool(ToolKind::Edit, "mcp__other__cerbo_x"),
             ToolCallUpdate { tool_call_id: "t".into(), ..Default::default() },
         ] {
-            assert_eq!(decide(AgentPermission::Auto, true, &t), Decision::Ask, "{t:?}");
+            assert_eq!(decide(AgentPermission::Auto, &t), Decision::Ask, "{t:?}");
         }
         let mut with_diff = tool(ToolKind::Edit, "cerbo_edit_page");
         with_diff.content = Some(vec![crate::acp::ToolCallContent::Diff { path: "a".into(), old_text: None, new_text: "b".into() }]);
-        assert_eq!(decide(AgentPermission::Auto, true, &with_diff), Decision::Ask);
+        assert_eq!(decide(AgentPermission::Auto, &with_diff), Decision::Ask);
     }
 
     #[test]
     fn read_and_approve_always_ask() {
         let t = tool(ToolKind::Read, "cerbo_read_page");
-        assert_eq!(decide(AgentPermission::Read, true, &t), Decision::Ask);
-        assert_eq!(decide(AgentPermission::Approve, true, &t), Decision::Ask);
+        assert_eq!(decide(AgentPermission::Read, &t), Decision::Ask);
+        assert_eq!(decide(AgentPermission::Approve, &t), Decision::Ask);
     }
 
     #[test]

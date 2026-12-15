@@ -13,12 +13,23 @@ directory, and writing `page.md` with the title as H1 heading. The system SHALL 
 (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters, fallback to
 `untitled-<first-8-of-uuid>` for empty results). Callers MAY optionally supply an initial
 `cerbo:virtualPath`; if omitted, the predicate SHALL NOT be written (equivalent to placing
-the page at the symlink-tree root). The UI SHALL provide a focused modal dialog for this
-operation. Page creation SHALL NOT write to any vault-wide index file, and its cost SHALL NOT
+the page at the symlink-tree root). The desktop UI SHALL create the page at once, with no
+dialog: the page is titled "Untitled", opens in "Write" mode with the title text of its H1
+selected, so typing names it (the H1 edit updates the title on save). The desktop SHALL NOT
+ask for a slug. A page made from a folder of the tree ("New page here") gets that folder as
+its `cerbo:virtualPath`; one made while the sidebar shows a view is also added to that view.
+Page creation SHALL NOT write to any vault-wide index file, and its cost SHALL NOT
 grow with the number of pages already in the vault.
 
+#### Scenario: Create page from the desktop
+- **WHEN** the user presses `Ctrl+N` in the desktop app
+- **THEN** a page titled "Untitled" is created at once and opened in "Write" mode
+- **THEN** the text `Untitled` of its H1 is selected in the editor
+- **WHEN** the user types "Rust Ownership"
+- **THEN** after the autosave the page's title is "Rust Ownership"
+
 #### Scenario: Create page with valid title
-- **WHEN** the user creates a page with title "Rust Ownership" via the New Page dialog
+- **WHEN** a page is created with title "Rust Ownership"
 - **THEN** a UUID v4 is generated (e.g., `<uuid-page>`)
 - **THEN** directory `.cerbo/objects/<uuid-page>/` is created
 - **THEN** `page.md` is created with content `# Rust Ownership`

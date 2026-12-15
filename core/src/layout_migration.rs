@@ -43,10 +43,10 @@ const KNOWN_OLD_ENTRIES: &[&str] =
 /// folder of that name is not ours and stops the migration.
 const LEGACY_INDEX_FILE: &str = "index.json";
 
-/// The prefix map of builds before `ontology-map.toml`. An empty one (what a
-/// new vault got) holds nothing and goes with `.cerbo/`; one with prefixes
-/// stops the migration, since Cerbo no longer reads the JSON form.
-const LEGACY_MAP_FILE: &str = "ontology-map.json";
+/// The JSON prefix map of builds before `unify-cerbo-uris` (2026-11-30).
+/// Its vault's pages name themselves `cerbo://objects/<uuid>`, which no
+/// reader understands any more, so the migration refuses such a vault.
+const PRE_URI_MAP_FILE: &str = "ontology-map.json";
 
 /// Root entries an old-layout vault may hold besides its data and still count
 /// as a folder of its own (spec: "holds only vault files").
@@ -175,6 +175,9 @@ fn run(
     let (mut progress, resumed) = match read_progress(&progress_path)? {
         Some(progress) => (progress, true),
         None => {
+            if let Some(reason) = too_old(root) {
+                return Err(format!("cannot migrate {}: {reason}; nothing was moved", root.display()));
+            }
             check_old_entries(root)?;
             check_targets(root)?;
             // Both old files are read now, so a broken one stops the
@@ -248,6 +251,40 @@ fn run(
 
 // ── Checks before anything moves ──────────────────────────────────────────────
 
+/// Why the vault at `root` is too old to migrate, or `None`. A vault made
+/// before `unify-cerbo-uris` (2026-11-30) keeps its prefix map in
+/// `.cerbo/ontology-map.json` and names its pages `cerbo://objects/<uuid>`
+/// with `cerbo://ontology/` terms. Nothing reads those forms now (the design
+/// of that change chose re-import over a converter), so a migrated copy would
+/// open with every page unreadable.
+pub fn too_old(root: &Path) -> Option<String> {
+    let mut found = Vec::new();
+    if is_plain_file(&old::cerbo_dir(root).join(PRE_URI_MAP_FILE)) {
+        found.push(format!(".cerbo/{PRE_URI_MAP_FILE}"));
+    }
+    let old_pages = read_names(&old::objects_dir(root))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|uuid| {
+            std::fs::read_to_string(old::objects_dir(root).join(uuid).join("meta.ttl"))
+                .is_ok_and(|meta| meta.contains("<cerbo://objects/") || meta.contains("<cerbo://ontology/>"))
+        })
+        .count();
+    if old_pages > 0 {
+        found.push(format!(
+            "{old_pages} page{} with cerbo://objects/ addresses",
+            if old_pages == 1 { "" } else { "s" }
+        ));
+    }
+    if found.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "it was made by a Cerbo from before 30 November 2026 ({}). This version no longer reads that page format, so the migrated vault would open with its pages unreadable. Import its notes again with 'cerbo import-vault' into a new vault",
+        found.join(", ")
+    ))
+}
+
 /// Refuse a `.cerbo/` holding something the migration does not know: removing
 /// the folder at the end would lose it.
 fn check_old_entries(root: &Path) -> Result<(), String> {
@@ -256,17 +293,10 @@ fn check_old_entries(root: &Path) -> Result<(), String> {
         .into_iter()
         .filter(|name| !KNOWN_OLD_ENTRIES.contains(&name.as_str()) && !crate::fsio::is_temp_name(name))
         .filter(|name| !(name == LEGACY_INDEX_FILE && is_plain_file(&dir.join(name))))
-        .filter(|name| !(name == LEGACY_MAP_FILE && is_empty_legacy_map(&dir.join(name))))
         .map(|name| format!(".cerbo/{name}"))
         .collect();
     if unknown.is_empty() {
         return Ok(());
-    }
-    if unknown.iter().any(|n| n == &format!(".cerbo/{LEGACY_MAP_FILE}")) && is_plain_file(&dir.join(LEGACY_MAP_FILE)) {
-        return Err(format!(
-            "cannot migrate {}: .cerbo/{LEGACY_MAP_FILE} holds prefixes in the old JSON form, which Cerbo no longer reads. Move them into .cerbo/ontology-map.toml as [prefixes.<name>] tables, remove the JSON file and run 'cerbo migrate' again; nothing was moved",
-            root.display()
-        ));
     }
     unknown.sort();
     Err(format!(
@@ -274,21 +304,6 @@ fn check_old_entries(root: &Path) -> Result<(), String> {
         root.display(),
         unknown.join(", ")
     ))
-}
-
-/// Whether `path` is an old JSON prefix map with no prefixes in it.
-fn is_empty_legacy_map(path: &Path) -> bool {
-    if !is_plain_file(path) {
-        return false;
-    }
-    let Ok(raw) = std::fs::read_to_string(path) else { return false };
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw) else { return false };
-    map.keys().all(|k| k == "version" || k == "prefixes")
-        && match map.get("prefixes") {
-            None => true,
-            Some(serde_json::Value::Object(prefixes)) => prefixes.is_empty(),
-            Some(_) => false,
-        }
 }
 
 /// Refuse when a target path holds content that did not come from this
@@ -468,10 +483,6 @@ fn remove_old_files(root: &Path) -> Result<(), String> {
     if is_plain_file(&legacy_index) {
         remove_file(&legacy_index)?;
     }
-    let legacy_map = old::cerbo_dir(root).join(LEGACY_MAP_FILE);
-    if is_empty_legacy_map(&legacy_map) {
-        remove_file(&legacy_map)?;
-    }
     for dir in [old::objects_dir(root), old::trash_dir(root), old::cerbo_dir(root)] {
         for name in read_names(&dir)?.into_iter().filter(|n| crate::fsio::is_temp_name(n)) {
             remove_file(&dir.join(name))?;
@@ -600,6 +611,9 @@ pub struct MigrationCheck {
     pub root_files: Vec<String>,
     /// Whether an interrupted migration is waiting to be finished.
     pub resuming: bool,
+    /// Why the vault cannot be migrated at all ([`too_old`]); the dialog then
+    /// offers Cancel only.
+    pub too_old: Option<String>,
 }
 
 impl MigrationCheck {
@@ -638,6 +652,7 @@ pub fn check(root: &Path) -> Option<MigrationCheck> {
         extra_files,
         root_files: root_files(root),
         resuming,
+        too_old: if resuming { None } else { too_old(root) },
     })
 }
 
@@ -910,28 +925,46 @@ mod tests {
         assert_eq!(snapshot(&vault.root), before);
     }
 
-    /// Older builds wrote an empty `.cerbo/ontology-map.json` into new vaults
-    /// (a phone vault from 2026-11-30 has one); it holds nothing to keep.
+    /// A vault from before `unify-cerbo-uris` keeps its prefix map in
+    /// `.cerbo/ontology-map.json`: refused with the re-import advice, and
+    /// nothing moves (the file used to be reported as unknown, with advice
+    /// that left a migrated vault unreadable).
     #[test]
-    fn empty_legacy_json_map_is_removed_not_refused() {
+    fn pre_uri_prefix_map_refuses_with_reimport_advice() {
         let vault = OldVault::new(2);
-        fs::write(old::cerbo_dir(&vault.root).join("ontology-map.json"), "{\n  \"version\": 2,\n  \"prefixes\": {}\n}").unwrap();
-        let before = snapshot(&old::objects_dir(&vault.root));
-        let Outcome::Migrated(_) = vault.migrate().unwrap() else { panic!("expected a migration") };
-        assert_migrated(&vault, &before, 2);
-        assert!(!old::cerbo_dir(&vault.root).exists());
-    }
-
-    /// Prefixes in the JSON form are not read, so they are not dropped either.
-    #[test]
-    fn legacy_json_map_with_prefixes_blocks_and_nothing_moves() {
-        let vault = OldVault::new(2);
-        let json = r#"{"version": 2, "prefixes": {"ex": {"namespace": "https://example.org/137#"}}}"#;
-        fs::write(old::cerbo_dir(&vault.root).join("ontology-map.json"), json).unwrap();
+        fs::write(old::cerbo_dir(&vault.root).join("ontology-map.json"), "{\"version\": 2, \"prefixes\": {}}").unwrap();
         let before = snapshot(&vault.root);
         let err = vault.migrate().unwrap_err();
-        assert!(err.contains("old JSON form"), "{err}");
+        assert!(err.contains(".cerbo/ontology-map.json"), "{err}");
+        assert!(err.contains("before 30 November 2026"), "{err}");
+        assert!(err.contains("cerbo import-vault"), "{err}");
+        assert!(!err.contains("Move them out"), "{err}");
         assert_eq!(snapshot(&vault.root), before);
+        assert!(check(&vault.root).unwrap().too_old.is_some());
+    }
+
+    /// Pages named `cerbo://objects/<uuid>` are as old, even without the JSON map.
+    #[test]
+    fn pre_uri_pages_refuse_and_are_counted() {
+        let vault = OldVault::new(3);
+        for n in 0..2 {
+            fs::write(
+                old::objects_dir(&vault.root).join(uuid(n)).join("meta.ttl"),
+                format!("@prefix cerbo: <cerbo://ontology/> .\n<cerbo://objects/{}> cerbo:slug \"p\" .\n", uuid(n)),
+            )
+            .unwrap();
+        }
+        let before = snapshot(&vault.root);
+        let err = vault.migrate().unwrap_err();
+        assert!(err.contains("2 pages with cerbo://objects/ addresses"), "{err}");
+        assert_eq!(snapshot(&vault.root), before);
+    }
+
+    #[test]
+    fn current_old_layout_is_not_too_old() {
+        let vault = OldVault::new(2);
+        assert_eq!(too_old(&vault.root), None);
+        assert_eq!(check(&vault.root).unwrap().too_old, None);
     }
 
     #[test]

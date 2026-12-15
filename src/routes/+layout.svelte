@@ -3,16 +3,15 @@
   import { fade } from 'svelte/transition';
   import { ModeWatcher, mode, setMode } from 'mode-watcher';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { FolderOpen, FolderPlus, GitBranch, Plus, X } from 'lucide-svelte';
+  import { FolderOpen, FolderPlus, FolderX, GitBranch, Plus, X } from 'lucide-svelte';
   import { IS_MOBILE } from '#lib/platform.js';
   import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
-  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
+  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
   import { listen } from '@tauri-apps/api/event';
   import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
   import GlobalSearch from '#lib/GlobalSearch.svelte';
-  import NewPageDialog from '#lib/NewPageDialog.svelte';
   import RenamePageDialog from '#lib/RenamePageDialog.svelte';
   import MovePageDialog from '#lib/MovePageDialog.svelte';
   import RenameFolderDialog from '#lib/RenameFolderDialog.svelte';
@@ -35,6 +34,7 @@
   import { syncState, initGitEvents, checkStoppedSync } from '#lib/git-sync.svelte.js';
   import ExitConfirmation from '#lib/ExitConfirmation.svelte';
   import DeletePageDialog from '#lib/DeletePageDialog.svelte';
+  import VaultRemoveDialog from '#lib/VaultRemoveDialog.svelte';
   import MigrationDialog from '#lib/MigrationDialog.svelte';
   import NotFetchedDialog from '#lib/NotFetchedDialog.svelte';
   import WindowToolbar from '#lib/WindowToolbar.svelte';
@@ -155,7 +155,7 @@
     function handleKeydown(e: KeyboardEvent) {
       // 1. Escape: Close active dialogs/forms
       if (e.key === 'Escape') {
-        if (app.showSearch || app.showNewPageForm || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
+        if (app.showSearch || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
           closeAllDialogs();
           return;
         }
@@ -214,6 +214,7 @@
     if (!app.showVaultSelector) return;
     selectedVaultIndex = Math.max(0, app.vaults.findIndex((v) => v.id === app.activeVaultId));
     vaultSelectorEl?.focus();
+    void refreshMissingVaults();
   });
 
   // ── Resizing Logic ──────────────────────────────────────────────────────────
@@ -283,10 +284,20 @@
       return;
     }
 
+    // Delete asks to remove the selected vault from the list, as its ✕ does.
+    if (e.key === 'Delete') {
+      e.preventDefault();
+      const selected = app.vaults[selectedVaultIndex];
+      if (selected) askRemoveVaults([selected.id], { fromSelector: true });
+      return;
+    }
+
     if (e.key === 'Enter') {
       e.preventDefault();
       const selected = app.vaults[selectedVaultIndex];
-      if (selected) {
+      if (selected && app.missingVaultIds.includes(selected.id)) {
+        askRemoveVaults([selected.id], { fromSelector: true });
+      } else if (selected) {
         void openVault(selected.id).then(() => {
           app.showVaultSelector = false;
         });
@@ -295,6 +306,11 @@
   }
 
   function selectVault(vaultId: string) {
+    // A vault whose folder is gone cannot open: offer to remove it instead.
+    if (app.missingVaultIds.includes(vaultId)) {
+      askRemoveVaults([vaultId], { fromSelector: true });
+      return;
+    }
     void openVault(vaultId).then(() => {
       app.showVaultSelector = false;
     });
@@ -369,10 +385,6 @@
   <GlobalSearch onClose={() => app.showSearch = false} />
 {/if}
 
-{#if app.showNewPageForm}
-  <NewPageDialog onClose={() => { app.showNewPageForm = false; app.newPagePath = ''; }} />
-{/if}
-
 {#if app.renameUuid}
   <RenamePageDialog onClose={() => app.renameUuid = null} />
 {/if}
@@ -382,6 +394,7 @@
 {#if app.confirmDeleteUuid}
   <DeletePageDialog />
 {/if}
+<VaultRemoveDialog />
 
 <!-- An old-layout vault asks to be migrated before it opens. -->
 {#if app.migration}
@@ -466,16 +479,31 @@
       <div class="vault-selector-body">
         {#each app.vaults as item (item.id)}
           {@const path = splitVaultPath(item.path)}
-          <button class="vault-item" class:selected={item.id === app.vaults[selectedVaultIndex]?.id} onclick={() => selectVault(item.id)} title={item.path}>
+          {@const missing = app.missingVaultIds.includes(item.id)}
+          <div class="vault-row" data-testid="vault-row" data-vault-id={item.id} class:missing>
+          <button class="vault-item" class:selected={item.id === app.vaults[selectedVaultIndex]?.id} onclick={() => selectVault(item.id)} title={missing ? `Folder missing: ${item.path}` : item.path}>
             <img src={cerboIcon} alt="" width="18" height="18" class="vault-icon" />
             <span class="vault-item-name">{item.name}</span>
             <!-- Middle truncation: the head shrinks with an ellipsis, the tail
                  (vault folder name) stays visible. -->
             <span class="vault-item-path" data-path={item.path}><span class="vault-item-path-head">{path.head}</span><span class="vault-item-path-tail">{path.tail}</span></span>
-            {#if item.id === app.activeVaultId}
+            {#if missing}
+              <span class="vault-item-missing" data-testid="vault-missing">folder missing</span>
+            {:else if item.id === app.activeVaultId}
               <span class="vault-item-check">✓</span>
             {/if}
           </button>
+          <!-- Always shown, not on hover: phones have none. -->
+          <button
+            class="vault-remove"
+            onclick={() => askRemoveVaults([item.id], { fromSelector: true })}
+            title="Remove {item.name} from the list (files stay)"
+            aria-label="Remove {item.name} from the list"
+            data-testid="vault-remove"
+          >
+            <X size={16} />
+          </button>
+          </div>
         {/each}
 
         {#if app.vaults.length === 0}
@@ -498,6 +526,17 @@
           <button class="add-vault-btn secondary" onclick={async () => { app.showVaultSelector = false; await quickAddVault(); }} disabled={app.loading}>
             <Plus size={16} />
             <span>{app.loading ? 'Adding…' : 'Add vault'}</span>
+          </button>
+        {/if}
+        {#if app.missingVaultIds.length > 0}
+          <button
+            class="add-vault-btn secondary"
+            onclick={() => askRemoveVaults(app.missingVaultIds, { missing: true, fromSelector: true })}
+            title="Remove every vault whose folder no longer exists"
+            data-testid="vault-selector-remove-missing"
+          >
+            <FolderX size={16} />
+            <span>Remove missing ({app.missingVaultIds.length})</span>
           </button>
         {/if}
         {#if app.activeVaultId && !IS_MOBILE}
@@ -669,6 +708,48 @@
   .vault-item.selected {
     background: var(--highlight);
     color: var(--highlight-fg);
+  }
+
+  .vault-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .vault-row .vault-item {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .vault-row.missing .vault-item-name {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-item-missing {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    color: #b45309;
+  }
+
+  /* A finger-sized target (spec "touch targets"); muted until pointed at. */
+  .vault-remove {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .vault-remove:hover {
+    background: var(--accent-hover);
+    color: #dc2626;
   }
 
   .vault-item-check {

@@ -34,6 +34,28 @@ export interface CredentialsQuestion {
  */
 export type AskCredentials = (question: CredentialsQuestion) => Promise<TypedCredentials | null>;
 
+/**
+ * The remote the sign-in dialog names: its host (with a port that is not the
+ * scheme's default) for the title, and the URL without any user name,
+ * password, query or fragment, so a pasted token never shows. `null` when
+ * `url` is not an http(s) URL.
+ */
+export function remoteLabel(url: string | null | undefined): { host: string; url: string } | null {
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  parsed.username = '';
+  parsed.password = '';
+  parsed.search = '';
+  parsed.hash = '';
+  return { host: parsed.host, url: parsed.toString() };
+}
+
 /** Whether a failed command says the remote wants credentials. */
 export function isAuthRequired(e: unknown): e is { code: string; message: string } {
   return !!e && typeof e === 'object' && (e as { code?: unknown }).code === AUTH_REQUIRED;

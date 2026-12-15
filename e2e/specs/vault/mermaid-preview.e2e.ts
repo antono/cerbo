@@ -1,4 +1,5 @@
 import { $, browser } from '@wdio/globals';
+import { createPage } from './new-page-helpers.ts';
 
 // A ```mermaid block in a page is drawn as a diagram in the preview; other
 // markdown (tables) still renders as before.
@@ -23,12 +24,7 @@ const BODY = [
 describe('mermaid in the preview', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
-    await browser.keys(['Control', 'n']);
-    const title = $('#new-page-title');
-    await title.waitForDisplayed({ timeout: 10_000 });
-    await title.setValue(TITLE);
-    await browser.keys('Enter');
-    await title.waitForDisplayed({ reverse: true, timeout: 10_000 });
+    await createPage(TITLE);
   });
 
   it('draws the diagram and reports a broken one', async () => {

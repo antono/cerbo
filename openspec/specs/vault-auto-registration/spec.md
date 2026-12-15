@@ -20,6 +20,12 @@ When the CWD walk-up finds a vault root that is not present in either the manual
 - **WHEN** the discovered vault path is in `vaults.toml`
 - **THEN** no auto-registration occurs
 
+#### Scenario: Vault in a temporary folder
+- **WHEN** the discovered vault lies inside `/tmp`, `/var/tmp` or `$TMPDIR` (a test's or an agent session's scratch folder)
+- **THEN** no auto-registration occurs and no warning is printed
+- **THEN** the command still uses that vault, as it would an unregistered one
+- **THEN** `cerbo vault add` can still register it by hand
+
 ### Requirement: Unified vault list with is_auto flag
 The `vault_list` function in `cerbo_core::vault` SHALL return a single `Vec<Vault>` that merges entries from both `vaults.toml` (manual) and `vaults.auto.toml` (auto), with `is_auto: bool` set accordingly. Manual entries take precedence: if the same vault path appears in both files, only the manual entry is returned.
 

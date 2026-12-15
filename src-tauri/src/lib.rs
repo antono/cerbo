@@ -268,6 +268,8 @@ pub fn run() {
             // vault
             vault::vault_add,
             vault::vault_remove,
+            vault::vault_missing,
+            vault::vault_remove_missing,
             vault::vault_list,
             vault::vault_migration_check,
             vault::vault_fetch_check,

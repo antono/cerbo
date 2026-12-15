@@ -11,8 +11,10 @@ import { clampZoom } from './zoom';
 import { applyZoom } from './zoom-host';
 import {
   app,
+  askRemoveVaults,
   closeAllDialogs,
   goBack,
+  newPage,
   goForward,
   isPanelShown,
   openNextPage,
@@ -39,7 +41,6 @@ import { runSync } from './git-sync.svelte';
 
 const DIALOG_FLAGS = {
   search: 'showSearch',
-  newPage: 'showNewPageForm',
   vaultSelector: 'showVaultSelector',
   help: 'showHelp',
   sparqlConsole: 'showSparqlConsole',
@@ -111,6 +112,9 @@ export const appActions: ActionContext = {
     closeAllDialogs();
     void showVaultFolder();
   },
+  removeVault() {
+    if (app.activeVaultId) askRemoveVaults([app.activeVaultId]);
+  },
   importVault() {
     triggerImportVault();
   },
@@ -134,6 +138,9 @@ export const appActions: ActionContext = {
   },
   prevPage() {
     void openPrevPage();
+  },
+  newPage() {
+    void newPage();
   },
   renamePage() {
     triggerRename();

@@ -53,3 +53,13 @@ Actions SHALL be matched when the query, ignoring case, is a substring of their 
 #### Scenario: Run new folder
 - **WHEN** the user types `>folder` and presses Enter
 - **THEN** the search window SHALL close and the New Folder dialog SHALL open with focus in its path field
+
+### Requirement: Command mode without a keyboard
+
+The search window SHALL show a Pages / Commands switch under its input, so command mode is reachable on a touch screen without typing `>`. Picking Commands SHALL put `>` before the typed text; picking Pages SHALL take it away. The typed text SHALL be kept, and the switch SHALL follow the `>` typed by hand.
+
+#### Scenario: Switch to commands by tap
+- **WHEN** the user has typed `137` in page search and taps Commands
+- **THEN** the input SHALL read `>137` and list commands
+- **WHEN** the user taps Pages
+- **THEN** the input SHALL read `137` and list pages

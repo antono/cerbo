@@ -42,7 +42,7 @@
     scrollTopShowingCaret,
     type SavedCursorPosition,
   } from './cursor-position';
-  import { focusTextareaAtOffset } from './textarea-focus';
+  import { focusTextareaAtOffset, h1TitleRange } from './textarea-focus';
   import { createJumpHold, currentHeadingIndex, headingsFor, pairRenderedHeadings, type RenderedHeading } from './outline';
   import { setOutlineBridge } from './outline-bridge';
   import { attachEditorAttachments, type DropIndicator } from './editor-attachments';
@@ -137,6 +137,10 @@
         if (app.activeVaultId === loadedVaultId) void autosave.flush();
         loadedVaultId = app.activeVaultId;
         loadedUuid = currentUuid;
+        // A page `newPage` just made: the watcher reports its creation late,
+        // maybe after the user started typing its title. That file is ours, not
+        // an outside change to ask about.
+        if (app.selectTitleUuid === currentUuid) noteOwnWrite(currentUuid, externalContent);
         // A new page may name objects added since: let them ask again.
         unknownObjects.reset();
         baselineContent = externalContent;
@@ -624,17 +628,24 @@
     const textarea = carta.input?.textarea;
     if (!textarea) return;
 
-    const target = resolveCursorPosition(textarea.value, saved);
-    focusTextareaAtOffset(textarea, target.offset);
-    const scroller = editorScroller();
-    if (scroller) {
-      scroller.scrollTop = target.scrollTop === 'end' ? scroller.scrollHeight : target.scrollTop;
-      // The caret was placed without scrolling; the stored offset may no longer
-      // show its line (window or font size changed, lines added above it).
-      const input = carta.input;
-      if (input) {
-        const caretTop = caretTopInText(input);
-        scroller.scrollTop = scrollTopShowingCaret(scroller.scrollTop, scroller.clientHeight, caretTop, input.getRowHeight());
+    // A page `newPage` just made: select its title, so typing names it.
+    const title = app.selectTitleUuid === pageUuid ? h1TitleRange(textarea.value) : null;
+    if (app.selectTitleUuid === pageUuid) app.selectTitleUuid = null;
+    if (title) {
+      focusTextareaAtOffset(textarea, title[0], title[1]);
+    } else {
+      const target = resolveCursorPosition(textarea.value, saved);
+      focusTextareaAtOffset(textarea, target.offset);
+      const scroller = editorScroller();
+      if (scroller) {
+        scroller.scrollTop = target.scrollTop === 'end' ? scroller.scrollHeight : target.scrollTop;
+        // The caret was placed without scrolling; the stored offset may no longer
+        // show its line (window or font size changed, lines added above it).
+        const input = carta.input;
+        if (input) {
+          const caretTop = caretTopInText(input);
+          scroller.scrollTop = scrollTopShowingCaret(scroller.scrollTop, scroller.clientHeight, caretTop, input.getRowHeight());
+        }
       }
     }
     // Loading the page is not an edit: drop a save it armed.

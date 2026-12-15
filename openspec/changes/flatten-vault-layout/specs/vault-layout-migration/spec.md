@@ -28,6 +28,14 @@ Migration SHALL check the target paths before moving anything. If `cerbo.toml`, 
 - **WHEN** the vault root already holds a user folder named `vault/` and the old `.cerbo/`
 - **THEN** `cerbo migrate` SHALL fail naming `vault/`, and no file SHALL be moved
 
+### Requirement: Vaults from before the URI change are refused
+A vault made by a Cerbo from before `unify-cerbo-uris` (30 November 2026) keeps its prefix map in `.cerbo/ontology-map.json` and names its pages `cerbo://objects/<uuid>` with `cerbo://ontology/` terms, which no reader understands. Migration SHALL refuse such a vault before anything moves, and before `--git` creates a repository or commits. The error SHALL say the vault is from before 30 November 2026, name what showed it (the JSON map, the number of pages with old addresses) and advise importing its notes again with `cerbo import-vault`. The desktop dialog SHALL show the same reason and offer Cancel only.
+
+#### Scenario: Vault from before 30 November 2026
+- **WHEN** the user runs `cerbo migrate` in an old-layout vault that has `.cerbo/ontology-map.json`
+- **THEN** it SHALL fail naming `.cerbo/ontology-map.json` and `cerbo import-vault`, no file SHALL be moved and no repository SHALL be created
+- **AND** the desktop migration dialog for that vault SHALL show the reason with Cancel as its only button
+
 ### Requirement: Interrupted migration resumes
 Migration SHALL record its progress so that running `cerbo migrate` again after a crash or power loss finishes the job. No object SHALL be lost or duplicated. Until the migration finishes, the vault SHALL NOT be opened.
 

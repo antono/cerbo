@@ -104,7 +104,7 @@ The system SHALL expose a public function `vault_id_from_path(ctx, root: &Path) 
 - **THEN** the function returns `None`
 
 ### Requirement: vault list shows auto-registered vaults with (auto) marker
-The `cerbo vault list` command SHALL display auto-registered vaults alongside manually registered vaults. Each auto-registered vault SHALL be visually distinguished with an `(auto)` marker appended to the vault name. In JSON output, each vault entry SHALL include an `is_auto` boolean field.
+The `cerbo vault list` command SHALL display auto-registered vaults alongside manually registered vaults. Each auto-registered vault SHALL be visually distinguished with an `(auto)` marker appended to the vault name, and a vault whose folder no longer exists with a `(missing)` marker. In JSON output, each vault entry SHALL include an `is_auto` and a `missing` boolean field.
 
 #### Scenario: Mixed vault list human output
 - **WHEN** user runs `cerbo vault list` and both manual and auto vaults exist
@@ -139,3 +139,27 @@ The system SHALL allow `cerbo vault remove <id>` to remove a vault from either t
 - **WHEN** user runs `cerbo vault remove <id>` for a vault in `vaults.auto.toml`
 - **THEN** the vault is removed from `vaults.auto.toml`
 - **THEN** the command succeeds
+
+### Requirement: Remove vaults whose folder is gone
+`cerbo vault remove` SHALL take a vault ID, a name or a path (as `cerbo vault path` does), and `cerbo vault remove --missing` SHALL remove every registered vault (manual or auto) whose folder no longer exists. Removing SHALL only unregister: no file SHALL be touched. When the active vault is removed, the first vault left SHALL become active.
+
+#### Scenario: Scratch folder deleted
+- **WHEN** an auto-registered vault's folder was deleted and the user runs `cerbo vault remove --missing`
+- **THEN** it SHALL print `Removed <id>: <name>  <path>` and the vault SHALL no longer be listed
+- **WHEN** the user runs it again
+- **THEN** it SHALL print `No vault is missing its folder`
+
+### Requirement: Remove a vault from the desktop
+The vault selector SHALL show, on every row and without hover, a button that removes that vault from the list, and mark a vault whose folder is gone as "folder missing". When any vault is missing its folder, its footer SHALL offer "Remove missing (N)". Command mode SHALL list "Remove vault from list" for the open vault, and Vault info SHALL offer "Remove from list". Each SHALL ask first, naming the vault and saying its files stay (or that its folder no longer exists), and SHALL only unregister. When the open vault is removed, the vault the registry makes active SHALL open, or the window SHALL be left without a vault. Picking a missing vault in the selector SHALL ask to remove it instead of opening it.
+
+#### Scenario: Remove from the selector
+- **WHEN** the user clicks a row's remove button and confirms
+- **THEN** the vault SHALL leave the list, its folder SHALL stay on disk, and the selector SHALL show again
+
+#### Scenario: Clean up missing vaults
+- **WHEN** two registered vaults have lost their folder and the user picks "Remove missing (2)" and confirms
+- **THEN** both SHALL leave the list and the footer button SHALL disappear
+
+#### Scenario: On a phone
+- **WHEN** the window is 390px wide
+- **THEN** the remove buttons and the confirmation's buttons SHALL be on screen, also when the confirmation is taller than the screen

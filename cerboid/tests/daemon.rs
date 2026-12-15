@@ -819,6 +819,7 @@ fn session_calls_work_without_any_agent_installed_and_name_what_is_missing() {
         home: Some(env._tmp.path().join("home")),
         xdg_data_home: Some(env._tmp.path().join("data")),
         claude_config_dir: None,
+        ..Default::default()
     };
     let _daemon = cerboid::spawn(config).unwrap().expect("no other daemon runs");
     let mut app = env.connect(ClientKind::App);

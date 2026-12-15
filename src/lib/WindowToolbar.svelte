@@ -29,6 +29,7 @@
   import { controlTitle, overflowMenuIds, pathSegments, shouldOpenMenu } from './toolbar';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import GitStatusIndicator from './GitStatusIndicator.svelte';
+  import GitSyncButton from './GitSyncButton.svelte';
 
   const vaultSwitch = actionById('vault.switch');
   const vaultAdd = actionById('vault.add');
@@ -275,9 +276,11 @@
     </button>
   {/if}
 
-  <!-- Git status of a git-backed vault (add-vault-git 9.1); opens Commit. -->
+  <!-- Git status of a git-backed vault (add-vault-git 9.1); opens Commit.
+       Sync (fetch, merge, push) when the vault has a remote. -->
   {#if vault}
     <GitStatusIndicator compact={narrow || medium} />
+    <GitSyncButton compact={narrow || medium} />
   {/if}
 
   <!-- Narrow: new page is in the drawer and the right panel toggle is in ⋯.

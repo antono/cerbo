@@ -5,13 +5,15 @@
  * handed to the waiting call once and not kept.
  */
 
-import type { CredentialsQuestion, TypedCredentials } from './git-auth';
+import { remoteLabel, type CredentialsQuestion, type TypedCredentials } from './git-auth';
 
 export const authState = $state({
   /** What the open dialog asks; null while it is closed. */
   question: null as CredentialsQuestion | null,
   /** What the credentials are for: "Sync", "Fetch". */
   action: '',
+  /** The remote that asks, so the person knows which account's token to give; null while unknown. */
+  remote: null as { host: string; url: string } | null,
 });
 
 let pending: ((answer: TypedCredentials | null) => void) | null = null;
@@ -23,12 +25,26 @@ export function lastUsername(): string {
   return typedUsername;
 }
 
-/** Open the dialog and wait for the person's answer (null: cancelled). */
-export function askCredentials(action: string): (question: CredentialsQuestion) => Promise<TypedCredentials | null> {
+/**
+ * Open the dialog and wait for the person's answer (null: cancelled).
+ * `remoteUrl` looks up the URL of the remote that asks; the dialog names it
+ * once known, and opens without it when the lookup fails.
+ */
+export function askCredentials(
+  action: string,
+  remoteUrl?: () => Promise<string | null>,
+): (question: CredentialsQuestion) => Promise<TypedCredentials | null> {
   return (question) => {
     pending?.(null);
     authState.action = action;
     authState.question = question;
+    authState.remote = null;
+    remoteUrl?.().then(
+      (url) => {
+        if (authState.question === question) authState.remote = remoteLabel(url);
+      },
+      () => {},
+    );
     return new Promise((resolve) => {
       pending = resolve;
     });
@@ -41,5 +57,6 @@ export function answerCredentials(answer: TypedCredentials | null): void {
   pending = null;
   if (answer) typedUsername = answer.username;
   authState.question = null;
+  authState.remote = null;
   resolve?.(answer);
 }

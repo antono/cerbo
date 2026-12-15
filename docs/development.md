@@ -67,7 +67,7 @@ WebKitWebDriver (both in the dev shell) with WebdriverIO:
 nix build .#cerbo-desktop   # the app under test, at ./result
 nix build .#cerboid -o result-cerboid   # the daemon the app starts
 cargo build -p cerbo --bins # cerbo-fake-agent, the scripted ACP agent of the Agent tab specs
-bun run test:e2e            # runs e2e/specs; uses xvfb-run when DISPLAY is unset
+bun run test:e2e            # runs e2e/specs on Xvfb (CERBO_E2E_SHOW=1: on the real display)
 ```
 
 For day-to-day runs, `bun run test:e2e:local` (in the dev shell) builds the
@@ -116,6 +116,22 @@ cargo build -p cerbo
 CERBO_REAL_CLAUDE_ACP=$(readlink -f $(command -v claude-agent-acp)) \
 CERBO_REAL_OPENCODE=$(command -v opencode) \
   cargo test -p cerboid --test real_agents -- --ignored --nocapture
+```
+
+They also check the shares of the user's own setup: an MCP server in the fake
+home (a Claude personal plugin, a user-scope Claude server, an OpenCode `mcp`
+entry) must start, and one in a hostile vault's `.mcp.json` must not.
+`CERBO_RECORD_DIR` keeps the recorded exchange; the Claude one is the replay
+fixture `cerboid/tests/fixtures/acp/claude-agent-acp-<version>-session.jsonl`
+(machine paths replaced by `/vault` and `/nix/store/cerbo/bin/cerbo`).
+
+ssh with your real `~/.ssh` and ssh-agent from inside the sandbox (connects to
+the host you name and runs `true`; `CERBO_HEADERS_HELPER` also runs an MCP
+header helper and prints only whether it made a header):
+
+```bash
+CERBO_SSH_PROBE_HOST=beast \
+  cargo test -p cerboid --test sandbox_bwrap -- --ignored --nocapture
 ```
 
 `nixpkgs#claude-agent-acp` is unfree: build it with

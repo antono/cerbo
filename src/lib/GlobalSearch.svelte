@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Search, FileText } from 'lucide-svelte';
+  import { Search, FileText, Command } from 'lucide-svelte';
   import { app, openPage, createPage, closeAllDialogs } from './stores.svelte';
   import { isModKey, isMac } from './hotkeys';
   import { actionForKey, actionIcon, actionLabel, hotkeyText, type Action } from './actions';
   import { appActions } from './action-host';
-  import { commandResults, isCommandQuery, runCommand } from './command-mode';
+  import { commandResults, isCommandQuery, runCommand, withSearchMode } from './command-mode';
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -57,6 +57,15 @@
     } catch (e) {
       console.error('Failed to create/open page:', e);
     }
+  }
+
+  /** The Pages / Commands switch: change mode, keep what was typed. */
+  function setMode(commands: boolean) {
+    query = withSearchMode(query, commands);
+    void tick().then(() => {
+      inputEl?.focus();
+      inputEl?.setSelectionRange(query.length, query.length);
+    });
   }
 
   /** Close search, then run the action, exactly as its button or hotkey would. */
@@ -165,6 +174,26 @@
       />
     </div>
 
+    <!-- Pages / Commands without typing `>` (spec `command-palette`, touch screens). -->
+    <div class="search-modes" role="group" aria-label="Search for">
+      <button
+        class="search-mode"
+        aria-pressed={!commandMode}
+        data-testid="search-mode-pages"
+        onclick={() => setMode(false)}
+      >
+        <FileText size={14} />Pages
+      </button>
+      <button
+        class="search-mode"
+        aria-pressed={commandMode}
+        data-testid="search-mode-commands"
+        onclick={() => setMode(true)}
+      >
+        <Command size={14} />Commands
+      </button>
+    </div>
+
     {#if commandMode}
     <ul class="results commands" bind:this={listEl}>
       {#each commands as action, i (action.id)}
@@ -263,6 +292,34 @@
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--border);
     gap: 0.75rem;
+  }
+
+  .search-modes {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .search-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    /* A finger-sized target on touch screens. */
+    min-height: 2.25rem;
+    padding: 0 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .search-mode[aria-pressed='true'] {
+    background: var(--accent, var(--sidebar-bg));
+    color: var(--fg);
+    border-color: var(--primary);
   }
 
   .search-icon {

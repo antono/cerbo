@@ -10,14 +10,21 @@
   import AgentComposer from './agent/AgentComposer.svelte';
   import AgentFeed from './agent/AgentFeed.svelte';
   import AgentHeader from './agent/AgentHeader.svelte';
+  import AgentPicker from './agent/AgentPicker.svelte';
   import EmptyState from './agent/EmptyState.svelte';
   import HostAccessControl from './agent/HostAccessControl.svelte';
   import PermissionControl from './agent/PermissionControl.svelte';
+  import { PERMISSION_LABELS } from './agent/permission';
   import SessionsList from './agent/SessionsList.svelte';
 
   let { visible = true }: { visible?: boolean } = $props();
 
   let sessionsOpen = $state(false);
+  /** Permission and host paths sit behind the Settings button. */
+  let settingsOpen = $state(false);
+  let settingsHint = $derived(
+    `${PERMISSION_LABELS[store.permission]}${store.host.enabled ? `, ${store.host.paths.length} host path${store.host.paths.length === 1 ? '' : 's'}` : ''}`,
+  );
 
   // Look again whenever the tab is opened: an agent may have been installed.
   $effect(() => {
@@ -35,14 +42,15 @@
 
 <div class="agent-panel" data-testid="agent-panel" data-visible={visible} data-view={store.panelView}>
   <AgentHeader
-    agents={store.agents}
     selected={store.agent}
     connection={store.connection.state}
     notice={store.connection.notice}
     {sessionsOpen}
-    onPick={(kind) => store.chooseAgent(kind)}
     onNew={() => store.newSession()}
     onToggleSessions={() => (sessionsOpen = !sessionsOpen)}
+    {settingsOpen}
+    {settingsHint}
+    onToggleSettings={() => (settingsOpen = !settingsOpen)}
   />
 
   {#if sessionsOpen}
@@ -54,15 +62,23 @@
     />
   {/if}
 
+  {#if settingsOpen}
+    <div class="settings" data-testid="agent-settings">
+      <AgentPicker agents={store.agents} selected={store.agent} onPick={(kind) => store.chooseAgent(kind)} />
+      {#if store.panelView === 'ready'}
+        <PermissionControl value={store.permission} onChange={(level) => store.setPermission(level)} />
+        <HostAccessControl
+          host={store.host}
+          warning={store.hostWarning}
+          onEnable={(enabled) => store.setHostEnabled(enabled)}
+          onAdd={(path, write) => store.addHostPath(path, write)}
+          onRemove={(path) => store.removeHostPath(path)}
+        />
+      {/if}
+    </div>
+  {/if}
+
   {#if store.panelView === 'ready'}
-    <PermissionControl value={store.permission} onChange={(level) => store.setPermission(level)} />
-    <HostAccessControl
-      host={store.host}
-      warning={store.hostWarning}
-      onEnable={(enabled) => store.setHostEnabled(enabled)}
-      onAdd={(path, write) => store.addHostPath(path, write)}
-      onRemove={(path) => store.removeHostPath(path)}
-    />
     {#if warning}
       <p class="warning" data-testid="agent-sandbox-warning" role="alert">{warning}</p>
     {/if}
@@ -97,6 +113,14 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+  }
+
+  .settings {
+    flex-shrink: 0;
+    max-height: 50%;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--border);
+    background: var(--accent);
   }
 
   .warning,

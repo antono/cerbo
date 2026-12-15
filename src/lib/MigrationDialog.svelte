@@ -15,11 +15,16 @@
    * same two commits on its branch; Migrate alone commits nothing, so it still
    * works when git cannot commit (no author, a HEAD that cannot be put on a
    * branch). A shared vault gets neither: Migrate and Cancel only.
+   *
+   * A vault made by a Cerbo from before 30 November 2026 cannot be migrated
+   * (its pages use addresses nothing reads now): the dialog says so, advises
+   * importing its notes again, and offers Cancel only.
    */
   import { onMount } from 'svelte';
   import { app, cancelMigration, runMigration } from './stores.svelte';
   import {
     canCreateRepository,
+    canMigrate as migratable,
     commitsAroundMigrate,
     migrationNotices,
     needsConfirmation,
@@ -28,7 +33,9 @@
 
   const prompt = $derived(app.migration);
   const check = $derived(prompt?.check);
-  const notices = $derived(check ? migrationNotices(check) : []);
+  const tooOld = $derived(check?.tooOld ?? null);
+  const offerMigrate = $derived(check ? migratable(check) : false);
+  const notices = $derived(check && offerMigrate ? migrationNotices(check) : []);
   const mustConfirm = $derived(check ? needsConfirmation(check) : false);
   const offerRepository = $derived(check ? canCreateRepository(check) : false);
   const commitsAround = $derived(check ? commitsAroundMigrate(check) : false);
@@ -41,7 +48,7 @@
   let error = $state<string | null>(null);
   let modalEl = $state<HTMLElement | null>(null);
 
-  const canMigrate = $derived(!migrating && (!mustConfirm || confirmed));
+  const canMigrate = $derived(offerMigrate && !migrating && (!mustConfirm || confirmed));
 
   /** `git`: commit the old state first and the migration after. */
   async function migrate(git: boolean) {
@@ -103,7 +110,13 @@
           a git host can read it.
         </p>
         <p class="path" title={check.path}>{check.path}</p>
-        <p data-testid="migration-root-files">{rootFilesSentence(check)}</p>
+        {#if tooOld}
+          <p class="error" role="alert" data-testid="migration-too-old">
+            This vault cannot be migrated: {tooOld}.
+          </p>
+        {:else}
+          <p data-testid="migration-root-files">{rootFilesSentence(check)}</p>
+        {/if}
         {#if offerRepository}
           <p data-testid="migration-git-offer">
             Cerbo can first create a git repository in the vault folder and commit the vault as it is now, then
@@ -115,7 +128,7 @@
             migration. Migrate alone commits nothing.
           </p>
         {/if}
-        {#if check.resuming}
+        {#if check.resuming && offerMigrate}
           <p>An earlier migration of this vault was interrupted; Migrate finishes it.</p>
         {/if}
 
@@ -137,7 +150,13 @@
       </div>
 
       <div class="modal-actions">
-        <button class="btn btn-ghost" onclick={cancel} disabled={migrating !== false} data-testid="migration-cancel">Cancel</button>
+        <button
+          class="btn {offerMigrate ? 'btn-ghost' : 'btn-primary'}"
+          onclick={cancel}
+          disabled={migrating !== false}
+          data-testid="migration-cancel">Cancel</button
+        >
+        {#if offerMigrate}
         <button
           class="btn {offerGit ? 'btn-ghost' : 'btn-primary'}"
           onclick={() => migrate(false)}
@@ -155,6 +174,7 @@
           >
             {migrating === 'git' ? 'Migrating…' : offerRepository ? 'Create repository and migrate' : 'Commit and migrate'}
           </button>
+        {/if}
         {/if}
       </div>
     </div>

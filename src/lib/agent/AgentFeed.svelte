@@ -11,6 +11,7 @@
   import ApprovalCard from './ApprovalCard.svelte';
   import ToolRow from './ToolRow.svelte';
   import AgentMarkdown from './AgentMarkdown.svelte';
+  import CopyButton from './CopyButton.svelte';
 
   let {
     items,
@@ -115,6 +116,7 @@
         <div class="message agent" data-testid="agent-message" data-role="agent">
           <AgentMarkdown text={shown(item.key, item.text)} />
           {@render more(item.key, item.text)}
+          <div class="actions"><CopyButton text={item.text} label="Copy message" /></div>
         </div>
       {:else if item.kind === 'thought'}
         <details class="thought" data-testid="agent-thought">
@@ -180,6 +182,24 @@
     max-width: 100%;
     font-size: 0.8125rem;
     line-height: 1.45;
+  }
+
+  .message.agent {
+    position: relative;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    height: 22px;
+    margin-top: 0.1rem;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .message.agent:hover .actions,
+  .actions:focus-within {
+    opacity: 1;
   }
 
   .message.user {

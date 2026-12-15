@@ -348,13 +348,6 @@ Older builds kept a title-to-UUID lookup in `.cerbo/index.json`. Nothing reads
 it any more (titles are resolved from `meta.ttl`). `cerbo migrate` removes it
 together with the rest of `.cerbo/`.
 
-### `ontology-map.json`
-
-Builds before `.cerbo/ontology-map.toml` kept the prefix map as JSON. Cerbo no
-longer reads it. `cerbo migrate` removes one with no prefixes (what new vaults
-got) and refuses one that has prefixes, so they are not lost: move them into
-`.cerbo/ontology-map.toml` as `[prefixes.<name>]` tables first.
-
 ### Slug-based vaults
 
 Vaults from before the UUID store kept `<slug>/page.md` and `[[Title]]` links.
@@ -372,6 +365,13 @@ merges `.cerbo/vault.toml` and `.cerbo/ontology-map.toml` into `cerbo.toml`,
 drops `/.cerbo/trash/` from `.gitignore`, writes the guide files and removes
 `.cerbo/`. It never overwrites anything and can be rerun after an
 interruption; see `man cerbo`.
+
+A vault from before 30 November 2026 cannot be migrated. It keeps its prefix
+map in `.cerbo/ontology-map.json` and its pages call themselves
+`cerbo://objects/<uuid>` (with `cerbo://ontology/` terms), forms nothing reads
+since `unify-cerbo-uris`. `cerbo migrate` refuses it before moving anything or
+making a commit, and the dialog shows the reason with Cancel only. Import its
+notes again with `cerbo import-vault`.
 
 `cerbo migrate --git` (and the dialog's "Create repository and migrate", or
 "Commit and migrate" for a vault that already is its own repository) first
