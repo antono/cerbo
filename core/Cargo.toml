@@ -34,6 +34,10 @@ sha1 = "0.10"
 serde-saphyr = "2.1.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2", "vendored-openssl", "https"] }
+# Android's certificates go to libgit2's OpenSSL in memory (`git::tls`):
+# the same crates git2 builds on, for the raw option and X509 parsing.
+libgit2-sys = "0.18.8"
+openssl-sys = "0.9"
 # Git remote tokens live in the OS credential store (spec
 # `vault-git-credentials`): keyring-core plus one store crate per platform.
 keyring-core = "1.1"

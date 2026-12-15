@@ -21,4 +21,17 @@ pub fn use_app_dirs(app: &tauri::AppHandle) {
     std::env::set_var("XDG_DATA_HOME", data.join("data"));
     std::env::set_var("XDG_STATE_HOME", data.join("state"));
     std::env::set_var("XDG_CACHE_HOME", &cache);
+    use_system_certificates();
+}
+
+/// The vendored OpenSSL under libgit2 finds no certificates on Android, so
+/// every https clone failed before it could ask for credentials. Hand it the
+/// system's.
+fn use_system_certificates() {
+    use cerbo_core::git::tls;
+    let dirs: Vec<&std::path::Path> = tls::ANDROID_CA_DIRS.iter().map(std::path::Path::new).collect();
+    match tls::add_ca_dir(&dirs) {
+        Ok((dir, count)) => eprintln!("Using {count} certificates from {}", dir.display()),
+        Err(e) => eprintln!("Warning: https remotes will fail: {e}"),
+    }
 }

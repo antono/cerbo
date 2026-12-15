@@ -33,6 +33,7 @@ mod remote;
 mod show;
 mod status;
 pub mod sync;
+pub mod tls;
 pub mod ttl_merge;
 
 /// The libgit2 binding this module is built on, for callers that need its

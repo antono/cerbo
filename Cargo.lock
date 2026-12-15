@@ -645,6 +645,8 @@ dependencies = [
  "git2",
  "keyring-core",
  "libc",
+ "libgit2-sys",
+ "openssl-sys",
  "oxigraph",
  "oxrdf",
  "oxttl",
