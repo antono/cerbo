@@ -23,10 +23,10 @@
 
 ## 4. UI: objects in the tree
 
-- [ ] 4.1 Load `object_list` into the store; `TreeRow` kind `object` with type icon and accessible type name (D8); rows open through `openCerboObject`; verify vitest for the tree builder with mixed types and no views
-- [ ] 4.2 Row menu Open / Move to… / Rename / Delete for object rows; drag and keyboard move; verify vitest for menu items
-- [ ] 4.3 Type filter control; folders shown only when pinned or holding a shown row; Delete folder only for folders with no object at all; verify vitest for the folder rules
-- [ ] 4.4 e2e `object-tree` on desktop and phone: a vault with an ontology, an image attachment in a folder and a view; check rows, opening the image, the filter (attachments off, then on after reopening), move and rename; `expectScrollsToEnd` for the tree; verify it passes
+- [x] 4.1 Load `object_list` into the store; `TreeRow` kind `object` (done as page rows carrying `objectType` / `noPage`, so drag, keys and order work unchanged) with type icon and accessible type name (D8); rows open through `openCerboObject`; verify vitest for the tree builder with mixed types and no views
+- [x] 4.2 Row menu Open / Move to… / Rename / Delete for object rows; drag and keyboard move; verify vitest for menu items
+- [x] 4.3 Type filter control; folders shown only when pinned or holding a shown row; Delete folder only for folders with no object at all; verify vitest for the folder rules
+- [x] 4.4 e2e `object-tree` on desktop and phone: a vault with an ontology, an image attachment in a folder and a view; check rows, opening the image, the filter (attachments off, then on after reopening), move and rename; `expectScrollsToEnd` for the tree; verify it passes
 
 ## 5. Integration
 

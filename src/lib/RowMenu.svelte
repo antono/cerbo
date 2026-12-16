@@ -1,6 +1,7 @@
 <script lang="ts">
   /** A small context menu for a sidebar row (design D8). */
   import type { Pencil } from 'lucide-svelte';
+  import { Check } from 'lucide-svelte';
   import { app } from './stores.svelte';
 
   export interface RowMenuItem {
@@ -14,6 +15,10 @@
     hint?: string;
     /** Stable id for tests (`data-action`), e.g. the registry action id. */
     id?: string;
+    /** A checkbox entry (the tree's type filter): ticked or not. */
+    checked?: boolean;
+    /** Choosing it leaves the menu open, so several checkboxes can be toggled. */
+    keepOpen?: boolean;
     onSelect: () => void;
   }
 
@@ -86,26 +91,44 @@
     };
   });
 
+  /**
+   * Render the menu at the end of `<body>`: inside the phone's tree drawer
+   * (`contain: paint`, a transform) a fixed menu would be placed against the
+   * drawer and cut off at its edge.
+   */
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+
   function select(item: RowMenuItem) {
-    onClose();
+    if (!item.keepOpen) onClose();
     item.onSelect();
   }
 </script>
 
 <!-- Narrow layout: menu targets are at least 32px tall (spec
      `desktop-responsive-layout`, "Narrow layout"). -->
-<div class="row-menu" class:touch={app.widthClass === 'narrow'} bind:this={menuEl} style="left: {left}px; top: {top}px; visibility: {positioned ? 'visible' : 'hidden'};" role="menu" aria-label={label}>
+<div use:portal class="row-menu" class:touch={app.widthClass === 'narrow'} bind:this={menuEl} style="left: {left}px; top: {top}px; visibility: {positioned ? 'visible' : 'hidden'};" role="menu" aria-label={label}>
   {#each items as item, i (item.label)}
     <button
       type="button"
       class="menu-item"
       class:danger={item.danger}
-      role="menuitem"
+      role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+      aria-checked={item.checked}
       disabled={item.disabled}
       data-action={item.id}
       onclick={() => select(item)}
       onfocus={() => (highlighted = i)}
     >
+      {#if item.checked !== undefined}
+        <span class="menu-check" aria-hidden="true">{#if item.checked}<Check size={14} />{/if}</span>
+      {/if}
       {#if item.icon}
         <item.icon size={14} />
       {/if}
@@ -118,6 +141,11 @@
 </div>
 
 <style>
+  .menu-check {
+    display: inline-flex;
+    width: 14px;
+    flex-shrink: 0;
+  }
   .row-menu {
     position: fixed;
     z-index: 900;

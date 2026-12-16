@@ -1102,7 +1102,7 @@ pub fn attachment_file_path(ctx: &CerboContext, attachment_uuid: &str) -> Result
 /// the title when there is one, else the only file that is not one of the
 /// object's own (`meta.ttl`, `annotations.ttl`), so a renamed attachment keeps
 /// its file. `None` when neither is found.
-fn attachment_file_in(dir: &Path, title: &str) -> Option<PathBuf> {
+pub(crate) fn attachment_file_in(dir: &Path, title: &str) -> Option<PathBuf> {
     let by_title = dir.join(attachment_file_name(title));
     if by_title.is_file() {
         return Some(by_title);
@@ -1178,7 +1178,8 @@ pub fn attachment_infos(ctx: &CerboContext, page_uuid: &str) -> Result<Vec<Attac
         let meta_path = object_path(ctx, &target).join("meta.ttl");
         match ObjectMeta::read_from_file(&meta_path) {
             Ok(meta) if meta.object_type == ObjectType::Attachment => {
-                let file = object_path(ctx, &target).join(attachment_file_name(&meta.title));
+                let dir = object_path(ctx, &target);
+                let file = attachment_file_in(&dir, &meta.title).unwrap_or_else(|| dir.join(attachment_file_name(&meta.title)));
                 let not_downloaded = crate::git::lfs::is_not_downloaded(&file)
                     && *git_backed.get_or_insert_with(|| crate::git::is_git_backed(&ctx.config_dir));
                 attachments.push(AttachmentInfo { uuid: target, title: meta.title, mime_type: meta.mime_type, not_downloaded })

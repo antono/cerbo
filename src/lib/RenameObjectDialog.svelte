@@ -1,17 +1,35 @@
 <script lang="ts">
   /**
-   * "Rename view" (spec `object-creation`, "Rename and delete a view"). Also
-   * opens on a view just made by New ▸ View, with "Untitled view" selected, so
-   * typing names it.
+   * Rename an object that is not a page: a view (spec `object-creation`,
+   * "Rename and delete a view"; also opened on a view just made by New ▸ View,
+   * with "Untitled view" selected, so typing names it) or a tree object such
+   * as an attachment (spec `object-tree`, "Object row actions"). Only the
+   * title changes; an attachment's file keeps its name.
    */
   import { onMount } from 'svelte';
-  import { ListTree } from 'lucide-svelte';
-  import { app, renameView } from './stores.svelte';
+  import type { FilePlus } from 'lucide-svelte';
 
-  let { onClose }: { onClose: () => void } = $props();
+  let {
+    current,
+    heading,
+    icon: Icon,
+    testid,
+    onRename,
+    onClose,
+  }: {
+    /** The title now. */
+    current: string;
+    /** "Rename View", "Rename Attachment". */
+    heading: string;
+    icon: typeof FilePlus;
+    /** Prefix of the dialog's test ids: `<testid>-dialog`, `-input`, `-confirm`. */
+    testid: string;
+    /** Rename to the trimmed title; throws to show why it failed. */
+    onRename: (title: string) => Promise<void>;
+    onClose: () => void;
+  } = $props();
 
-  const uuid = app.renameViewUuid ?? '';
-  const current = app.views.find((v) => v.uuid === uuid)?.title ?? '';
+  // svelte-ignore state_referenced_locally
   let title = $state(current);
   let renaming = $state(false);
   let error = $state('');
@@ -28,7 +46,7 @@
     renaming = true;
     error = '';
     try {
-      await renameView(uuid, title.trim());
+      await onRename(title.trim());
       onClose();
     } catch (e) {
       error = String(e);
@@ -61,27 +79,27 @@
 <div class="modal-backdrop" onclick={onClose} role="presentation">
   <div
     class="dialog-modal"
-    data-testid="rename-view-dialog"
+    data-testid="{testid}-dialog"
     onclick={(e) => e.stopPropagation()}
     role="dialog"
     aria-modal="true"
-    aria-label="Rename view"
+    aria-label={heading}
     tabindex="-1"
   >
     <div class="header">
-      <ListTree size={18} class="icon" />
-      <span class="title">Rename View</span>
+      <Icon size={18} class="icon" />
+      <span class="title">{heading}</span>
     </div>
 
     <div class="input-wrap">
       <div class="field">
-        <label for="rename-view" class="field-label">Name</label>
+        <label for="{testid}-input" class="field-label">Name</label>
         <input
-          id="rename-view"
-          data-testid="rename-view-input"
+          id="{testid}-input"
+          data-testid="{testid}-input"
           bind:this={inputEl}
           bind:value={title}
-          placeholder="view name"
+          placeholder="name"
           class="dialog-input"
           class:invalid={validation !== null}
           spellcheck="false"
@@ -106,7 +124,7 @@
       <button
         type="button"
         class="primary-btn"
-        data-testid="rename-view-confirm"
+        data-testid="{testid}-confirm"
         onclick={handleRename}
         disabled={renaming || validation !== null}
       >

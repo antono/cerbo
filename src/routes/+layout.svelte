@@ -32,7 +32,10 @@
   import { syncState, initGitEvents, checkStoppedSync } from '#lib/git-sync.svelte.js';
   import ExitConfirmation from '#lib/ExitConfirmation.svelte';
   import DeletePageDialog from '#lib/DeletePageDialog.svelte';
-  import RenameViewDialog from '#lib/RenameViewDialog.svelte';
+  import RenameObjectDialog from '#lib/RenameObjectDialog.svelte';
+  import { ListTree } from 'lucide-svelte';
+  import { renameView, renameObject, treeEntries } from '#lib/stores.svelte.js';
+  import { rowIcon, rowTypeLabel } from '#lib/object-icons.js';
   import DeleteViewDialog from '#lib/DeleteViewDialog.svelte';
   import VaultRemoveDialog from '#lib/VaultRemoveDialog.svelte';
   import MigrationDialog from '#lib/MigrationDialog.svelte';
@@ -153,7 +156,7 @@
     function handleKeydown(e: KeyboardEvent) {
       // 1. Escape: Close active dialogs/forms
       if (e.key === 'Escape') {
-        if (app.showSearch || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder || app.renameViewUuid) {
+        if (app.showSearch || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder || app.renameViewUuid || app.renameObjectUuid) {
           closeAllDialogs();
           return;
         }
@@ -388,7 +391,28 @@
   <DeletePageDialog />
 {/if}
 {#if app.renameViewUuid}
-  <RenameViewDialog onClose={() => app.renameViewUuid = null} />
+  {@const uuid = app.renameViewUuid}
+  <RenameObjectDialog
+    current={app.views.find((v) => v.uuid === uuid)?.title ?? ''}
+    heading="Rename View"
+    icon={ListTree}
+    testid="rename-view"
+    onRename={(title) => renameView(uuid, title)}
+    onClose={() => app.renameViewUuid = null}
+  />
+{/if}
+{#if app.renameObjectUuid}
+  {@const uuid = app.renameObjectUuid}
+  {@const entry = treeEntries().find((o) => o.uuid === uuid)}
+  {@const object = { uuid, title: entry?.title ?? '', objectType: entry?.objectType, file: app.treeObjects?.find((o) => o.uuid === uuid)?.file ?? null }}
+  <RenameObjectDialog
+    current={object.title}
+    heading="Rename {rowTypeLabel(object)}"
+    icon={rowIcon(object)}
+    testid="rename-object"
+    onRename={(title) => renameObject(uuid, title)}
+    onClose={() => app.renameObjectUuid = null}
+  />
 {/if}
 {#if app.confirmDeleteViewUuid}
   <DeleteViewDialog />

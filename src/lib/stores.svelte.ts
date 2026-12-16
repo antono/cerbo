@@ -57,6 +57,7 @@ import {
   buildPageTree,
   carryCollapsed,
   EMPTY_LAYOUT,
+  entryType,
   flattenVisible,
   pruneCollapsed,
   revealPath,
@@ -64,6 +65,7 @@ import {
   type Placement,
   type TreeLayout,
   type TreeNode,
+  type TreePage,
   type TreeRow,
 } from './page-tree';
 import {
@@ -118,6 +120,16 @@ export interface VaultObject {
   notDownloaded?: boolean;
 }
 
+/** An object as `object_list` gives it. */
+export interface TreeObject {
+  uuid: string;
+  title: string;
+  objectType: string;
+  virtualPath: string | null;
+  hasPage: boolean;
+  file: string | null;
+}
+
 export interface VaultsFile {
   vaults: Vault[];
   activeVaultId: string | null;
@@ -158,6 +170,12 @@ export const app = $state({
   notFetched: null as { vaultId: string; check: NotFetched } | null,
   pages: [] as PageMeta[],
   vaultObjects: [] as VaultObject[],
+  // Every object of the open vault but views, as the sidebar tree lists them
+  // (`object_list`, spec `object-tree`); null until loaded, when the tree
+  // falls back to `pages`.
+  treeObjects: null as TreeObject[] | null,
+  // Object types the tree hides in the open vault (`ui_tree_filter_get`).
+  hiddenTypes: ['Attachment'] as string[],
   // The open vault's `prefix → namespace` map for mentions; null until loaded.
   prefixMap: null as PrefixMap | null,
   currentUuid: null as string | null,
@@ -245,6 +263,9 @@ export const app = $state({
   // (spec `object-creation`, "Rename and delete a view").
   renameViewUuid: null as string | null,
   confirmDeleteViewUuid: null as string | null,
+  // A tree object without a page (an attachment, a database) being renamed
+  // (spec `object-tree`, "Object row actions"); pages use `renameUuid`.
+  renameObjectUuid: null as string | null,
   // A page just made by `newPage`: the editor selects its title on open, so
   // typing names it.
   selectTitleUuid: null as string | null,
@@ -378,6 +399,7 @@ export function closeAllDialogs() {
   app.renameFolderPath = null;
   app.renameViewUuid = null;
   app.confirmDeleteViewUuid = null;
+  app.renameObjectUuid = null;
   app.showNewFolder = false;
   app.newFolderPath = '';
   app.showImportVault = false;
@@ -613,8 +635,9 @@ export async function openVault(vaultId: string): Promise<void> {
     await invoke('vault_set_active', { id: vaultId });
     // A vault outside Cerbo's storage is offered the move (design D5).
     void checkMoveOffer(vaultId);
+    await loadHiddenTypes(vaultId);
     await loadPages();
-    app.collapsedFolders = pruneCollapsed(app.uiCollapsedFolders[vaultId] ?? [], app.pages, app.layout);
+    app.collapsedFolders = pruneCollapsed(app.uiCollapsedFolders[vaultId] ?? [], treeEntries(), app.layout);
     await restoreActiveView(vaultId);
     await loadVaultObjects();
     // Before the first page renders, so mentions resolve on first paint.
@@ -798,6 +821,7 @@ export function askRemoveVaults(ids: string[], opts: { missing?: boolean; fromSe
 function closeOpenVault(): void {
   app.activeVaultId = null;
   app.pages = [];
+  app.treeObjects = null;
   app.currentUuid = null;
   app.viewer = null;
   app.currentContent = '';
@@ -849,6 +873,7 @@ export function cancelMigration(): void {
   if (pending && app.activeVaultId === pending.vaultId) {
     app.activeVaultId = null;
     app.pages = [];
+    app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
     app.currentContent = '';
@@ -883,6 +908,7 @@ export function cancelFetch(): void {
   if (pending && app.activeVaultId === pending.vaultId) {
     app.activeVaultId = null;
     app.pages = [];
+    app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
     app.currentContent = '';
@@ -956,6 +982,14 @@ export async function loadPages(): Promise<void> {
     app.pages = pages;
   } catch (e) {
     setError(String(e));
+  }
+  try {
+    const objects = await invoke<TreeObject[]>('object_list');
+    app.treeObjects = objects.filter((o) => o.objectType !== 'View');
+  } catch (e) {
+    // The tree still shows the pages.
+    app.treeObjects = null;
+    console.error('Failed to list objects:', e);
   }
   // A layout that cannot be read leaves the tree in default order and says so.
   try {
@@ -1107,6 +1141,43 @@ export async function openPrevPage(): Promise<void> {
 
 // ── Sidebar tree (spec `desktop-page-tree`, design D5, D6) ───────────────────
 
+/** What the "All notes" tree lists: every object but views, or the pages until objects are loaded. */
+export function treeEntries(): TreePage[] {
+  return app.treeObjects ?? app.pages;
+}
+
+/** The object types present in the open vault, for the type filter, in a fixed order. */
+export function treeTypes(): string[] {
+  const present = new Set(treeEntries().map(entryType));
+  const known = TREE_TYPE_ORDER.filter((t) => present.has(t));
+  return [...known, ...[...present].filter((t) => !TREE_TYPE_ORDER.includes(t)).sort()];
+}
+
+const TREE_TYPE_ORDER = ['Product', 'Source', 'Ontology', 'Database', 'Attachment'];
+
+/** Read which object types the tree hides in vault `vaultId` (attachments by default). */
+export async function loadHiddenTypes(vaultId: string): Promise<void> {
+  try {
+    app.hiddenTypes = await invoke<string[]>('ui_tree_filter_get', { vaultId });
+  } catch (e) {
+    app.hiddenTypes = ['Attachment'];
+    console.error('Failed to read the tree filter:', e);
+  }
+}
+
+/** Show or hide object type `type` in the tree and remember it for this vault on this device. */
+export async function setTypeShown(type: string, shown: boolean): Promise<void> {
+  const vaultId = app.activeVaultId;
+  if (!vaultId) return;
+  const next = shown ? app.hiddenTypes.filter((t) => t !== type) : [...new Set([...app.hiddenTypes, type])];
+  app.hiddenTypes = next;
+  try {
+    await invoke('ui_tree_filter_set', { vaultId, types: next });
+  } catch (e) {
+    setError(String(e));
+  }
+}
+
 /** Whether the sidebar shows a view rather than the default tree. */
 export function inView(): boolean {
   return app.activeViewId !== null && app.viewData !== null;
@@ -1115,7 +1186,7 @@ export function inView(): boolean {
 /** The sidebar tree: the active view's, or `app.pages` in the vault layout's order. */
 export function pageTree(): TreeNode[] {
   if (inView() && app.viewData) return buildViewTree(app.viewData.nodes);
-  return buildPageTree(app.pages, app.layout);
+  return buildPageTree(treeEntries(), app.layout, new Set(app.hiddenTypes));
 }
 
 /** The collapsed folders of what the sidebar shows. */
@@ -1242,7 +1313,7 @@ export async function addPageToView(viewId: string, uuid: string): Promise<void>
 export function setCollapsedFolders(paths: string[]): void {
   const vaultId = app.activeVaultId;
   if (!vaultId) return;
-  const next = pruneCollapsed(paths, app.pages, app.layout);
+  const next = pruneCollapsed(paths, treeEntries(), app.layout);
   const unchanged = next.length === app.collapsedFolders.length && next.every((p) => app.collapsedFolders.includes(p));
   app.collapsedFolders = next;
   if (unchanged) return;
@@ -1396,7 +1467,7 @@ export function triggerImportVault() {
 
 export function triggerMove(uuid?: string) {
   const targetUuid = uuid || app.currentUuid;
-  if (!targetUuid || !app.pages.some((p) => p.uuid === targetUuid)) return;
+  if (!targetUuid || !treeEntries().some((p) => p.uuid === targetUuid)) return;
   closeAllDialogs();
   app.moveUuid = targetUuid;
 }
@@ -1522,6 +1593,12 @@ export async function deletePage(uuid: string): Promise<void> {
   try {
     await vaultWrite(() => invoke('page_delete', { uuid }));
     await loadPages();
+    // Any tree object goes this way (spec `object-tree`): one shown in a
+    // viewer gives way to the page behind it.
+    if (app.viewer?.uuid === uuid) {
+      app.viewer = null;
+      void loadVaultObjects();
+    }
     if (app.currentUuid === uuid) {
       if (app.pages.length > 0) {
         await openPage(app.pages[0].uuid);
@@ -1552,11 +1629,26 @@ export function triggerRename(uuid?: string) {
   const targetUuid = uuid || app.currentUuid;
   if (!targetUuid) return;
   const page = app.pages.find(p => p.uuid === targetUuid);
-  if (!page) return;
+  if (!page) {
+    // An object without a page: only its title changes.
+    if (!treeEntries().some((o) => o.uuid === targetUuid)) return;
+    closeAllDialogs();
+    app.renameObjectUuid = targetUuid;
+    return;
+  }
 
   closeAllDialogs();
   app.renameUuid = targetUuid;
   app.renameTitle = page.title;
+}
+
+/** Give tree object `uuid` the title `title`; throws so the dialog can show why it failed. */
+export async function renameObject(uuid: string, title: string): Promise<void> {
+  await vaultWrite(async () => {
+    await invoke('object_rename', { uuid, title });
+    await loadPages();
+  });
+  await loadVaultObjects();
 }
 
 export function triggerDelete(uuid?: string) {

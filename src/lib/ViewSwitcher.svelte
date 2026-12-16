@@ -10,8 +10,9 @@
    * A view of the person's own gets a ⋯ menu with Rename view and Delete view
    * (spec `object-creation`); "All notes" has none.
    */
-  import { Ellipsis } from 'lucide-svelte';
-  import { app, customActiveView, loadViews, setActiveView } from './stores.svelte';
+  import { Ellipsis, ListFilter } from 'lucide-svelte';
+  import { app, customActiveView, inView, loadViews, setActiveView, setTypeShown, treeTypes } from './stores.svelte';
+  import { typeFilterLabel } from './object-icons';
   import { defaultView } from './view-tree';
   import { actionById, actionIcon, actionLabel } from './actions';
   import { appActions } from './action-host';
@@ -21,6 +22,28 @@
   const VIEW_MENU = ['view.rename', 'view.delete'] as const;
 
   const ownView = $derived(customActiveView());
+
+  // The type filter of "All notes" (spec `object-tree`, "Type filter"): one
+  // checkbox per type present in the vault. It stays open while toggling.
+  let filterMenu = $state<{ x: number; y: number } | null>(null);
+  const filtering = $derived(treeTypes().some((t) => app.hiddenTypes.includes(t)));
+  const filterItems = $derived<RowMenuItem[]>(
+    treeTypes().map((type) => {
+      const shown = !app.hiddenTypes.includes(type);
+      return {
+        id: `filter:${type}`,
+        label: typeFilterLabel(type),
+        checked: shown,
+        keepOpen: true,
+        onSelect: () => void setTypeShown(type, !shown),
+      };
+    }),
+  );
+
+  function openFilter(e: MouseEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    filterMenu = { x: rect.right, y: rect.bottom + 4 };
+  }
   let menu = $state<{ x: number; y: number; items: RowMenuItem[] } | null>(null);
 
   function openMenu(e: MouseEvent) {
@@ -69,6 +92,21 @@
         onOpen={() => void refresh()}
       />
     </div>
+    {#if !inView()}
+      <button
+        type="button"
+        class="menu-btn"
+        class:active={filtering}
+        data-testid="tree-filter"
+        title="Show types"
+        aria-label="Show types"
+        aria-haspopup="menu"
+        aria-expanded={filterMenu !== null}
+        onclick={openFilter}
+      >
+        <ListFilter size={16} />
+      </button>
+    {/if}
     {#if ownView}
       <button
         type="button"
@@ -91,6 +129,9 @@
 
 {#if menu}
   <RowMenu x={menu.x} y={menu.y} items={menu.items} label="View menu" onClose={() => (menu = null)} />
+{/if}
+{#if filterMenu}
+  <RowMenu x={filterMenu.x} y={filterMenu.y} items={filterItems} label="Show types" onClose={() => (filterMenu = null)} />
 {/if}
 
 <style>
@@ -119,6 +160,9 @@
     background: transparent;
     color: var(--muted-foreground);
     cursor: pointer;
+  }
+  .menu-btn.active {
+    color: var(--primary);
   }
   .menu-btn:hover {
     background: var(--accent-hover);

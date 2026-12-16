@@ -106,3 +106,20 @@ export async function enlarge(selector: string): Promise<() => Promise<void>> {
     await browser.execute(() => document.getElementById('e2e-enlarge')?.remove());
   };
 }
+
+/**
+ * Wait until `selector` is on screen and done moving: a drawer or sheet that
+ * slides in is "displayed" from its first frame, and a click aimed at it
+ * before the slide ends lands beside the button.
+ */
+export async function waitForSettled(selector: string) {
+  await $(selector).waitForDisplayed({ timeout: 5_000 });
+  await browser.waitUntil(
+    () =>
+      browser.execute(
+        (s) => (document.querySelector(s)?.getAnimations({ subtree: true }) ?? []).every((a) => a.playState !== 'running'),
+        selector,
+      ),
+    { timeout: 5_000, timeoutMsg: `${selector} still moving` },
+  );
+}

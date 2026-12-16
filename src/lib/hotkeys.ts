@@ -60,6 +60,8 @@ export interface TransientState {
   renameViewUuid?: string | null;
   /** The view "Delete view" asks about. */
   confirmDeleteViewUuid?: string | null;
+  /** The tree object (not a page) being renamed. */
+  renameObjectUuid?: string | null;
 }
 
 /**
@@ -88,6 +90,7 @@ export function anyDialogOpen(s: TransientState): boolean {
     s.renameFolderPath !== null ||
     s.showNewFolder ||
     !!s.renameViewUuid ||
+    !!s.renameObjectUuid ||
     !!s.confirmDeleteViewUuid
   );
 }

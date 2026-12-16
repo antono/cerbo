@@ -12,6 +12,21 @@ export interface TreePage {
   uuid: string;
   title: string;
   virtualPath: string | null;
+  /**
+   * The backend object type (`Product`, `Attachment`, …), for the type filter;
+   * absent counts as a page (`Product`).
+   */
+  objectType?: string;
+  /**
+   * False for an object without a Markdown page (an attachment, a database):
+   * its row opens the object's viewer. Absent counts as a page.
+   */
+  hasPage?: boolean;
+}
+
+/** The object type of an entry; absent is a page. */
+export function entryType(page: TreePage): string {
+  return page.objectType ?? 'Product';
 }
 
 /** The vault layout file, as the `tree_layout` command returns it. */
@@ -22,14 +37,21 @@ export interface TreeLayout {
 
 export const EMPTY_LAYOUT: TreeLayout = { pinned: [], order: {} };
 
+const NO_TYPES: ReadonlySet<string> = new Set();
+
 export type FolderNode = {
   kind: 'folder';
   path: string;
   name: string;
   depth: number;
   pinned: boolean;
-  /** Pages at or under this folder. */
+  /** Shown rows (pages and objects) at or under this folder. */
   pageCount: number;
+  /**
+   * Objects at or under this folder, hidden by the type filter or not: a
+   * folder can be deleted only when this is 0 (spec `object-tree`).
+   */
+  objectCount: number;
   children: TreeNode[];
   /** Views only (`view-tree.ts`): a query node shows the pages a SPARQL query finds. */
   variant?: 'query';
@@ -50,6 +72,13 @@ export type PageNode = {
   missing?: boolean;
   /** Views only: where the stored node sits (indexes from the root), null when not editable. */
   nodePath?: number[] | null;
+  /**
+   * The type of an object that is not a note (`Attachment`, `Ontology`, …);
+   * absent for a note.
+   */
+  objectType?: string;
+  /** An object without a Markdown page: it opens in its viewer, not the editor. */
+  noPage?: boolean;
 };
 export type TreeNode = FolderNode | PageNode;
 
@@ -63,6 +92,7 @@ export type TreeRow =
       expanded: boolean;
       pinned: boolean;
       pageCount: number;
+      objectCount: number;
       hasChildren: boolean;
       variant?: 'query';
       info?: string;
@@ -157,11 +187,25 @@ export function parentOf(node: TreeNode | TreeRow): string {
 /**
  * The tree: each folder's children named in the layout's order list come
  * first, in list order; the rest follow, folders before pages, each by name.
+ *
+ * Entries whose type is in `hidden` (the type filter) get no row, and a folder
+ * gets one only when it is pinned or holds a shown row; they still count in
+ * the folders' `objectCount`.
  */
-export function buildPageTree(pages: TreePage[], layout: TreeLayout = EMPTY_LAYOUT): TreeNode[] {
+export function buildPageTree(
+  pages: TreePage[],
+  layout: TreeLayout = EMPTY_LAYOUT,
+  hidden: ReadonlySet<string> = NO_TYPES,
+): TreeNode[] {
   const root: TreeNode[] = [];
   const folders = new Map<string, FolderNode>();
   const pinned = new Set(layout.pinned);
+  const objectCounts = new Map<string, number>();
+  for (const page of pages) {
+    for (const folder of ancestorFolders(page.virtualPath || null)) {
+      objectCounts.set(folder, (objectCounts.get(folder) ?? 0) + 1);
+    }
+  }
 
   function folderNode(path: string): FolderNode {
     const existing = folders.get(path);
@@ -175,6 +219,7 @@ export function buildPageTree(pages: TreePage[], layout: TreeLayout = EMPTY_LAYO
       depth: segments.length - 1,
       pinned: pinned.has(path),
       pageCount: 0,
+      objectCount: objectCounts.get(path) ?? 0,
       children: [],
     };
     folders.set(path, node);
@@ -186,16 +231,21 @@ export function buildPageTree(pages: TreePage[], layout: TreeLayout = EMPTY_LAYO
   for (const path of layout.pinned) folderNode(path);
 
   for (const page of pages) {
+    const type = entryType(page);
+    if (hidden.has(type)) continue;
     const path = page.virtualPath || null;
     for (const folder of ancestorFolders(path)) folderNode(folder).pageCount++;
     const siblings = path ? folderNode(path).children : root;
-    siblings.push({
+    const node: PageNode = {
       kind: 'page',
       path,
       uuid: page.uuid,
       title: page.title,
       depth: path ? path.split('/').length : 0,
-    });
+    };
+    if (type !== 'Product') node.objectType = type;
+    if (page.hasPage === false) node.noPage = true;
+    siblings.push(node);
   }
 
   const sortChildren = (nodes: TreeNode[], parent: string) => {
@@ -253,6 +303,7 @@ export function flattenVisible(tree: TreeNode[], collapsed: ReadonlySet<string>)
         expanded,
         pinned: node.pinned,
         pageCount: node.pageCount,
+        objectCount: node.objectCount,
         hasChildren: node.children.length > 0,
         variant: node.variant,
         info: node.info,
@@ -351,7 +402,8 @@ export function treeKeyAction(rows: TreeRow[], index: number, key: TreeKey): Tre
 
 /** Page UUIDs in sidebar order, visible rows only (for next/previous page). */
 export function visiblePageUuids(rows: TreeRow[]): string[] {
-  return rows.flatMap((r) => (r.kind === 'page' ? [r.uuid] : []));
+  // An object without a page has no editor to step into.
+  return rows.flatMap((r) => (r.kind === 'page' && !r.noPage ? [r.uuid] : []));
 }
 
 

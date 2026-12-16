@@ -1,6 +1,6 @@
 import { $, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
-import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
 
 // Spec `object-creation` (change `add-object-creation`, task 3.4): one New
 // menu for every object kind, the same kinds in the sidebar's Add menu, New
@@ -202,7 +202,7 @@ describe('object creation', () => {
 
     it('reaches the New menu and every kind in it from the drawer', async () => {
       await tb('toolbar-left-panel').click();
-      await $('[data-testid="tree-drawer"]').waitForDisplayed({ timeout: 5_000 });
+      await waitForSettled('[data-testid="tree-drawer"]');
       await tb('drawer-new').click();
       await waitForMenu();
       expect(await menuKinds()).toEqual(['page', 'view', 'folder']);
