@@ -15,7 +15,7 @@ const viewer = () => $('[data-testid="database-viewer"]');
 function cells(): Promise<string[][]> {
   return browser.execute(() =>
     [...document.querySelectorAll('[data-testid="database-table"] tr')].map((tr) =>
-      [...tr.querySelectorAll('th .col-name, td')].map((c) => (c.textContent ?? '').trim()),
+      [...tr.querySelectorAll('th .col-name, td[role="gridcell"]')].map((c) => (c.textContent ?? '').trim()),
     ),
   );
 }
@@ -47,9 +47,10 @@ describe('database viewer', () => {
     );
     expect(tabs).toEqual(['books', 'authors']);
     expect(await cells()).toEqual([
-      ['id', 'title', 'author', 'pages', 'notes'],
-      ['b1', 'Solaris, a novel', 'a1', '137', `cerbo:///${DATABASE_PAGE_UUID}`],
-      ['b2', 'The Cyberiad', 'a1', '295', ''],
+      // The id column is hidden; a ref cell shows its row, a page cell its title.
+      ['title', 'author', 'pages', 'notes'],
+      ['Solaris, a novel', 'Stanisław Lem', '137', 'Reading'],
+      ['The Cyberiad', 'Stanisław Lem', '295', ''],
     ]);
     await expect($('.carta-input textarea')).not.toExist();
     // The toolbar names what is open, not the page the link was in.
@@ -62,7 +63,7 @@ describe('database viewer', () => {
 
   it('switches tables', async () => {
     await (await $$('[data-testid="database-table-tab"]'))[1].click();
-    await browser.waitUntil(async () => (await cells())[1]?.[1] === 'Stanisław Lem', {
+    await browser.waitUntil(async () => (await cells())[1]?.[0] === 'Stanisław Lem', {
       timeout: 5_000,
       timeoutMsg: 'the authors table never showed',
     });

@@ -88,24 +88,24 @@ describe('object creation', () => {
     await createPage('Seed', FOLDER);
   });
 
-  it('lists Page, View and Folder in the toolbar New menu', async () => {
+  it('lists Page, View, Database and Folder in the toolbar New menu', async () => {
     await tb('toolbar-new').click();
     await waitForMenu();
-    expect(await menuKinds()).toEqual(['page', 'view', 'folder']);
+    expect(await menuKinds()).toEqual(['page', 'view', 'database', 'folder']);
     await closeMenu();
   });
 
   it('lists the same kinds in the Add menu of empty sidebar space', async () => {
     await rightClick('.page-list .root-drop');
     await waitForMenu();
-    expect(await menuKinds()).toEqual(['page', 'view', 'folder']);
+    expect(await menuKinds()).toEqual(['page', 'view', 'database', 'folder']);
     await closeMenu();
   });
 
   it('makes a page inside a folder from its row menu, and offers no view there', async () => {
     await rightClick(`.page-list .item.folder[data-path="${FOLDER}"] .row-btn`);
     await waitForMenu();
-    expect(await menuKinds()).toEqual(['page', 'folder']);
+    expect(await menuKinds()).toEqual(['page', 'database', 'folder']);
     await kindItem('page').click();
     await browser.waitUntil(
       () =>
@@ -205,8 +205,8 @@ describe('object creation', () => {
       await waitForSettled('[data-testid="tree-drawer"]');
       await tb('drawer-new').click();
       await waitForMenu();
-      expect(await menuKinds()).toEqual(['page', 'view', 'folder']);
-      for (const kind of ['page', 'view', 'folder']) {
+      expect(await menuKinds()).toEqual(['page', 'view', 'database', 'folder']);
+      for (const kind of ['page', 'view', 'database', 'folder']) {
         await expectOnScreen(`.row-menu .menu-item[data-action="new:${kind}"]`);
       }
     });

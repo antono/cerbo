@@ -27,16 +27,16 @@
 
 ## 5. UI: editing on the desktop
 
-- [ ] 5.1 Editable grid: selection, keys, editors per type, strict save with message, invalid stored cells marked with an accessible name; verify vitest for the grid's key and save logic
-- [ ] 5.2 Rows: Add row (first cell editing), delete with confirmation, reload when a row is gone; verify vitest
-- [ ] 5.3 Table tabs menu and `+` tab; column header menu and `+` column with `ColumnDialog` (OptionSelect for type and referenced table); confirmations; verify vitest for menus and dialog validation
-- [ ] 5.4 Reload on vault object events (D7); verify vitest with a stubbed event
-- [ ] 5.5 e2e `database-editing` on the desktop: create a database from the New menu, rename it, add a column of each type, add/edit/delete rows, a strict refusal, a `ref` cell, rename and delete tables, and the file contents through `database_read`; verify it passes
+- [x] 5.1 Editable grid: selection, keys, editors per type, strict save with message, invalid stored cells marked with an accessible name; verify vitest for the grid's key and save logic
+- [x] 5.2 Rows: Add row (first cell editing), delete with confirmation, reload when a row is gone; verify vitest
+- [x] 5.3 Table tabs menu and `+` tab; column header menu and `+` column with `ColumnDialog` (OptionSelect for type and referenced table); confirmations; verify vitest for menus and dialog validation
+- [x] 5.4 Reload on vault object events (D7); verify vitest with a stubbed event
+- [x] 5.5 e2e `database-editing` on the desktop: create a database from the New menu, rename it, add a column of each type, add/edit/delete rows, a strict refusal, a `ref` cell, rename and delete tables, and the file contents through `database_read`; verify it passes
 
 ## 6. UI: phone
 
-- [ ] 6.1 `RowFormDialog` on the narrow layout: tap opens it, Add row writes only on Save, Delete row; verify vitest
-- [ ] 6.2 Phone run of e2e `database-editing`: New database reachable from the drawer, grid `expectScrollsToEnd`, table/column menus `expectOnScreen`, row form and column dialog buttons reachable with `enlarge()` + `expectReachable()`; verify it passes
+- [x] 6.1 `RowFormDialog` on the narrow layout: tap opens it, Add row writes only on Save, Delete row; verify vitest
+- [x] 6.2 Phone run of e2e `database-editing`: New database reachable from the drawer, grid `expectScrollsToEnd`, table/column menus `expectOnScreen`, row form and column dialog buttons reachable with `enlarge()` + `expectReachable()`; verify it passes
 
 ## 7. Integration
 

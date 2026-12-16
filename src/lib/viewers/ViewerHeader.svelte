@@ -4,7 +4,7 @@
    * attachment, a button that opens its file in the system's default
    * application (what opening an attachment did before it had a viewer).
    */
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { ActionIcon } from '../actions';
   import { invoke } from '@tauri-apps/api/core';
   import { ExternalLink } from 'lucide-svelte';
@@ -26,13 +26,22 @@
   let renamed = $state<string | null>(null);
   let shown = $derived(renamed ?? title);
 
+  // Only a different object resets the title: the same one comes back as a
+  // new value after every reload of the vault's objects.
+  const uuid = $derived(object.uuid);
   $effect(() => {
-    void object.uuid;
-    renamed = null;
-    if (app.editTitleUuid === object.uuid) {
+    void uuid;
+    untrack(() => {
+      renamed = null;
+      editing = false;
+    });
+  });
+  $effect(() => {
+    if (app.editTitleUuid !== uuid) return;
+    untrack(() => {
       app.editTitleUuid = null;
       startEditing();
-    }
+    });
   });
 
   function startEditing() {
