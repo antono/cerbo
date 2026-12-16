@@ -30,7 +30,7 @@
 
 ## 5. Integration
 
-- [ ] 5.1 Run `nix build .#cerbo .#cerbo-desktop`, `cargo test`, `bun run test` and the full e2e suite; verify all pass
+- [x] 5.1 Run `nix build .#cerbo .#cerbo-desktop`, `cargo test`, `bun run test` (vitest; there is no `test` script) and the full e2e suite; verify all pass
 
 ## Workflow follow-up
 
