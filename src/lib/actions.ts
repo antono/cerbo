@@ -49,6 +49,7 @@ import {
   UserRound,
 } from 'lucide-svelte';
 import { isMac } from './hotkeys';
+import { kindActionId, kinds, newKindLabel } from './object-kinds/registry.js';
 import { RIGHT_PANELS, type RightPanelId } from './right-panels';
 import { ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, zoomIn, zoomOut, zoomPercent } from './zoom';
 
@@ -71,6 +72,8 @@ export interface ActionContext {
   zoom: number;
   /** The open vault is git-backed (add-vault-git); absent means no. */
   gitBacked?: boolean;
+  /** The sidebar shows a view of the person's own, not "All notes"; absent means no. */
+  customView?: boolean;
 
   /** Open or close one dialog; opening closes every other transient element. */
   toggleDialog(
@@ -104,6 +107,12 @@ export interface ActionContext {
   copyPageLink(): void;
   revealPage(): void;
   newFolder(): void;
+  /** Create an object of kind `kindId` (`object-kinds/`), as the New menu does. */
+  newObject(kindId: string): void;
+  /** Ask for a new name of the active view (not "All notes"). */
+  renameView(): void;
+  /** Ask to delete the active view (not "All notes"). */
+  deleteView(): void;
   /** Scale the whole interface; the caller clamps, applies and saves it. */
   setZoom(zoom: number): void;
   /** Sync the open git-backed vault with its remote (add-vault-git 9.3). */
@@ -161,6 +170,25 @@ export interface Action {
 
 const hasPage = (ctx: ActionContext) => ctx.currentUuid !== null;
 const hasVault = (ctx: ActionContext) => ctx.hasVault;
+const hasCustomView = (ctx: ActionContext) => ctx.hasVault && !!ctx.customView;
+
+/**
+ * One "New <kind>" command per object kind that has no action of its own
+ * (spec `object-creation`, "Commands for every kind"); `page.new` and
+ * `folder.new` are written out in the registry.
+ */
+export function objectKindActions(list = kinds()): Action[] {
+  return list
+    .filter((kind) => !kind.actionId)
+    .map((kind) => ({
+      id: kindActionId(kind),
+      label: newKindLabel(kind),
+      icon: kind.icon,
+      synonyms: [`create ${kind.label.toLowerCase()}`, `add ${kind.label.toLowerCase()}`],
+      when: hasVault,
+      run: (ctx: ActionContext) => ctx.newObject(kind.id),
+    }));
+}
 
 export const ACTIONS: readonly Action[] = [
   // ── Search and commands ─────────────────────────────────────────────────
@@ -405,6 +433,24 @@ export const ACTIONS: readonly Action[] = [
     synonyms: ['create folder', 'add folder', 'directory'],
     when: hasVault,
     run: (ctx) => ctx.newFolder(),
+  },
+  ...objectKindActions(),
+  {
+    id: 'view.rename',
+    label: 'Rename view',
+    icon: Pencil,
+    synonyms: ['view title', 'sidebar view'],
+    when: hasCustomView,
+    run: (ctx) => ctx.renameView(),
+  },
+  {
+    id: 'view.delete',
+    label: 'Delete view',
+    icon: Trash2,
+    synonyms: ['remove view', 'sidebar view'],
+    when: hasCustomView,
+    run: (ctx) => ctx.deleteView(),
+    destructive: true,
   },
 
   // ── App ─────────────────────────────────────────────────────────────────

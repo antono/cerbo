@@ -32,6 +32,8 @@
   import { syncState, initGitEvents, checkStoppedSync } from '#lib/git-sync.svelte.js';
   import ExitConfirmation from '#lib/ExitConfirmation.svelte';
   import DeletePageDialog from '#lib/DeletePageDialog.svelte';
+  import RenameViewDialog from '#lib/RenameViewDialog.svelte';
+  import DeleteViewDialog from '#lib/DeleteViewDialog.svelte';
   import VaultRemoveDialog from '#lib/VaultRemoveDialog.svelte';
   import MigrationDialog from '#lib/MigrationDialog.svelte';
   import NotFetchedDialog from '#lib/NotFetchedDialog.svelte';
@@ -151,7 +153,7 @@
     function handleKeydown(e: KeyboardEvent) {
       // 1. Escape: Close active dialogs/forms
       if (e.key === 'Escape') {
-        if (app.showSearch || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder) {
+        if (app.showSearch || app.showVaultSelector || app.showHelp || app.renameUuid || app.confirmDeleteUuid || app.showSparqlConsole || app.showGitCredentials || app.moveUuid || app.renameFolderPath || app.showNewFolder || app.renameViewUuid) {
           closeAllDialogs();
           return;
         }
@@ -384,6 +386,12 @@
      visibility (narrow page menu, Del hotkey with the tree hidden). -->
 {#if app.confirmDeleteUuid}
   <DeletePageDialog />
+{/if}
+{#if app.renameViewUuid}
+  <RenameViewDialog onClose={() => app.renameViewUuid = null} />
+{/if}
+{#if app.confirmDeleteViewUuid}
+  <DeleteViewDialog />
 {/if}
 <VaultRemoveDialog />
 

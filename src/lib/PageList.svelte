@@ -15,7 +15,6 @@
     Trash2,
     FolderInput,
     FilePlus,
-    FolderPlus,
     FolderMinus,
     ArrowUp,
     ArrowDown,
@@ -31,7 +30,6 @@
     triggerMove,
     triggerRenameFolder,
     newPage,
-    triggerNewFolder,
     toggleFolder,
     collapseFolder,
     expandFolder,
@@ -43,7 +41,10 @@
     viewRemoveNode,
     viewMoveNode,
     addPageToView,
+    setError,
   } from './stores.svelte';
+  import { kinds, kindsInTree } from './object-kinds/registry.js';
+  import { newMenuItems } from './object-kinds/menu';
   import { isInputFocused } from './hotkeys';
   import { revealedAfterFocus } from './toolbar';
   import {
@@ -165,8 +166,8 @@
     if (row.kind === 'folder') {
       const path = row.path;
       const items: RowMenuItem[] = [
-        { label: 'New page here', icon: FilePlus, onSelect: () => void newPage(path) },
-        { label: 'New folder here', icon: FolderPlus, onSelect: () => triggerNewFolder(path) },
+        // The kinds that live in the tree (no view), created in this folder.
+        ...newMenuItems(kindsInTree(), { path, labels: 'here', onError: setError }),
         { label: 'Rename folder', icon: Pencil, onSelect: () => triggerRenameFolder(path) },
         ...orderItems(row),
       ];
@@ -186,10 +187,8 @@
     ];
   }
 
-  const addItems: RowMenuItem[] = [
-    { label: 'New page', icon: FilePlus, onSelect: () => void newPage() },
-    { label: 'New folder', icon: FolderPlus, onSelect: () => triggerNewFolder('') },
-  ];
+  // Every kind, at the root (spec `object-creation`, "New menu").
+  const addItems: RowMenuItem[] = newMenuItems(kinds(), { labels: 'new', onError: setError });
 
   // A click that lands right after the context menu opened (some WebKit
   // builds report one for the right button) must not act on the row.

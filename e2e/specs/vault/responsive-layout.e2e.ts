@@ -109,7 +109,7 @@ describe('responsive layout', () => {
       expect(await $('.right-panels').isExisting()).toBe(false);
       const windowWidth = await browser.execute(() => document.body.clientWidth);
       expect(await width('.editor-wrap')).toBe(windowWidth);
-      for (const gone of ['toolbar-vault', 'toolbar-forward', 'toolbar-new-page', 'toolbar-mode', 'toolbar-right-panel']) {
+      for (const gone of ['toolbar-vault', 'toolbar-forward', 'toolbar-new', 'toolbar-mode', 'toolbar-right-panel']) {
         expect(await tb(gone).isExisting()).toBe(false);
       }
       for (const kept of ['toolbar-left-panel', 'toolbar-back', 'toolbar-page-menu', 'toolbar-search', 'toolbar-more', 'toolbar-close']) {
@@ -123,7 +123,7 @@ describe('responsive layout', () => {
       const drawer = byTestId('tree-drawer');
       await drawer.waitForDisplayed({ timeout: 5_000 });
       await expect(byTestId('drawer-vault')).toBeDisplayed();
-      await expect(byTestId('drawer-new-page')).toBeDisplayed();
+      await expect(byTestId('drawer-new')).toBeDisplayed();
       await clickPageRow(PAGE_A);
       await drawer.waitForExist({ reverse: true, timeout: 5_000 });
       await browser.waitUntil(async () => (await openedTitle()).includes(PAGE_A), {

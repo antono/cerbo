@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import { FilePlus } from 'lucide-svelte';
+import { builtinKinds, kindActionId, kindById, kinds, kindsInTree, newKindLabel, sortKinds, type ObjectKind } from './registry.js';
+import { newMenuItems } from './menu';
+
+function kind(id: string, order: number, inTree = true, create = vi.fn(async () => {})): ObjectKind {
+  return { id, label: id[0].toUpperCase() + id.slice(1), icon: FilePlus, order, inTree, create };
+}
+
+describe('object kinds registry', () => {
+  it('finds page, view and folder, in that order', () => {
+    expect(kinds().map((k) => k.id)).toEqual(['page', 'view', 'folder']);
+  });
+
+  it('leaves views out of the kinds made in a folder', () => {
+    expect(kindsInTree().map((k) => k.id)).toEqual(['page', 'folder']);
+  });
+
+  it('orders by `order`, then id', () => {
+    const list = sortKinds([kind('b', 20), kind('a', 20), kind('c', 10)]);
+    expect(list.map((k) => k.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('keeps the older command ids for page and folder', () => {
+    expect(builtinKinds.map(kindActionId)).toEqual(['page.new', 'object.new.view', 'folder.new']);
+  });
+
+  it('looks kinds up by id', () => {
+    expect(kindById('view')?.label).toBe('View');
+    expect(kindById('database')).toBeNull();
+  });
+
+  it('names commands "New <kind>"', () => {
+    expect(builtinKinds.map(newKindLabel)).toEqual(['New page', 'New view', 'New folder']);
+  });
+});
+
+describe('newMenuItems', () => {
+  it('labels entries for the New menu, the Add menu and a folder row', () => {
+    const onError = vi.fn();
+    expect(newMenuItems(kinds(), { onError }).map((i) => i.label)).toEqual(['Page', 'View', 'Folder']);
+    expect(newMenuItems(kinds(), { labels: 'new', onError }).map((i) => i.label)).toEqual([
+      'New page',
+      'New view',
+      'New folder',
+    ]);
+    expect(newMenuItems(kindsInTree(), { labels: 'here', onError }).map((i) => i.label)).toEqual([
+      'New page here',
+      'New folder here',
+    ]);
+  });
+
+  it('shows Ctrl+N on the page entry only', () => {
+    const hints = newMenuItems(kinds(), { onError: vi.fn() }).map((i) => i.hint);
+    expect(hints[0]).toMatch(/^(Ctrl|⌘)\+N$/);
+    expect(hints.slice(1)).toEqual([undefined, undefined]);
+  });
+
+  it('creates the kind in the folder the menu belongs to', () => {
+    const page = kind('page', 10);
+    newMenuItems([page], { path: 'projects/2026', onError: vi.fn() })[0].onSelect();
+    expect(page.create).toHaveBeenCalledWith({ path: 'projects/2026' });
+  });
+
+  it('reports a failed creation', async () => {
+    const broken = kind('broken', 10, true, vi.fn(async () => {
+      throw new Error('disk full');
+    }));
+    const onError = vi.fn();
+    newMenuItems([broken], { onError })[0].onSelect();
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('Error: disk full'));
+  });
+});

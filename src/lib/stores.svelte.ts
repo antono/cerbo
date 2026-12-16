@@ -228,7 +228,7 @@ export const app = $state({
   showHelp: false,
   // Open toolbar menu (page ▾ or ⋯). Shared so `closeAllDialogs` closes it and
   // global hotkeys treat it as a transient element (spec `application-lifecycle`).
-  toolbarMenu: null as 'page' | 'more' | 'path' | null,
+  toolbarMenu: null as 'page' | 'more' | 'path' | 'new' | null,
   renameUuid: null as string | null,
   renameTitle: '',
   confirmDeleteUuid: null as string | null,
@@ -241,6 +241,10 @@ export const app = $state({
   // folder being renamed.
   moveUuid: null as string | null,
   renameFolderPath: null as string | null,
+  // The view being renamed and the view whose deletion is being confirmed
+  // (spec `object-creation`, "Rename and delete a view").
+  renameViewUuid: null as string | null,
+  confirmDeleteViewUuid: null as string | null,
   // A page just made by `newPage`: the editor selects its title on open, so
   // typing names it.
   selectTitleUuid: null as string | null,
@@ -372,6 +376,8 @@ export function closeAllDialogs() {
   app.showVaultInfo = false;
   app.moveUuid = null;
   app.renameFolderPath = null;
+  app.renameViewUuid = null;
+  app.confirmDeleteViewUuid = null;
   app.showNewFolder = false;
   app.newFolderPath = '';
   app.showImportVault = false;
@@ -1425,6 +1431,67 @@ export async function newPage(path = ''): Promise<string | undefined> {
     setError(String(e));
     return undefined;
   }
+}
+
+/** The title a view made by `newView` starts with. */
+export const NEW_VIEW_TITLE = 'Untitled view';
+
+/**
+ * Make an empty view at once, titled "Untitled view", show it in the sidebar
+ * and ask for its name (spec `object-creation`, "New view").
+ */
+export async function newView(): Promise<string | undefined> {
+  closeAllDialogs();
+  if (!app.activeVaultId) return undefined;
+  try {
+    const uuid = await vaultWrite(() =>
+      invoke<string>('object_create', { objectType: 'View', title: NEW_VIEW_TITLE, virtualPath: null }),
+    );
+    await loadViews();
+    await setActiveView(uuid);
+    app.renameViewUuid = uuid;
+    return uuid;
+  } catch (e) {
+    setError(String(e));
+    return undefined;
+  }
+}
+
+/** The active view, when it is one of the person's own and not "All notes". */
+export function customActiveView(): ViewMeta | null {
+  const id = app.activeViewId;
+  if (!id) return null;
+  const view = app.views.find((v) => v.uuid === id);
+  return view && !view.default ? view : null;
+}
+
+/** Ask for a new name of the active view; "All notes" has none to change. */
+export function triggerRenameView(): void {
+  const view = customActiveView();
+  if (!view) return;
+  closeAllDialogs();
+  app.renameViewUuid = view.uuid;
+}
+
+/** Ask whether to delete the active view; "All notes" cannot be deleted. */
+export function triggerDeleteView(): void {
+  const view = customActiveView();
+  if (!view) return;
+  closeAllDialogs();
+  app.confirmDeleteViewUuid = view.uuid;
+}
+
+/** Give view `uuid` the title `title`; throws so the dialog can show why it failed. */
+export async function renameView(uuid: string, title: string): Promise<void> {
+  await vaultWrite(() => invoke('object_rename', { uuid, title }));
+  await loadViews();
+}
+
+/** Move view `uuid` to the trash and show "All notes" when it was shown. */
+export async function deleteView(uuid: string): Promise<void> {
+  await vaultWrite(() => invoke('view_delete', { uuid }));
+  if (app.activeViewId === uuid) await setActiveView(null);
+  await loadViews();
 }
 
 // Page changes run off the main thread in the desktop layer; queue them so they

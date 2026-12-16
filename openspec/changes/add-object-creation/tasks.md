@@ -16,10 +16,10 @@
 
 ## 3. UI: object kinds and the New menu
 
-- [ ] 3.1 Registry `src/lib/object-kinds/` with page, view and folder kinds (D3); verify a vitest for order and `kindsInTree`
-- [ ] 3.2 Toolbar New menu, empty-sidebar Add menu and folder row New submenu from the registry; palette `object.new.<id>`, `Ctrl+N` unchanged; verify vitest for generated actions
-- [ ] 3.3 New view: "Untitled view", empty, made active, title editable; Rename view and Delete view in the view switcher (not for "All notes"); verify vitest for the store functions
-- [ ] 3.4 e2e `object-creation` on desktop and phone (`asPhone`, `expectOnScreen` for the menu and every kind, `enlarge` + `expectReachable` for the folder dialog); verify it passes
+- [x] 3.1 Registry `src/lib/object-kinds/` with page, view and folder kinds (D3); verify a vitest for order and `kindsInTree`
+- [x] 3.2 Toolbar New menu, empty-sidebar Add menu and folder row New submenu from the registry; palette `object.new.<id>`, `Ctrl+N` unchanged; verify vitest for generated actions
+- [x] 3.3 New view: "Untitled view", empty, made active, title editable; Rename view and Delete view in the view switcher (not for "All notes"); verify vitest for the store functions
+- [x] 3.4 e2e `object-creation` on desktop and phone (`asPhone`, `expectOnScreen` for the menu and every kind, `enlarge` + `expectReachable` for the folder dialog); verify it passes
 
 ## 4. UI: objects in the tree
 
