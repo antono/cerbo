@@ -8,12 +8,12 @@ function kind(id: string, order: number, inTree = true, create = vi.fn(async () 
 }
 
 describe('object kinds registry', () => {
-  it('finds page, view and folder, in that order', () => {
-    expect(kinds().map((k) => k.id)).toEqual(['page', 'view', 'folder']);
+  it('finds page, view, database and folder, in that order', () => {
+    expect(kinds().map((k) => k.id)).toEqual(['page', 'view', 'database', 'folder']);
   });
 
   it('leaves views out of the kinds made in a folder', () => {
-    expect(kindsInTree().map((k) => k.id)).toEqual(['page', 'folder']);
+    expect(kindsInTree().map((k) => k.id)).toEqual(['page', 'database', 'folder']);
   });
 
   it('orders by `order`, then id', () => {
@@ -22,30 +22,33 @@ describe('object kinds registry', () => {
   });
 
   it('keeps the older command ids for page and folder', () => {
-    expect(builtinKinds.map(kindActionId)).toEqual(['page.new', 'object.new.view', 'folder.new']);
+    expect(builtinKinds.map(kindActionId)).toEqual(['page.new', 'object.new.view', 'object.new.database', 'folder.new']);
   });
 
   it('looks kinds up by id', () => {
     expect(kindById('view')?.label).toBe('View');
-    expect(kindById('database')).toBeNull();
+    expect(kindById('database')?.label).toBe('Database');
+    expect(kindById('spreadsheet')).toBeNull();
   });
 
   it('names commands "New <kind>"', () => {
-    expect(builtinKinds.map(newKindLabel)).toEqual(['New page', 'New view', 'New folder']);
+    expect(builtinKinds.map(newKindLabel)).toEqual(['New page', 'New view', 'New database', 'New folder']);
   });
 });
 
 describe('newMenuItems', () => {
   it('labels entries for the New menu, the Add menu and a folder row', () => {
     const onError = vi.fn();
-    expect(newMenuItems(kinds(), { onError }).map((i) => i.label)).toEqual(['Page', 'View', 'Folder']);
+    expect(newMenuItems(kinds(), { onError }).map((i) => i.label)).toEqual(['Page', 'View', 'Database', 'Folder']);
     expect(newMenuItems(kinds(), { labels: 'new', onError }).map((i) => i.label)).toEqual([
       'New page',
       'New view',
+      'New database',
       'New folder',
     ]);
     expect(newMenuItems(kindsInTree(), { labels: 'here', onError }).map((i) => i.label)).toEqual([
       'New page here',
+      'New database here',
       'New folder here',
     ]);
   });
@@ -53,7 +56,7 @@ describe('newMenuItems', () => {
   it('shows Ctrl+N on the page entry only', () => {
     const hints = newMenuItems(kinds(), { onError: vi.fn() }).map((i) => i.hint);
     expect(hints[0]).toMatch(/^(Ctrl|⌘)\+N$/);
-    expect(hints.slice(1)).toEqual([undefined, undefined]);
+    expect(hints.slice(1)).toEqual([undefined, undefined, undefined]);
   });
 
   it('creates the kind in the folder the menu belongs to', () => {

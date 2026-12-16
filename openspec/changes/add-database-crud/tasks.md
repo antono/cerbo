@@ -22,8 +22,8 @@
 
 ## 4. UI: types and creation
 
-- [ ] 4.1 `src/lib/viewers/database/types.ts`: validator mirror, expected-type messages, ref/page display and missing detection; verify vitest runs the shared fixture and ref resolution cases
-- [ ] 4.2 `database` object kind (between View and Folder, in the tree, "New database" command); `ViewerHeader` editable title via `object_rename`, ready to edit after creation (D6); verify vitest for registry order, menu items and palette command
+- [x] 4.1 `src/lib/viewers/database/types.ts`: validator mirror, expected-type messages, ref/page display and missing detection; verify vitest runs the shared fixture and ref resolution cases
+- [x] 4.2 `database` object kind (between View and Folder, in the tree, "New database" command); `ViewerHeader` editable title via `object_rename`, ready to edit after creation (D6); verify vitest for registry order, menu items and palette command
 
 ## 5. UI: editing on the desktop
 

@@ -269,6 +269,9 @@ export const app = $state({
   // A page just made by `newPage`: the editor selects its title on open, so
   // typing names it.
   selectTitleUuid: null as string | null,
+  // An object just made that opens in a viewer (a database): its header
+  // title starts in editing (spec `object-creation`, "Created without a dialog").
+  editTitleUuid: null as string | null,
   // Collapsed folders of the open vault; only collapsed ones are stored.
   collapsedFolders: [] as string[],
   // Collapsed folders of every vault, as loaded from ui.toml.
@@ -1497,6 +1500,32 @@ export async function newPage(path = ''): Promise<string | undefined> {
     app.selectTitleUuid = uuid;
     app.editorTab = 'write';
     await openPage(uuid);
+    return uuid;
+  } catch (e) {
+    setError(String(e));
+    return undefined;
+  }
+}
+
+/** The title a database made by `newDatabase` starts with. */
+export const NEW_DATABASE_TITLE = 'Untitled database';
+
+/**
+ * Make a database at once in folder `path` (spec `object-creation`, "New
+ * database"): "Untitled database" with table `Table`, opened in its viewer
+ * with its title ready to edit.
+ */
+export async function newDatabase(path = ''): Promise<string | undefined> {
+  closeAllDialogs();
+  if (!app.activeVaultId) return undefined;
+  try {
+    const uuid = await vaultWrite(() =>
+      invoke<string>('object_create', { objectType: 'Database', title: NEW_DATABASE_TITLE, virtualPath: path || null }),
+    );
+    await loadPages();
+    await loadVaultObjects();
+    app.editTitleUuid = uuid;
+    await openCerboObject(uuid);
     return uuid;
   } catch (e) {
     setError(String(e));

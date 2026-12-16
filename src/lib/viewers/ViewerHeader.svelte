@@ -8,7 +8,7 @@
   import type { ActionIcon } from '../actions';
   import { invoke } from '@tauri-apps/api/core';
   import { ExternalLink } from 'lucide-svelte';
-  import { setError } from '../stores.svelte';
+  import { app, renameObject, setError } from '../stores.svelte';
   import type { ViewedObject } from './registry';
 
   let {
@@ -17,6 +17,57 @@
     icon: Icon,
     children,
   }: { object: ViewedObject; title?: string; icon: ActionIcon; children?: Snippet } = $props();
+
+  // The title is edited in place: a click on it, or at once for an object
+  // just made (`app.editTitleUuid`, spec `object-creation`, "Created without
+  // a dialog"). `renamed` shows the new title until the props catch up.
+  let editing = $state(false);
+  let draft = $state('');
+  let renamed = $state<string | null>(null);
+  let shown = $derived(renamed ?? title);
+
+  $effect(() => {
+    void object.uuid;
+    renamed = null;
+    if (app.editTitleUuid === object.uuid) {
+      app.editTitleUuid = null;
+      startEditing();
+    }
+  });
+
+  function startEditing() {
+    draft = shown;
+    editing = true;
+  }
+
+  function focusSelected(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  async function save() {
+    if (!editing) return;
+    editing = false;
+    const next = draft.trim();
+    if (!next || next === shown) return;
+    try {
+      await renameObject(object.uuid, next);
+      renamed = next;
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  function onTitleKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void save();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      editing = false;
+    }
+  }
 
   async function openExternally() {
     try {
@@ -29,7 +80,21 @@
 
 <header class="viewer-header">
   <Icon size={18} />
-  <h1>{title}</h1>
+  {#if editing}
+    <input
+      class="title-input"
+      data-testid="viewer-title-input"
+      aria-label="Title"
+      bind:value={draft}
+      use:focusSelected
+      onkeydown={onTitleKey}
+      onblur={() => void save()}
+    />
+  {:else}
+    <h1>
+      <button class="title" data-testid="viewer-title" title="Rename" onclick={startEditing}>{shown}</button>
+    </h1>
+  {/if}
   <div class="actions">
     {@render children?.()}
     {#if object.objectType === 'Attachment' && object.file}
@@ -63,6 +128,33 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
+  }
+
+  .title {
+    max-width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: text;
+  }
+
+  .title-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.125rem 0.375rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--editor-bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 1.25rem;
+    font-weight: 600;
   }
 
   .actions {
