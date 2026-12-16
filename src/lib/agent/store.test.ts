@@ -211,6 +211,68 @@ describe('AgentStore', () => {
     expect(calls.some((c) => c.command === 'session_end' && c.args.session === 's1')).toBe(true);
   });
 
+  it('queues messages while the agent works and sends one per turn when it is free', async () => {
+    commands.session_send = () => null;
+    const sends = () => calls.filter((c) => c.command === 'session_send').map((c) => c.args.text);
+    live('s1', [{ seq: 2, at: 'x', body: { type: 'state', state: 'working' } }]);
+    await settle();
+    await expect(store.submit('first', [])).resolves.toBe(true);
+    await expect(store.submit('second', [])).resolves.toBe(true);
+    expect(sends()).toEqual([]);
+    expect(store.activeQueue.map((q) => q.text)).toEqual(['first', 'second']);
+
+    live('s1', [{ seq: 3, at: 'x', body: { type: 'state', state: 'idle' } }]);
+    await settle();
+    expect(sends()).toEqual(['first']);
+    expect(store.activeQueue.map((q) => q.text)).toEqual(['second']);
+    // The echo of the message comes before the turn's state: still one at a time.
+    live('s1', [{ seq: 4, at: 'x', body: { type: 'user_message', text: 'first', context: [] } }]);
+    await settle();
+    expect(sends()).toEqual(['first']);
+
+    live('s1', [
+      { seq: 5, at: 'x', body: { type: 'state', state: 'working' } },
+      { seq: 6, at: 'x', body: { type: 'state', state: 'idle' } },
+    ]);
+    await settle();
+    expect(sends()).toEqual(['first', 'second']);
+    expect(store.activeQueue).toEqual([]);
+  });
+
+  it('a message written right after a send waits for that turn', async () => {
+    commands.session_send = () => null;
+    await store.submit('one', []);
+    await store.submit('two', []);
+    expect(calls.filter((c) => c.command === 'session_send').map((c) => c.args.text)).toEqual(['one']);
+    expect(store.activeQueue.map((q) => q.text)).toEqual(['two']);
+  });
+
+  it('drops a queued message on request, and returns the queue on cancel', async () => {
+    commands.session_cancel = () => null;
+    live('s1', [{ seq: 2, at: 'x', body: { type: 'state', state: 'working' } }]);
+    await settle();
+    await store.submit('a', []);
+    await store.submit('b', []);
+    await store.submit('c', []);
+    store.unqueue(store.activeQueue[1].id);
+    expect(store.activeQueue.map((q) => q.text)).toEqual(['a', 'c']);
+    const held = await store.cancel();
+    expect(held.map((q) => q.text)).toEqual(['a', 'c']);
+    expect(store.activeQueue).toEqual([]);
+    expect(calls.at(-1)).toEqual({ command: 'session_cancel', args: { session: 's1' } });
+  });
+
+  it('keeps a queued message whose send failed at the head of the queue', async () => {
+    commands.session_send = () => new Error('the daemon is gone');
+    live('s1', [{ seq: 2, at: 'x', body: { type: 'state', state: 'working' } }]);
+    await settle();
+    await store.submit('kept', []);
+    live('s1', [{ seq: 3, at: 'x', body: { type: 'state', state: 'idle' } }]);
+    await settle();
+    expect(store.error).toBe('the daemon is gone');
+    expect(store.activeQueue.map((q) => q.text)).toEqual(['kept']);
+  });
+
   it('shows a failed send as an error', async () => {
     commands.session_send = () => new Error('the session ended');
     await expect(store.send('hello', [])).resolves.toBe(false);

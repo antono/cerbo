@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
    * The composer: Enter sends, Shift+Enter breaks the line; the open page is a
-   * removable context chip; `@` offers vault pages to attach; while the agent
-   * works the send button becomes Cancel.
+   * removable context chip; `@` offers vault pages to attach. While the agent
+   * works, Cancel stands beside Send, and what is sent waits in a queue above
+   * the field until the turn ends; Cancel brings the queue back into the field.
    */
-  import { Send, Square, X } from 'lucide-svelte';
+  import { Clock, Send, Square, X } from 'lucide-svelte';
   import { app } from '../stores.svelte';
   import {
     applyMention,
@@ -16,19 +17,23 @@
     type MentionTrigger,
   } from './composer';
   import { clampSelection, moveSelection } from '../link-picker';
+  import { restoreDraft, type QueuedMessage } from './queue';
   import type { PageRef } from './types';
 
   let {
     working,
-    starting = false,
+    queued = [],
     onSend,
     onCancel,
+    onUnqueue,
   }: {
     working: boolean;
-    /** The agent is still starting: a message waits until it is ready. */
-    starting?: boolean;
+    /** Messages waiting for the agent, oldest first. */
+    queued?: readonly QueuedMessage[];
     onSend: (text: string, context: PageRef[]) => boolean | Promise<boolean>;
-    onCancel: () => void | Promise<void>;
+    /** Stop the turn; the messages it returns were waiting and go back into the field. */
+    onCancel: () => void | QueuedMessage[] | Promise<void | QueuedMessage[]>;
+    onUnqueue?: (id: number) => void;
   } = $props();
 
   let text = $state('');
@@ -109,7 +114,7 @@
   });
 
   async function send() {
-    if (!canSend(text, working || starting) || sending) return;
+    if (!canSend(text) || sending) return;
     sending = true;
     const sent = text;
     const ctx = context;
@@ -123,6 +128,16 @@
     } finally {
       sending = false;
     }
+  }
+
+  async function cancel() {
+    const held = await onCancel();
+    if (!held?.length) return;
+    const draft = restoreDraft(held, text);
+    text = draft.text;
+    const shown = new Set([...(openPage && !openPageRemoved ? [openPage.path] : []), ...mentions.map((m) => m.path)]);
+    mentions = [...mentions, ...draft.context.filter((ref) => !shown.has(ref.path))];
+    input?.focus();
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -152,6 +167,25 @@
 </script>
 
 <div class="composer" data-testid="agent-composer">
+  {#if queued.length > 0}
+    <ol class="queued" aria-label="Messages waiting for the agent" data-testid="agent-queued">
+      {#each queued as message (message.id)}
+        <li class="queued-item" data-testid="agent-queued-item">
+          <Clock size={12} aria-hidden="true" />
+          <span class="queued-text" title={message.text}>{message.text}</span>
+          <button
+            class="chip-remove"
+            data-testid="agent-queued-remove"
+            aria-label="Do not send: {message.text}"
+            title="Do not send"
+            onclick={() => onUnqueue?.(message.id)}
+          >
+            <X size={11} />
+          </button>
+        </li>
+      {/each}
+    </ol>
+  {/if}
   {#if context.length > 0}
     <ul class="chips" aria-label="Context pages" data-testid="agent-context">
       {#if openPage && !openPageRemoved}
@@ -220,21 +254,20 @@
       onblur={() => (trigger = null)}
     ></textarea>
     {#if working}
-      <button class="action cancel" data-testid="agent-cancel" aria-label="Cancel the agent's turn" title="Cancel" onclick={() => onCancel()}>
+      <button class="action cancel" data-testid="agent-cancel" aria-label="Cancel the agent's turn" title="Cancel" onclick={cancel}>
         <Square size={12} fill="currentColor" />
       </button>
-    {:else}
-      <button
-        class="action send"
-        data-testid="agent-send"
-        aria-label="Send"
-        title="Send (Enter)"
-        disabled={!canSend(text, working || starting) || sending}
-        onclick={send}
-      >
-        <Send size={14} />
-      </button>
     {/if}
+    <button
+      class="action send"
+      data-testid="agent-send"
+      aria-label={working ? 'Send when the agent is done' : 'Send'}
+      title={working ? 'Send when the agent is done (Enter)' : 'Send (Enter)'}
+      disabled={!canSend(text) || sending}
+      onclick={send}
+    >
+      <Send size={14} />
+    </button>
   </div>
 </div>
 
@@ -273,6 +306,45 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .queued {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+
+  .queued-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.35rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .queued-item :global(svg:first-child) {
+    flex-shrink: 0;
+    margin-top: 0.15rem;
+  }
+
+  .queued-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .chip-remove {

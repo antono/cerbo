@@ -82,7 +82,7 @@ export function composerKey(e: { key: string; shiftKey: boolean; isComposing?: b
   return e.shiftKey ? 'newline' : 'send';
 }
 
-/** Whether the message can be sent: some text, and the agent is not busy. */
-export function canSend(text: string, working: boolean): boolean {
-  return !working && text.trim().length > 0;
+/** Whether the message can be sent: some text. A busy agent gets it once its turn ends. */
+export function canSend(text: string): boolean {
+  return text.trim().length > 0;
 }

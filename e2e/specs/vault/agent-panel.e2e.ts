@@ -1,4 +1,4 @@
-import { $, browser, expect } from '@wdio/globals';
+import { $, $$, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
@@ -89,6 +89,89 @@ async function send(text: string) {
   // Creating a session answers before its agent is ready; Send is off until it is.
   await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
   await byTestId('agent-send').click();
+}
+
+/** Write `text` in the composer and press Send, without waiting for the agent. */
+async function write(text: string) {
+  const input = byTestId('agent-input');
+  await input.click();
+  await input.setValue(text);
+  await byTestId('agent-send').click();
+}
+
+const queuedTexts = () => texts('[data-testid="agent-queued-item"]');
+
+/** On a phone, open the right panel sheet on the Agent tab. */
+async function openPhoneAgentPanel() {
+  await $('[data-testid="toolbar-more"]').click();
+  const entry = $('.row-menu .menu-item[data-action="panel.right"]');
+  await entry.waitForDisplayed({ timeout: 5_000 });
+  await entry.click();
+  const sheet = byTestId('right-panel-sheet');
+  await sheet.waitForDisplayed({ timeout: 5_000 });
+  await sheet.$('[data-testid="right-tab-agent"]').click();
+  await byTestId('agent-panel').waitForDisplayed({ timeout: 10_000 });
+}
+
+/**
+ * The first turn takes a while; three messages written meanwhile wait in the
+ * queue, one is taken back, Cancel returns the rest to the field, and sent
+ * again they go out one by one, each after the previous turn.
+ */
+async function queueFlow(tag: string, phone = false) {
+  writeAgentScript({
+    turns: [
+      [
+        { do: 'text', text: `${tag} busy 137` },
+        { do: 'sleep', ms: 60_000 },
+      ],
+      [
+        { do: 'text', text: `${tag} slow 137` },
+        { do: 'sleep', ms: 3_000 },
+        { do: 'text', text: `${tag} answer one 137` },
+      ],
+      [{ do: 'text', text: `${tag} answer two 137` }],
+    ],
+  });
+  await startAndSend(`${tag} first`);
+  await waitForAgentText(`${tag} busy 137`);
+  await byTestId('agent-cancel').waitForExist({ timeout: 10_000 });
+
+  // While the agent works, Send stays usable and what is sent waits.
+  await write(`${tag} one`);
+  await write(`${tag} drop me`);
+  await write(`${tag} two`);
+  expect(await queuedTexts()).toEqual([`${tag} one`, `${tag} drop me`, `${tag} two`]);
+  if (phone) {
+    await expectOnScreen('[data-testid="agent-queued"]');
+    await expectOnScreen('[data-testid="agent-queued-remove"]');
+    await expectOnScreen('[data-testid="agent-send"]');
+    await expectOnScreen('[data-testid="agent-cancel"]');
+  }
+  await $$('[data-testid="agent-queued-remove"]')[1].click();
+  expect(await queuedTexts()).toEqual([`${tag} one`, `${tag} two`]);
+
+  // Cancel stops the turn and brings the waiting messages back into the field.
+  await byTestId('agent-cancel').click();
+  await byTestId('agent-queued').waitForExist({ reverse: true, timeout: 10_000 });
+  expect(await byTestId('agent-input').getValue()).toBe(`${tag} one\n\n${tag} two`);
+  await byTestId('agent-cancel').waitForExist({ reverse: true, timeout: 20_000 });
+  await byTestId('agent-input').clearValue();
+
+  // Queued again behind a slow turn, they go out in order, one per turn.
+  await write(`${tag} one`);
+  await waitForAgentText(`${tag} slow 137`);
+  await write(`${tag} two`);
+  expect(await queuedTexts()).toEqual([`${tag} two`]);
+  await waitForAgentText(`${tag} answer two 137`, 30_000);
+  expect(await queuedTexts()).toEqual([]);
+  const mine = (await userMessages()).filter((t) => t.startsWith(tag));
+  expect(mine).toEqual([`${tag} first`, `${tag} one`, `${tag} two`]);
+  const said = await agentMessages();
+  const one = said.findIndex((t) => t.includes(`${tag} answer one 137`));
+  const two = said.findIndex((t) => t.includes(`${tag} answer two 137`));
+  expect(one).toBeGreaterThanOrEqual(0);
+  expect(two).toBeGreaterThan(one);
 }
 
 /** The uuid of the tree row titled `title`. */
@@ -336,6 +419,24 @@ describe('the Agent tab with a scripted agent', () => {
     expect(after.some((s) => s.id === live.id)).toBe(true);
     // ...and with what the agent said while no window was open.
     await waitForAgentText('Late news while you were away 137', 40_000);
+  });
+
+  it('queues messages written while the agent works and sends them one by one', async () => {
+    await queueFlow('Desk');
+  });
+
+  it('queues messages on a phone: the queue and its buttons fit the screen', async () => {
+    await asPhone();
+    try {
+      await openPhoneAgentPanel();
+      await queueFlow('Phone', true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+    }
   });
 
   it('lists the sessions of the vault', async () => {

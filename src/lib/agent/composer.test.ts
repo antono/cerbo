@@ -96,9 +96,8 @@ describe('composerKey and canSend', () => {
     expect(composerKey({ key: 'Enter', shiftKey: false, isComposing: true })).toBe('none');
   });
 
-  it('does not send empty text or while the agent works', () => {
-    expect(canSend('  \n', false)).toBe(false);
-    expect(canSend('hi', true)).toBe(false);
-    expect(canSend('hi', false)).toBe(true);
+  it('does not send empty text', () => {
+    expect(canSend('  \n')).toBe(false);
+    expect(canSend('hi')).toBe(true);
   });
 });
