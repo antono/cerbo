@@ -11,10 +11,10 @@
 
 ## 2. Core: edits and creation
 
-- [ ] 2.1 `database_edit` with row edits (add, update by id with changed cells only, delete; refuse invalid values and missing rows) (D1); verify cargo tests including an invalid stored cell left as is
-- [ ] 2.2 Table edits: add ("Table N" + `Name`), rename (file + `ref` columns), delete (refused while referenced); name rules; verify cargo tests per spec scenario
-- [ ] 2.3 Column edits: add, rename, set type (refused with count and first misfit), delete; `id` reserved; `ref` needs a table of the database; verify cargo tests per spec scenario
-- [ ] 2.4 `object_create_typed` creates a database with table `Table`, column `Name` and the header-only CSV (D6); update the old "pages and views only" test; verify cargo tests and `cargo clippy -p cerbo-core`
+- [x] 2.1 `database_edit` with row edits (add, update by id with changed cells only, delete; refuse invalid values and missing rows) (D1); verify cargo tests including an invalid stored cell left as is
+- [x] 2.2 Table edits: add ("Table N" + `Name`), rename (file + `ref` columns), delete (refused while referenced); name rules; verify cargo tests per spec scenario
+- [x] 2.3 Column edits: add, rename, set type (refused with count and first misfit), delete; `id` reserved; `ref` needs a table of the database; verify cargo tests per spec scenario
+- [x] 2.4 `object_create_typed` creates a database with table `Table`, column `Name` and the header-only CSV (D6); update the old "pages and views only" test; verify cargo tests and `cargo clippy -p cerbo-core`
 
 ## 3. Desktop commands
 

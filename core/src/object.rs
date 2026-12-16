@@ -940,6 +940,7 @@ pub fn object_create_typed(
             crate::page::page_create_with_metadata(ctx, title.to_string(), None, path)
         }
         ObjectType::View => crate::view::view_create(ctx, title, &[], run),
+        ObjectType::Database => crate::database_edit::database_create(ctx, title, virtual_path),
         other => Err(format!("a {} cannot be created here", other.as_str())),
     }
 }
@@ -2267,7 +2268,7 @@ mod tests {
     }
 
     #[test]
-    fn object_create_typed_makes_pages_and_views_only() {
+    fn object_create_typed_makes_pages_views_and_databases() {
         let (_tmp, ctx) = test_vault();
 
         let page = object_create_typed(&ctx, ObjectType::Product, "Untitled", Some("projects/2026".into()), &no_queries).unwrap();
@@ -2278,9 +2279,9 @@ mod tests {
         assert!(entry(&list, &page).has_page);
         assert_eq!(entry(&list, &view).object_type, ObjectType::View);
         assert!(crate::view::view_nodes(&ctx, &view).unwrap().is_empty());
-        assert!(object_create_typed(&ctx, ObjectType::Database, "Untitled database", None, &no_queries)
-            .unwrap_err()
-            .contains("Database"));
+        let db = object_create_typed(&ctx, ObjectType::Database, "Untitled database", Some("data".into()), &no_queries).unwrap();
+        assert_eq!(entry(&object_list(&ctx).unwrap(), &db).virtual_path.as_deref(), Some("data"));
+        assert!(object_create_typed(&ctx, ObjectType::Attachment, "x", None, &no_queries).unwrap_err().contains("Attachment"));
         assert!(object_create_typed(&ctx, ObjectType::Product, "x", Some("/bad".into()), &no_queries).is_err());
         assert!(object_create_typed(&ctx, ObjectType::Product, "  ", None, &no_queries).is_err());
     }
