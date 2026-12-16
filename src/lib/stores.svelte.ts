@@ -1096,6 +1096,18 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
  * the editor, an object a viewer plugin shows (a database) in its viewer, an
  * attachment in the system's default application, a view in the sidebar. Used by `cerbo:` links in pages and in the agent's replies.
  */
+/** Whether `openCerboObject(uuid)` opens something (search lists only those). */
+export function canOpenObject(uuid: string): boolean {
+  return (
+    openTarget(uuid, {
+      pages: app.pages,
+      objects: app.vaultObjects,
+      views: app.views,
+      viewerFor: (object) => viewerFor(object)?.id ?? null,
+    }).kind !== 'missing'
+  );
+}
+
 export async function openCerboObject(uuid: string): Promise<void> {
   const target = openTarget(uuid, {
     pages: app.pages,

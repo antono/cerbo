@@ -136,4 +136,42 @@ describe('database viewer', () => {
     await $('[data-cerbo-link]').waitForExist({ timeout: 10_000 });
   });
 
+  // Search finds every object type, not pages only: the database by its title.
+  async function searchFor(text: string) {
+    await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
+    await browser.keys(['Control', 'p']);
+    await $('.search-modal .search-input').waitForDisplayed({ timeout: 10_000 });
+    for (const ch of text) await browser.keys(ch);
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          () => document.querySelector('.search-modal .result-item .result-title')?.textContent === 'Library',
+        ),
+      { timeout: 10_000, timeoutMsg: 'search never listed the database "Library"' },
+    );
+  }
+
+  for (const size of ['desktop', 'phone'] as const) {
+    it(`finds a database in search and opens it in its viewer (${size})`, async () => {
+      if (size === 'phone') await asPhone();
+      try {
+        await viewer().waitForExist({ reverse: true, timeout: 10_000 });
+        await searchFor('libr');
+        const hit = await browser.execute(() => {
+          const item = document.querySelector('.search-modal .result-item')!;
+          return [item.getAttribute('data-object-type'), item.querySelector('.result-type')?.textContent?.trim()];
+        });
+        expect(hit).toEqual(['Database', 'Database']);
+        if (size === 'phone') await expectOnScreen('.search-modal .result-item');
+        await browser.keys('Enter');
+        await viewer().waitForExist({ timeout: 10_000 });
+        await expect($('.search-modal')).not.toExist();
+        // Back to the page, for the next run.
+        await browser.execute(() => document.querySelector<HTMLElement>('[data-testid="database-table"] .link')?.click());
+        await viewer().waitForExist({ reverse: true, timeout: 10_000 });
+      } finally {
+        if (size === 'phone') await asDesktop();
+      }
+    });
+  }
 });

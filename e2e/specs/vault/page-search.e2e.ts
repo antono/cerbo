@@ -60,7 +60,7 @@ describe('page search', () => {
   it('opens empty with every page listed and the page hint in the footer', async () => {
     await openSearch();
     await expect(searchInput()).toHaveValue('');
-    await expect(searchInput()).toHaveAttribute('aria-label', 'Search pages');
+    await expect(searchInput()).toHaveAttribute('aria-label', 'Search objects');
     await browser.waitUntil(async () => (await resultTitles()).length === 3, {
       timeout: 10_000,
       timeoutMsg: 'expected the three pages listed',
