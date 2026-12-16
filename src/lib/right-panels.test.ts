@@ -3,7 +3,9 @@ import { hotkeySignatures } from './actions';
 import {
   badgeText,
   DEFAULT_RIGHT_PANEL,
+  panelsOf,
   parseRightPanel,
+  shownTab,
   RIGHT_PANELS,
   rightPanelsFor,
   tabBadge,
@@ -95,5 +97,25 @@ describe('tabForKey', () => {
     expect(tabForKey('Home', 'outline')).toBe('attachments');
     expect(tabForKey('End', 'outline')).toBe('history');
     expect(tabForKey('x', 'outline')).toBeNull();
+  });
+});
+
+describe('per-kind tabs', () => {
+  it('keeps the strip order whatever order the kind lists', () => {
+    expect(panelsOf(['history', 'agent', 'links']).map((p) => p.id)).toEqual(['links', 'agent', 'history']);
+  });
+
+  it('shows the remembered tab when the object has it, else Agent, else the first', () => {
+    expect(shownTab('history', ['links', 'agent', 'history'])).toBe('history');
+    expect(shownTab('outline', ['links', 'agent', 'history'])).toBe('agent');
+    expect(shownTab('outline', ['history', 'links'])).toBe('links');
+  });
+
+  it('moves through only the object tabs with the arrow keys', () => {
+    const db = ['links', 'agent', 'history'] as const;
+    expect(tabForKey('ArrowRight', 'links', db)).toBe('agent');
+    expect(tabForKey('ArrowRight', 'history', db)).toBe('links');
+    expect(tabForKey('Home', 'history', db)).toBe('links');
+    expect(tabForKey('End', 'links', db)).toBe('history');
   });
 });

@@ -47,7 +47,9 @@ describe('window toolbar', () => {
     );
     expect(unnamed).toEqual([]);
     await expect(tb('toolbar-close')).toHaveAttribute('aria-label', 'Quit Cerbo');
-    expect(await tb('toolbar-new-page').getAttribute('title')).toMatch(/^New page \((Ctrl|⌘)\+N\)$/);
+    // The New menu (spec `object-creation`); Ctrl+N still makes a page.
+    await expect(tb('toolbar-new')).toHaveAttribute('aria-label', 'New');
+    await expect(tb('toolbar-new')).toHaveAttribute('aria-haspopup', 'menu');
   });
 
   it('shows the path with muted folder segments', async () => {

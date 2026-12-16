@@ -400,6 +400,24 @@ fn gitattributes_keeps_existing_lines_and_is_written_once() {
     assert_eq!(std::fs::read_to_string(layout::gitattributes_file(root)).unwrap(), written);
 }
 
+/// A vault written by an older version gets only the rules it lacks
+/// (spec `database-editing`, "Database files in git").
+#[test]
+fn gitattributes_of_an_older_version_gets_only_the_missing_rules() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    let section = git::attributes_section();
+    let old: String = section.lines().filter(|l| !l.contains("schema.toml") && !l.contains(".csv")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(layout::gitattributes_file(root), &old).unwrap();
+    assert!(git::ensure_gitattributes(root).unwrap());
+    let written = std::fs::read_to_string(layout::gitattributes_file(root)).unwrap();
+    assert!(written.starts_with(&old), "{written}");
+    let added = &written[old.len()..];
+    assert!(added.contains("vault/*/schema.toml !filter") && added.contains("vault/*/tables/*.csv !filter"), "{added}");
+    assert!(!added.contains("filter=lfs"), "{added}");
+    assert!(!git::ensure_gitattributes(root).unwrap());
+}
+
 // ── 1.5 only vault data is committed ─────────────────────────────────────────
 
 #[test]

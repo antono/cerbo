@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildPageTree, flattenVisible, visiblePageUuids, type TreePage, type TreeRow } from './page-tree';
+import { objectRowMenu } from './tree-menu';
+import { rowIcon, rowTypeLabel, typeFilterLabel } from './object-icons';
+import { BookA, Database, FileImage, FileText, Paperclip } from 'lucide-svelte';
+
+// Spec `object-tree`: every object but views in the "All notes" tree, the
+// type filter, and the folder rules under it.
+
+const entries: TreePage[] = [
+  { uuid: 'p1', title: 'Home', virtualPath: null, objectType: 'Product', hasPage: true },
+  { uuid: 'o1', title: 'Vocab', virtualPath: null, objectType: 'Ontology', hasPage: true },
+  { uuid: 'd1', title: 'Library', virtualPath: 'data', objectType: 'Database', hasPage: false },
+  { uuid: 'a1', title: 'map.png', virtualPath: 'img', objectType: 'Attachment', hasPage: false },
+  { uuid: 'p2', title: 'Trip', virtualPath: 'img', objectType: 'Product', hasPage: true },
+  { uuid: 'a2', title: 'scan.pdf', virtualPath: 'scans', objectType: 'Attachment', hasPage: false },
+];
+
+const labels = (rows: TreeRow[]) =>
+  rows.map((r) => (r.kind === 'folder' ? `${r.path}/` : `${r.title}${r.objectType ? ` [${r.objectType}]` : ''}`));
+
+describe('the object tree', () => {
+  it('lists every type at its virtual path, objects without a page marked', () => {
+    const rows = flattenVisible(buildPageTree(entries), new Set());
+    expect(labels(rows)).toEqual([
+      'data/',
+      'Library [Database]',
+      'img/',
+      'map.png [Attachment]',
+      'Trip',
+      'scans/',
+      'scan.pdf [Attachment]',
+      'Home',
+      'Vocab [Ontology]',
+    ]);
+    const library = rows.find((r) => r.kind === 'page' && r.uuid === 'd1');
+    expect(library).toMatchObject({ noPage: true, objectType: 'Database' });
+    const vocab = rows.find((r) => r.kind === 'page' && r.uuid === 'o1');
+    expect(vocab && 'noPage' in vocab).toBe(false);
+  });
+
+  it('hides filtered types, and folders holding only hidden rows', () => {
+    const rows = flattenVisible(buildPageTree(entries, undefined, new Set(['Attachment'])), new Set());
+    expect(labels(rows)).toEqual(['data/', 'Library [Database]', 'img/', 'Trip', 'Home', 'Vocab [Ontology]']);
+  });
+
+  it('keeps a pinned folder whose objects are all hidden', () => {
+    const tree = buildPageTree(entries, { pinned: ['scans'], order: {} }, new Set(['Attachment']));
+    const scans = tree.find((n) => n.kind === 'folder' && n.path === 'scans');
+    expect(scans).toMatchObject({ pageCount: 0, objectCount: 1, children: [] });
+  });
+
+  it('counts hidden objects for Delete folder, shown rows for the badge', () => {
+    const tree = buildPageTree(entries, undefined, new Set(['Attachment']));
+    const img = tree.find((n) => n.kind === 'folder' && n.path === 'img');
+    expect(img).toMatchObject({ pageCount: 1, objectCount: 2 });
+  });
+
+  it('steps through pages only with next and previous', () => {
+    const rows = flattenVisible(buildPageTree(entries), new Set());
+    expect(visiblePageUuids(rows)).toEqual(['p2', 'p1', 'o1']);
+  });
+});
+
+describe('object row menu', () => {
+  const actions = { open: vi.fn(), move: vi.fn(), rename: vi.fn(), remove: vi.fn() };
+  const addToView = [{ label: 'Add to view: Reading', onSelect: vi.fn() }];
+
+  it('offers Open, Move to…, Rename and Delete for an object', () => {
+    const items = objectRowMenu({ noPage: true }, actions, [], addToView);
+    expect(items.map((i) => i.label)).toEqual(['Open', 'Move to…', 'Rename', 'Delete']);
+    expect(items.at(-1)?.danger).toBe(true);
+  });
+
+  it('keeps "Add to view" for pages', () => {
+    const items = objectRowMenu({}, actions, [{ label: 'Move up', onSelect: vi.fn() }], addToView);
+    expect(items.map((i) => i.label)).toEqual(['Open', 'Move to…', 'Rename', 'Move up', 'Add to view: Reading', 'Delete']);
+  });
+
+  it('runs the row action', () => {
+    objectRowMenu({ noPage: true }, actions).find((i) => i.id === 'row.rename')!.onSelect();
+    expect(actions.rename).toHaveBeenCalled();
+  });
+});
+
+describe('row icons and type names', () => {
+  it('draws each type with its own icon', () => {
+    expect(rowIcon({ uuid: 'p', title: 'Home' })).toBe(FileText);
+    expect(rowIcon({ uuid: 'o', title: 'Vocab', objectType: 'Ontology' })).toBe(BookA);
+    expect(rowIcon({ uuid: 'd', title: 'Library', objectType: 'Database' })).toBe(Database);
+    expect(rowIcon({ uuid: 'a', title: 'map.png', objectType: 'Attachment' })).toBe(FileImage);
+    expect(rowIcon({ uuid: 'a', title: 'notes.zip', objectType: 'Attachment' })).toBe(Paperclip);
+  });
+
+  it('names the type for assistive technology', () => {
+    expect(rowTypeLabel({ uuid: 'a', title: 'map.png', objectType: 'Attachment' })).toBe('Image');
+    expect(rowTypeLabel({ uuid: 'd', title: 'Library', objectType: 'Database' })).toBe('Database');
+    expect(rowTypeLabel({ uuid: 'p', title: 'Home' })).toBe('Note');
+  });
+
+  it('names filter entries in the plural', () => {
+    expect(['Product', 'Attachment', 'Ontology'].map(typeFilterLabel)).toEqual(['Notes', 'Attachments', 'Ontologies']);
+  });
+});

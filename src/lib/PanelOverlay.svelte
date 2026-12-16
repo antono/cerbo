@@ -9,11 +9,13 @@
    * stay usable and close their own overlay.
    */
   import { fade, fly } from 'svelte/transition';
-  import { ChevronDown } from 'lucide-svelte';
+  import { ChevronDown, Plus } from 'lucide-svelte';
   import cerboIcon from '../favicon.svg';
   import { actionAvailable, actionById, actionLabel } from './actions';
   import { appActions } from './action-host';
-  import { activeVault, app, closeOverlay } from './stores.svelte';
+  import { activeVault, app, closeAllDialogs, closeOverlay, panelSubject, setError } from './stores.svelte';
+  import { newMenuItems } from './object-kinds/menu';
+  import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import { controlTitle } from './toolbar';
   import PageList from './PageList.svelte';
   import RightSidebarPanel from './RightSidebarPanel.svelte';
@@ -26,8 +28,10 @@
 
   let narrow = $derived(app.widthClass === 'narrow');
   let drawerOpen = $derived(narrow && app.overlay === 'tree');
-  let floatingOpen = $derived(app.widthClass === 'medium' && app.overlay === 'right' && !!app.currentUuid);
-  let sheetOpen = $derived(narrow && app.overlay === 'right' && !!app.currentUuid);
+  // The object the right panel is about: a viewer's object or the open page.
+  let subject = $derived(panelSubject());
+  let floatingOpen = $derived(app.widthClass === 'medium' && app.overlay === 'right' && !!subject);
+  let sheetOpen = $derived(narrow && app.overlay === 'right' && !!subject);
   let anyOpen = $derived(drawerOpen || floatingOpen || sheetOpen);
   // The drawer's page list appears once the slide-in has finished.
   let drawerListReady = $state(false);
@@ -37,9 +41,27 @@
     if (actionAvailable(action, appActions)) action.run(appActions);
   }
 
-  function runNewPage() {
-    if (actionAvailable(newPage, appActions)) newPage.run(appActions);
+  // The drawer's New menu (spec `object-creation`): the toolbar's New
+  // button is not shown on a narrow window.
+  let newMenu = $state<{ x: number; y: number; items: RowMenuItem[] } | null>(null);
+
+  function openNewMenu(e: MouseEvent) {
+    if (!actionAvailable(newPage, appActions)) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    closeAllDialogs();
+    newMenu = { x: rect.right, y: rect.bottom + 4, items: newMenuItems(undefined, { onError: setError }) };
+    app.toolbarMenu = 'new';
   }
+
+  function closeNewMenu() {
+    newMenu = null;
+    if (app.toolbarMenu === 'new') app.toolbarMenu = null;
+  }
+
+  // Another transient element (a dialog, a hotkey) closes the menu.
+  $effect(() => {
+    if (app.toolbarMenu !== 'new' && newMenu) newMenu = null;
+  });
 
   /**
    * A click outside the overlay closes it and goes no further, so it never
@@ -51,9 +73,9 @@
     closeOverlay();
   }
 
-  // The right panel needs an open page; with none there is nothing to float.
+  // The right panel needs an open object; with none there is nothing to float.
   $effect(() => {
-    if (app.overlay === 'right' && !app.currentUuid) closeOverlay();
+    if (app.overlay === 'right' && !subject) closeOverlay();
   });
 </script>
 
@@ -92,13 +114,15 @@
       </button>
       <button
         class="drawer-btn icon"
-        data-testid="drawer-new-page"
-        title={controlTitle(actionLabel(newPage, appActions), newPage.hotkey)}
-        aria-label={actionLabel(newPage, appActions)}
+        data-testid="drawer-new"
+        title="New…"
+        aria-label="New"
+        aria-haspopup="menu"
+        aria-expanded={newMenu !== null}
         disabled={!actionAvailable(newPage, appActions)}
-        onclick={runNewPage}
+        onclick={openNewMenu}
       >
-        <newPage.icon size={16} />
+        <Plus size={16} />
       </button>
     </div>
     <div class="drawer-list">
@@ -111,7 +135,7 @@
   </aside>
 {/if}
 
-{#if floatingOpen && app.currentUuid}
+{#if floatingOpen && subject}
   <aside
     class="right-float"
     data-testid="right-panel-overlay"
@@ -119,14 +143,18 @@
     style="width: min({app.backlinksWidth}px, calc(100% - 48px));"
     transition:fly={{ x: 280, duration: 160 }}
   >
-    <RightSidebarPanel uuid={app.currentUuid} />
+    <RightSidebarPanel uuid={subject.uuid} panels={subject.panels} page={subject.kind === 'page'} />
   </aside>
 {/if}
 
-{#if sheetOpen && app.currentUuid}
+{#if sheetOpen && subject}
   <section class="right-sheet" data-testid="right-panel-sheet" aria-label="Right panel" transition:fly={{ y: 300, duration: 180 }}>
-    <RightSidebarPanel uuid={app.currentUuid} />
+    <RightSidebarPanel uuid={subject.uuid} panels={subject.panels} page={subject.kind === 'page'} />
   </section>
+{/if}
+
+{#if newMenu}
+  <RowMenu x={newMenu.x} y={newMenu.y} items={newMenu.items} label="New" onClose={closeNewMenu} />
 {/if}
 
 <style>

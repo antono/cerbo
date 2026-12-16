@@ -47,6 +47,9 @@ pub(super) fn attribute_rules(dirs: &[&str]) -> Vec<String> {
         for ttl in [layout::META_FILE, layout::ANNOTATIONS_FILE] {
             lines.push(format!("{dir}/*/{ttl} !filter !diff !text merge=cerbo-ttl"));
         }
+        // A database's own files (spec `database-editing`, "Database files in git").
+        lines.push(format!("{dir}/*/{} !filter !diff !merge !text", crate::database::SCHEMA_FILE));
+        lines.push(format!("{dir}/*/{}/*.csv !filter !diff !merge !text", crate::database::TABLES_DIR));
     }
     lines
 }
@@ -64,10 +67,18 @@ pub fn ensure_gitattributes(root: &Path) -> Result<bool, GitError> {
     let section = attributes_section();
     let present: std::collections::HashSet<&[u8]> =
         existing.split(|b| *b == b'\n').map(|l| l.trim_ascii()).collect();
-    let rules = section.lines().filter(|l| !l.starts_with('#'));
-    if rules.into_iter().all(|rule| present.contains(rule.as_bytes())) {
+    let rules: Vec<&str> = section.lines().filter(|l| !l.starts_with('#')).collect();
+    let missing: Vec<&str> = rules.iter().copied().filter(|rule| !present.contains(rule.as_bytes())).collect();
+    if missing.is_empty() {
         return Ok(false);
     }
+    // A file that has some of the rules gets only the missing ones, after
+    // the rest (later lines win), never a second copy of the section.
+    let added = if missing.len() == rules.len() {
+        section
+    } else {
+        std::iter::once("# Cerbo: rules added by a newer version").chain(missing).collect::<Vec<_>>().join("\n") + "\n"
+    };
     let mut content = existing.clone();
     if !content.is_empty() {
         if !content.ends_with(b"\n") {
@@ -75,7 +86,7 @@ pub fn ensure_gitattributes(root: &Path) -> Result<bool, GitError> {
         }
         content.push(b'\n');
     }
-    content.extend_from_slice(section.as_bytes());
+    content.extend_from_slice(added.as_bytes());
     crate::fsio::write_atomic(&path, &content).map_err(|e| GitError::Other(format!("cannot write {}: {e}", path.display())))?;
     Ok(true)
 }

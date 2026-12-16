@@ -4,7 +4,7 @@
    * one input, suggestions from the folders that exist, and the backend's
    * validation rules mirrored client-side.
    */
-  import { app } from './stores.svelte';
+  import { app, treeEntries } from './stores.svelte';
   import { folderPaths } from './page-tree';
   import { suggestionKey, virtualPathError } from './virtual-path';
 
@@ -27,7 +27,7 @@
     placeholder?: string;
   } = $props();
 
-  const existing = $derived(folderPaths(app.pages, app.layout));
+  const existing = $derived(folderPaths(treeEntries(), app.layout));
   const typed = $derived(value.trim());
   const suggestions = $derived(
     typed

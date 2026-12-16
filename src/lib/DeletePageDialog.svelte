@@ -4,12 +4,13 @@
    * "Delete page" from the toolbar page menu or the Del hotkey shows it even
    * when no tree is mounted (narrow layout, hidden sidebar).
    */
-  import { app, deletePage } from './stores.svelte';
+  import { app, deletePage, treeEntries } from './stores.svelte';
   import ConfirmationDialog from './ConfirmationDialog.svelte';
 
   let deleting = $state(false);
 
-  const page = $derived(app.pages.find((p) => p.uuid === app.confirmDeleteUuid));
+  // Any object of the tree, not only a page (spec `object-tree`).
+  const page = $derived(treeEntries().find((p) => p.uuid === app.confirmDeleteUuid));
 
   async function handleDelete() {
     if (!app.confirmDeleteUuid) return;

@@ -88,9 +88,10 @@
     {/if}
     <AgentComposer
       working={store.working}
-      starting={store.starting}
-      onSend={(text, context) => store.send(text, context)}
+      queued={store.activeQueue}
+      onSend={(text, context) => store.submit(text, context)}
       onCancel={() => store.cancel()}
+      onUnqueue={(id) => store.unqueue(id)}
     />
   {:else}
     <EmptyState

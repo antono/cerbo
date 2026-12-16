@@ -80,7 +80,24 @@ pub fn is_lfs_path(rel: &str) -> bool {
     if parts.len() < 2 || !VAULT_DATA_DIRS.contains(&parts[0]) {
         return false;
     }
-    !(parts.len() == 3 && OBJECT_TEXT_FILES.contains(&parts[2]))
+    !(parts.len() == 3 && OBJECT_TEXT_FILES.contains(&parts[2])) && !is_database_text_path(&parts)
+}
+
+/// Whether `parts` (a path split at `/`) name a database's own text file in
+/// an object folder: `schema.toml` or `tables/<name>.csv` (spec
+/// `database-editing`, "Database files in git"). These are merged as text.
+fn is_database_text_path(parts: &[&str]) -> bool {
+    match parts {
+        [_, _, file] => *file == crate::database::SCHEMA_FILE,
+        [_, _, dir, file] => *dir == crate::database::TABLES_DIR && file.ends_with(".csv"),
+        _ => false,
+    }
+}
+
+/// Whether `rel` is a database table file, `<dir>/<uuid>/tables/<name>.csv`.
+pub fn is_database_table_path(rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    parts.len() == 4 && VAULT_DATA_DIRS.contains(&parts[0]) && is_database_text_path(&parts) && parts[3].ends_with(".csv")
 }
 
 /// `<root>/.gitignore`.
@@ -308,6 +325,19 @@ mod tests {
         for rel in ["vault/137/page.md", "vault/137/meta.ttl", "trash/20261205-137/annotations.ttl", "vault/137/view.toml", "README.md", "cerbo.toml", "notes.png", "cerbo/x.png", "vault/"] {
             assert!(!is_lfs_path(rel), "{rel}");
         }
+    }
+
+    #[test]
+    fn database_files_are_text() {
+        for rel in ["vault/137/schema.toml", "vault/137/tables/books.csv", "trash/20261205-137/tables/a b.csv"] {
+            assert!(!is_lfs_path(rel), "{rel}");
+        }
+        for rel in ["vault/137/tables/cover.png", "vault/137/tables/x/y.csv", "vault/137/sub/schema.toml"] {
+            assert!(is_lfs_path(rel), "{rel}");
+        }
+        assert!(is_database_table_path("vault/137/tables/books.csv"));
+        assert!(!is_database_table_path("vault/137/schema.toml"));
+        assert!(!is_database_table_path("other/137/tables/books.csv"));
     }
 
     #[test]

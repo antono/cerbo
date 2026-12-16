@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, activeVault, quickAddVault, dockedPanelWidths } from '#lib/stores.svelte.js';
+  import { app, activeVault, quickAddVault, dockedPanelWidths, panelSubject } from '#lib/stores.svelte.js';
   import PageEditor from '#lib/PageEditor.svelte';
   import ObjectViewer from '#lib/viewers/ObjectViewer.svelte';
   import RightSidebarPanel from '#lib/RightSidebarPanel.svelte';
@@ -26,6 +26,8 @@
   // ── Derived ───────────────────────────────────────────────────────────────────
 
   let vault = $derived(activeVault());
+  // What the right panel is about: the viewer's object, else the open page.
+  let subject = $derived(panelSubject());
   // Drawn width of the docked right panel: re-clamped whenever the window
   // resizes, so the editor keeps 360px (spec "Editor keeps its width").
   let rightWidth = $derived(dockedPanelWidths().right);
@@ -53,37 +55,37 @@
   }
 </script>
 
-{#if app.viewer}
-  <!-- An object a viewer plugin shows (a database, say) takes the editor's
-       place; opening a page brings the editor back. -->
-  <div class="editor-area">
-    <div class="editor-wrap">
-      <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
-    </div>
-  </div>
-{:else if app.currentUuid}
+{#if app.viewer || app.currentUuid}
   <div class="editor-area" class:is-resizing={isResizingBacklinks}>
-    <!-- Save state is the dot after the title in the window toolbar. -->
-    <!-- Editor -->
-    <div class="editor-wrap">
-      <PageEditor uuid={app.currentUuid} />
-      <button
-        class="floating-mode"
-        data-testid="floating-mode"
-        data-mode={app.editorTab}
-        title={controlTitle(modeLabel, modeAction.hotkey)}
-        aria-label={modeLabel}
-        onclick={toggleMode}
-      >
-        <ModeIcon size={18} />
-      </button>
-    </div>
+    {#if app.viewer}
+      <!-- An object a viewer plugin shows (a database, say) takes the editor's
+           place; opening a page brings the editor back. -->
+      <div class="editor-wrap">
+        <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
+      </div>
+    {:else if app.currentUuid}
+      <!-- Save state is the dot after the title in the window toolbar. -->
+      <div class="editor-wrap">
+        <PageEditor uuid={app.currentUuid} />
+        <button
+          class="floating-mode"
+          data-testid="floating-mode"
+          data-mode={app.editorTab}
+          title={controlTitle(modeLabel, modeAction.hotkey)}
+          aria-label={modeLabel}
+          onclick={toggleMode}
+        >
+          <ModeIcon size={18} />
+        </button>
+      </div>
+    {/if}
 
     <!-- Right Resize Handle. Docked only in the wide layout; below it the
-         panel floats over the editor (PanelOverlay). -->
-    {#if app.showRightSidebar && app.widthClass === 'wide'}
-      <div 
-        class="resize-handle" 
+         panel floats over the editor (PanelOverlay). Its tabs are those of
+         the open object's kind (`ObjectKind.rightPanels`). -->
+    {#if subject && app.showRightSidebar && app.widthClass === 'wide'}
+      <div
+        class="resize-handle"
         onmousedown={startBacklinksResize}
         role="separator"
         aria-orientation="vertical"
@@ -96,7 +98,7 @@
         style="width: {rightWidth}px;"
         tabindex="-1"
       >
-        <RightSidebarPanel uuid={app.currentUuid} />
+        <RightSidebarPanel uuid={subject.uuid} panels={subject.panels} page={subject.kind === 'page'} />
       </aside>
     {/if}
   </div>

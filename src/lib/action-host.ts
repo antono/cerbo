@@ -13,6 +13,7 @@ import {
   app,
   askRemoveVaults,
   closeAllDialogs,
+  customActiveView,
   goBack,
   newPage,
   goForward,
@@ -34,8 +35,13 @@ import {
   triggerMove,
   triggerNewFolder,
   triggerRename,
+  triggerDeleteView,
+  triggerRenameView,
   useRightPanelTab,
+  panelSubject,
+  shownRightPanelTab,
 } from './stores.svelte';
+import { kindById } from './object-kinds/registry.js';
 import { gitState } from './git.svelte';
 import { runSync } from './git-sync.svelte';
 
@@ -76,7 +82,10 @@ export const appActions: ActionContext = {
     return isPanelShown('right');
   },
   get rightPanelTab() {
-    return app.rightPanelTab;
+    return shownRightPanelTab();
+  },
+  get rightPanels() {
+    return panelSubject()?.panels ?? [];
   },
   get canGoBack() {
     return app.historyIndex > 0;
@@ -89,6 +98,9 @@ export const appActions: ActionContext = {
   },
   get gitBacked() {
     return gitState.status !== null && gitState.vaultId === app.activeVaultId;
+  },
+  get customView() {
+    return customActiveView() !== null;
   },
 
   toggleDialog(dialog) {
@@ -164,6 +176,17 @@ export const appActions: ActionContext = {
   },
   newFolder() {
     triggerNewFolder();
+  },
+  newObject(kindId) {
+    const kind = kindById(kindId);
+    if (!kind) return;
+    kind.create().catch((e) => setError(String(e)));
+  },
+  renameView() {
+    triggerRenameView();
+  },
+  deleteView() {
+    triggerDeleteView();
   },
   setZoom(zoom) {
     const next = clampZoom(zoom);

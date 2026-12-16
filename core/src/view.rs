@@ -82,6 +82,13 @@ pub enum ResolvedNode {
     Folder { name: String, children: Vec<ResolvedNode> },
     /// `missing` is set when no page has this UUID any more (design D4).
     Page { uuid: String, title: String, missing: bool },
+    /// An object without a `page.md` in the default view (spec `object-tree`).
+    Object {
+        uuid: String,
+        title: String,
+        #[serde(rename = "objectType")]
+        object_type: crate::object::ObjectType,
+    },
     /// `children` are at most [`QUERY_ROW_CAP`] pages; `total` counts them all.
     /// A failed query has an `error` and no children.
     Query { name: String, children: Vec<ResolvedNode>, total: usize, error: Option<String> },
@@ -331,8 +338,8 @@ fn default_meta(uuid: String) -> ViewMeta {
     ViewMeta { uuid, title: crate::tree::DEFAULT_VIEW_TITLE.to_string(), default: true }
 }
 
-/// The default view's tree as view nodes: every page, by folder, in the
-/// layout's order.
+/// The default view's tree as view nodes: every object but views, by folder,
+/// in the layout's order.
 fn default_view_nodes(ctx: &CerboContext) -> Result<Vec<ResolvedNode>, String> {
     fn convert(nodes: Vec<crate::tree::TreeNode>) -> Vec<ResolvedNode> {
         nodes
@@ -342,6 +349,9 @@ fn default_view_nodes(ctx: &CerboContext) -> Result<Vec<ResolvedNode>, String> {
                     ResolvedNode::Folder { name, children: convert(children) }
                 }
                 crate::tree::TreeNode::Page { uuid, title } => ResolvedNode::Page { uuid, title, missing: false },
+                crate::tree::TreeNode::Object { uuid, title, object_type } => {
+                    ResolvedNode::Object { uuid, title, object_type }
+                }
             })
             .collect()
     }

@@ -14,9 +14,9 @@
 - [x] 2.5 Image and PDF viewer plugins (pdf.js `pdfjs-dist`, bytes through the `attachment_bytes` command); shared `ViewerHeader` with "open in the default application"; e2e `attachment-viewers`
 - [x] 2.6 Toolbar title names the type and title of what is open (`objectTypeLabel`): "Note", "Database", "PDF"…
 
-## 3. Later
+## Later (not tracked here)
 
-- [ ] 3.1 Create and edit databases (MCP tools, editing in the viewer). The CLI edits only notes for now (decision 2026-12-07): no `cerbo db` commands
-- [ ] 3.2 RDF triples for rows (CSVW-style) in the semantic index
-- [ ] 3.3 Row/cell-level merge of `tables/*.csv` in vault sync
-- [ ] 3.4 Databases in the sidebar and quick open
+- Create and edit databases in the viewer: change `add-database-crud`. The CLI edits only notes for now (decision 2026-12-07): no `cerbo db` commands; MCP tools for databases are still open.
+- RDF triples for rows (CSVW-style) in the semantic index: still open.
+- Row/cell-level merge of `tables/*.csv` in vault sync: still open (`add-database-crud` keeps one row per line, sorted by id, so line merges stay clean).
+- Databases in the sidebar: done by `add-object-creation` (spec `object-tree`). Databases and other objects in quick open (`Ctrl+P`, which lists pages only): still open.

@@ -12,7 +12,7 @@
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { IS_MOBILE } from './platform';
-  import { ChevronDown, Ellipsis, Menu, X } from 'lucide-svelte';
+  import { ChevronDown, Ellipsis, Menu, Plus, X } from 'lucide-svelte';
   import cerboIcon from '../favicon.svg';
   import {
     OVERFLOW_MENU,
@@ -25,7 +25,8 @@
     type Action,
   } from './actions';
   import { appActions } from './action-host';
-  import { activeVault, app, closeAllDialogs, revealFolder } from './stores.svelte';
+  import { activeVault, app, closeAllDialogs, revealFolder, setError } from './stores.svelte';
+  import { newMenuItems } from './object-kinds/menu';
   import { controlTitle, overflowMenuIds, pathSegments, shouldOpenMenu } from './toolbar';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import GitStatusIndicator from './GitStatusIndicator.svelte';
@@ -72,7 +73,6 @@
   let b = $derived(named(back));
   let f = $derived(named(forward));
   let s = $derived(named(search));
-  let n = $derived(named(newPage));
   let r = $derived(named(panelRight));
   let canBack = $derived(actionAvailable(back, appActions));
   let canForward = $derived(actionAvailable(forward, appActions));
@@ -87,7 +87,7 @@
   // Which menu is open lives in `app.toolbarMenu`, so `closeAllDialogs()` closes
   // it and global hotkeys count it as the one transient element; the position
   // and entries stay here.
-  type MenuKind = 'page' | 'more' | 'path';
+  type MenuKind = 'page' | 'more' | 'path' | 'new';
   let menu = $state<{ kind: MenuKind; x: number; y: number; items: RowMenuItem[] } | null>(null);
   let openMenuKind = $derived(menu && app.toolbarMenu === menu.kind ? menu.kind : null);
   let lastClosed: { kind: string; at: number } | null = null;
@@ -117,7 +117,13 @@
 
   function itemsFor(kind: MenuKind): RowMenuItem[] {
     const items =
-      kind === 'path' ? segmentItems() : kind === 'page' ? menuItems(PAGE_MENU) : menuItems(overflowMenuIds(OVERFLOW_MENU, app.widthClass));
+      kind === 'path'
+        ? segmentItems()
+        : kind === 'page'
+          ? menuItems(PAGE_MENU)
+          : kind === 'new'
+            ? newMenuItems(undefined, { onError: setError })
+            : menuItems(overflowMenuIds(OVERFLOW_MENU, app.widthClass));
     // RowMenu closes before it runs the entry. A menu closed by picking an
     // entry was not closed by a press on its own button, so it may reopen at
     // once (`shouldOpenMenu` only guards that press).
@@ -137,7 +143,7 @@
     closeAllDialogs();
     menu = {
       kind,
-      x: kind === 'more' ? rect.right : rect.left,
+      x: kind === 'more' || kind === 'new' ? rect.right : rect.left,
       y: rect.bottom + 4,
       items: itemsFor(kind),
     };
@@ -286,8 +292,19 @@
   <!-- Narrow: new page is in the drawer and the right panel toggle is in ⋯.
        The edit/preview toggle floats over the editor (routes/+page.svelte). -->
   {#if !narrow}
-    <button class="tb-btn icon" data-testid="toolbar-new-page" title={n.title} aria-label={n.label} disabled={!canNewPage} onclick={() => run(newPage)}>
-      <newPage.icon size={16} />
+    <!-- New menu: one entry per object kind (spec `object-creation`);
+         Ctrl+N still makes a page at once. -->
+    <button
+      class="tb-btn icon"
+      data-testid="toolbar-new"
+      title="New…"
+      aria-label="New"
+      aria-haspopup="menu"
+      aria-expanded={openMenuKind === 'new'}
+      disabled={!canNewPage}
+      onclick={(e) => openMenu('new', e)}
+    >
+      <Plus size={16} />
     </button>
 
     <button class="tb-btn icon" data-testid="toolbar-right-panel" title={r.title} aria-label="Right panel" aria-pressed={rightShown} onclick={() => run(panelRight)}>
@@ -318,7 +335,7 @@
 </header>
 
 {#if menu && openMenuKind}
-  <RowMenu x={menu.x} y={menu.y} items={menu.items} label={menu.kind === 'page' ? 'Page menu' : menu.kind === 'path' ? 'Folders' : 'More actions'} onClose={closeMenu} />
+  <RowMenu x={menu.x} y={menu.y} items={menu.items} label={menu.kind === 'page' ? 'Page menu' : menu.kind === 'path' ? 'Folders' : menu.kind === 'new' ? 'New' : 'More actions'} onClose={closeMenu} />
 {/if}
 
 <style>

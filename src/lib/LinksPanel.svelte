@@ -12,7 +12,8 @@
   import SimilarNotesSection from './SimilarNotesSection.svelte';
   import { IS_MOBILE } from './platform';
 
-  let { uuid, visible = true }: { uuid: string; visible?: boolean } = $props();
+  // `similar`: show Similar notes, which only pages have (an embedding of their text).
+  let { uuid, visible = true, similar = true }: { uuid: string; visible?: boolean; similar?: boolean } = $props();
 
   // Load both lists when the page changes or the tab is selected. The loaders
   // read and write `app`, so only `uuid` and `visible` are dependencies.
@@ -54,7 +55,7 @@
       emptyText="This page links to no pages."
     />
     <!-- Similar notes need ONNX Runtime, which a mobile build does not ship yet. -->
-    {#if !IS_MOBILE}
+    {#if similar && !IS_MOBILE}
       <SimilarNotesSection {uuid} {visible} />
     {/if}
   </div>

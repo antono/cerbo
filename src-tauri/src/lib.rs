@@ -8,6 +8,7 @@ mod git_setup;
 mod git_sync;
 mod index;
 mod info;
+mod object;
 mod page;
 mod paths;
 mod semantic;
@@ -166,6 +167,25 @@ fn ui_settings_set_active_view(
     cerbo_core::ui_settings::set_active_view(&ctx, &vaultId, viewId)
 }
 
+/// Object types the sidebar tree hides in a vault (spec `object-tree`);
+/// attachments until the person changes the filter.
+#[tauri::command]
+#[allow(non_snake_case)]
+fn ui_tree_filter_get(app: tauri::AppHandle, vaultId: String) -> Result<Vec<String>, String> {
+    let ctx = get_context(&app)?;
+    let settings = cerbo_core::ui_settings::load_ui_settings(&ctx)?;
+    Ok(cerbo_core::ui_settings::tree_hidden_types(&settings, &vaultId))
+}
+
+/// Remember which object types the sidebar tree hides in a vault; an empty
+/// list shows every type.
+#[tauri::command]
+#[allow(non_snake_case)]
+fn ui_tree_filter_set(app: tauri::AppHandle, vaultId: String, types: Vec<String>) -> Result<(), String> {
+    let ctx = get_context(&app)?;
+    cerbo_core::ui_settings::set_tree_hidden_types(&ctx, &vaultId, types)
+}
+
 #[tauri::command]
 fn window_bounds_load(
     app: tauri::AppHandle,
@@ -319,8 +339,13 @@ pub fn run() {
             view::view_nodes,
             // databases
             database::database_read,
+            database::database_edit,
             page::cursor_position_save,
             page::cursor_position_load,
+            object::object_list,
+            object::object_create,
+            object::object_move,
+            object::object_rename,
             page::attachment_list,
             page::attachment_add,
             page::attachment_upload,
@@ -333,6 +358,8 @@ pub fn run() {
             ui_settings_save,
             ui_settings_set_collapsed_folders,
             ui_settings_set_active_view,
+            ui_tree_filter_get,
+            ui_tree_filter_set,
             window_bounds_load,
             window_bounds_save,
             state_load,

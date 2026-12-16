@@ -15,7 +15,6 @@
     Trash2,
     FolderInput,
     FilePlus,
-    FolderPlus,
     FolderMinus,
     ArrowUp,
     ArrowDown,
@@ -31,7 +30,6 @@
     triggerMove,
     triggerRenameFolder,
     newPage,
-    triggerNewFolder,
     toggleFolder,
     collapseFolder,
     expandFolder,
@@ -43,7 +41,13 @@
     viewRemoveNode,
     viewMoveNode,
     addPageToView,
+    setError,
+    openCerboObject,
   } from './stores.svelte';
+  import { rowIcon, rowTypeLabel, type RowObject } from './object-icons';
+  import { objectRowMenu } from './tree-menu';
+  import { kinds, kindsInTree } from './object-kinds/registry.js';
+  import { newMenuItems } from './object-kinds/menu';
   import { isInputFocused } from './hotkeys';
   import { revealedAfterFocus } from './toolbar';
   import {
@@ -124,6 +128,25 @@
     }
   }
 
+  // ── Object rows (spec `object-tree`) ────────────────────────────────────────
+
+  /** Whether the row's object is the one open in the editor or a viewer. */
+  function isOpen(uuid: string): boolean {
+    return uuid === (app.viewer?.uuid ?? app.currentUuid);
+  }
+
+  /** What the icon and type name are drawn from: the object as `object_list` gave it. */
+  function rowObject(row: Extract<TreeRow, { kind: 'page' }>): RowObject {
+    const entry = app.treeObjects?.find((o) => o.uuid === row.uuid);
+    return { uuid: row.uuid, title: row.title, objectType: row.objectType, file: entry?.file ?? null };
+  }
+
+  /** Open a row as its `cerbo:` link opens: a page in the editor, any other object in its viewer. */
+  function openRow(row: Extract<TreeRow, { kind: 'page' }>) {
+    if (row.noPage) void openCerboObject(row.uuid);
+    else void openPage(row.uuid);
+  }
+
   // ── Context menu ─────────────────────────────────────────────────────────────
 
   let menu = $state<{ x: number; y: number; items: RowMenuItem[] } | null>(null);
@@ -133,7 +156,7 @@
     const path = row.nodePath ?? null;
     const items: RowMenuItem[] = [];
     if (row.kind === 'page' && !row.missing) {
-      items.push({ label: 'Open', icon: FileText, onSelect: () => void openPage(row.uuid) });
+      items.push({ label: 'Open', icon: FileText, onSelect: () => openRow(row) });
     }
     if (path) {
       items.push(
@@ -165,35 +188,38 @@
     if (row.kind === 'folder') {
       const path = row.path;
       const items: RowMenuItem[] = [
-        { label: 'New page here', icon: FilePlus, onSelect: () => void newPage(path) },
-        { label: 'New folder here', icon: FolderPlus, onSelect: () => triggerNewFolder(path) },
+        // The kinds that live in the tree (no view), created in this folder.
+        ...newMenuItems(kindsInTree(), { path, labels: 'here', onError: setError }),
         { label: 'Rename folder', icon: Pencil, onSelect: () => triggerRenameFolder(path) },
         ...orderItems(row),
       ];
-      if (row.pageCount === 0) {
+      // Hidden objects count too: deleting would strand them (spec `object-tree`).
+      if (row.objectCount === 0) {
         items.push({ label: 'Delete folder', icon: FolderMinus, danger: true, onSelect: () => void removeFolder(path) });
       }
       return items;
     }
     const uuid = row.uuid;
-    return [
-      { label: 'Open', icon: FileText, onSelect: () => void openPage(uuid) },
-      { label: 'Move to…', icon: FolderInput, onSelect: () => triggerMove(uuid) },
-      { label: 'Rename', icon: Pencil, onSelect: () => triggerRename(uuid) },
-      ...orderItems(row),
-      ...addToViewItems(uuid),
-      { label: 'Delete', icon: Trash2, danger: true, onSelect: () => triggerDelete(uuid) },
-    ];
+    return objectRowMenu(
+      row,
+      {
+        open: () => openRow(row),
+        move: () => triggerMove(uuid),
+        rename: () => triggerRename(uuid),
+        remove: () => triggerDelete(uuid),
+      },
+      orderItems(row),
+      addToViewItems(uuid),
+    );
   }
 
-  const addItems: RowMenuItem[] = [
-    { label: 'New page', icon: FilePlus, onSelect: () => void newPage() },
-    { label: 'New folder', icon: FolderPlus, onSelect: () => triggerNewFolder('') },
-  ];
+  // Every kind, at the root (spec `object-creation`, "New menu").
+  const addItems: RowMenuItem[] = newMenuItems(kinds(), { labels: 'new', onError: setError });
 
   // A click that lands right after the context menu opened (some WebKit
   // builds report one for the right button) must not act on the row.
-  let menuOpenedAt = 0;
+  // No menu yet: a click right after the tree mounts still counts.
+  let menuOpenedAt = -Infinity;
 
   function openMenu(e: MouseEvent, row: TreeRow) {
     e.preventDefault();
@@ -324,9 +350,12 @@
       case 'toggle':
         toggleFolder(action.path);
         break;
-      case 'open':
-        void openPage(action.uuid);
+      case 'open': {
+        const row = rows.find((r): r is Extract<TreeRow, { kind: 'page' }> => r.kind === 'page' && r.uuid === action.uuid);
+        if (row) openRow(row);
+        else void openPage(action.uuid);
         break;
+      }
     }
   }
 
@@ -544,14 +573,15 @@
         {:else}
           <li
             class="item page {dropClass(row)}"
-            class:active={row.uuid === app.currentUuid}
+            class:active={isOpen(row.uuid)}
             class:dragging={drag?.key === rowKey(row)}
             class:missing={row.missing}
             style="--indent: {0.75 + row.depth * 0.875}rem"
             role="treeitem"
-            aria-selected={row.uuid === app.currentUuid}
+            aria-selected={isOpen(row.uuid)}
             aria-level={row.depth + 1}
             data-kind="page"
+            data-object-type={row.objectType ?? 'Product'}
             data-key={rowKey(row)}
             data-uuid={row.uuid}
             data-path={row.path ?? ''}
@@ -561,10 +591,11 @@
             <button
               class="row-btn page-btn"
               style="padding-left: var(--indent)"
-              onclick={(e) => { if (isRowClick(e) && !row.missing) openPage(row.uuid); }}
+              onclick={(e) => { if (isRowClick(e) && !row.missing) openRow(row); }}
             >
-              {#if row.missing}<CircleX size={14} class="opacity-70" />{:else}<FileText size={14} class="opacity-70" />{/if}
+              {#if row.missing}<CircleX size={14} class="opacity-70" />{:else}{@const Icon = rowIcon(rowObject(row))}<Icon size={14} class="opacity-70" />{/if}
               <span class="label">{row.title}</span>
+              {#if row.objectType}<span class="sr-only">, {rowTypeLabel(rowObject(row))}</span>{/if}
             </button>
             {#if canHover && !viewMode}
             <div class="page-actions">

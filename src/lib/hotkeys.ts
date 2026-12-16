@@ -25,8 +25,14 @@ export function confirmationOpen(state: {
   showExitPrompt: boolean;
   confirmDeleteUuid: string | null;
   confirmRemoveVault?: unknown;
+  confirmDeleteViewUuid?: string | null;
 }): boolean {
-  return state.showExitPrompt || state.confirmDeleteUuid !== null || !!state.confirmRemoveVault;
+  return (
+    state.showExitPrompt ||
+    state.confirmDeleteUuid !== null ||
+    !!state.confirmRemoveVault ||
+    !!state.confirmDeleteViewUuid
+  );
 }
 
 /** The transient-element flags `anyDialogOpen` reads. */
@@ -50,6 +56,12 @@ export interface TransientState {
   moveUuid: string | null;
   renameFolderPath: string | null;
   showNewFolder: boolean;
+  /** The view "Rename view" names anew. */
+  renameViewUuid?: string | null;
+  /** The view "Delete view" asks about. */
+  confirmDeleteViewUuid?: string | null;
+  /** The tree object (not a page) being renamed. */
+  renameObjectUuid?: string | null;
 }
 
 /**
@@ -76,7 +88,10 @@ export function anyDialogOpen(s: TransientState): boolean {
     !!s.showVaultInfo ||
     s.moveUuid !== null ||
     s.renameFolderPath !== null ||
-    s.showNewFolder
+    s.showNewFolder ||
+    !!s.renameViewUuid ||
+    !!s.renameObjectUuid ||
+    !!s.confirmDeleteViewUuid
   );
 }
 

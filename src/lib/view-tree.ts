@@ -45,6 +45,8 @@ export type StoredNode =
 export type ResolvedNode =
   | { kind: 'folder'; name: string; children: ResolvedNode[] }
   | { kind: 'page'; uuid: string; title: string; missing: boolean }
+  /** An object without a page (an attachment, a database); only "All notes" lists them. */
+  | { kind: 'object'; uuid: string; title: string; objectType: string }
   | { kind: 'query'; name: string; children: ResolvedNode[]; total: number; error: string | null };
 
 export interface ViewData {
@@ -84,6 +86,19 @@ export function buildViewTree(nodes: ResolvedNode[]): TreeNode[] {
         };
         return row;
       }
+      if (node.kind === 'object') {
+        return {
+          kind: 'page',
+          path: null,
+          uuid: node.uuid,
+          title: node.title,
+          depth,
+          key: `v:${path}`,
+          nodePath: at,
+          objectType: node.objectType,
+          noPage: true,
+        };
+      }
       const children = walk(node.children, path, node.kind === 'folder' ? at : null, depth + 1);
       const folder: FolderNode = {
         kind: 'folder',
@@ -92,6 +107,7 @@ export function buildViewTree(nodes: ResolvedNode[]): TreeNode[] {
         depth,
         pinned: false,
         pageCount: countPages(children),
+        objectCount: countPages(children),
         children,
         nodePath: at,
       };

@@ -60,6 +60,9 @@ function context(state: Partial<ActionContext> = {}): ActionContext {
     copyPageLink: vi.fn(),
     revealPage: vi.fn(),
     newFolder: vi.fn(),
+    newObject: vi.fn(),
+    renameView: vi.fn(),
+    deleteView: vi.fn(),
     setZoom: vi.fn(),
     syncVault: vi.fn(),
     quit: vi.fn(),
@@ -423,3 +426,30 @@ describe('right panel tab actions', () => {
     expect(ids(context({ currentUuid: null }))).not.toContain('panel.right.links');
   });
 });
+
+describe('object kind commands (spec `object-creation`)', () => {
+  it('offers one New command per kind, page and folder under their old ids', () => {
+    const ids = availableActions(context()).map((a) => a.id);
+    expect(ids).toEqual(expect.arrayContaining(['page.new', 'object.new.view', 'folder.new']));
+    expect(actionById('object.new.view').label).toBe('New view');
+  });
+
+  it('creates the kind through the context', () => {
+    const ctx = context();
+    actionById('object.new.view').run(ctx);
+    expect(ctx.newObject).toHaveBeenCalledWith('view');
+  });
+
+  it('keeps Ctrl+N on New page', () => {
+    expect(actionById('page.new').hotkey).toMatchObject({ mod: true, key: 'n' });
+    expect(actionById('object.new.view').hotkey).toBeUndefined();
+  });
+
+  it('offers Rename view and Delete view only for a view of the person\'s own', () => {
+    const ids = (ctx: ActionContext) => availableActions(ctx).map((a) => a.id);
+    expect(ids(context())).not.toContain('view.rename');
+    expect(ids(context({ customView: false }))).not.toContain('view.delete');
+    expect(ids(context({ customView: true }))).toEqual(expect.arrayContaining(['view.rename', 'view.delete']));
+  });
+});
+

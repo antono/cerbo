@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { Search, FileText, Command } from 'lucide-svelte';
-  import { app, openPage, createPage, closeAllDialogs } from './stores.svelte';
+  import { Search, FileText, File, Command } from 'lucide-svelte';
+  import { app, openPage, openCerboObject, canOpenObject, createPage, closeAllDialogs } from './stores.svelte';
+  import { searchHits, type SearchHit } from './search-results';
+  import { kindForObjectType } from './object-kinds/registry';
+  import { objectTypeLabel } from './object-label';
   import { isModKey, isMac } from './hotkeys';
   import { actionForKey, actionIcon, actionLabel, hotkeyText, type Action } from './actions';
   import { appActions } from './action-host';
@@ -122,8 +125,7 @@
       } else if (e.key === 'Enter') {
         e.preventDefault();
         if (list[selectedIndex]) {
-          openPage(list[selectedIndex].uuid);
-          onClose();
+          openHit(list[selectedIndex]);
         } else if (query.trim()) {
           // No results selected, create new page
           await handleCreate();
@@ -138,13 +140,30 @@
     return () => window.removeEventListener('keydown', handleWindowKeydown, true);
   });
 
-  const results = $derived(() => {
-    const q = query.toLowerCase().trim();
-    if (!q) return app.pages.slice(0, 15);
-    return app.pages
-      .filter((p) => p.title.toLowerCase().includes(q))
-      .slice(0, 15);
-  });
+  // Every object type by title (spec `object-search`): pages first, then
+  // databases, files, views and the rest.
+  const results = $derived(() =>
+    searchHits(query, { pages: app.pages, objects: app.vaultObjects, views: app.views, openable: canOpenObject }),
+  );
+
+  /** Open a hit the way a `cerbo:` link to it opens: a page in the editor, a database in its viewer, … */
+  function openHit(hit: SearchHit) {
+    onClose();
+    if (hit.objectType === 'Product') openPage(hit.uuid);
+    else void openCerboObject(hit.uuid);
+  }
+
+  /** The hit's icon: its kind's (page, database, view), else a file. */
+  function hitIcon(hit: SearchHit) {
+    return kindForObjectType(hit.objectType)?.icon ?? (hit.objectType === 'Product' ? FileText : File);
+  }
+
+  /** Under a hit that is not a page: what it is ("Database", "Image", …). */
+  function hitType(hit: SearchHit): string | null {
+    if (hit.objectType === 'Product') return null;
+    const object = app.vaultObjects.find((o) => o.uuid === hit.uuid);
+    return objectTypeLabel(object ?? { uuid: hit.uuid, title: hit.title, objectType: hit.objectType });
+  }
 
   // Command mode: registry actions that apply now and match the text after `>`.
   const commands = $derived(commandMode ? commandResults(query, appActions) : []);
@@ -166,8 +185,8 @@
       <input
         bind:this={inputEl}
         bind:value={query}
-        placeholder={commandMode ? 'Run a command...' : 'Search pages...'}
-        aria-label={commandMode ? 'Search commands' : 'Search pages'}
+        placeholder={commandMode ? 'Run a command...' : 'Search pages, databases, files...'}
+        aria-label={commandMode ? 'Search commands' : 'Search objects'}
         class="search-input"
         spellcheck="false"
         autocomplete="off"
@@ -182,7 +201,7 @@
         data-testid="search-mode-pages"
         onclick={() => setMode(false)}
       >
-        <FileText size={14} />Pages
+        <FileText size={14} />Objects
       </button>
       <button
         class="search-mode"
@@ -221,21 +240,28 @@
     </ul>
     {:else}
     <ul class="results" bind:this={listEl}>
-      {#each results() as page, i}
+      {#each results() as hit, i (hit.uuid)}
+        {@const Icon = hitIcon(hit)}
+        {@const type = hitType(hit)}
         <li>
           <button
             class="result-item"
             class:selected={i === selectedIndex}
-            onclick={() => { openPage(page.uuid); onClose(); }}
+            data-uuid={hit.uuid}
+            data-object-type={hit.objectType}
+            onclick={() => openHit(hit)}
           >
-            <FileText size={16} class="result-icon" />
-            <span class="result-title">{page.title}</span>
+            <Icon size={16} class="result-icon" />
+            <span class="result-title">{hit.title}</span>
+            {#if type}
+              <span class="result-type" data-testid="search-result-type">{type}</span>
+            {/if}
           </button>
         </li>
       {/each}
       {#if results().length === 0}
         <li class="no-results">
-          <p>No pages found matching "{query}"</p>
+          <p>Nothing found matching "{query}"</p>
           {#if query.trim()}
             <button class="create-page-btn" onclick={handleCreate}>
               <FileText size={16} />
@@ -378,6 +404,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .result-type {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
   }
 
   .result-hotkey {

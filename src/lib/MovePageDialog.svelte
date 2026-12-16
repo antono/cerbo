@@ -2,15 +2,16 @@
   /** "Move to…" (spec `desktop-page-tree`, "Move page dialog"). */
   import { onMount } from 'svelte';
   import { FolderInput } from 'lucide-svelte';
-  import { app, movePage } from './stores.svelte';
+  import { app, movePage, treeEntries } from './stores.svelte';
   import VirtualPathInput from './VirtualPathInput.svelte';
   import { normalizeVirtualPath, virtualPathError } from './virtual-path';
 
   let { onClose }: { onClose: () => void } = $props();
 
   const uuid = app.moveUuid;
-  const page = $derived(app.pages.find((p) => p.uuid === uuid));
-  let value = $state(app.pages.find((p) => p.uuid === uuid)?.virtualPath ?? '');
+  // Any object of the tree, not only a page (spec `object-tree`).
+  const page = $derived(treeEntries().find((p) => p.uuid === uuid));
+  let value = $state(treeEntries().find((p) => p.uuid === uuid)?.virtualPath ?? '');
   let suggestionsOpen = $state(false);
   let suggestionActive = $state(false);
   let inputEl = $state<HTMLInputElement | null>(null);

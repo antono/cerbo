@@ -30,8 +30,8 @@ export interface RightPanelDef {
   desktopOnly?: boolean;
 }
 
-/** Every sub-panel, in tab order: left to right in the strip. */
-export const ALL_RIGHT_PANELS: readonly RightPanelDef[] = [
+/** Every sub-panel of any build, in tab order: left to right in the strip. */
+const PANEL_REGISTRY: readonly RightPanelDef[] = [
   { id: 'attachments', label: 'Attachments', icon: Paperclip, hotkey: { mod: true, alt: true, code: 'Digit1' }, badge: 'count' },
   { id: 'links', label: 'Links', icon: List, hotkey: { mod: true, alt: true, code: 'Digit2' } },
   { id: 'outline', label: 'Outline', icon: TextQuote, hotkey: { mod: true, alt: true, code: 'Digit3' } },
@@ -43,7 +43,7 @@ export const ALL_RIGHT_PANELS: readonly RightPanelDef[] = [
 
 /** The sub-panels this build shows; `mobile` is for tests. */
 export function rightPanelsFor(mobile: boolean): readonly RightPanelDef[] {
-  return ALL_RIGHT_PANELS.filter((p) => !(mobile && p.desktopOnly));
+  return PANEL_REGISTRY.filter((p) => !(mobile && p.desktopOnly));
 }
 
 /** The tabs of this build, in order. */
@@ -108,19 +108,50 @@ export function tabShortcutOutcome(
   return state.selected === id ? 'hide' : 'select';
 }
 
+/** Every tab: what a page shows. */
+export const ALL_RIGHT_PANELS: readonly RightPanelId[] = RIGHT_PANELS.map((p) => p.id);
+
+/**
+ * The tabs of an object whose kind names none (an attachment in its viewer):
+ * what works for any object, by its UUID.
+ */
+export const DEFAULT_OBJECT_PANELS: readonly RightPanelId[] = ['links', 'agent', 'history'];
+
+/** The registry entries of `ids`, in strip order; unknown ids are dropped. */
+export function panelsOf(ids: readonly RightPanelId[]): RightPanelDef[] {
+  return RIGHT_PANELS.filter((p) => ids.includes(p.id));
+}
+
+/**
+ * The tab drawn as selected: the remembered one when this object has it,
+ * else the Agent tab, else the object's first tab. The remembered tab is kept
+ * for the next object that has it.
+ */
+export function shownTab(selected: RightPanelId, ids: readonly RightPanelId[]): RightPanelId {
+  if (ids.includes(selected)) return selected;
+  if (ids.includes('agent')) return 'agent';
+  return panelsOf(ids)[0]?.id ?? selected;
+}
+
 /** The next tab in the strip for ArrowLeft/ArrowRight/Home/End, or null for other keys. */
-export function tabForKey(key: string, current: RightPanelId): RightPanelId | null {
-  const i = RIGHT_PANELS.findIndex((p) => p.id === current);
-  const n = RIGHT_PANELS.length;
+export function tabForKey(
+  key: string,
+  current: RightPanelId,
+  ids: readonly RightPanelId[] = ALL_RIGHT_PANELS,
+): RightPanelId | null {
+  const strip = panelsOf(ids);
+  const n = strip.length;
+  if (n === 0) return null;
+  const i = Math.max(0, strip.findIndex((p) => p.id === current));
   switch (key) {
     case 'ArrowRight':
-      return RIGHT_PANELS[(i + 1) % n].id;
+      return strip[(i + 1) % n].id;
     case 'ArrowLeft':
-      return RIGHT_PANELS[(i - 1 + n) % n].id;
+      return strip[(i - 1 + n) % n].id;
     case 'Home':
-      return RIGHT_PANELS[0].id;
+      return strip[0].id;
     case 'End':
-      return RIGHT_PANELS[n - 1].id;
+      return strip[n - 1].id;
     default:
       return null;
   }

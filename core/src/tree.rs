@@ -21,8 +21,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::CerboContext;
-use crate::object::{ObjectMeta, ObjectType};
-use crate::page::{page_list, PageMeta};
+use crate::object::{tree_objects, ObjectEntry, ObjectMeta, ObjectType};
 
 /// The UUIDv5 namespace of default view uuids (design D1). Never change it:
 /// every existing vault's default view object is named by it.
@@ -63,6 +62,14 @@ struct DefaultViewFile {
 pub enum TreeNode {
     Folder { name: String, path: String, pinned: bool, children: Vec<TreeNode> },
     Page { uuid: String, title: String },
+    /// An object without a `page.md` (an attachment, a database): it opens in
+    /// its viewer, not the page editor (spec `object-tree`).
+    Object {
+        uuid: String,
+        title: String,
+        #[serde(rename = "objectType")]
+        object_type: ObjectType,
+    },
 }
 
 // ── The default view object ─────────────────────────────────────────────────
@@ -312,7 +319,7 @@ pub fn normalize_entry(entry: &str) -> String {
 }
 
 /// Every folder in the tree: page paths, pinned paths, and their ancestors.
-fn all_folders(pages: &[PageMeta], layout: &TreeLayout) -> BTreeSet<String> {
+fn all_folders(pages: &[ObjectEntry], layout: &TreeLayout) -> BTreeSet<String> {
     let mut folders = BTreeSet::new();
     let paths = pages.iter().filter_map(|p| p.virtual_path.as_deref()).chain(layout.pinned.iter().map(String::as_str));
     for path in paths {
@@ -326,12 +333,12 @@ fn all_folders(pages: &[PageMeta], layout: &TreeLayout) -> BTreeSet<String> {
     folders
 }
 
-fn page_folder(page: &PageMeta) -> &str {
+fn page_folder(page: &ObjectEntry) -> &str {
     page.virtual_path.as_deref().unwrap_or("")
 }
 
 /// The entry keys of `parent`'s existing children.
-fn child_keys(parent: &str, pages: &[PageMeta], folders: &BTreeSet<String>) -> BTreeSet<String> {
+fn child_keys(parent: &str, pages: &[ObjectEntry], folders: &BTreeSet<String>) -> BTreeSet<String> {
     let mut keys: BTreeSet<String> = pages.iter().filter(|p| page_folder(p) == parent).map(|p| p.uuid.clone()).collect();
     for folder in folders {
         let (folder_parent, name) = split_parent(folder);
@@ -348,11 +355,11 @@ fn child_keys(parent: &str, pages: &[PageMeta], folders: &BTreeSet<String>) -> B
 /// folders before pages, each by name or title in `compare_names` order.
 pub fn folder_tree(ctx: &CerboContext) -> Result<Vec<TreeNode>, String> {
     let layout = tree_layout(ctx)?;
-    let pages = page_list(ctx)?;
+    let pages = tree_objects(ctx)?;
     Ok(build_tree(&pages, &layout))
 }
 
-pub fn build_tree(pages: &[PageMeta], layout: &TreeLayout) -> Vec<TreeNode> {
+pub fn build_tree(pages: &[ObjectEntry], layout: &TreeLayout) -> Vec<TreeNode> {
     let folders = all_folders(pages, layout);
     let pinned: BTreeSet<&str> = layout.pinned.iter().map(String::as_str).collect();
     build_level("", pages, layout, &folders, &pinned)
@@ -360,7 +367,7 @@ pub fn build_tree(pages: &[PageMeta], layout: &TreeLayout) -> Vec<TreeNode> {
 
 fn build_level(
     parent: &str,
-    pages: &[PageMeta],
+    pages: &[ObjectEntry],
     layout: &TreeLayout,
     folders: &BTreeSet<String>,
     pinned: &BTreeSet<&str>,
@@ -380,7 +387,12 @@ fn build_level(
         children.push((folder_entry(name), node));
     }
     for page in pages.iter().filter(|p| page_folder(p) == parent) {
-        children.push((page.uuid.clone(), TreeNode::Page { uuid: page.uuid.clone(), title: page.title.clone() }));
+        let node = if page.has_page {
+            TreeNode::Page { uuid: page.uuid.clone(), title: page.title.clone() }
+        } else {
+            TreeNode::Object { uuid: page.uuid.clone(), title: page.title.clone(), object_type: page.object_type }
+        };
+        children.push((page.uuid.clone(), node));
     }
     children.sort_by(|(_, a), (_, b)| default_order(a, b));
     apply_order(children, layout.order.get(parent))
@@ -389,7 +401,7 @@ fn build_level(
 fn default_order(a: &TreeNode, b: &TreeNode) -> Ordering {
     let key = |n: &TreeNode| match n {
         TreeNode::Folder { name, .. } => (0, name.clone(), String::new()),
-        TreeNode::Page { uuid, title } => (1, title.clone(), uuid.clone()),
+        TreeNode::Page { uuid, title } | TreeNode::Object { uuid, title, .. } => (1, title.clone(), uuid.clone()),
     };
     let (rank_a, name_a, uuid_a) = key(a);
     let (rank_b, name_b, uuid_b) = key(b);
@@ -447,7 +459,7 @@ fn apply_order(mut children: Vec<(String, TreeNode)>, list: Option<&Vec<String>>
 pub fn folder_create(ctx: &CerboContext, path: &str) -> Result<(), String> {
     validate_folder(path)?;
     let mut layout = tree_layout(ctx)?;
-    let pages = page_list(ctx)?;
+    let pages = tree_objects(ctx)?;
     if all_folders(&pages, &layout).contains(path) {
         return Err(format!("folder already exists: {path}"));
     }
@@ -459,10 +471,10 @@ pub fn folder_create(ctx: &CerboContext, path: &str) -> Result<(), String> {
 pub fn folder_delete(ctx: &CerboContext, path: &str) -> Result<(), String> {
     validate_folder(path)?;
     let mut layout = tree_layout(ctx)?;
-    let pages = page_list(ctx)?;
+    let pages = tree_objects(ctx)?;
     let inside = pages.iter().filter(|p| is_at_or_under(page_folder(p), path)).count();
     if inside > 0 {
-        return Err(format!("folder is not empty: {path} ({inside} pages)"));
+        return Err(format!("folder is not empty: {path} ({inside} objects)"));
     }
     if !all_folders(&pages, &layout).contains(path) {
         return Err(format!("folder not found: {path}"));
@@ -487,7 +499,7 @@ pub fn folder_set_order(ctx: &CerboContext, parent: &str, entries: Vec<String>) 
         return Err(format!("invalid order entry {bad:?}: expected a page UUID or a folder name followed by \"/\""));
     }
     let mut layout = tree_layout(ctx)?;
-    let pages = page_list(ctx)?;
+    let pages = tree_objects(ctx)?;
     let folders = all_folders(&pages, &layout);
     if !parent.is_empty() && !folders.contains(parent) {
         return Err(format!("folder not found: {parent}"));
@@ -598,11 +610,19 @@ mod tests {
         uuid
     }
 
-    fn meta(uuid: &str, title: &str, path: Option<&str>) -> PageMeta {
-        PageMeta { uuid: uuid.into(), title: title.into(), virtual_path: path.map(str::to_string) }
+    fn meta(uuid: &str, title: &str, path: Option<&str>) -> ObjectEntry {
+        ObjectEntry {
+            uuid: uuid.into(),
+            title: title.into(),
+            object_type: ObjectType::Product,
+            virtual_path: path.map(str::to_string),
+            has_page: true,
+            file: None,
+        }
     }
 
-    /// Row labels of the tree, depth-first: folders as `name/`, pages by title.
+    /// Row labels of the tree, depth-first: folders as `name/`, pages by title,
+    /// other objects by title and `[type]`.
     fn labels(nodes: &[TreeNode]) -> Vec<String> {
         let mut out = Vec::new();
         for n in nodes {
@@ -612,6 +632,7 @@ mod tests {
                     out.extend(labels(children).into_iter().map(|l| format!("  {l}")));
                 }
                 TreeNode::Page { title, .. } => out.push(title.clone()),
+                TreeNode::Object { title, object_type, .. } => out.push(format!("{title} [{}]", object_type.as_str())),
             }
         }
         out
@@ -678,7 +699,7 @@ mod tests {
         assert!(!ttl.contains("hasPart"), "{ttl}");
         assert!(!dir.join("page.md").exists());
         // Not a page, and no tree.toml anywhere.
-        assert!(page_list(&ctx).unwrap().is_empty());
+        assert!(tree_objects(&ctx).unwrap().is_empty());
         assert!(!ctx.config_dir.join("tree.toml").exists());
     }
 
@@ -755,7 +776,7 @@ mod tests {
     #[test]
     fn every_page_shows_whatever_the_order_lists_name() {
         // Spec "Page not named in any order list".
-        let pages: Vec<PageMeta> = (0..137)
+        let pages: Vec<ObjectEntry> = (0..137)
             .map(|i| meta(&format!("00000000-0000-4000-8000-{i:012}"), &format!("Page {i}"), None))
             .collect();
         let layout = TreeLayout {
@@ -943,8 +964,47 @@ mod tests {
         }
         folder_create(&ctx, "inbox").unwrap();
         let before = std::fs::read_to_string(layout_file(&ctx)).unwrap();
-        assert_eq!(folder_delete(&ctx, "notes").unwrap_err(), "folder is not empty: notes (3 pages)");
+        assert_eq!(folder_delete(&ctx, "notes").unwrap_err(), "folder is not empty: notes (3 objects)");
         assert_eq!(std::fs::read_to_string(layout_file(&ctx)).unwrap(), before);
+    }
+
+    #[test]
+    fn delete_refuses_a_folder_holding_only_an_attachment() {
+        let (_tmp, ctx) = ctx();
+        let file = crate::object::attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
+        crate::object::object_move(&ctx, &file, Some("img".into())).unwrap();
+        assert_eq!(folder_delete(&ctx, "img").unwrap_err(), "folder is not empty: img (1 objects)");
+    }
+
+    #[test]
+    fn the_tree_lists_every_object_but_views() {
+        let (_tmp, ctx) = ctx();
+        page(&ctx, "Home", None);
+        let onto = crate::object::object_create(&ctx, None, ObjectType::Ontology, "Vocab".into()).unwrap();
+        crate::object::object_move(&ctx, &onto, Some("meta".into())).unwrap();
+        crate::object::object_create(&ctx, None, ObjectType::Database, "Library".into()).unwrap();
+        crate::object::attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
+        crate::view::view_create(&ctx, "Reading", &[], &|_| Ok(Vec::new())).unwrap();
+
+        assert_eq!(
+            labels(&folder_tree(&ctx).unwrap()),
+            vec!["meta/", "  Vocab", "Home", "Library [Database]", "map.png [Attachment]"]
+        );
+        // The default view's nodes are the same tree.
+        let default = crate::view::view_list(&ctx).unwrap().remove(0).uuid;
+        let tree = crate::view::view_get(&ctx, &default, &|_| Ok(Vec::new())).unwrap();
+        let json = serde_json::to_string(&tree.nodes).unwrap();
+        assert!(json.contains(r#""kind":"object","uuid""#) && json.contains(r#""objectType":"Database""#), "{json}");
+        assert!(!json.contains("Reading"), "{json}");
+    }
+
+    #[test]
+    fn a_pinned_folder_order_keeps_objects() {
+        let (_tmp, ctx) = ctx();
+        let db = crate::object::object_create(&ctx, None, ObjectType::Database, "Library".into()).unwrap();
+        let home = page(&ctx, "Home", None);
+        assert_eq!(folder_set_order(&ctx, "", vec![db.clone(), home.clone()]).unwrap(), vec![db, home]);
+        assert_eq!(labels(&folder_tree(&ctx).unwrap()), vec!["Library [Database]", "Home"]);
     }
 
     #[test]
@@ -1053,7 +1113,7 @@ mod tests {
         write_layout_file(&ctx, "pinned = 7");
         let err = crate::page::folder_rename(&ctx, "notes", "journal").unwrap_err();
         assert!(err.contains(&layout_file(&ctx).display().to_string()), "{err}");
-        let pages = page_list(&ctx).unwrap();
+        let pages = tree_objects(&ctx).unwrap();
         assert_eq!(pages.iter().find(|p| p.uuid == own).unwrap().virtual_path.as_deref(), Some("notes"));
     }
 }

@@ -137,8 +137,11 @@ pub fn list_vault_objects(_ctx: &CerboContext, vault_path: &Path) -> Result<Vec<
 
         match ObjectMeta::read_from_file(&meta_path) {
             Ok(meta) => {
-                let mut file = (meta.object_type == crate::object::ObjectType::Attachment)
-                    .then(|| path.join(crate::object::attachment_file_name(&meta.title)));
+                // A renamed attachment keeps its file, so the file is looked up, not named after the title.
+                let mut file = (meta.object_type == crate::object::ObjectType::Attachment).then(|| {
+                    crate::object::attachment_file_in(&path, &meta.title)
+                        .unwrap_or_else(|| path.join(crate::object::attachment_file_name(&meta.title)))
+                });
                 let not_downloaded = match &file {
                     Some(f) => {
                         *git_backed.get_or_insert_with(|| crate::git::is_git_backed(vault_path))
@@ -744,6 +747,12 @@ mod tests {
         assert_eq!(file_of(&odd), expect(&odd, "attachment-meta.ttl"));
         assert_eq!(file_of(&page), None);
         assert_eq!(fs::read(file_of(&photo).unwrap()).unwrap(), b"137");
+
+        // A renamed attachment still lists the file it was stored under.
+        crate::object::object_rename(&ctx, &photo, "Berlin map").unwrap();
+        let renamed = list_vault_objects(&ctx, &root).unwrap();
+        let renamed_file = renamed.iter().find(|o| o.uuid == photo).unwrap().file.clone();
+        assert_eq!(renamed_file, expect(&photo, "photo.png"));
 
         let json = serde_json::to_value(&objects[0]).unwrap();
         assert!(json.get("file").is_some(), "{json}");

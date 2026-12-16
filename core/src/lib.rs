@@ -103,6 +103,7 @@ pub mod config;
 pub mod context;
 pub mod cursor_positions;
 pub mod database;
+pub mod database_edit;
 pub mod daemon_paths;
 pub mod fsio;
 pub mod annotations;

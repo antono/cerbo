@@ -24,10 +24,11 @@ import {
   type ConnectionPayload,
 } from './events';
 import { buildSessionView, mergeEvents, type SessionView } from './feed';
+import { dropQueue, enqueue, moveQueue, mustQueue, requeue, unqueue, type MessageQueues, type QueuedMessage } from './queue';
 import { NO_HOST_ACCESS, parseHostAccess, type HostAccess } from './host';
 import { parsePermission, type AgentPermission } from './permission';
 import { deriveAgentStatus, panelView, pickAgent, type Connection } from './status';
-import type { AgentInfo, AgentKind, ApprovalInfo, PageRef, SessionEvent, SessionInfo } from './types';
+import type { AgentInfo, AgentKind, ApprovalInfo, PageRef, SessionEvent, SessionInfo, SessionState } from './types';
 
 /** Events asked per `session_events` call. */
 const PAGE_SIZE = 500;
@@ -95,9 +96,13 @@ export class AgentStore {
   /** A session is being created or loaded. */
   busy = $state.raw(false);
   loadingEvents = $state.raw(false);
+  /** Messages written while their session's agent was busy, waiting their turn. */
+  queued = $state.raw<MessageQueues>({});
 
   activeInfo = $derived(this.sessions.find((s) => s.id === this.activeId) ?? null);
   view = $derived.by<SessionView>(() => buildSessionView(this.eventsBySession[this.activeId ?? ''] ?? []));
+  /** The messages waiting in the shown session, oldest first. */
+  activeQueue = $derived<readonly QueuedMessage[]>(this.queued[this.activeId ?? ''] ?? []);
   /** The agent's state: the list's word when the session is over, else the feed's last, else the list's. */
   sessionState = $derived.by(() => {
     const listed = this.activeInfo?.state ?? null;
@@ -122,6 +127,14 @@ export class AgentStore {
   #vault: string | null = null;
   /** Bumped whenever the vault changes, so a late answer for the old vault is dropped. */
   #epoch = 0;
+  #nextQueued = 1;
+  /** Sessions whose queued message is being sent. */
+  #draining = new Set<string>();
+  /**
+   * Sessions a queued message was sent to whose turn has not shown a state
+   * yet: their feed may still say `idle`, which must not send the next one.
+   */
+  #awaitingTurn = new Set<string>();
 
   /** Start listening. Safe to call again. */
   async init(): Promise<void> {
@@ -242,6 +255,8 @@ export class AgentStore {
     this.sessions = [];
     this.activeId = null;
     this.eventsBySession = {};
+    this.queued = {};
+    this.#awaitingTurn.clear();
     this.permission = 'read';
     this.host = NO_HOST_ACCESS;
     this.hostWarning = null;
@@ -373,6 +388,7 @@ export class AgentStore {
       this.sessions = this.sessions.filter((s) => s.id !== id);
       const { [id]: _gone, ...rest } = this.eventsBySession;
       this.eventsBySession = rest;
+      this.queued = dropQueue(this.queued, id);
       if (this.activeId === id) this.activeId = pickActiveSession(this.sessions);
     } catch (e) {
       this.error = errorText(e);
@@ -383,10 +399,94 @@ export class AgentStore {
   // ── Messages ───────────────────────────────────────────────────────────────
 
   /**
-   * Send a message. Without a live session one starts first (resuming the
-   * shown one when it is resumable).
+   * Send a message now, or, while the shown session's agent works or starts
+   * (or older messages still wait), queue it to go out when the turn ends.
    */
-  async send(text: string, context: PageRef[]): Promise<boolean> {
+  async submit(text: string, context: PageRef[]): Promise<boolean> {
+    const id = this.activeId;
+    const sending = id !== null && (this.#draining.has(id) || this.#awaitingTurn.has(id));
+    if (id && (sending || mustQueue(this.sessionState, this.activeQueue.length))) {
+      this.error = null;
+      this.queued = enqueue(this.queued, id, { id: this.#nextQueued++, text, context });
+      this.#drainReady();
+      return true;
+    }
+    let target: string | null = null;
+    const sent = await this.send(text, context, (session) => {
+      target = session;
+      this.#awaitingTurn.add(session);
+    });
+    if (!sent && target) this.#awaitingTurn.delete(target);
+    return sent;
+  }
+
+  /** Take a waiting message off the shown session's queue. */
+  unqueue(id: number): void {
+    if (this.activeId) this.queued = unqueue(this.queued, this.activeId, id);
+  }
+
+  /** The state of session `id`: the shown one's as the panel sees it, else the list's. */
+  #stateOf(id: string): SessionState | null {
+    if (id === this.activeId) return this.sessionState;
+    return this.sessions.find((s) => s.id === id)?.state ?? null;
+  }
+
+  /** Send the next queued message of every session whose agent is free. */
+  #drainReady(): void {
+    for (const [id, messages] of Object.entries(this.queued)) {
+      if (!messages.length || this.#draining.has(id) || this.#awaitingTurn.has(id)) continue;
+      const state = this.#stateOf(id);
+      // An ended session resumes on the next message, but only the shown one:
+      // `send` starts it from the panel's session.
+      const ready = state === 'idle' || (id === this.activeId && (state === 'ended' || state === 'failed'));
+      if (ready) void this.#drain(id);
+    }
+  }
+
+  async #drain(id: string): Promise<void> {
+    const next = this.queued[id]?.[0];
+    if (!next) return;
+    this.#draining.add(id);
+    this.queued = unqueue(this.queued, id, next.id);
+    try {
+      if (this.#stateOf(id) === 'idle') {
+        this.#awaitingTurn.add(id);
+        if (await this.#sendTo(id, next.text, next.context)) return;
+        this.#awaitingTurn.delete(id);
+        this.queued = requeue(this.queued, id, next);
+        return;
+      }
+      let target = id;
+      const sent = await this.send(next.text, next.context, (resumed) => {
+        target = resumed;
+        this.queued = moveQueue(this.queued, id, resumed);
+        this.#awaitingTurn.add(resumed);
+      });
+      if (!sent) {
+        this.#awaitingTurn.delete(target);
+        this.queued = requeue(this.queued, target, next);
+      }
+    } finally {
+      this.#draining.delete(id);
+    }
+  }
+
+  async #sendTo(id: string, text: string, context: PageRef[]): Promise<boolean> {
+    try {
+      await call('session_send', { session: id, text, context });
+      return true;
+    } catch (e) {
+      this.error = errorText(e);
+      return false;
+    }
+  }
+
+  /**
+   * Send a message. Without a live session one starts first (resuming the
+   * shown one when it is resumable). `beforeSend` learns the session the
+   * message goes to just before it is sent.
+   */
+  async send(text: string, context: PageRef[], beforeSend?: (session: string) => void): Promise<boolean> {
     this.error = null;
     let info = this.activeInfo;
     if (!info || !isLive(info.state)) {
@@ -394,13 +494,8 @@ export class AgentStore {
       if (!info) return false;
       if (!(await this.#untilStarted(info.id))) return false;
     }
-    try {
-      await call('session_send', { session: info.id, text, context });
-      return true;
-    } catch (e) {
-      this.error = errorText(e);
-      return false;
-    }
+    beforeSend?.(info.id);
+    return this.#sendTo(info.id, text, context);
   }
 
   /**
@@ -433,14 +528,21 @@ export class AgentStore {
     return true;
   }
 
-  async cancel(): Promise<void> {
+  /**
+   * Stop the running turn. The messages waiting behind it are taken off the
+   * queue and returned, for the composer to show again.
+   */
+  async cancel(): Promise<QueuedMessage[]> {
     const id = this.activeId;
-    if (!id) return;
+    if (!id) return [];
+    const held = [...(this.queued[id] ?? [])];
+    this.queued = dropQueue(this.queued, id);
     try {
       await call('session_cancel', { session: id });
     } catch (e) {
       this.error = errorText(e);
     }
+    return held;
   }
 
   async answerApproval(approval: number, approve: boolean): Promise<void> {
@@ -523,6 +625,7 @@ export class AgentStore {
       if (!this.sessions.some((s) => s.id === session)) unknownSession = true;
       const body = event.event.body;
       if (body.type === 'state') {
+        this.#awaitingTurn.delete(session);
         this.sessions = touchSession(this.sessions, session, { state: body.state, at: event.event.at });
       } else {
         this.sessions = touchSession(this.sessions, session, { at: event.event.at });
@@ -534,6 +637,7 @@ export class AgentStore {
     if (unknownSession) void this.refreshSessions();
     for (const path of changedPages) void this.#refreshChangedPage(path);
     this.syncStatus();
+    this.#drainReady();
   }
 
   /** The agent changed a page: show the new text if it is open and clean, and list a new page. */
