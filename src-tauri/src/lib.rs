@@ -337,6 +337,7 @@ pub fn run() {
             view::view_nodes,
             // databases
             database::database_read,
+            database::database_edit,
             page::cursor_position_save,
             page::cursor_position_load,
             object::object_list,

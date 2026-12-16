@@ -18,7 +18,7 @@
 
 ## 3. Desktop commands
 
-- [ ] 3.1 Tauri `database_edit` with a per-database lock, returning the database; `object_create` accepts `Database`; register both; verify `cargo clippy -p cerbo-desktop` and a core-level test of the command's edit enum (serde shape matches the TS type)
+- [x] 3.1 Tauri `database_edit` with a per-database lock, returning the database; `object_create` accepts `Database`; register both; verify `cargo clippy -p cerbo-desktop` and a core-level test of the command's edit enum (serde shape matches the TS type)
 
 ## 4. UI: types and creation
 
