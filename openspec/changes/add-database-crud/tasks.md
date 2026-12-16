@@ -42,5 +42,4 @@
 
 ## Workflow follow-up
 
-- Archive `add-object-viewers` before this change, so `database-object` exists in the main specs.
 - Archive this change after implementation and review.

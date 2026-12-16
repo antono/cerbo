@@ -24,7 +24,7 @@ A database (`Database` object: `schema.toml` + `tables/*.csv`) can only be read 
 
 ## Impact
 
-- Depends on change `add-object-viewers` (capability `database-object`: layout and reading of a database); that change is archived first.
+- Builds on capability `database-object` (layout and reading of a database, from change `add-object-viewers`).
 - `core/src/database.rs`: writes (canonical CSV writer, schema writer, row ids, type checks), creation of a database in `object_create_typed`. `uuid` gains the `v7` feature.
 - `src-tauri`: commands to edit a database; `object_create` accepts `Database`.
 - `src/lib/viewers/database/`: editable grid, row form, table and column menus and dialogs; `src/lib/object-kinds/database/kind.ts`.
