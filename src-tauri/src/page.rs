@@ -188,6 +188,10 @@ pub async fn attachment_add(
 /// the body is the raw bytes, so there is no room for named arguments.
 const UPLOAD_NAME_HEADER: &str = "x-cerbo-filename";
 
+/// Header carrying the UUID of the page an `attachment_upload` is dropped on;
+/// the new attachment takes that page's folder. Absent: the vault root.
+const UPLOAD_PAGE_HEADER: &str = "x-cerbo-page";
+
 /// Store a dropped or pasted fragment as a new Attachment object (spec
 /// `editor-attachment-drop`). The frontend invokes it with a `Uint8Array`
 /// body, which arrives as `InvokeBody::Raw` without a JSON round trip, and the
@@ -201,6 +205,15 @@ pub async fn attachment_upload(app: AppHandle, request: tauri::ipc::Request<'_>)
         .to_str()
         .map_err(|e| format!("Invalid {} header: {}", UPLOAD_NAME_HEADER, e))?;
     let name = percent_decode(header)?;
+    let page = match request.headers().get(UPLOAD_PAGE_HEADER) {
+        Some(value) => Some(
+            value
+                .to_str()
+                .map_err(|e| format!("Invalid {} header: {}", UPLOAD_PAGE_HEADER, e))?
+                .to_string(),
+        ),
+        None => None,
+    };
     let bytes = match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
         tauri::ipc::InvokeBody::Json(_) => {
@@ -208,7 +221,7 @@ pub async fn attachment_upload(app: AppHandle, request: tauri::ipc::Request<'_>)
         }
     };
     let ctx = get_vault_ctx(&app)?;
-    off_main(&app, move || object::attachment_add_bytes(&ctx, &name, &bytes)).await
+    off_main(&app, move || object::attachment_add_bytes_to_page(&ctx, page.as_deref(), &name, &bytes)).await
 }
 
 /// A web URL downloaded into a new Attachment object.
@@ -225,15 +238,21 @@ const FETCH_LIMIT: u64 = 256 * 1024 * 1024;
 /// Download an `http(s)` URL dropped on the editor (an image dragged out of a
 /// web page, or a link wry reports as a dropped path) and store it as a new
 /// Attachment object. The name comes from the URL's last path segment, with
-/// the extension its `Content-Type` implies, else `fallbackName`.
+/// the extension its `Content-Type` implies, else `fallbackName`. It takes
+/// the folder of `pageUuid`, the page it was dropped on.
 #[tauri::command]
 #[allow(non_snake_case)]
-pub async fn attachment_fetch(app: AppHandle, url: String, fallbackName: String) -> Result<FetchedAttachment, String> {
+pub async fn attachment_fetch(
+    app: AppHandle,
+    url: String,
+    fallbackName: String,
+    pageUuid: Option<String>,
+) -> Result<FetchedAttachment, String> {
     let ctx = get_vault_ctx(&app)?;
     off_main(&app, move || {
         let (bytes, content_type) = download(&url)?;
         let name = fetched_file_name(&url, content_type.as_deref(), &fallbackName);
-        let uuid = object::attachment_add_bytes(&ctx, &name, &bytes)?;
+        let uuid = object::attachment_add_bytes_to_page(&ctx, pageUuid.as_deref(), &name, &bytes)?;
         Ok(FetchedAttachment { uuid, name })
     })
     .await

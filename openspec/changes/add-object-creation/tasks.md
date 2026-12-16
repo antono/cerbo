@@ -12,7 +12,7 @@
 
 ## 2. Desktop commands
 
-- [ ] 2.1 Tauri commands `object_list`, `object_create`, `object_move`, `object_rename`, `ui_tree_filter_get/set`; `attachment_upload` and `attachment_fetch` take the page's uuid and call `attachment_add_bytes_to_page`; verify they are registered and `nix build .#cerbo-desktop` succeeds
+- [x] 2.1 Tauri commands `object_list`, `object_create`, `object_move`, `object_rename`, `ui_tree_filter_get/set`; `attachment_upload` and `attachment_fetch` take the page's uuid and call `attachment_add_bytes_to_page`; verify they are registered and `nix build .#cerbo-desktop` succeeds
 
 ## 3. UI: object kinds and the New menu
 

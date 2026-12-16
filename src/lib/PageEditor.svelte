@@ -482,9 +482,11 @@
       isActive: () => app.editorTab === 'write' && !!app.currentUuid,
       addPath: (srcPath) => invoke<string>('attachment_add', { uuid, srcPath }),
       addBytes: (name, bytes) =>
-        invoke<string>('attachment_upload', bytes, { headers: { 'x-cerbo-filename': encodeURIComponent(name) } }),
+        invoke<string>('attachment_upload', bytes, {
+          headers: { 'x-cerbo-filename': encodeURIComponent(name), 'x-cerbo-page': uuid },
+        }),
       readClipboardPaths: () => invoke<string[]>('clipboard_file_paths'),
-      addUrl: (url, fallbackName) => invoke<{ uuid: string; name: string }>('attachment_fetch', { url, fallbackName }),
+      addUrl: (url, fallbackName) => invoke<{ uuid: string; name: string }>('attachment_fetch', { url, fallbackName, pageUuid: uuid }),
       onInserted: () => {
         attachmentsChanged = true;
         // Lets the preview resolve the new image and the link picker offer it.

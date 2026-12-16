@@ -21,7 +21,7 @@ async fn off_main<T: Send + 'static>(
 
 /// The open vault for the semantic index; the page context's `config_dir` is
 /// the vault root.
-fn index_context(app: &AppHandle) -> Result<VaultContext, String> {
+pub(crate) fn index_context(app: &AppHandle) -> Result<VaultContext, String> {
     let ctx = get_vault_ctx(app)?;
     let vault_path = ctx.config_dir;
     Ok(VaultContext { vault_path, global: get_context(app)? })
@@ -29,7 +29,7 @@ fn index_context(app: &AppHandle) -> Result<VaultContext, String> {
 
 /// Runs a query node's SELECT. The caller holds the [`IndexGate`] for the whole
 /// command, so this never takes it again.
-fn queries(index: VaultContext) -> impl Fn(&str) -> Result<Vec<String>, String> {
+pub(crate) fn queries(index: VaultContext) -> impl Fn(&str) -> Result<Vec<String>, String> {
     move |sparql| {
         let output = semantic::query(&index, sparql, IndexOptions::default()).map_err(|e| e.to_string())?;
         view::pages_from_output(&output)
