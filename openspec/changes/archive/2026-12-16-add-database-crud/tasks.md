@@ -40,7 +40,7 @@
 
 ## 7. Integration
 
-- [ ] 7.1 Run `nix build .#cerbo .#cerbo-desktop`, `cargo test --workspace`, vitest and the full e2e suite; verify all pass
+- [x] 7.1 Run `nix build .#cerbo .#cerbo-desktop`, `cargo test --workspace`, vitest and the full e2e suite; verify all pass
 
 ## Workflow follow-up
 
