@@ -49,7 +49,16 @@ pub struct UiSettings {
     /// `ui.toml` written before the offer existed.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub move_offer_never: BTreeSet<String>,
+    /// Object types the sidebar tree hides, per vault id (spec `object-tree`,
+    /// "Type filter"). A vault with no entry hides [`DEFAULT_HIDDEN_TYPES`];
+    /// an empty list shows every type. Absent in a `ui.toml` written before
+    /// the filter existed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tree_hidden_types: BTreeMap<String, Vec<String>>,
 }
+
+/// The object types the sidebar tree hides in a vault the user never filtered.
+pub const DEFAULT_HIDDEN_TYPES: &[&str] = &["Attachment"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +114,7 @@ pub fn merge_ui_settings(
         active_views: base.active_views.clone(),
         zoom: base.zoom,
         move_offer_never: base.move_offer_never.clone(),
+        tree_hidden_types: base.tree_hidden_types.clone(),
     }
 }
 
@@ -128,6 +138,26 @@ pub fn set_collapsed_folders(ctx: &CerboContext, vault_id: &str, paths: Vec<Stri
     } else {
         settings.collapsed_folders.insert(vault_id.to_string(), paths);
     }
+    save_ui_settings(ctx, &settings)
+}
+
+/// The object types the sidebar tree of `vault_id` hides: the stored list, or
+/// [`DEFAULT_HIDDEN_TYPES`] when there is none.
+pub fn tree_hidden_types(settings: &UiSettings, vault_id: &str) -> Vec<String> {
+    settings
+        .tree_hidden_types
+        .get(vault_id)
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_HIDDEN_TYPES.iter().map(|t| t.to_string()).collect())
+}
+
+/// Remember the object types the sidebar tree of `vault_id` hides. The list is
+/// kept even when empty, since that means "show every type", not the default.
+/// Types are stored sorted and once each.
+pub fn set_tree_hidden_types(ctx: &CerboContext, vault_id: &str, types: Vec<String>) -> Result<(), String> {
+    let mut settings = load_ui_settings(ctx)?;
+    let types: Vec<String> = types.into_iter().filter(|t| !t.is_empty()).collect::<BTreeSet<_>>().into_iter().collect();
+    settings.tree_hidden_types.insert(vault_id.to_string(), types);
     save_ui_settings(ctx, &settings)
 }
 
@@ -185,6 +215,7 @@ mod tests {
             active_views: BTreeMap::new(),
             zoom: None,
             move_offer_never: BTreeSet::new(),
+            tree_hidden_types: BTreeMap::new(),
         };
         save_ui_settings(&ctx, &settings).unwrap();
 
@@ -381,5 +412,22 @@ mod tests {
         set_active_view(&ctx, "vault-a", None).unwrap();
         assert!(!load_ui_settings(&ctx).unwrap().active_views.contains_key("vault-a"));
         assert_eq!(load_ui_settings(&ctx).unwrap().active_views.len(), 1);
+    }
+
+    #[test]
+    fn tree_filter_defaults_to_hiding_attachments_and_round_trips() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
+        assert_eq!(tree_hidden_types(&load_ui_settings(&ctx).unwrap(), "vault-a"), ["Attachment"]);
+
+        set_tree_hidden_types(&ctx, "vault-a", vec!["Ontology".into(), "Attachment".into(), "Ontology".into()]).unwrap();
+        set_tree_hidden_types(&ctx, "vault-b", vec![]).unwrap();
+        let loaded = load_ui_settings(&ctx).unwrap();
+        assert_eq!(tree_hidden_types(&loaded, "vault-a"), ["Attachment", "Ontology"], "sorted, once each");
+        assert!(tree_hidden_types(&loaded, "vault-b").is_empty(), "an empty list shows every type");
+        assert_eq!(tree_hidden_types(&loaded, "vault-c"), ["Attachment"]);
+
+        let kept = merge_ui_settings(&loaded, Some("light".into()), None, None, None, None, None, None, None);
+        assert_eq!(kept.tree_hidden_types, loaded.tree_hidden_types, "saving other settings keeps the filter");
     }
 }

@@ -2481,7 +2481,7 @@ fn test_folder_delete_refuses_a_folder_with_pages() {
 
     let output = vp_run(&ctx, root, &["folder", "delete", "notes"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("folder is not empty: notes (1 pages)"), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("folder is not empty: notes (1 objects)"), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(vp_path_of(&ctx, root, &own), "notes");
 }
 

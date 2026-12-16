@@ -10,7 +10,8 @@ use cerbo_core::rpc::Call;
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 
-/// `cerbo folder list`: folders as `name/`, pages as `Title  <uuid>`.
+/// `cerbo folder list`: folders as `name/`, pages as `Title  <uuid>`, other
+/// objects as `Title [Type]  <uuid>`.
 fn print_tree(nodes: &[cerbo_core::tree::TreeNode], depth: usize) {
     use cerbo_core::tree::TreeNode;
     let indent = "  ".repeat(depth);
@@ -21,6 +22,9 @@ fn print_tree(nodes: &[cerbo_core::tree::TreeNode], depth: usize) {
                 print_tree(children, depth + 1);
             }
             TreeNode::Page { uuid, title } => println!("{indent}{title}  {uuid}"),
+            TreeNode::Object { uuid, title, object_type } => {
+                println!("{indent}{title} [{}]  {uuid}", object_type.as_str())
+            }
         }
     }
 }
@@ -1363,6 +1367,9 @@ fn print_view_nodes(nodes: &[cerbo_core::view::ResolvedNode], depth: usize) {
                 } else {
                     println!("{pad}{title}  {uuid}");
                 }
+            }
+            ResolvedNode::Object { uuid, title, object_type } => {
+                println!("{pad}{title} [{}]  {uuid}", object_type.as_str())
             }
             ResolvedNode::Query { name, children, total, error } => {
                 match error {

@@ -140,7 +140,9 @@ pub fn folder_rename(
 
     let nested = format!("{old_prefix}/");
     let mut report = FolderRenameReport::default();
-    for page in page_list(ctx)? {
+    // Every object but views moves with its folder, hidden or not (spec
+    // `object-tree`, "Folder rename moves every object").
+    for page in crate::object::tree_objects(ctx)? {
         let Some(current) = page.virtual_path else { continue };
         let rest = if current == old_prefix {
             ""
@@ -214,55 +216,15 @@ fn set_virtual_path(ctx: &CerboContext, uuid: &str, path: Option<String>) -> Res
     Ok(true)
 }
 
-/// List all pages by scanning vault/ for directories with page.md.
+/// List all pages: the objects of the vault that have a `page.md`, sorted by
+/// title (see [`crate::object::object_list`]). Ontologies keep their text in a
+/// `page.md`, so they are listed too.
 pub fn page_list(ctx: &CerboContext) -> Result<Vec<PageMeta>, String> {
-    let objects_dir = crate::object::objects_dir(ctx);
-    let mut pages = Vec::new();
-
-    if !objects_dir.exists() {
-        return Ok(pages);
-    }
-
-    let entries = std::fs::read_dir(&objects_dir)
-        .map_err(|e| format!("page_list read_dir: {}", e))?;
-
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("page_list entry: {}", e))?;
-        let path = entry.path();
-        let uuid = entry.file_name().to_string_lossy().to_string();
-        // Leftovers from an interrupted atomic write are not objects.
-        if crate::fsio::is_temp_name(&uuid) {
-            continue;
-        }
-        if !path.is_dir() {
-            continue;
-        }
-        let page_md = path.join("page.md");
-        if !page_md.exists() {
-            continue;
-        }
-
-        // `meta.ttl` is the title's only home; the H1 in `page.md` is a copy the
-        // user may have edited outside Cerbo, and is never consulted here.
-        let (title, virtual_path) = match ObjectMeta::read_from_file(&path.join("meta.ttl")) {
-            Ok(meta) => (Some(meta.title), meta.virtual_path.filter(|p| !p.is_empty())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
-            // An object with two object classes is neither a page nor anything
-            // else until the user fixes it; say so rather than list it.
-            Err(e) => {
-                eprintln!("Warning: skipping object {uuid}: {e}");
-                continue;
-            }
-        };
-        let title = title
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "Untitled".to_string());
-
-        pages.push(PageMeta { uuid, title, virtual_path });
-    }
-
-    pages.sort_by(|a, b| a.title.cmp(&b.title));
-    Ok(pages)
+    Ok(crate::object::object_list(ctx)?
+        .into_iter()
+        .filter(|o| o.has_page)
+        .map(|o| PageMeta { uuid: o.uuid, title: o.title, virtual_path: o.virtual_path })
+        .collect())
 }
 
 #[cfg(test)]
@@ -453,7 +415,7 @@ mod tests {
     }
 
     fn path_of(ctx: &CerboContext, uuid: &str) -> Option<String> {
-        page_list(ctx)
+        crate::object::object_list(ctx)
             .unwrap()
             .into_iter()
             .find(|p| p.uuid == uuid)
@@ -605,6 +567,20 @@ mod tests {
             let after = std::fs::metadata(object_path(&ctx, u).join("meta.ttl")).unwrap().modified().unwrap();
             assert_eq!(after, before, "{u} was rewritten");
         }
+    }
+
+    #[test]
+    fn folder_rename_moves_every_object_but_views() {
+        let (_tmp, ctx) = test_context();
+        let page = create_at(&ctx, "A", Some("img"));
+        let file = crate::object::attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
+        set_virtual_path(&ctx, &file, Some("img".into())).unwrap();
+
+        let report = folder_rename(&ctx, "img", "images").unwrap();
+
+        assert_eq!(report.changed.len(), 2);
+        assert_eq!(path_of(&ctx, &page).as_deref(), Some("images"));
+        assert_eq!(path_of(&ctx, &file).as_deref(), Some("images"));
     }
 
     #[test]

@@ -785,18 +785,180 @@ pub(crate) fn sync_index(ctx: &CerboContext, uuid: &str) {
     }
 }
 
+// ── Listing, moving and renaming any object ────────────────────
+
+/// One object of the vault, as the sidebar tree lists it (spec `object-tree`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObjectEntry {
+    pub uuid: String,
+    pub title: String,
+    pub object_type: ObjectType,
+    /// `None` at the root or when the stored value is invalid.
+    pub virtual_path: Option<String>,
+    /// Whether the object has a `page.md`, so it opens in the page editor.
+    pub has_page: bool,
+    /// An attachment's file name on disk; `None` for other objects.
+    pub file: Option<String>,
+}
+
+/// List every object of the vault: each directory of `vault/` with a
+/// `meta.ttl` or a `page.md`, sorted by title. Leftovers of an interrupted
+/// write are skipped, and so is an object whose `meta.ttl` records two object
+/// classes (it is neither until the user fixes it). A `page.md` without a
+/// `meta.ttl` is an untitled note.
+pub fn object_list(ctx: &CerboContext) -> Result<Vec<ObjectEntry>, String> {
+    let dir = objects_dir(ctx);
+    let mut objects = Vec::new();
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(objects),
+        Err(e) => return Err(format!("object_list read_dir: {e}")),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("object_list entry: {e}"))?;
+        let uuid = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        if crate::fsio::is_temp_name(&uuid) || !path.is_dir() {
+            continue;
+        }
+        let has_page = path.join("page.md").exists();
+        let meta = match ObjectMeta::read_from_file(&path.join("meta.ttl")) {
+            Ok(meta) => Some(meta),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => {
+                eprintln!("Warning: skipping object {uuid}: {e}");
+                continue;
+            }
+        };
+        let Some(meta) = meta else {
+            if has_page {
+                objects.push(ObjectEntry {
+                    uuid,
+                    title: "Untitled".to_string(),
+                    object_type: ObjectType::Product,
+                    virtual_path: None,
+                    has_page,
+                    file: None,
+                });
+            }
+            continue;
+        };
+        let file = (meta.object_type == ObjectType::Attachment)
+            .then(|| attachment_file_in(&path, &meta.title))
+            .flatten()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()));
+        let title = Some(meta.title).filter(|t| !t.is_empty()).unwrap_or_else(|| "Untitled".to_string());
+        objects.push(ObjectEntry {
+            uuid,
+            title,
+            object_type: meta.object_type,
+            virtual_path: meta.virtual_path.filter(|p| !p.is_empty()),
+            has_page,
+            file,
+        });
+    }
+    objects.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.uuid.cmp(&b.uuid)));
+    Ok(objects)
+}
+
+/// The objects the "All notes" tree shows: every object but views (spec
+/// `object-tree`, "Tree lists every object but views").
+pub fn tree_objects(ctx: &CerboContext) -> Result<Vec<ObjectEntry>, String> {
+    let mut objects = object_list(ctx)?;
+    objects.retain(|o| o.object_type != ObjectType::View);
+    Ok(objects)
+}
+
+/// Read the metadata of `uuid`, naming a missing object plainly.
+fn read_meta(ctx: &CerboContext, uuid: &str) -> Result<ObjectMeta, String> {
+    match ObjectMeta::read_from_file(&object_path(ctx, uuid).join("meta.ttl")) {
+        Ok(meta) => Ok(meta),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err(format!("Object not found: {uuid}")),
+        Err(e) => Err(format!("Failed to read meta.ttl of {uuid}: {e}")),
+    }
+}
+
+/// Move any object but a view to the folder `path` of the tree (`None` or
+/// empty is the root). Only its `meta.ttl` changes (spec `object-tree`,
+/// "Object row actions").
+pub fn object_move(ctx: &CerboContext, uuid: &str, path: Option<String>) -> Result<(), String> {
+    if read_meta(ctx, uuid)?.object_type == ObjectType::View {
+        return Err(format!("{uuid} is a view; views have no folder"));
+    }
+    crate::page::page_update_virtual_path(ctx, uuid.to_string(), path)
+}
+
+/// Rename any object. A page also gets the new title as its first heading; a
+/// view or another object changes only its `meta.ttl`, so an attachment keeps
+/// its file name. The default view cannot be renamed.
+pub fn object_rename(ctx: &CerboContext, uuid: &str, title: &str) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("the title must not be empty".to_string());
+    }
+    let dir = object_path(ctx, uuid);
+    let mut meta = read_meta(ctx, uuid)?;
+    if meta.object_type == ObjectType::View && crate::tree::is_default_view_meta(&dir.join("meta.ttl")) {
+        return Err("the default view cannot be renamed".to_string());
+    }
+    if dir.join("page.md").exists() {
+        return crate::page::page_update_title(ctx, uuid.to_string(), title.to_string());
+    }
+    if meta.title == title {
+        return Ok(());
+    }
+    meta.title = title.to_string();
+    meta.write_to_file(&dir.join("meta.ttl"), uuid)
+        .map_err(|e| format!("Failed to write meta.ttl of {uuid}: {e}"))?;
+    sync_index(ctx, uuid);
+    crate::guide::after_structure_change(ctx);
+    Ok(())
+}
+
+/// Create an object of `obj_type` titled `title` in the tree folder
+/// `virtual_path`, as the desktop's New menu does (spec `object-creation`).
+/// A page gets a `page.md`; a view starts with no nodes and has no folder.
+/// Other types cannot be created this way yet.
+pub fn object_create_typed(
+    ctx: &CerboContext,
+    obj_type: ObjectType,
+    title: &str,
+    virtual_path: Option<String>,
+    run: crate::view::QueryRunner<'_>,
+) -> Result<String, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("the title must not be empty".to_string());
+    }
+    match obj_type {
+        ObjectType::Product => {
+            let path = virtual_path.filter(|p| !p.is_empty());
+            if let Some(p) = &path {
+                crate::vault::validate_virtual_path(p).map_err(|e| format!("invalid virtualPath {p:?}: {e}"))?;
+            }
+            crate::page::page_create_with_metadata(ctx, title.to_string(), None, path)
+        }
+        ObjectType::View => crate::view::view_create(ctx, title, &[], run),
+        other => Err(format!("a {} cannot be created here", other.as_str())),
+    }
+}
+
 // ── Attachment Management ──────────────────────────────────────
 
 /// Add an attachment to a page.
-/// Creates a type: Attachment object, copies the file, returns UUID.
-pub fn attachment_add(ctx: &CerboContext, _page_uuid: &str, file_path: &std::path::Path) -> Result<String, String> {
+/// Creates a type: Attachment object, copies the file, returns UUID. The
+/// attachment takes the page's folder in the tree (spec `page-attachments`,
+/// "Attachment takes its page's folder"); a page that cannot be read puts it
+/// at the root.
+pub fn attachment_add(ctx: &CerboContext, page_uuid: &str, file_path: &std::path::Path) -> Result<String, String> {
     let file_name = file_path
         .file_name()
         .ok_or("Invalid file path".to_string())?
         .to_string_lossy()
         .to_string();
 
-    attachment_create(ctx, &file_name, |dest| {
+    attachment_create(ctx, &file_name, page_folder(ctx, Some(page_uuid)), |dest| {
         crate::fsio::copy_atomic(file_path, dest)
             .map(|_| ())
             .map_err(|e| format!("Failed to copy {}: {}", file_name, e))
@@ -807,15 +969,35 @@ pub fn attachment_add(ctx: &CerboContext, _page_uuid: &str, file_path: &std::pat
 /// `name` becomes the file name and title; only its last path component is
 /// used, so a name can never write outside the new object. Returns the UUID.
 pub fn attachment_add_bytes(ctx: &CerboContext, name: &str, bytes: &[u8]) -> Result<String, String> {
+    attachment_add_bytes_to_page(ctx, None, name, bytes)
+}
+
+/// Add an attachment from in-memory bytes to the page `page_uuid`: as
+/// [`attachment_add_bytes`], with the page's folder in the tree.
+pub fn attachment_add_bytes_to_page(
+    ctx: &CerboContext,
+    page_uuid: Option<&str>,
+    name: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
     let file_name = std::path::Path::new(name)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .filter(|n| !n.trim().is_empty())
         .ok_or_else(|| format!("Invalid attachment name: {:?}", name))?;
 
-    attachment_create(ctx, &file_name, |dest| {
+    attachment_create(ctx, &file_name, page_folder(ctx, page_uuid), |dest| {
         crate::fsio::write_atomic(dest, bytes).map_err(|e| format!("Failed to write {}: {}", file_name, e))
     })
+}
+
+/// The tree folder of the page `page_uuid`, if it has one and can be read.
+fn page_folder(ctx: &CerboContext, page_uuid: Option<&str>) -> Option<String> {
+    let uuid = page_uuid.filter(|u| !u.is_empty())?;
+    ObjectMeta::read_from_file(&object_path(ctx, uuid).join("meta.ttl"))
+        .ok()?
+        .virtual_path
+        .filter(|p| !p.is_empty())
 }
 
 /// Build an Attachment object holding `file_name` (written by `write_file`) in a
@@ -829,6 +1011,7 @@ pub fn attachment_add_bytes(ctx: &CerboContext, name: &str, bytes: &[u8]) -> Res
 fn attachment_create(
     ctx: &CerboContext,
     file_name: &str,
+    virtual_path: Option<String>,
     write_file: impl FnOnce(&std::path::Path) -> Result<(), String>,
 ) -> Result<String, String> {
     let stored_name = attachment_file_name(file_name);
@@ -858,7 +1041,7 @@ fn attachment_create(
         original_url: None,
         mime_type: Some(mime_type),
         slug: None,
-        virtual_path: None,
+        virtual_path,
     };
     meta.write_to_file(&staging.path().join("meta.ttl"), &uuid)
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
@@ -911,7 +1094,28 @@ pub fn attachment_delete(ctx: &CerboContext, attachment_uuid: &str) -> Result<()
 /// The file of an attachment object, for opening it outside the app.
 pub fn attachment_file_path(ctx: &CerboContext, attachment_uuid: &str) -> Result<PathBuf, String> {
     let meta = attachment_meta(ctx, attachment_uuid)?;
-    Ok(object_path(ctx, attachment_uuid).join(attachment_file_name(&meta.title)))
+    let dir = object_path(ctx, attachment_uuid);
+    Ok(attachment_file_in(&dir, &meta.title).unwrap_or_else(|| dir.join(attachment_file_name(&meta.title))))
+}
+
+/// The file of the attachment in `dir` titled `title`: the file named after
+/// the title when there is one, else the only file that is not one of the
+/// object's own (`meta.ttl`, `annotations.ttl`), so a renamed attachment keeps
+/// its file. `None` when neither is found.
+fn attachment_file_in(dir: &Path, title: &str) -> Option<PathBuf> {
+    let by_title = dir.join(attachment_file_name(title));
+    if by_title.is_file() {
+        return Some(by_title);
+    }
+    let mut files = fs::read_dir(dir).ok()?.filter_map(Result::ok).filter(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        e.path().is_file()
+            && !matches!(name.as_ref(), "meta.ttl" | "annotations.ttl")
+            && !crate::fsio::is_temp_name(&name)
+    });
+    let only = files.next()?;
+    files.next().is_none().then(|| only.path())
 }
 
 /// Whether the attachment `attachment_uuid` of a git-backed vault was never
@@ -1944,4 +2148,163 @@ mod tests {
         assert_eq!(before, fs::read(&path).unwrap(), "reading must not rewrite the file");
     }
 
+
+    // ── object_list, object_move, object_rename, object_create_typed ──────
+
+    /// A vault with a `cerbo.toml`, so views and the default view work.
+    fn test_vault() -> (tempfile::TempDir, CerboContext) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join("v");
+        crate::layout::make_test_vault(&dir);
+        let ctx = CerboContext { config_dir: dir.clone(), cache_dir: tmp.path().join("cache") };
+        (tmp, ctx)
+    }
+
+    fn no_queries(_: &str) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
+    fn entry<'a>(list: &'a [ObjectEntry], uuid: &str) -> &'a ObjectEntry {
+        list.iter().find(|o| o.uuid == uuid).unwrap()
+    }
+
+    #[test]
+    fn object_list_lists_every_type_and_skips_leftovers() {
+        let (_tmp, ctx) = test_vault();
+        let page = object_create_with_metadata(&ctx, None, ObjectType::Product, "Note".into(), None, Some("notes".into())).unwrap();
+        let onto = object_create(&ctx, None, ObjectType::Ontology, "Vocab".into()).unwrap();
+        let db = object_create(&ctx, None, ObjectType::Database, "Library".into()).unwrap();
+        let file = attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
+        fs::create_dir_all(objects_dir(&ctx).join(format!("{}leftover", crate::fsio::TEMP_PREFIX))).unwrap();
+        fs::create_dir_all(objects_dir(&ctx).join("empty-dir")).unwrap();
+
+        let list = object_list(&ctx).unwrap();
+
+        assert_eq!(list.len(), 4, "{list:?}");
+        let p = entry(&list, &page);
+        assert_eq!((p.object_type, p.virtual_path.as_deref(), p.has_page), (ObjectType::Product, Some("notes"), true));
+        assert!(entry(&list, &onto).has_page, "an ontology keeps its text in page.md");
+        assert_eq!((entry(&list, &db).object_type, entry(&list, &db).has_page), (ObjectType::Database, false));
+        let f = entry(&list, &file);
+        assert_eq!((f.object_type, f.file.as_deref(), f.has_page), (ObjectType::Attachment, Some("map.png"), false));
+        assert!(list.windows(2).all(|w| w[0].title <= w[1].title), "sorted by title");
+    }
+
+    #[test]
+    fn tree_objects_leave_out_views() {
+        let (_tmp, ctx) = test_vault();
+        let page = crate::page::page_create(&ctx, "Note".into()).unwrap();
+        let view = crate::view::view_create(&ctx, "Reading", &[], &no_queries).unwrap();
+
+        let uuids: Vec<String> = tree_objects(&ctx).unwrap().into_iter().map(|o| o.uuid).collect();
+
+        assert!(uuids.contains(&page));
+        assert!(!uuids.contains(&view));
+    }
+
+    #[test]
+    fn object_move_changes_only_the_virtual_path() {
+        let (_tmp, ctx) = test_vault();
+        let onto = object_create(&ctx, None, ObjectType::Ontology, "Vocab".into()).unwrap();
+        let page_md = fs::read_to_string(object_path(&ctx, &onto).join("page.md")).unwrap();
+
+        object_move(&ctx, &onto, Some("meta".into())).unwrap();
+
+        let meta = ObjectMeta::read_from_file(&object_path(&ctx, &onto).join("meta.ttl")).unwrap();
+        assert_eq!((meta.virtual_path.as_deref(), meta.title.as_str()), (Some("meta"), "Vocab"));
+        assert_eq!(fs::read_to_string(object_path(&ctx, &onto).join("page.md")).unwrap(), page_md);
+        object_move(&ctx, &onto, None).unwrap();
+        assert_eq!(entry(&object_list(&ctx).unwrap(), &onto).virtual_path, None);
+    }
+
+    #[test]
+    fn object_move_refuses_a_view() {
+        let (_tmp, ctx) = test_vault();
+        let view = crate::view::view_create(&ctx, "Reading", &[], &no_queries).unwrap();
+        assert!(object_move(&ctx, &view, Some("x".into())).unwrap_err().contains("view"));
+        assert!(object_move(&ctx, "00000000-0000-4000-8000-000000000137", None).unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn renaming_an_attachment_keeps_its_file() {
+        let (_tmp, ctx) = test_vault();
+        let file = attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
+
+        object_rename(&ctx, &file, "Berlin map").unwrap();
+
+        let meta = ObjectMeta::read_from_file(&object_path(&ctx, &file).join("meta.ttl")).unwrap();
+        assert_eq!(meta.title, "Berlin map");
+        let path = attachment_file_path(&ctx, &file).unwrap();
+        assert_eq!(path, object_path(&ctx, &file).join("map.png"));
+        assert_eq!(fs::read(path).unwrap(), b"png");
+        assert_eq!(entry(&object_list(&ctx).unwrap(), &file).file.as_deref(), Some("map.png"));
+    }
+
+    #[test]
+    fn renaming_a_page_also_changes_its_heading() {
+        let (_tmp, ctx) = test_vault();
+        let page = crate::page::page_create(&ctx, "Old".into()).unwrap();
+
+        object_rename(&ctx, &page, "  New  ").unwrap();
+
+        assert_eq!(fs::read_to_string(object_path(&ctx, &page).join("page.md")).unwrap(), "# New\n");
+        assert!(object_rename(&ctx, &page, " ").unwrap_err().contains("empty"));
+    }
+
+    #[test]
+    fn renaming_a_view_keeps_its_tree() {
+        let (_tmp, ctx) = test_vault();
+        let page = crate::page::page_create(&ctx, "Note".into()).unwrap();
+        let nodes = vec![crate::view::ViewNode::Page { uuid: page.clone() }];
+        let view = crate::view::view_create(&ctx, "Untitled view", &nodes, &no_queries).unwrap();
+
+        object_rename(&ctx, &view, "Reading").unwrap();
+
+        assert_eq!(crate::view::view_nodes(&ctx, &view).unwrap(), nodes);
+        let titles: Vec<String> = crate::view::view_list(&ctx).unwrap().into_iter().map(|v| v.title).collect();
+        assert!(titles.contains(&"Reading".to_string()), "{titles:?}");
+    }
+
+    #[test]
+    fn object_create_typed_makes_pages_and_views_only() {
+        let (_tmp, ctx) = test_vault();
+
+        let page = object_create_typed(&ctx, ObjectType::Product, "Untitled", Some("projects/2026".into()), &no_queries).unwrap();
+        let view = object_create_typed(&ctx, ObjectType::View, "Untitled view", Some("ignored".into()), &no_queries).unwrap();
+
+        let list = object_list(&ctx).unwrap();
+        assert_eq!(entry(&list, &page).virtual_path.as_deref(), Some("projects/2026"));
+        assert!(entry(&list, &page).has_page);
+        assert_eq!(entry(&list, &view).object_type, ObjectType::View);
+        assert!(crate::view::view_nodes(&ctx, &view).unwrap().is_empty());
+        assert!(object_create_typed(&ctx, ObjectType::Database, "Untitled database", None, &no_queries)
+            .unwrap_err()
+            .contains("Database"));
+        assert!(object_create_typed(&ctx, ObjectType::Product, "x", Some("/bad".into()), &no_queries).is_err());
+        assert!(object_create_typed(&ctx, ObjectType::Product, "  ", None, &no_queries).is_err());
+    }
+
+    #[test]
+    fn an_attachment_takes_its_pages_folder() {
+        let (_tmp, ctx) = test_vault();
+        let in_folder = object_create_with_metadata(&ctx, None, ObjectType::Product, "Trip".into(), None, Some("trips/berlin".into())).unwrap();
+        let at_root = crate::page::page_create(&ctx, "Root".into()).unwrap();
+        let src = _tmp.path().join("map.png");
+        fs::write(&src, b"png").unwrap();
+
+        let a = attachment_add(&ctx, &in_folder, &src).unwrap();
+        let b = attachment_add(&ctx, &at_root, &src).unwrap();
+        let c = attachment_add_bytes_to_page(&ctx, Some(&in_folder), "pasted.png", b"png").unwrap();
+        let d = attachment_add_bytes_to_page(&ctx, None, "loose.png", b"png").unwrap();
+
+        let list = object_list(&ctx).unwrap();
+        assert_eq!(entry(&list, &a).virtual_path.as_deref(), Some("trips/berlin"));
+        assert_eq!(entry(&list, &b).virtual_path, None);
+        assert_eq!(entry(&list, &c).virtual_path.as_deref(), Some("trips/berlin"));
+        assert_eq!(entry(&list, &d).virtual_path, None);
+
+        crate::page::page_update_virtual_path(&ctx, in_folder, Some("archive".into())).unwrap();
+        assert_eq!(entry(&object_list(&ctx).unwrap(), &a).virtual_path.as_deref(), Some("trips/berlin"), "the page moves alone");
+    }
 }
+

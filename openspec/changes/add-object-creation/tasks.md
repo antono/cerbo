@@ -2,17 +2,17 @@
 
 ## 1. Core: listing and moving objects
 
-- [ ] 1.1 Add `object::object_list` (D1) and rebuild `page::page_list` on it; verify unit tests: every type listed, temp dirs and two-class objects skipped, `page_list` unchanged
-- [ ] 1.2 Switch `folder_rename` and the layout pruning in `tree.rs` to every non-view object; verify a test that renaming `img` moves a page and an attachment, and that a pinned folder holding only an ontology is kept
-- [ ] 1.3 Default view: `all_pages = true` covers every non-view object (D2); verify a test that the default view lists an ontology and no view
-- [ ] 1.4 `object_move` and `object_rename` for any type (D5); verify tests that moving an ontology changes only `virtualPath` and renaming an attachment keeps its file name
-- [ ] 1.5 `object_create_typed` for `Product` and `View` (D4), error for other types; verify unit tests
-- [ ] 1.6 Attachment takes its page's virtual path (D7); verify a test for a page in `trips/berlin` and at the root
-- [ ] 1.7 Tree type filter in `ui_settings`, default hides `Attachment` (D6); verify load/save tests
+- [x] 1.1 Add `object::object_list` (D1) and rebuild `page::page_list` on it; verify unit tests: every type listed, temp dirs and two-class objects skipped, `page_list` unchanged
+- [x] 1.2 Switch `folder_rename` and the layout pruning in `tree.rs` to every non-view object; verify a test that renaming `img` moves a page and an attachment, and that a pinned folder holding only an ontology is kept
+- [x] 1.3 Default view: `all_pages = true` covers every non-view object (D2); verify a test that the default view lists an ontology and no view
+- [x] 1.4 `object_move` and `object_rename` for any type (D5); verify tests that moving an ontology changes only `virtualPath` and renaming an attachment keeps its file name
+- [x] 1.5 `object_create_typed` for `Product` and `View` (D4), error for other types; verify unit tests
+- [x] 1.6 Attachment takes its page's virtual path (D7); verify a test for a page in `trips/berlin` and at the root
+- [x] 1.7 Tree type filter in `ui_settings`, default hides `Attachment` (D6); verify load/save tests
 
 ## 2. Desktop commands
 
-- [ ] 2.1 Tauri commands `object_list`, `object_create`, `object_move`, `object_rename`, `ui_tree_filter_get/set`; verify they are registered and `nix build .#cerbo-desktop` succeeds
+- [ ] 2.1 Tauri commands `object_list`, `object_create`, `object_move`, `object_rename`, `ui_tree_filter_get/set`; `attachment_upload` and `attachment_fetch` take the page's uuid and call `attachment_add_bytes_to_page`; verify they are registered and `nix build .#cerbo-desktop` succeeds
 
 ## 3. UI: object kinds and the New menu
 
