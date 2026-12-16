@@ -9,7 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { homeDir } from '@tauri-apps/api/path';
 import { backlinksFailure, type BacklinksStatus } from './backlinks';
-import { parseRightPanel, tabShortcutOutcome, type AgentStatus, type RightPanelId } from './right-panels';
+import { parseRightPanel, shownTab, tabShortcutOutcome, type AgentStatus, type RightPanelId } from './right-panels';
 import type { PrefixMap } from './mention-plugin';
 import type { SparqlResponse } from './sparql-console';
 import {
@@ -36,6 +36,7 @@ import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
+import { panelSubjectOf, type PanelSubject } from './panel-subject';
 import { viewerFor } from './viewers/registry';
 import { parseZoom } from './zoom';
 import { applyZoom } from './zoom-host';
@@ -427,6 +428,21 @@ function applyPanelState(next: { state: PanelState; persist: boolean }): void {
 }
 
 /** Whether `panel` is on screen in the current layout, docked or floating. */
+/** What the right panel is about: the object in the viewer, else the open page; null with neither. */
+export function panelSubject(): PanelSubject | null {
+  return panelSubjectOf({
+    viewer: app.viewer,
+    currentUuid: app.currentUuid,
+    pages: app.pages,
+    objects: app.vaultObjects,
+  });
+}
+
+/** The right panel tab drawn as selected for the open object (`shownTab`). */
+export function shownRightPanelTab(): RightPanelId {
+  return shownTab(app.rightPanelTab, panelSubject()?.panels ?? []);
+}
+
 export function isPanelShown(panel: Panel): boolean {
   return panelShown(panel, panelState());
 }
@@ -460,7 +476,7 @@ export function selectRightPanelTab(id: RightPanelId): void {
  * panel when that tab is already the selected one.
  */
 export function useRightPanelTab(id: RightPanelId): void {
-  const outcome = tabShortcutOutcome(id, { panelShown: isPanelShown('right'), selected: app.rightPanelTab });
+  const outcome = tabShortcutOutcome(id, { panelShown: isPanelShown('right'), selected: shownRightPanelTab() });
   if (outcome === 'hide') {
     toggleRightSidebar();
     return;
@@ -487,7 +503,7 @@ export function closeOverlay(): void {
  */
 export function dockedPanelWidths(): { tree: number; right: number } {
   const tree = app.showLeftSidebar && app.widthClass !== 'narrow' ? app.sidebarWidth : 0;
-  const right = app.showRightSidebar && app.widthClass === 'wide' && app.currentUuid ? app.backlinksWidth : 0;
+  const right = app.showRightSidebar && app.widthClass === 'wide' && panelSubject() ? app.backlinksWidth : 0;
   return dockedWidths(app.windowWidth, tree, right);
 }
 

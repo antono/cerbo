@@ -11,7 +11,8 @@
   import LinkListSection from './LinkListSection.svelte';
   import SimilarNotesSection from './SimilarNotesSection.svelte';
 
-  let { uuid, visible = true }: { uuid: string; visible?: boolean } = $props();
+  // `similar`: show Similar notes, which only pages have (an embedding of their text).
+  let { uuid, visible = true, similar = true }: { uuid: string; visible?: boolean; similar?: boolean } = $props();
 
   // Load both lists when the page changes or the tab is selected. The loaders
   // read and write `app`, so only `uuid` and `visible` are dependencies.
@@ -52,7 +53,9 @@
       loadingText="Loading outgoing links…"
       emptyText="This page links to no pages."
     />
-    <SimilarNotesSection {uuid} {visible} />
+    {#if similar}
+      <SimilarNotesSection {uuid} {visible} />
+    {/if}
   </div>
 </div>
 

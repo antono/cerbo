@@ -11,6 +11,7 @@
  */
 
 import type { FilePlus } from 'lucide-svelte';
+import type { RightPanelId } from '../right-panels.js';
 
 export interface CreateOptions {
   /** Folder of the tree to create in; '' is the root. Ignored by kinds outside the tree. */
@@ -35,6 +36,12 @@ export interface ObjectKind {
    * page and folder keep their older ids (`page.new`, `folder.new`).
    */
   actionId?: string;
+  /**
+   * The right panel's tabs for an open object of this kind, any order (the
+   * strip keeps its own). Absent: the default for objects
+   * (`DEFAULT_OBJECT_PANELS`).
+   */
+  rightPanels?: readonly RightPanelId[];
   /** Make one: at once, titled "Untitled <kind>", or by opening its dialog (a folder). */
   create(options?: CreateOptions): Promise<void>;
 }
@@ -72,4 +79,13 @@ export function kindActionId(kind: ObjectKind): string {
 /** "New page", "New view": the label of a menu entry or command for `kind`. */
 export function newKindLabel(kind: ObjectKind): string {
   return `New ${kind.label.toLowerCase()}`;
+}
+
+/** The kind that makes objects of backend type `objectType`, or null (an attachment). */
+export function kindForObjectType(
+  objectType: string | null | undefined,
+  list: readonly ObjectKind[] = builtinKinds,
+): ObjectKind | null {
+  if (!objectType) return null;
+  return list.find((k) => k.objectType === objectType) ?? null;
 }

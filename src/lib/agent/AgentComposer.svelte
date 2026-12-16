@@ -6,7 +6,7 @@
    * the field until the turn ends; Cancel brings the queue back into the field.
    */
   import { Clock, Send, Square, X } from 'lucide-svelte';
-  import { app } from '../stores.svelte';
+  import { app, panelSubject } from '../stores.svelte';
   import {
     applyMention,
     canSend,
@@ -45,11 +45,10 @@
   let selected = $state(0);
   let sending = $state(false);
 
+  // The open object: the page in the editor, or the object in a viewer (a database).
   let openPage = $derived.by<PageRef | null>(() => {
-    const uuid = app.currentUuid;
-    if (!uuid) return null;
-    const meta = app.pages.find((p) => p.uuid === uuid);
-    return { path: uuid, title: meta?.title ?? uuid };
+    const subject = panelSubject();
+    return subject ? { path: subject.uuid, title: subject.title } : null;
   });
   let openPageRemoved = $derived(openPage !== null && removedFor === openPage.path);
   let context = $derived(messageContext({ openPage, openPageRemoved, mentions }));

@@ -66,6 +66,11 @@ export interface ActionContext {
   showRightSidebar: boolean;
   /** The selected right panel tab. */
   rightPanelTab: RightPanelId;
+  /**
+   * The right panel tabs of the open object's kind; absent means every tab
+   * while a page is open and none otherwise.
+   */
+  rightPanels?: readonly RightPanelId[];
   canGoBack: boolean;
   canGoForward: boolean;
   /** Interface zoom factor, 1 = 100% (`zoom.ts`). */
@@ -306,7 +311,8 @@ export const ACTIONS: readonly Action[] = [
       icon: panel.icon,
       hotkey: panel.hotkey,
       synonyms: ['right panel', 'tab', panel.label.toLowerCase()],
-      when: hasPage,
+      // Only the tabs the open object's kind has (`ObjectKind.rightPanels`).
+      when: (ctx) => (ctx.rightPanels ? ctx.rightPanels.includes(panel.id) : hasPage(ctx)),
       run: (ctx) => ctx.useRightPanelTab(panel.id),
       helpLabel: `Show ${panel.label} (hide the right panel if already shown)`,
     }),

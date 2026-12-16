@@ -13,6 +13,9 @@ const database: ObjectKind = {
   order: 25,
   objectType: 'Database',
   inTree: true,
+  // No attachments or outline: a database has neither. Links show the pages
+  // that link to it, History its commits, Agent the chat about it.
+  rightPanels: ['links', 'agent', 'history'],
   async create({ path = '' } = {}) {
     const { newDatabase } = await import('#lib/stores.svelte.js');
     await newDatabase(path);

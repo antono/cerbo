@@ -38,6 +38,8 @@ import {
   triggerDeleteView,
   triggerRenameView,
   useRightPanelTab,
+  panelSubject,
+  shownRightPanelTab,
 } from './stores.svelte';
 import { kindById } from './object-kinds/registry.js';
 import { gitState } from './git.svelte';
@@ -80,7 +82,10 @@ export const appActions: ActionContext = {
     return isPanelShown('right');
   },
   get rightPanelTab() {
-    return app.rightPanelTab;
+    return shownRightPanelTab();
+  },
+  get rightPanels() {
+    return panelSubject()?.panels ?? [];
   },
   get canGoBack() {
     return app.historyIndex > 0;

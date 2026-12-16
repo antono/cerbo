@@ -1,5 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { DATABASE_PAGE_UUID } from '../../fixtures/database.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
 
 // The database viewer plugin (`src/lib/viewers/database`): a `cerbo:` link to
 // a Database object opens it in place of the page editor, one tab per table;
@@ -69,6 +70,64 @@ describe('database viewer', () => {
     });
   });
 
+  // The right panel shows the tabs a database has (`rightPanels` of its
+  // kind): Links, Agent and History; no attachments or outline.
+  const tabIds = () =>
+    browser.execute(() =>
+      [...document.querySelectorAll('[data-testid="right-tabs"] [role="tab"]')].map((t) =>
+        t.id.replace('right-tab-', ''),
+      ),
+    );
+
+  it("shows the right panel with the database's tabs", async () => {
+    const docked = $('aside.right-panels [data-testid="right-sidebar-panel"]');
+    if (!(await docked.isExisting())) await $('[data-testid="toolbar-right-panel"]').click();
+    await docked.waitForExist({ timeout: 5_000 });
+    expect(await tabIds()).toEqual(['links', 'agent', 'history']);
+
+    // Links: the page "Reading" links here; similar notes are for pages only.
+    await browser.execute(() => document.querySelector<HTMLElement>('#right-tab-links')!.click());
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          () => document.querySelector('[data-testid="backlinks-section"]')?.textContent?.includes('Reading') ?? false,
+        ),
+      { timeout: 15_000, timeoutMsg: 'the backlinks never listed "Reading"' },
+    );
+    await expect($('[data-testid="right-panel-links"] .similar-section')).not.toExist();
+
+    // Agent: its chat, with the database as the open object in the context.
+    await browser.execute(() => document.querySelector<HTMLElement>('#right-tab-agent')!.click());
+    await $('[data-testid="right-sidebar-panel"][data-selected-tab="agent"]').waitForExist({ timeout: 5_000 });
+    await expect($('[data-testid="agent-panel"]')).toExist();
+
+    await browser.execute(() => document.querySelector<HTMLElement>('#right-tab-history')!.click());
+    await $('[data-testid="history-panel"]').waitForExist({ timeout: 5_000 });
+    // The database is still open: the panel did not swap the viewer out.
+    await expect(viewer()).toExist();
+  });
+
+  it('shows the same tabs in the phone sheet, Agent reachable', async () => {
+    await asPhone();
+    try {
+      await browser.execute(() => document.querySelector<HTMLElement>('[data-testid="toolbar-more"]')!.click());
+      const entry = $('.row-menu .menu-item[data-action="panel.right"]');
+      await entry.waitForExist({ timeout: 5_000 });
+      await browser.execute(() =>
+        document.querySelector<HTMLElement>('.row-menu .menu-item[data-action="panel.right"]')!.click(),
+      );
+      await $('[data-testid="right-panel-sheet"]').waitForExist({ timeout: 5_000 });
+      expect(await tabIds()).toEqual(['links', 'agent', 'history']);
+      await expectOnScreen('[data-testid="right-panel-sheet"] #right-tab-agent');
+      await browser.execute(() => document.querySelector<HTMLElement>('#right-tab-agent')!.click());
+      await $('[data-testid="right-sidebar-panel"][data-selected-tab="agent"]').waitForExist({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="right-panel-sheet"] [data-testid="agent-panel"]');
+      await browser.execute(() => document.querySelector<HTMLElement>('[data-testid="overlay-backdrop"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    } finally {
+      await asDesktop();
+    }
+  });
+
   it('opens the page of a page cell, which brings the editor back', async () => {
     await (await $$('[data-testid="database-table-tab"]'))[0].click();
     await $('[data-testid="database-table"] .link').waitForExist({ timeout: 5_000 });
@@ -76,4 +135,5 @@ describe('database viewer', () => {
     await viewer().waitForExist({ reverse: true, timeout: 10_000 });
     await $('[data-cerbo-link]').waitForExist({ timeout: 10_000 });
   });
+
 });

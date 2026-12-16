@@ -11,7 +11,7 @@
    */
   import type { Component } from 'svelte';
   import { app, selectRightPanelTab } from './stores.svelte';
-  import { badgeText, RIGHT_PANELS, tabBadge, tabForKey, type RightPanelId } from './right-panels';
+  import { badgeText, panelsOf, shownTab, tabBadge, tabForKey, type RightPanelId } from './right-panels';
   import { controlTitle } from './toolbar';
   import AgentPanel from './AgentPanel.svelte';
   import AttachmentsPanel from './AttachmentsPanel.svelte';
@@ -19,7 +19,12 @@
   import LinksPanel from './LinksPanel.svelte';
   import OutlinePanel from './OutlinePanel.svelte';
 
-  let { uuid }: { uuid: string } = $props();
+  /**
+   * `panels`: the tabs of the open object's kind (`ObjectKind.rightPanels`).
+   * `page`: the object is a page, so Links also shows similar notes.
+   */
+  let { uuid, panels, page = true }: { uuid: string; panels: readonly RightPanelId[]; page?: boolean } = $props();
+  let strip = $derived(panelsOf(panels));
 
   // One component per registry entry; the registry itself stays free of Svelte.
   const COMPONENTS: Record<RightPanelId, Component<{ uuid: string; visible?: boolean }>> = {
@@ -30,13 +35,14 @@
     history: HistoryPanel,
   };
 
-  let selected = $derived(app.rightPanelTab);
+  // The remembered tab, or the Agent tab for an object that lacks it.
+  let selected = $derived(shownTab(app.rightPanelTab, panels));
   let tablistEl = $state<HTMLElement | null>(null);
 
   // WAI-ARIA tabs: ArrowLeft/ArrowRight (and Home/End) move between tabs with
   // a roving tabindex; the moved-to tab is selected and focused.
   function onTablistKeydown(e: KeyboardEvent) {
-    const next = tabForKey(e.key, selected);
+    const next = tabForKey(e.key, selected, panels);
     if (!next) return;
     e.preventDefault();
     e.stopPropagation();
@@ -45,7 +51,7 @@
   }
 </script>
 
-<div class="right-sidebar-panel" data-testid="right-sidebar-panel" data-selected-tab={selected}>
+<div class="right-sidebar-panel" data-testid="right-sidebar-panel" data-selected-tab={selected} data-tabs={panels.join(' ')}>
   <div
     class="tab-strip"
     role="tablist"
@@ -55,7 +61,7 @@
     bind:this={tablistEl}
     onkeydown={onTablistKeydown}
   >
-    {#each RIGHT_PANELS as panel (panel.id)}
+    {#each strip as panel (panel.id)}
       {@const badge = tabBadge(panel.id, { attachmentCount: app.attachments.length, agentStatus: app.agentStatus })}
       {@const isSelected = selected === panel.id}
       <button
@@ -86,7 +92,7 @@
   </div>
 
   <div class="panel-stack">
-    {#each RIGHT_PANELS as panel (panel.id)}
+    {#each strip as panel (panel.id)}
       {@const Panel = COMPONENTS[panel.id]}
       {@const isSelected = selected === panel.id}
       <div
@@ -98,7 +104,11 @@
         data-hidden={!isSelected}
         inert={!isSelected}
       >
-        <Panel {uuid} visible={isSelected} />
+        {#if panel.id === 'links'}
+          <LinksPanel {uuid} visible={isSelected} similar={page} />
+        {:else}
+          <Panel {uuid} visible={isSelected} />
+        {/if}
       </div>
     {/each}
   </div>

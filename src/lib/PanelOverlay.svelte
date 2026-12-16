@@ -13,7 +13,7 @@
   import cerboIcon from '../favicon.svg';
   import { actionAvailable, actionById, actionLabel } from './actions';
   import { appActions } from './action-host';
-  import { activeVault, app, closeAllDialogs, closeOverlay, setError } from './stores.svelte';
+  import { activeVault, app, closeAllDialogs, closeOverlay, panelSubject, setError } from './stores.svelte';
   import { newMenuItems } from './object-kinds/menu';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import { controlTitle } from './toolbar';
@@ -28,8 +28,10 @@
 
   let narrow = $derived(app.widthClass === 'narrow');
   let drawerOpen = $derived(narrow && app.overlay === 'tree');
-  let floatingOpen = $derived(app.widthClass === 'medium' && app.overlay === 'right' && !!app.currentUuid);
-  let sheetOpen = $derived(narrow && app.overlay === 'right' && !!app.currentUuid);
+  // The object the right panel is about: a viewer's object or the open page.
+  let subject = $derived(panelSubject());
+  let floatingOpen = $derived(app.widthClass === 'medium' && app.overlay === 'right' && !!subject);
+  let sheetOpen = $derived(narrow && app.overlay === 'right' && !!subject);
   let anyOpen = $derived(drawerOpen || floatingOpen || sheetOpen);
   // The drawer's page list appears once the slide-in has finished.
   let drawerListReady = $state(false);
@@ -71,9 +73,9 @@
     closeOverlay();
   }
 
-  // The right panel needs an open page; with none there is nothing to float.
+  // The right panel needs an open object; with none there is nothing to float.
   $effect(() => {
-    if (app.overlay === 'right' && !app.currentUuid) closeOverlay();
+    if (app.overlay === 'right' && !subject) closeOverlay();
   });
 </script>
 
@@ -133,7 +135,7 @@
   </aside>
 {/if}
 
-{#if floatingOpen && app.currentUuid}
+{#if floatingOpen && subject}
   <aside
     class="right-float"
     data-testid="right-panel-overlay"
@@ -141,13 +143,13 @@
     style="width: min({app.backlinksWidth}px, calc(100% - 48px));"
     transition:fly={{ x: 280, duration: 160 }}
   >
-    <RightSidebarPanel uuid={app.currentUuid} />
+    <RightSidebarPanel uuid={subject.uuid} panels={subject.panels} page={subject.kind === 'page'} />
   </aside>
 {/if}
 
-{#if sheetOpen && app.currentUuid}
+{#if sheetOpen && subject}
   <section class="right-sheet" data-testid="right-panel-sheet" aria-label="Right panel" transition:fly={{ y: 300, duration: 180 }}>
-    <RightSidebarPanel uuid={app.currentUuid} />
+    <RightSidebarPanel uuid={subject.uuid} panels={subject.panels} page={subject.kind === 'page'} />
   </section>
 {/if}
 

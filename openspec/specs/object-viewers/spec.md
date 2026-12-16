@@ -25,3 +25,14 @@ Opening an object that is not a page and has a viewer SHALL show it with that vi
 #### Scenario: Link to a database
 - **WHEN** the user clicks a `cerbo:` link to a database in a page's preview
 - **THEN** the database viewer shows in the editor area and the page editor is not shown
+
+### Requirement: Right panel per object kind
+The right panel SHALL be about the open object: the object in a viewer, else the page in the editor. Each object kind SHALL name its tabs in its `kind.ts` (`rightPanels`); a page SHALL show every tab, a database Links, Agent and History, and an object of no kind (an attachment) Links, Agent and History. The strip SHALL keep its own order. When the remembered tab is not among the object's tabs, the Agent tab SHALL show and the remembered tab SHALL stay remembered. Links SHALL show similar notes only for a page. The agent's context chip SHALL name the open object. This SHALL hold in the docked panel, the floating panel and the phone sheet.
+
+#### Scenario: Database open
+- **WHEN** the user opens a database and shows the right panel
+- **THEN** the panel shows the tabs Links, Agent and History, and Links lists the pages that link to the database
+
+#### Scenario: Remembered tab missing
+- **WHEN** Outline was the selected tab and the user opens a database
+- **THEN** the Agent tab shows, and Outline is selected again on the next page opened
