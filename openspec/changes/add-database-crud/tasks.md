@@ -2,10 +2,12 @@
 
 ## 1. Core: file form, ids and types
 
-- [ ] 1.1 Enable the `uuid` `v7` feature; `Table` gains `ids`, reader treats a first `id` column as row ids and unescapes `\n` / `\\` (D2, D3); verify cargo tests for reading with and without `id`
-- [ ] 1.2 Canonical table writer and schema writer, atomic (D3); verify cargo tests: sorted by id, quoting, line break round trip, two-device append merges with `git merge-file` without conflict
-- [ ] 1.3 Value validator per column type and the shared fixture `core/tests/fixtures/database-values.json` (D4); verify a cargo test runs every fixture case
-- [ ] 1.4 Ids for tables without them: new ids in file order, keep a unique non-empty `id`, refuse duplicates or empties naming them; verify cargo tests for the three cases
+- [x] 1.1 Enable the `uuid` `v7` feature; `Table` gains `ids`, reader treats a first `id` column as row ids and unescapes `\n` / `\\` (D2, D3); verify cargo tests for reading with and without `id`
+- [x] 1.2 Canonical table writer and schema writer, atomic (D3); verify cargo tests: sorted by id, quoting, line break round trip
+- [x] 1.3 Value validator per column type and the shared fixture `core/tests/fixtures/database-values.json` (D4); verify a cargo test runs every fixture case
+- [x] 1.4 Ids for tables without them: new ids in file order, keep a unique non-empty `id`, refuse duplicates or empties naming them; verify cargo tests for the three cases
+- [x] 1.5 Database files are git text: `is_lfs_path` and the `.gitattributes` rules for `schema.toml` and `tables/*.csv`; `ensure_gitattributes` appends only missing rules (D3a); verify cargo tests in `layout` and `git::init`
+- [x] 1.6 `merge_table_csv` (rows by id, cells, columns by name) and the sync merge step for `tables/*.csv` (D3a); verify cargo tests: two devices append, different cells of one row, same cell conflict, delete vs edit conflict, and a sync test where both sides add a row
 
 ## 2. Core: edits and creation
 

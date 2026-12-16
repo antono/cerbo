@@ -264,6 +264,40 @@ fn turtle_files_edited_on_both_sides_merge_as_triples() {
     assert!(is_clean(&s.laptop));
 }
 
+/// Both machines add a row to the same table (spec `database-editing`,
+/// "Tables merge by row in sync"): no conflict, both rows kept.
+#[test]
+fn rows_added_to_a_table_on_both_sides_merge_without_a_conflict() {
+    let s = setup();
+    const DB: &str = "db000137-0000-4000-8000-000000000137";
+    let table = |root: &Path| layout::object_dir(root, DB).join("tables").join("books.csv");
+    let write = |root: &Path, text: &str| {
+        let dir = layout::object_dir(root, DB);
+        std::fs::create_dir_all(dir.join("tables")).unwrap();
+        std::fs::write(dir.join(layout::META_FILE), meta(DB, "Library", "2026-12-01T10:00:00Z", "")).unwrap();
+        std::fs::write(table(root), text).unwrap();
+    };
+    write(&s.laptop, "id,title\n01,Solaris\n");
+    commit_and_push(&s.laptop, "Add Library");
+    // The desktop takes the table first.
+    run(&s.desktop).unwrap();
+    write(&s.desktop, "id,title\n01,Solaris\n03,Eden\n");
+    commit_and_push(&s.desktop, "Add Eden");
+    write(&s.laptop, "id,title\n01,Solaris\n02,Dune\n");
+    commit(&s.laptop, "Add Dune");
+
+    let report = run(&s.laptop).unwrap();
+    assert!(matches!(report.step, MergeStep::Merged { outcome: MergeOutcome::Merged, .. }), "{report:?}");
+    assert_eq!(std::fs::read_to_string(table(&s.laptop)).unwrap(), "id,title\n01,Solaris\n02,Dune\n03,Eden\n");
+    assert!(is_clean(&s.laptop));
+    // Committed as text, not as an LFS pointer.
+    let repo = Repository::open(&s.laptop).unwrap();
+    let tree = repo.head().unwrap().peel_to_tree().unwrap();
+    let entry = tree.get_path(Path::new(&format!("vault/{DB}/tables/books.csv"))).unwrap();
+    let blob = repo.find_blob(entry.id()).unwrap();
+    assert!(blob.content().starts_with(b"id,title"), "{:?}", String::from_utf8_lossy(blob.content()));
+}
+
 #[test]
 fn a_push_rejected_once_is_retried_after_another_fetch_and_merge() {
     let s = setup();

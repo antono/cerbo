@@ -10,6 +10,7 @@
 //!    │
 //!    ├─ object gone on one side, edited on the other ── deleted conflict
 //!    ├─ *.ttl changed on both sides ── ttl_merge ── clean, or title/property conflict
+//!    ├─ tables/*.csv changed on both sides ── merge_table_csv ── clean, or text conflict
 //!    └─ other index conflicts ── text conflict (page.md gets conflict markers)
 //!    │
 //!  no conflicts ─► merge commit (Cerbo-Trigger: sync) ─► push (one retry) ─► done
@@ -726,6 +727,39 @@ impl VaultRepo {
                     resolved_by: None,
                 }),
             }
+        }
+
+        // 2b. Database tables changed on both sides: merged by row id and cell
+        // (spec `database-editing`, "Tables merge by row in sync"). What
+        // cannot be merged cleanly stays a text conflict below.
+        let table_paths: BTreeSet<String> =
+            mine.keys().chain(other.keys()).filter(|p| layout::is_database_table_path(p)).cloned().collect();
+        for path in table_paths {
+            if object_uuid_of(&path).is_some_and(|u| handled.contains(&u)) {
+                continue;
+            }
+            let (b, o, t) = (base.get(&path), mine.get(&path), other.get(&path));
+            let (Some(o), Some(t)) = (o, t) else { continue };
+            if o.id == t.id || b.is_some_and(|b| b.id == o.id || b.id == t.id) {
+                continue;
+            }
+            let text = |id: Oid| -> Result<Option<String>, GitError> {
+                Ok(String::from_utf8(repo.find_blob(id)?.content().to_vec()).ok())
+            };
+            let base_text = match b {
+                Some(b) => match text(b.id)? {
+                    Some(t) => Some(t),
+                    None => continue,
+                },
+                None => None,
+            };
+            let (Some(ours_text), Some(theirs_text)) = (text(o.id)?, text(t.id)?) else { continue };
+            let Some(merged) = crate::database::merge_table_csv(base_text.as_deref(), &ours_text, &theirs_text) else {
+                continue;
+            };
+            let merged_blob = repo.blob(merged.as_bytes())?;
+            result.insert(path.clone(), Entry { id: merged_blob, mode: o.mode });
+            git_conflicts.remove(&path);
         }
 
         // 3. Every other conflict is a text conflict. Until it is resolved

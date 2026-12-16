@@ -16,7 +16,7 @@ Vault sync is git, merged in-process (also on Android), so no external merge dri
 - Undo, sorting, filtering, column reordering, multi-row selection, CSV import.
 - `cerbo` CLI commands and MCP tools for databases.
 - RDF/SPARQL mapping of rows.
-- Cell-level merge of git conflicts (the line form keeps them rare; a conflict is resolved as any file conflict today).
+- A conflict UI for tables: a cell changed differently on both sides is a text conflict, resolved as any file conflict today.
 
 ## Decisions
 
@@ -31,6 +31,10 @@ One Tauri command `database_edit(uuid, edit)` takes a tagged edit (`addTable`, `
 ### D3. Canonical writer and line breaks
 The writer emits `id` + schema columns, rows sorted by id, `\n` ends, quotes only for cells with `,` or `"` or leading/trailing spaces. A line break in a value is escaped as `\n` and a backslash as `\\`, and the reader unescapes both, so every row is one line. The schema writer re-emits `schema.toml` with every table and column declared, in order, through `toml` serialization.
 *Alternative:* quoted multi-line cells (valid CSV). Rejected: a row spanning lines merges badly.
+
+### D3a. Database files are git text, merged by row
+`layout::is_lfs_path` sent every non-Cerbo file of an object folder to LFS, which included `schema.toml` and `tables/*.csv`: an LFS pointer cannot be merged, so no line merge would ever happen. Both become text files (the code rule and the `.gitattributes` rules, `!filter`). Two appended rows still collide in a plain line merge (both insert after the same last line), so the sync merge gets a step beside the Turtle merge: `tables/*.csv` changed on both sides is merged by row id and by cell (`database::merge_table_csv`), and anything it cannot merge cleanly stays a text conflict. Columns merge by name the same way (added on one side kept, removed on one side and unchanged on the other removed). `ensure_gitattributes` appends only the missing rules, so existing vaults are not given a second copy of the section.
+*Alternative:* git's union merge for CSV. Rejected: two edits of one row would leave two lines with one id.
 
 ### D4. One set of type rules, two implementations, one fixture
 Core validates (`column_value_valid(type, value)`) and refuses. The UI mirrors the rules in `src/lib/viewers/database/types.ts` to mark fields before sending and to mark invalid stored cells. Both test against one table of cases, `core/tests/fixtures/database-values.json`, read by a cargo test and by vitest, so the two cannot drift. `number`: `^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`; `date`: real calendar dates only; `ref`: an id present in the referenced table; `page`: `cerbo:///<uuid>` of a page that exists.

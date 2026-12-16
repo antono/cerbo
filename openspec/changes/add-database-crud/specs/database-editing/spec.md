@@ -40,6 +40,24 @@ Every write of a table SHALL produce one form: header `id` then the columns in s
 - **WHEN** the person saves the value "first\nsecond" with a real line break in a `string` cell
 - **THEN** the row stays on one line of the file and the cell reads back as the same two-line value
 
+### Requirement: Database files in git
+In a git-backed vault, `schema.toml` and `tables/*.csv` of a database SHALL be committed as text, not through Git LFS, and the `.gitattributes` rules Cerbo writes SHALL say so. A vault whose `.gitattributes` lacks these rules SHALL get only the missing rules appended.
+
+#### Scenario: Table committed as text
+- **WHEN** a database's table is committed in a git-backed vault
+- **THEN** the commit holds the CSV text of `tables/<name>.csv`, not an LFS pointer
+
+### Requirement: Tables merge by row in sync
+When the vault's sync merges a table changed on both sides, it SHALL merge it row by row by id and cell by cell: a row or cell changed on one side only takes that change, rows added on either side are kept, a row deleted on one side and unchanged on the other is deleted. A cell changed differently on both sides, a deleted row changed on the other side, or a table without ids SHALL stay a text conflict as before.
+
+#### Scenario: Different cells of one row
+- **WHEN** one device changes `pages` of a row and another changes its `title`, and sync merges
+- **THEN** the row has both changes and there is no conflict
+
+#### Scenario: Same cell on both devices
+- **WHEN** both devices change `title` of the same row to different values and sync merges
+- **THEN** the table is a text conflict, as any conflicting file
+
 ### Requirement: Column types
 A cell value SHALL be valid for its column type as follows: `string` any text; `number` a decimal number (optional sign, fraction and exponent); `bool` `true` or `false`; `date` a calendar date `YYYY-MM-DD`; `ref` the id of a row of the column's referenced table; `page` a `cerbo:///<uuid>` link to a page of the vault. An empty cell SHALL be valid for every type.
 
