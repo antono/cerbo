@@ -592,60 +592,23 @@ pub fn object_import(ctx: &CerboContext, url: &str) -> Result<String, String> {
     Ok(uuid)
 }
 
-/// Import an ontology URL as an Ontology object
-/// Fetches content and creates an Ontology object (`rdf:type schema:DefinedTermSet`)
+/// Import an ontology URL as an Ontology object (`cerbo import-ontology`):
+/// the file is parsed as RDF and stored as `ontology.ttl`
+/// ([`crate::ontology::import_with`]); a file that is not RDF creates nothing.
 ///
 /// With `registration = Some((prefix, namespace))`, the vault's
 /// `cerbo.toml` (in `ctx.config_dir`) then maps `prefix` to `namespace`
 /// and the new object's UUID. Without it the map is left alone. The prefix and
-/// namespace are checked before anything is fetched or created.
+/// namespace are checked before anything is fetched or created. `title`
+/// names the object; without it the vocabulary's own title is used.
 pub fn object_import_ontology(
     ctx: &CerboContext,
     url: &str,
     registration: Option<(&str, &str)>,
+    title: Option<&str>,
 ) -> Result<String, String> {
-    if let Some((prefix, namespace)) = registration {
-        crate::prefix_map::validate_registration(prefix, namespace)?;
-    }
-
-    // Fetch content
-    let body = fetch_url_content(url)?;
-
-    // Create Ontology object
-    let uuid = Uuid::new_v4().to_string();
-    let obj_dir = object_path(ctx, &uuid);
-
-    create_object_dir(ctx, &obj_dir)?;
-
-    // Create meta.ttl
-    let now = chrono::Utc::now().to_rfc3339();
-    let meta = ObjectMeta {
-        object_type: ObjectType::Ontology,
-        title: format!("Ontology: {}", url),
-        created: now.clone(),
-        modified: now,
-        original_url: Some(url.to_string()),
-        mime_type: Some("text/markdown".to_string()),
-        slug: None,
-        virtual_path: None,
-    };
-
-    let meta_path = obj_dir.join("meta.ttl");
-    meta.write_to_file(&meta_path, &uuid)
-        .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
-
-    // Create page.md with ontology content
-    let page_path = obj_dir.join("page.md");
-    crate::fsio::write_atomic_str(&page_path, &body)
-        .map_err(|e| format!("Failed to write page.md: {}", e))?;
-
-    if let Some((prefix, namespace)) = registration {
-        crate::prefix_map::register_prefix(&ctx.config_dir, prefix, namespace, Some(&uuid))?;
-    }
-
-    sync_index(ctx, &uuid);
-    crate::guide::after_structure_change(ctx);
-    Ok(uuid)
+    let done = crate::ontology::import_with(ctx, url, registration, title, fetch_url_content)?;
+    Ok(done["uuid"].as_str().unwrap_or_default().to_string())
 }
 
 /// Largest ontology file `object_import_ontology` takes, in bytes (the

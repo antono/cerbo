@@ -19,7 +19,7 @@ These prefixes work in annotations and in SPARQL without any setup. `ontology_li
 | `skos` | `http://www.w3.org/2004/02/skos/core#` | Concepts and their relations (broader, narrower, related). |
 | `rdf`, `rdfs`, `owl`, `xsd` | W3C namespaces | The language itself: `rdf:type`, `rdfs:Class`, `rdfs:label`, `rdfs:subClassOf`, datatypes such as `xsd:date`. |
 
-Any name from these namespaces can be used in an annotation, whether or not `ontology_types` lists it: that tool lists what a vocabulary *declares*, and the big standard ones declare nothing in the vault. Use one prefix for one kind of thing: if the vault writes people as `schema:Person`, do not introduce `foaf:Person`. The vault's own habit beats your preference; check with the queries below.
+Any name from these namespaces can be used in an annotation, whether or not `ontology_types` lists it: that tool lists what the vault's copy of a vocabulary *declares* (the bundled Schema.org and FOAF objects, imported ones and the vault's own), and a prefix with no ontology object declares nothing. Use one prefix for one kind of thing: if the vault writes people as `schema:Person`, do not introduce `foaf:Person`. The vault's own habit beats your preference; check with the queries below.
 
 ## What the RDF graph holds
 
@@ -38,7 +38,7 @@ Any name from these namespaces can be used in an annotation, whether or not `ont
 - Which types are in use, and how often (do this before choosing a type): `SELECT ?type (COUNT(?x) AS ?n) WHERE { ?page schema:mentions ?x . ?x a ?type } GROUP BY ?type ORDER BY DESC(?n)`
 - Annotations that point nowhere: `SELECT ?page ?t WHERE { ?page schema:mentions ?x . ?x cerbo:unresolvedType ?t }`
 - Pages that mention a kind of thing: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`
-- Everything a vocabulary declares: `SELECT ?class ?label WHERE { ?class a rdfs:Class . OPTIONAL { ?class rdfs:label ?label } }`
+- Everything one vocabulary declares (the graph holds Schema.org's and FOAF's hundreds of classes too, so filter by its namespace): `SELECT ?class ?label WHERE { ?class a rdfs:Class . OPTIONAL { ?class rdfs:label ?label } FILTER(STRSTARTS(STR(?class), STR(foaf:))) }`
 - Links to pages that do not exist: `SELECT ?page ?target WHERE { ?page schema:citation ?target . FILTER NOT EXISTS { ?target a ?any } }`
 - Pages nobody links to: `SELECT ?page WHERE { ?page a schema:NoteDigitalDocument . FILTER NOT EXISTS { ?other schema:citation ?page } }`
 
@@ -58,7 +58,7 @@ Only vocabularies the vault owns accept types. `schema`, `foaf` and the like, an
 
 ## Importing an ontology and keeping the index healthy
 
-- `ontology_import` fetches an ontology file from an http or https address and stores it as an Ontology object; with `prefix` and `namespace` together it also registers the prefix, so `[Text]{prefix:Type}` resolves. It reaches the network, so it always waits for the user's approval, even in an `auto` vault: say which ontology and why, and use the address the ontology's own site publishes. An imported ontology is read-only for you: you cannot add types to it (add them to a vault-owned vocabulary, with a `parent` pointing into the imported one if that helps).
+- `ontology_import` fetches an ontology file from an http or https address, reads it as RDF (Turtle, RDF/XML, JSON-LD and the like) and stores it as an Ontology object whose vocabulary is in its `ontology.ttl`; a file that is not RDF is refused and nothing is created; with `prefix` and `namespace` together it also registers the prefix, so `[Text]{prefix:Type}` resolves. It reaches the network, so it always waits for the user's approval, even in an `auto` vault: say which ontology and why, and use the address the ontology's own site publishes. An imported ontology is read-only for you: you cannot add types to it (add them to a vault-owned vocabulary, with a `parent` pointing into the imported one if that helps).
 - `index_status` tells whether the RDF graph is built, usable and current, and how many pages have embeddings. If SPARQL misses pages that exist, or the status says stale or unusable, run `index_rebuild`; it can take a while, so do not repeat it.
 
 ## What you cannot do from here

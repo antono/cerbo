@@ -28,7 +28,7 @@ function object(vaultDir: string, uuid: string, meta: string, files: Record<stri
 
 export function writeObjectTreeFixture(vaultDir: string): void {
   object(vaultDir, ONTOLOGY_UUID, 'a schema:DefinedTermSet ;\n\tschema:name "Vocab"', {
-    'page.md': '# Vocab\n\nTerms of this vault.\n',
+    'ontology.ttl': '<https://example.org/vocab#Term> a <http://www.w3.org/2000/01/rdf-schema#Class> .\n',
   });
   object(
     vaultDir,

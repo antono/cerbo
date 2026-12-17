@@ -12,7 +12,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// One object's triples, as stored in its named graph (the object's own IRI
-/// `cerbo://<vault>/<uuid>`): its `meta.ttl` and `annotations.ttl` with every
+/// `cerbo://<vault>/<uuid>`): its `meta.ttl`, `annotations.ttl` and, for an
+/// ontology, `ontology.ttl`, with every
 /// `cerbo:///` IRI made absolute, and one `schema:citation` per distinct
 /// object link in its `page.md`.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +45,7 @@ impl ObjectGraph {
         let mut warnings = Vec::new();
         let mut triples = Vec::new();
 
-        for file in ["meta.ttl", "annotations.ttl"] {
+        for file in ["meta.ttl", "annotations.ttl", crate::vocabulary::VOCAB_FILE] {
             if let Some(content) = read_optional(&dir.join(file), &mut warnings) {
                 match rdf::parse(&content) {
                     Ok(parsed) => triples.extend(parsed.into_iter().map(|t| rdf::absolutize(t, vault))),
@@ -374,6 +375,24 @@ mod tests {
             count(&index, &format!("GRAPH {g} {{ <cerbo://{V}/{A}> schema:citation <cerbo://{V}/{B}> }}")),
             1
         );
+    }
+
+    #[test]
+    fn an_ontology_vocabulary_is_in_its_graph_with_absolute_iris() {
+        let (_tmp, objects, mut index) = setup();
+        write_object(&objects, A, "Kitchen", "", None);
+        fs::remove_file(objects.join(A).join("page.md")).unwrap();
+        fs::write(
+            objects.join(A).join(crate::vocabulary::VOCAB_FILE),
+            format!("<cerbo:///{A}#Recipe> a <http://www.w3.org/2000/01/rdf-schema#Class> .\n"),
+        )
+        .unwrap();
+        let (graph, warnings) = ObjectGraph::read(&objects, V, A);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        index.upsert_object(&graph).unwrap();
+        let g = format!("<cerbo://{V}/{A}>");
+        let class = format!("<cerbo://{V}/{A}#Recipe>");
+        assert_eq!(count(&index, &format!("GRAPH {g} {{ {class} a rdfs:Class }}")), 1);
     }
 
     #[test]

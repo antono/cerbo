@@ -9,6 +9,7 @@ mod git_sync;
 mod index;
 mod info;
 mod object;
+mod ontology;
 mod page;
 mod paths;
 mod semantic;
@@ -351,6 +352,9 @@ pub fn run() {
             // databases
             database::database_read,
             database::database_edit,
+            ontology::ontology_read,
+            ontology::ontology_usage,
+            ontology::ontology_add_type,
             page::cursor_position_save,
             page::cursor_position_load,
             object::object_list,
@@ -426,6 +430,11 @@ fn vault_open(
     match cerbo_core::layout_migration::move_flat_tree_file(&vault_ctx.page_ctx()) {
         Ok(None) => {}
         Ok(Some(warning)) | Err(warning) => eprintln!("Warning: {warning}"),
+    }
+    // Ontologies of the old shape keep their vocabulary in `ontology.ttl`
+    // (spec `ontology-management`); only logged.
+    for warning in cerbo_core::ontology::migrate_storage(&vault_ctx.page_ctx()) {
+        eprintln!("Warning: {warning}");
     }
     match cerbo_core::vault_import::finish_interrupted_import(&vault_ctx) {
         Ok(0) => {}

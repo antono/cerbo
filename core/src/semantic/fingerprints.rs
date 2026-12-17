@@ -1,7 +1,7 @@
 //! File fingerprints for the catch-up step (design D12).
 //!
 //! For every indexed object the table keeps `(mtime_ns, size)` of `meta.ttl`,
-//! `annotations.ttl` and `page.md` as they were when the object was last
+//! `annotations.ttl`, `page.md` and `ontology.ttl` as they were when the object was last
 //! indexed. Comparing it with a fresh `stat` of the vault finds the objects
 //! that git, file sync or an editor changed behind Cerbo's back.
 
@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 /// The files of an object that feed its graph, in fingerprint order.
-pub const INDEXED_FILES: [&str; 3] = ["meta.ttl", "annotations.ttl", "page.md"];
+pub const INDEXED_FILES: [&str; 4] = ["meta.ttl", "annotations.ttl", "page.md", crate::vocabulary::VOCAB_FILE];
 
 /// Threads that `stat` a large vault in parallel.
 const SCAN_THREADS: usize = 8;
@@ -20,7 +20,9 @@ const SCAN_THREADS: usize = 8;
 const PARALLEL_THRESHOLD: usize = 1024;
 
 /// Header of the binary table file, with its format version.
-const MAGIC: &[u8; 4] = b"CFP1";
+/// `CFP2` added `ontology.ttl`; a table of an older format is not read, which
+/// only costs one full re-check.
+const MAGIC: &[u8; 4] = b"CFP2";
 
 /// `(mtime in ns since the epoch, size)` of one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,14 +32,14 @@ pub struct FileStamp {
 }
 
 /// The stamps of [`INDEXED_FILES`]; `None` for a file that does not exist.
-pub type ObjectStamp = [Option<FileStamp>; 3];
+pub type ObjectStamp = [Option<FileStamp>; INDEXED_FILES.len()];
 
 /// UUID → stamp of every object in the index.
 pub type Fingerprints = HashMap<String, ObjectStamp>;
 
 /// `stat` the indexed files of the object directory `dir`.
 pub fn stamp_object(dir: &Path) -> io::Result<ObjectStamp> {
-    let mut stamp = [None; 3];
+    let mut stamp = [None; INDEXED_FILES.len()];
     for (slot, name) in stamp.iter_mut().zip(INDEXED_FILES) {
         *slot = match std::fs::metadata(dir.join(name)) {
             Ok(meta) => Some(FileStamp {
@@ -170,7 +172,7 @@ fn decode(bytes: &[u8]) -> Option<Fingerprints> {
     for _ in 0..count {
         let len = r.take(1)?[0] as usize;
         let uuid = std::str::from_utf8(r.take(len)?).ok()?.to_string();
-        let mut stamp = [None; 3];
+        let mut stamp = [None; INDEXED_FILES.len()];
         for slot in &mut stamp {
             if r.take(1)?[0] == 1 {
                 *slot = Some(FileStamp { mtime_ns: r.u64()? as i64, size: r.u64()? });
@@ -215,8 +217,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("fingerprints-1.bin");
         let mut table = Fingerprints::new();
-        table.insert(A.into(), [Some(FileStamp { mtime_ns: 137, size: 1 }), None, None]);
-        table.insert(B.into(), [None, None, Some(FileStamp { mtime_ns: -1, size: 137 })]);
+        table.insert(A.into(), [Some(FileStamp { mtime_ns: 137, size: 1 }), None, None, None]);
+        table.insert(B.into(), [None, None, Some(FileStamp { mtime_ns: -1, size: 137 }), Some(FileStamp { mtime_ns: 137, size: 2 })]);
 
         save(&path, &table).unwrap();
         assert_eq!(load(&path).unwrap(), Some(table));

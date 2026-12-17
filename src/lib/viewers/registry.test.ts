@@ -20,13 +20,14 @@ const plugin = (id: string, matches: ViewerPlugin['matches'], priority?: number)
 
 describe('viewer registry', () => {
   it('finds the built-in plugins in their folders', () => {
-    expect(builtinViewers.map((p) => p.id).sort()).toEqual(['database', 'image', 'pdf']);
+    expect(builtinViewers.map((p) => p.id).sort()).toEqual(['database', 'image', 'ontology', 'pdf']);
     for (const p of builtinViewers) expect(typeof p.load).toBe('function');
   });
 
   it('shows a Database with the database viewer, and a page with none', () => {
     expect(viewerFor(object('Database'))?.id).toBe('database');
     expect(viewerFor(object('Product'))).toBeNull();
+    expect(viewerFor(object('Ontology'))?.id).toBe('ontology');
   });
 
   it('shows image and PDF attachments in Cerbo, other files not', () => {

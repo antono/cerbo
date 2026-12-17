@@ -126,6 +126,7 @@ pub mod vault;
 pub mod vault_stats;
 pub mod vault_identity;
 pub mod view;
+pub mod vocabulary;
 pub mod vault_import;
 pub mod vault_move;
 pub mod vault_symlink;

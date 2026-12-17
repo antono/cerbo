@@ -270,7 +270,7 @@ Options:
 
 ## import-ontology
 
-Import an ontology file and create an Ontology object (`rdf:type schema:DefinedTermSet`).
+Import an ontology file and create an Ontology object (`rdf:type schema:DefinedTermSet`). The file is read as RDF, whatever its format (Turtle, N-Triples, N-Quads, TriG, RDF/XML or JSON-LD, chosen by the file's extension and content), and stored as Turtle in the object's `ontology.ttl`; the object has no `page.md`. A file that is not RDF, or holds no triples (an HTML page, an error page), is refused: nothing is created and the prefix map does not change. The object is titled with the ontology's own title when it has one.
 
 With `--prefix` and `--namespace`, the vault's `cerbo.toml` then maps the prefix (in `[prefixes.<prefix>]`) to the namespace IRI and the new object's UUID, so `[Text]{prefix:Type}` annotations resolve to `<namespace>Type`. The two flags must be given together; with only one of them the command fails and creates nothing. Without them the object is created, the map is not changed, and a warning says that annotations cannot use the ontology until it is registered.
 

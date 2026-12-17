@@ -255,6 +255,11 @@ impl Registry {
             Ok(None) => {}
             Ok(Some(warning)) | Err(warning) => eprintln!("cerboid: {warning}"),
         }
+        // Ontologies of the old shape keep their vocabulary in `ontology.ttl`
+        // (spec `ontology-management`).
+        for warning in cerbo_core::ontology::migrate_storage(&page_ctx) {
+            eprintln!("cerboid: {warning}");
+        }
         let watcher = match watch::start(
             &root,
             vault.id.clone(),

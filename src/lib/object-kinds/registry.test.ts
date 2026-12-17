@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FilePlus } from 'lucide-svelte';
-import { builtinKinds, kindActionId, kindById, kinds, kindsInTree, newKindLabel, sortKinds, type ObjectKind } from './registry.js';
+import { builtinKinds, kindActionId, kindById, kindForObjectType, kinds, kindsInTree, newKindLabel, sortKinds, type ObjectKind } from './registry.js';
 import { newMenuItems } from './menu';
 
 function kind(id: string, order: number, inTree = true, create = vi.fn(async () => {})): ObjectKind {
@@ -22,7 +22,7 @@ describe('object kinds registry', () => {
   });
 
   it('keeps the older command ids for page and folder', () => {
-    expect(builtinKinds.map(kindActionId)).toEqual(['page.new', 'object.new.view', 'object.new.database', 'folder.new']);
+    expect(kinds().map(kindActionId)).toEqual(['page.new', 'object.new.view', 'object.new.database', 'folder.new']);
   });
 
   it('looks kinds up by id', () => {
@@ -32,7 +32,14 @@ describe('object kinds registry', () => {
   });
 
   it('names commands "New <kind>"', () => {
-    expect(builtinKinds.map(newKindLabel)).toEqual(['New page', 'New view', 'New database', 'New folder']);
+    expect(kinds().map(newKindLabel)).toEqual(['New page', 'New view', 'New database', 'New folder']);
+  });
+
+  it('leaves a kind without create out of menus, but knows its object type', () => {
+    expect(builtinKinds.some((k) => k.id === 'ontology')).toBe(true);
+    expect(kinds().some((k) => k.id === 'ontology')).toBe(false);
+    expect(kindsInTree().some((k) => k.id === 'ontology')).toBe(false);
+    expect(kindForObjectType('Ontology')?.rightPanels).toEqual(['links', 'agent', 'history']);
   });
 });
 

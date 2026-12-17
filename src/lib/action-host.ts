@@ -179,7 +179,7 @@ export const appActions: ActionContext = {
   },
   newObject(kindId) {
     const kind = kindById(kindId);
-    if (!kind) return;
+    if (!kind?.create) return;
     kind.create().catch((e) => setError(String(e)));
   },
   renameView() {

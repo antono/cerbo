@@ -170,12 +170,19 @@ fn create_puts_the_vault_in_storage_under_its_id() {
     assert_eq!(Path::new(vaults[0]["path"].as_str().unwrap()), root);
     assert_eq!(cerbo_core::vault_identity::read(&root).unwrap().as_deref(), Some(id));
     assert!(env.ok(&["vault", "list"]).contains(&format!("{id}: Braindump")));
-    // The bundled ontologies are pages, each refreshing the README: its
+    // The bundled ontologies (Schema.org, FOAF) are parsed into their
+    // `ontology.ttl`; they are not pages. Each refreshes the README: its
     // heading is the registry name all the same, never the id folder.
     let readme = std::fs::read_to_string(root.join(layout::README_FILE)).unwrap();
     assert!(readme.contains("\n# Braindump\n"), "{readme}");
-    assert!(readme.contains("Ontology: "), "{readme}");
     assert!(!readme.contains(&format!("# {id}")), "{readme}");
+    let vocabularies: Vec<String> = std::fs::read_dir(layout::objects_dir(&root))
+        .unwrap()
+        .filter_map(|e| std::fs::read_to_string(e.unwrap().path().join("ontology.ttl")).ok())
+        .collect();
+    assert_eq!(vocabularies.len(), 2, "Schema.org and FOAF");
+    assert!(vocabularies.iter().any(|v| v.contains("schema:Recipe")), "Schema.org parsed");
+    assert!(vocabularies.iter().any(|v| v.contains("<http://xmlns.com/foaf/0.1/Person>")), "FOAF parsed");
 
     // `cerbo vault path Braindump` prints `<storage>/<id>`, by name, id or path.
     assert_eq!(env.ok(&["vault", "path", "Braindump"]).trim_end(), root.to_str().unwrap());

@@ -699,6 +699,20 @@ mod tests {
     // ── 2.4 catch-up ───────────────────────────────────────────
 
     #[test]
+    fn query_sees_a_vocabulary_edited_behind_cerbos_back() {
+        let vault = TestVault::new();
+        let made = crate::ontology::create(&vault.cerbo(), "my", None).unwrap();
+        let uuid = made["uuid"].as_str().unwrap();
+        let class = format!("<{}#Recipe>", vault.iri(uuid));
+        let check = format!("ASK {{ {class} a rdfs:Class }}");
+        assert!(!ask(&vault, &check));
+        // A text editor (or git) adds the class to ontology.ttl.
+        let file = crate::vocabulary::path(&vault.cerbo(), uuid);
+        fs::write(&file, format!("<cerbo:///{uuid}#Recipe> a <http://www.w3.org/2000/01/rdf-schema#Class> .\n")).unwrap();
+        assert!(ask(&vault, &check), "edited vocabulary not seen");
+    }
+
+    #[test]
     fn query_sees_files_added_edited_and_deleted_behind_cerbos_back() {
         let vault = TestVault::new();
         let target = vault.page("Berlin", "");

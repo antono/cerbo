@@ -16,7 +16,8 @@ my-vault/
 ├── cerbo.toml                   # Vault id and [prefixes.*]; makes the folder a vault
 ├── vault/                       # UUID-based object storage — the source of truth
 │   ├── <uuid-1>/                # Object directory
-│   │   ├── page.md              # Page content (Product, Source, Ontology)
+│   │   ├── page.md              # Page content (Product, Source)
+│   │   ├── ontology.ttl         # Vocabulary, Turtle (Ontology objects only)
 │   │   ├── meta.ttl             # Object metadata (Turtle RDF)
 │   │   ├── annotations.ttl      # HackMD annotations
 │   │   ├── view.toml            # The tree of a view (View objects only)
@@ -86,7 +87,7 @@ class. The class decides how Cerbo treats the object:
 | Product | `schema:NoteDigitalDocument` | editable note |
 | Source | `schema:WebPage` | read-only |
 | Attachment | `schema:MediaObject` | binary file |
-| Ontology | `schema:DefinedTermSet` | ontology documentation |
+| Ontology | `schema:DefinedTermSet` | a vocabulary, shown in the ontology viewer |
 
 An object may carry further `rdf:type` values (for example `schema:Recipe` on a
 note); Cerbo ignores them. An object that carries two or more of the four classes
@@ -113,9 +114,18 @@ reads nor rewrites it until one class is removed by hand.
 
 ### 4. Ontology
 - **Directory**: `vault/<uuid>/`
-- **Files**: `page.md`, `meta.ttl`
-- **Read-only**: No
-- **Description**: Imported ontologies (Schema.org, FOAF, etc.)
+- **Files**: `ontology.ttl`, `meta.ttl` (no `page.md`)
+- **Read-only**: Imported ones (Schema.org, FOAF, `cerbo import-ontology`) yes;
+  a vocabulary the vault owns (`cerbo:vaultOwned`) accepts new types
+- **Description**: A vocabulary of classes and properties. `meta.ttl` holds only
+  the object (title, dates, the address it was imported from); `ontology.ttl`
+  holds the vocabulary as Turtle, sorted so that writing it again gives the same
+  file. An import reads any RDF format (Turtle, N-Triples, N-Quads, TriG,
+  RDF/XML, JSON-LD) and refuses a file that is not RDF. When a vault is opened,
+  an ontology of the older shape (its file in `page.md`, or its types in
+  `meta.ttl`) is moved to `ontology.ttl`; a `page.md` that is not RDF is left
+  alone with a warning. The semantic index reads `ontology.ttl` into the
+  object's graph.
 
 ## How writes reach disk
 

@@ -518,56 +518,23 @@ fn stage(staging: &Path, plan: &ImportPlan, on_progress: &mut dyn FnMut(Progress
         slug: None,
         virtual_path: None,
     };
-    let mut extra = vec![Triple::new(
+    let extra = vec![Triple::new(
         rdf::object_iri(&plan.ontology_uuid),
         rdf::cerbo("importFormat"),
         Term::from(Literal::new_simple_literal(plan.format.as_str())),
     )];
-    extra.extend(plan.vocab.declarations());
     write(
         &d.join("meta.ttl"),
         &meta.to_turtle_with(&plan.ontology_uuid, &extra),
     )?;
-    write(&d.join("page.md"), &ontology_page(plan))?;
+    // The vocabulary is data (spec `ontology-management`): no page.md; the
+    // ontology viewer shows the classes and the pages that use them.
+    write(
+        &d.join(crate::vocabulary::VOCAB_FILE),
+        &crate::vocabulary::serialize(&plan.vocab.declarations(), None),
+    )?;
     on_progress(Progress { phase: "staging", done: total, total });
     Ok(())
-}
-
-/// The Ontology object's page: where the import came from and the classes
-/// and properties it found, with counts.
-fn ontology_page(plan: &ImportPlan) -> String {
-    let mut out = format!(
-        "# {}\n\nImported from `{}` ({}).\n\nNamespace: `{}`\n",
-        plan.ontology_title,
-        plan.source.display(),
-        plan.format.display_name(),
-        plan.namespace
-    );
-    out.push_str("\n## Classes\n\n");
-    if plan.vocab.classes.is_empty() {
-        out.push_str("None.\n");
-    } else {
-        out.push_str("| Class | Pages |\n|---|---|\n");
-        for (local, (label, count)) in &plan.vocab.classes {
-            out.push_str(&format!(
-                "| `{local}` ({}) | {count} |\n",
-                label.replace('|', "\\|")
-            ));
-        }
-    }
-    out.push_str("\n## Properties\n\n");
-    if plan.vocab.properties.is_empty() {
-        out.push_str("None.\n");
-    } else {
-        out.push_str("| Property | Values |\n|---|---|\n");
-        for (local, (key, count)) in &plan.vocab.properties {
-            out.push_str(&format!(
-                "| `{local}` ({}) | {count} |\n",
-                key.replace('|', "\\|")
-            ));
-        }
-    }
-    out
 }
 
 enum Commit {

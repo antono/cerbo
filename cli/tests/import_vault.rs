@@ -526,10 +526,13 @@ fn new_creates_registers_and_imports() {
         .expect("vault registered");
     assert_eq!(notes["id"], report["vault"]["id"]);
     let titles = env.titles(notes["id"].as_str().unwrap());
+    // The ontology is data (its vocabulary in ontology.ttl), not a page.
     assert!(
-        titles.contains(&"Tolaria: tolaria".to_string()),
+        !titles.contains(&"Tolaria: tolaria".to_string()),
         "{titles:?}"
     );
+    let config = std::fs::read_to_string(target.join("cerbo.toml")).unwrap();
+    assert!(config.contains("[prefixes.tolaria]"), "{config}");
     assert!(titles.contains(&"Devices".to_string()), "{titles:?}");
 }
 

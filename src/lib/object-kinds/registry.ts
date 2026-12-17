@@ -42,8 +42,12 @@ export interface ObjectKind {
    * (`DEFAULT_OBJECT_PANELS`).
    */
   rightPanels?: readonly RightPanelId[];
-  /** Make one: at once, titled "Untitled <kind>", or by opening its dialog (a folder). */
-  create(options?: CreateOptions): Promise<void>;
+  /**
+   * Make one: at once, titled "Untitled <kind>", or by opening its dialog (a
+   * folder). Absent for a kind made elsewhere (an ontology is imported or made
+   * by an agent): it is then in no New menu and has no command.
+   */
+  create?(options?: CreateOptions): Promise<void>;
 }
 
 const discovered = import.meta.glob<{ default: ObjectKind }>('./*/kind.ts', { eager: true });
@@ -56,14 +60,14 @@ export function sortKinds(list: readonly ObjectKind[]): ObjectKind[] {
 /** The built-in kinds, found in `object-kinds/<id>/kind.ts`, in menu order. */
 export const builtinKinds: readonly ObjectKind[] = sortKinds(Object.values(discovered).map((m) => m.default));
 
-/** Every kind, in menu order. */
+/** Every kind that can be made here (it has `create`), in menu order. */
 export function kinds(list: readonly ObjectKind[] = builtinKinds): readonly ObjectKind[] {
-  return list;
+  return list.filter((k) => k.create);
 }
 
 /** The kinds that can be made inside a folder of the tree, in menu order. */
 export function kindsInTree(list: readonly ObjectKind[] = builtinKinds): ObjectKind[] {
-  return list.filter((k) => k.inTree);
+  return list.filter((k) => k.inTree && k.create);
 }
 
 /** The kind with id `id`, or null. */

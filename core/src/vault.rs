@@ -572,7 +572,7 @@ pub(crate) fn vault_init_with(
             let local_ctx = CerboContext { config_dir: root.to_path_buf(), cache_dir: cache_dir.to_path_buf() };
             for (name, prefix, url) in BUNDLED_ONTOLOGIES {
                 let namespace = crate::prefix_map::builtin_namespace(prefix).expect("bundled prefixes are built in");
-                let result = crate::object::object_import_ontology(&local_ctx, url, Some((prefix, namespace)));
+                let result = crate::object::object_import_ontology(&local_ctx, url, Some((prefix, namespace)), Some(name));
                 init.bundled.push((name.to_string(), result));
             }
         }

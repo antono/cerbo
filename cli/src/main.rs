@@ -1984,6 +1984,11 @@ fn resolve_vault_ctx(
             Ok(None) => {}
             Ok(Some(warning)) | Err(warning) => eprintln!("Warning: {warning}"),
         }
+        // Ontologies of the old shape keep their vocabulary in `ontology.ttl`
+        // (spec `ontology-management`).
+        for warning in cerbo_core::ontology::migrate_storage(&page_ctx) {
+            eprintln!("Warning: {warning}");
+        }
         Ok(page_ctx)
     };
 
@@ -2712,7 +2717,7 @@ async fn main() -> Result<(), String> {
             )?;
             // clap guarantees both flags or neither.
             let registration = prefix.as_deref().zip(namespace.as_deref());
-            let uuid = cerbo_core::object::object_import_ontology(&eff_ctx, &url, registration)?;
+            let uuid = cerbo_core::object::object_import_ontology(&eff_ctx, &url, registration, None)?;
             if registration.is_none() {
                 eprintln!(
                     "Warning: cerbo.toml was not changed; annotations cannot use this \

@@ -372,11 +372,12 @@ pub(crate) mod tests {
         );
         let ttl = vault.meta(&plan.ontology_uuid);
         assert!(ttl.contains("importFormat"), "{ttl}");
-        assert!(
-            ttl.contains(&format!("<{}Device>", plan.namespace)),
-            "{ttl}"
-        );
-        assert!(ttl.contains("\"Device\""), "{ttl}");
+        assert!(!ttl.contains("Device"), "declarations are in ontology.ttl: {ttl}");
+        let onto_dir = vault.ctx.object_path(&plan.ontology_uuid);
+        assert!(!onto_dir.join("page.md").exists(), "an ontology has no page.md");
+        let vocab = fs::read_to_string(onto_dir.join(crate::vocabulary::VOCAB_FILE)).unwrap();
+        assert!(vocab.contains(&format!("<{}Device>", plan.namespace)), "{vocab}");
+        assert!(vocab.contains("\"Device\""), "{vocab}");
         let map = crate::prefix_map::PrefixMap::load_vault(&vault.ctx).unwrap();
         assert_eq!(map.namespace("tolaria"), Some(plan.namespace.as_str()));
         assert_eq!(

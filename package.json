@@ -32,6 +32,7 @@
     "bits-ui": "^2.20.2",
     "carta-md": "^4.11.5",
     "clsx": "^2.1.1",
+    "cytoscape": "^3.35.0",
     "dompurify": "^3.5.1",
     "hast": "^1.0.0",
     "lucide-svelte": "^1.0.1",

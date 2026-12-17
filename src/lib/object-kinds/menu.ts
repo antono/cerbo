@@ -45,7 +45,7 @@ export function newMenuItems(
       icon: kind.icon,
       hint: hotkey ? hotkeyText(hotkey) : undefined,
       onSelect: () => {
-        kind.create({ path }).catch((e) => onError(String(e)));
+        kind.create?.({ path }).catch((e) => onError(String(e)));
       },
     };
   });
