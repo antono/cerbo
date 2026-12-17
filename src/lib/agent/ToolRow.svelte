@@ -1,7 +1,9 @@
 <script lang="ts">
   /**
-   * One tool call: a compact row (kind, name, what it works on, state) that
-   * opens to the whole input and output, each with a Copy button.
+   * One tool call: a compact row for people (kind, name in words, the titles
+   * of what it works on, state) that opens to the details: the tool's own
+   * name, the call's id and the whole input (UUIDs and all) and output, each
+   * with a Copy button.
    */
   import {
     Brain,
@@ -18,17 +20,18 @@
     Wrench,
     X,
   } from 'lucide-svelte';
-  import { prettyToolText, toolPreview, toolStatusKind, type FeedItem } from './feed';
+  import { prettyToolText, toolLabel, toolPreview, toolStatusKind, type FeedItem, type TitleOf } from './feed';
   import CopyButton from './CopyButton.svelte';
 
-  let { item }: { item: Extract<FeedItem, { kind: 'tool' }> } = $props();
+  let { item, titleOf }: { item: Extract<FeedItem, { kind: 'tool' }>; titleOf?: TitleOf } = $props();
 
   let open = $state(false);
   let status = $derived(toolStatusKind(item.status));
-  let preview = $derived(toolPreview(item.input));
+  let label = $derived(toolLabel(item.title));
+  let preview = $derived(toolPreview(item.input, titleOf));
   let input = $derived(item.input ? prettyToolText(item.input) : '');
   let output = $derived(item.output ? prettyToolText(item.output) : '');
-  let expandable = $derived(input !== '' || output !== '');
+  let expandable = $derived(input !== '' || output !== '' || label !== item.title);
 
   const STATE_LABEL = { running: 'Running', done: 'Done', failed: 'Failed' } as const;
   const KIND_ICONS = {
@@ -54,8 +57,8 @@
   >
     <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
     <span class="kind" aria-hidden="true"><KindIcon size={12} /></span>
-    <span class="name">{item.title}</span>
-    {#if preview && preview !== item.title}<span class="args">{preview}</span>{/if}
+    <span class="name" data-testid="agent-tool-name">{label}</span>
+    {#if preview && preview !== label}<span class="args">{preview}</span>{/if}
     <span class="state" aria-label={STATE_LABEL[status]} role="img">
       {#if status === 'running'}
         <LoaderCircle size={12} class="spin" />
@@ -69,6 +72,10 @@
 
   {#if open && expandable}
     <div class="body" data-testid="agent-tool-body">
+      <dl class="meta" data-testid="agent-tool-meta">
+        <dt>Tool</dt><dd>{item.title}</dd>
+        <dt>Call</dt><dd>{item.id}</dd>
+      </dl>
       {#if input}
         <section>
           <header><span>Input</span><CopyButton text={input} label="Copy input" /></header>
@@ -181,6 +188,26 @@
     flex-direction: column;
     gap: 0.4rem;
     padding: 0 0.5rem 0.5rem;
+  }
+
+  .meta {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.1rem 0.5rem;
+    margin: 0;
+    font-size: 0.68rem;
+  }
+
+  .meta dt {
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .meta dd {
+    margin: 0;
+    color: var(--fg);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    overflow-wrap: anywhere;
   }
 
   header {

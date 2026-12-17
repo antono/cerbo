@@ -114,6 +114,40 @@ async function openPhoneAgentPanel() {
 }
 
 /**
+ * A cerbo MCP call names a page by UUID: the collapsed row shows the tool in
+ * words and the page by its title; opened, it shows the tool's own name, the
+ * call id and the UUID.
+ */
+async function titledToolFlow(uuid: string, tag: string, phone = false) {
+  writeAgentScript({
+    turns: [
+      [
+        { do: 'tool_call', id: `t-${tag}`, title: 'mcp__cerbo__read_page', kind: 'read', status: 'pending', raw_input: { page: uuid } },
+        { do: 'tool_update', id: `t-${tag}`, status: 'completed', text: '# Index' },
+        { do: 'text', text: `${tag} read 137` },
+      ],
+    ],
+  });
+  await startAndSend(`Read the page ${tag}`);
+  await waitForAgentText(`${tag} read 137`);
+  const row = byTestId('agent-tool-row');
+  await row.waitForExist({ timeout: 10_000 });
+  expect(((await row.$('[data-testid="agent-tool-name"]').getProperty('textContent')) as string).trim()).toBe('Read page');
+  const collapsed = (await row.getProperty('textContent')) as string;
+  expect(collapsed).toContain(PAGE);
+  expect(collapsed).not.toContain(uuid);
+  expect(collapsed).not.toContain('mcp__cerbo__read_page');
+  if (phone) await expectOnScreen('[data-testid="agent-tool-toggle"]');
+  await byTestId('agent-tool-toggle').click();
+  await byTestId('agent-tool-meta').waitForDisplayed({ timeout: 5_000 });
+  const meta = (await byTestId('agent-tool-meta').getProperty('textContent')) as string;
+  expect(meta).toContain('mcp__cerbo__read_page');
+  expect(meta).toContain(`t-${tag}`);
+  expect(await byTestId('agent-tool-input').getText()).toContain(uuid);
+  if (phone) await expectOnScreen('[data-testid="agent-tool-input"]');
+}
+
+/**
  * The first turn takes a while; three messages written meanwhile wait in the
  * queue, one is taken back, Cancel returns the rest to the field, and sent
  * again they go out one by one, each after the previous turn.
@@ -303,6 +337,24 @@ describe('the Agent tab with a scripted agent', () => {
     await openSessionsList();
     expect((await sessionItems()).length).toBe(1);
     await byTestId('agent-sessions-toggle').click();
+  });
+
+  it('shows a cerbo tool call by the page title, and its UUID when opened', async () => {
+    await titledToolFlow(uuid, 'Desk');
+  });
+
+  it('shows a cerbo tool call by the page title on a phone', async () => {
+    await asPhone();
+    try {
+      await openPhoneAgentPanel();
+      await titledToolFlow(uuid, 'Phone', true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+    }
   });
 
   it('asks before widening the permission, and not before narrowing it', async () => {

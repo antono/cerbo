@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, prettyToolText, toolPreview, toolStatusKind, windowItems } from './feed';
+import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, prettyToolText, toolLabel, toolPreview, toolStatusKind, windowItems } from './feed';
 import { EDIT_APPROVAL, EDIT_TURN, TOOL_APPROVAL, log } from './fixtures';
 
 describe('buildSessionView', () => {
@@ -248,6 +248,35 @@ describe('tool rows', () => {
     expect(toolPreview('{"n":137,"other":"first string"}')).toBe('first string');
     expect(toolPreview('plain text\nsecond')).toBe('plain text');
     expect(toolPreview(undefined)).toBe('');
+  });
+
+  const PAGE = '00000000-0000-4000-8000-000000000137';
+  const OTHER = '11111111-1111-4111-8111-111111111137';
+  const VIEW = '22222222-2222-4222-8222-222222222137';
+  const titleOf = (id: string) => ({ [PAGE]: 'Vendor onboarding', [OTHER]: 'Pricing', [VIEW]: 'Projects' })[id];
+
+  it('shows the objects a call names by UUID by their titles', () => {
+    expect(toolPreview(JSON.stringify({ page: PAGE }), titleOf)).toBe('Vendor onboarding');
+    expect(toolPreview(JSON.stringify({ page: PAGE, content: 'x', base_version: 'v137' }), titleOf)).toBe('Vendor onboarding');
+    expect(toolPreview(JSON.stringify({ view: VIEW, nodes: [] }), titleOf)).toBe('Projects');
+    expect(toolPreview(JSON.stringify({ from: PAGE, to: OTHER }), titleOf)).toBe('Vendor onboarding → Pricing');
+    expect(toolPreview(JSON.stringify({ object: PAGE, limit: 137 }), titleOf)).toBe('Vendor onboarding');
+    expect(toolPreview(PAGE, titleOf)).toBe('Vendor onboarding');
+  });
+
+  it('prefers words to an unknown UUID, and shows the UUID only when there is nothing else', () => {
+    const unknown = '33333333-3333-4333-8333-333333333137';
+    expect(toolPreview(JSON.stringify({ view: unknown, title: 'New name' }), titleOf)).toBe('New name');
+    expect(toolPreview(JSON.stringify({ page: unknown }), titleOf)).toBe(unknown);
+    expect(toolPreview(JSON.stringify({ page: unknown }))).toBe(unknown);
+  });
+
+  it('names an MCP tool in words and leaves other titles alone', () => {
+    expect(toolLabel('mcp__cerbo__read_page')).toBe('Read page');
+    expect(toolLabel('mcp__cerbo__view_update')).toBe('View update');
+    expect(toolLabel('mcp__plugin_hm_mcphub__cerbo-edit_page')).toBe('Cerbo edit page');
+    expect(toolLabel('Look at the page')).toBe('Look at the page');
+    expect(toolLabel('read_page')).toBe('read_page');
   });
 
   it('indents JSON and leaves text alone', () => {

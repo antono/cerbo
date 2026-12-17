@@ -72,6 +72,17 @@
   function pageTitle(path: string): string {
     return app.pages.find((p) => p.uuid === path)?.title ?? path;
   }
+
+  // Titles of the open vault's objects by UUID, for tool rows: pages, other
+  // objects and views.
+  let titles = $derived.by(() => {
+    const map = new Map<string, string>();
+    for (const list of [app.views, app.treeObjects ?? [], app.vaultObjects, app.pages]) {
+      for (const o of list) if (o.title && !map.has(o.uuid)) map.set(o.uuid, o.title);
+    }
+    return map;
+  });
+  const titleOf = (uuid: string) => titles.get(uuid);
 </script>
 
 {#snippet more(key: number, text: string)}
@@ -125,7 +136,7 @@
           {@render more(item.key, item.text)}
         </details>
       {:else if item.kind === 'tool'}
-        <ToolRow {item} />
+        <ToolRow {item} {titleOf} />
       {:else if item.kind === 'approval'}
         <ApprovalCard {item} {onAnswer} live={pendingIds === null || pendingIds.has(item.approval.id)} />
       {:else if item.kind === 'page'}

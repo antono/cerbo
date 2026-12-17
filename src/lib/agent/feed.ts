@@ -271,17 +271,50 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** One line that says what a tool call works on, for its collapsed row. */
-export function toolPreview(input: string | undefined): string {
+/** Keys of a tool's JSON input that name a vault object by its UUID (cerbo's MCP tools). */
+const ID_KEYS = ['page', 'view', 'object', 'from', 'to'];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The title of the vault object with this UUID, when the vault has one. */
+export type TitleOf = (uuid: string) => string | undefined;
+
+/**
+ * One line that says what a tool call works on, for its collapsed row. It is
+ * for people: the objects a call names by UUID show by their titles (`from` →
+ * `to` for a link), and a bare UUID is the last resort. The expanded row keeps
+ * the input as it is, UUIDs and all.
+ */
+export function toolPreview(input: string | undefined, titleOf: TitleOf = () => undefined): string {
   if (!input) return '';
   const value = parseJson(input);
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const obj = value as Record<string, unknown>;
-    const key = PREVIEW_KEYS.find((k) => typeof obj[k] === 'string' && obj[k] !== '');
-    const first = key ? obj[key] : Object.values(obj).find((v) => typeof v === 'string' && v !== '');
-    if (typeof first === 'string') return firstLine(first);
+    const titles = ID_KEYS.map((k) => obj[k])
+      .filter((v): v is string => typeof v === 'string' && v !== '')
+      .map((v) => titleOf(v.trim()))
+      .filter((t): t is string => !!t);
+    if (titles.length > 0) return titles.map(firstLine).join(' → ');
+    const strings = (keys: string[]) =>
+      keys.map((k) => obj[k]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+    const candidates = [...strings(PREVIEW_KEYS), ...strings(Object.keys(obj))];
+    const first = candidates.find((v) => !UUID_RE.test(v.trim())) ?? candidates[0];
+    if (first !== undefined) return firstLine(first);
   }
-  return firstLine(input);
+  const line = firstLine(input);
+  return (UUID_RE.test(line) && titleOf(line)) || line;
+}
+
+/**
+ * The name a tool row shows: an MCP tool's `mcp__<server>__<tool>` becomes
+ * its tool name in words (`mcp__cerbo__read_page` → `Read page`); any other
+ * title is the agent's own and stays. The expanded row shows the raw name.
+ */
+export function toolLabel(title: string): string {
+  const m = /^mcp__.+__(.+)$/.exec(title.trim());
+  if (!m) return title;
+  const words = m[1].replace(/[_-]+/g, ' ').trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : title;
 }
 
 function firstLine(text: string): string {
