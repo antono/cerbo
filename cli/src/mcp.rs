@@ -521,8 +521,9 @@ impl VaultServer {
     #[tool(
         description = "Remember something about this vault or the person: create a memory, or replace one given its \
                        `memory` UUID. Never waits for approval; in a git vault it is committed on its own. Update an \
-                       existing memory rather than adding a second one about the same thing, and link the pages it \
-                       is about. See the `memory` guide for what is worth remembering."
+                       existing memory rather than adding a second one about the same thing; link the pages, \
+                       databases, views or ontologies it is about, and every vault object it mentions, as \
+                       `cerbo:///<uuid>`. See the `memory` guide for what is worth remembering."
     )]
     async fn memory_write(&self, Parameters(p): Parameters<MemoryWriteParams>) -> Result<CallToolResult, ErrorData> {
         answer(
@@ -629,7 +630,11 @@ impl VaultServer {
         answer(self.link.call(Call::ViewList { vault: self.vault() }).await)
     }
 
-    #[tool(description = "Read a view's tree: folders, pages (a deleted page is marked missing) and the pages each query node finds.")]
+    #[tool(
+        description = "Read a view's tree: folders, pages (a deleted page is marked missing) and the pages each query \
+                       node finds. `memories` lists the memories that link to this view ({uuid, title, description, \
+                       kind})."
+    )]
     async fn view_get(&self, Parameters(p): Parameters<ViewParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewGet { vault: self.vault(), view: p.view }).await)
     }
@@ -676,7 +681,8 @@ impl VaultServer {
     #[tool(
         description = "Read one database: its title and each table with its columns ({name, type, ref}), the id of \
                        each row (`ids`) and the rows (`rows`, cells in column order). Use the row ids with \
-                       database_edit."
+                       database_edit. `memories` lists the memories that link to this database ({uuid, title, \
+                       description, kind}): follow them while you work on it."
     )]
     async fn database_read(&self, Parameters(p): Parameters<DatabaseParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::DatabaseRead { vault: self.vault(), database: p.database }).await)
@@ -748,7 +754,8 @@ impl VaultServer {
     #[tool(
         description = "List the types and properties a vocabulary declares, with labels, descriptions and parent \
                        types. Check this before creating a type. Built-in vocabularies such as `schema` declare \
-                       nothing here, but any of their names still works in an annotation."
+                       nothing here, but any of their names still works in an annotation. `memories` lists the memories that link \
+                       to the vault's ontology of this prefix ({uuid, title, description, kind})."
     )]
     async fn ontology_types(&self, Parameters(p): Parameters<OntologyTypesParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::OntologyTypes { vault: self.vault(), prefix: p.prefix }).await)

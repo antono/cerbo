@@ -14,15 +14,18 @@ that page: no search, no embeddings, no extra tool call.
 - `read_page` answers, besides the page, the memories whose body links to
   that page with `cerbo:///<uuid>`: uuid, title, description and kind of
   each, without their bodies.
-- The `memory` guide topic tells the agent to link a memory to the pages it
-  is about, so it is recalled there.
+- `database_read`, `view_get` and `ontology_types` answer the same
+  `memories` list for the database, view or vault ontology read.
+- The `memory` guide topic tells the agent to link a memory to the objects it
+  is about, so it is recalled there, and to write every vault object a memory
+  body mentions as a `cerbo:///<uuid>` link.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `agent-memory-recall`: memories linked to a page are given to the agent
-  together with the page it reads.
+- `agent-memory-recall`: memories linked to a page, database, view or vault
+  ontology are given to the agent together with the object it reads.
 
 ### Modified Capabilities
 
@@ -34,11 +37,13 @@ None.
   links count.
 - Recall in the desktop UI (the person sees memories through backlinks and
   the tree filter).
-- Recall in tools other than `read_page` (`search_*`, `list_pages`).
+- Recall in list and search tools (`search_*`, `list_pages`,
+  `database_list`, `view_list`, `ontology_list`) and in `memory_read`.
 - Memories linked through a folder or a parent page.
 
 ## Impact
 
-- `cerboid` `ops::page_read`: a `memories` field.
-- `cli` MCP: `read_page` description, `memory` guide topic.
+- `cerboid` `ops::page_read`, `ops::database_read`, `ops::view_get`,
+  `ops::ontology_types`: a `memories` field.
+- `cli` MCP: descriptions of those tools, `memory` guide topic, man page.
 - Depends on `add-agent-memory-object` (the Memory object and its links).

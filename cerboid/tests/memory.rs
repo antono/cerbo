@@ -245,3 +245,46 @@ fn reading_a_page_brings_the_memories_that_link_to_it() {
     let read = agent.call(Call::PageRead { vault: v.id.clone(), page: v.page.clone() }).unwrap();
     assert_eq!(read["memories"], Value::Array(vec![]), "a trashed memory is not recalled: {read}");
 }
+
+#[test]
+fn reading_a_database_view_or_ontology_brings_the_memories_that_link_to_it() {
+    let env = env();
+    let v = env.vault("notes", false, AgentPermission::Auto);
+    let _daemon = env.start();
+    let mut agent = env.agent(&v.id);
+    let uuid = |answer: Value| answer["uuid"].as_str().unwrap().to_string();
+
+    let db = uuid(agent.call(Call::DatabaseCreate { vault: v.id.clone(), title: "Expenses".into(), path: None }).unwrap());
+    let view = uuid(agent.call(Call::ViewCreate { vault: v.id.clone(), title: "Trips".into(), nodes: vec![] }).unwrap());
+    let onto = uuid(
+        agent.call(Call::OntologyCreate { vault: v.id.clone(), prefix: "ex".into(), title: Some("Example".into()) }).unwrap(),
+    );
+    let db_read = || Call::DatabaseRead { vault: v.id.clone(), database: db.clone() };
+    let view_get = || Call::ViewGet { vault: v.id.clone(), view: view.clone() };
+    let types = |prefix: &str| Call::OntologyTypes { vault: v.id.clone(), prefix: prefix.into() };
+
+    for call in [db_read(), view_get(), types("ex"), types("schema")] {
+        let read = agent.call(call).unwrap();
+        assert_eq!(read["memories"], Value::Array(vec![]), "nothing links yet: {read}");
+    }
+
+    let body = format!(
+        "Amounts in [Expenses](cerbo:///{db}) are in euro; [Trips](cerbo:///{view}) and [ex](cerbo:///{onto}) are mine."
+    );
+    let memory = uuid(agent.call(write_call(&v.id, None, "Euro amounts", &body)).unwrap());
+    for call in [db_read(), view_get(), types("ex")] {
+        let read = agent.call(call).unwrap();
+        let memories = read["memories"].as_array().unwrap();
+        assert_eq!(memories.len(), 1, "{read}");
+        assert_eq!(memories[0]["uuid"], Value::from(memory.clone()));
+        assert_eq!(memories[0]["kind"], "feedback");
+        assert!(memories[0].get("body").is_none(), "only the summary: {read}");
+    }
+    // A built-in vocabulary has no ontology object to link to.
+    let read = agent.call(types("schema")).unwrap();
+    assert_eq!(read["memories"], Value::Array(vec![]), "{read}");
+
+    agent.call(Call::MemoryDelete { vault: v.id.clone(), memory }).unwrap();
+    let read = agent.call(db_read()).unwrap();
+    assert_eq!(read["memories"], Value::Array(vec![]), "a trashed memory is not recalled: {read}");
+}

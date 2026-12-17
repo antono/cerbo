@@ -68,6 +68,25 @@ pub fn page_read(vault: &VaultHandle, id: &str) -> OpResult {
     }))
 }
 
+/// The memories whose body links to object `id`, for the answer of a read
+/// (spec `agent-memory-recall`), read from the files so a memory written a
+/// moment ago is there.
+fn linked_memories(vault: &VaultHandle, id: &str) -> OpResult {
+    let memories = cerbo_core::memory::memories_linking_to(&vault.page_ctx, id).map_err(failed)?;
+    serde_json::to_value(memories).map_err(failed)
+}
+
+/// `answer` with `memories` added to it.
+fn with_memories(mut answer: Value, memories: Value) -> OpResult {
+    match answer.as_object_mut() {
+        Some(fields) => {
+            fields.insert("memories".into(), memories);
+            Ok(answer)
+        }
+        None => Err(failed("a read answer is not an object")),
+    }
+}
+
 pub fn attachment_list(vault: &VaultHandle, page: Option<&str>) -> OpResult {
     let git = cerbo_core::git::is_git_backed(&vault.root);
     if let Some(page) = page {
@@ -275,7 +294,8 @@ pub fn view_get(vault: &VaultHandle, id: &str) -> OpResult {
     let _gate = vault.index_guard();
     let run = view_queries(vault);
     let tree = cerbo_core::view::view_get(&vault.page_ctx, id, &run).map_err(failed)?;
-    serde_json::to_value(tree).map_err(failed)
+    let memories = linked_memories(vault, &tree.uuid)?;
+    with_memories(serde_json::to_value(tree).map_err(failed)?, memories)
 }
 
 // ── Databases (spec `agent-database-tools`) ─────────────────────────────────
@@ -300,7 +320,8 @@ pub fn database_list(vault: &VaultHandle) -> OpResult {
 pub fn database_read(vault: &VaultHandle, id: &str) -> OpResult {
     let id = page_id(id)?;
     let db = cerbo_core::database::database_read(&vault.page_ctx, &id).map_err(failed)?;
-    serde_json::to_value(db).map_err(failed)
+    let memories = linked_memories(vault, &db.uuid)?;
+    with_memories(serde_json::to_value(db).map_err(failed)?, memories)
 }
 
 pub fn database_create(vault: &VaultHandle, title: &str, path: Option<String>) -> Written {
@@ -622,7 +643,13 @@ pub fn ontology_list(vault: &VaultHandle) -> OpResult {
 }
 
 pub fn ontology_types(vault: &VaultHandle, prefix: &str) -> OpResult {
-    cerbo_core::ontology::types(&vault.page_ctx, prefix).map_err(failed)
+    let types = cerbo_core::ontology::types(&vault.page_ctx, prefix).map_err(failed)?;
+    // A built-in vocabulary has no ontology object, so no memory can link to it.
+    let memories = match types["ontology"].as_str() {
+        Some(uuid) => linked_memories(vault, uuid)?,
+        None => Value::Array(Vec::new()),
+    };
+    with_memories(types, memories)
 }
 
 pub fn ontology_create(vault: &VaultHandle, prefix: &str, title: Option<&str>) -> Written {

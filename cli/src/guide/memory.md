@@ -13,7 +13,7 @@ What you learn about this vault and the person who keeps it is kept in the vault
 
 Save what would change how you work next time and that you cannot find again by reading the vault: a rule the person gave ("tech pages go to the Hardware folder"), a preference, a decision and its reason. Do not save what the pages already say, what only mattered in this conversation, or secrets. Before saving, check the list: update the memory that covers the fact rather than adding a second one, and delete one that turned out wrong.
 
-Link a memory to the pages it is about with `[title](cerbo:///<uuid>)` in its body: {{tool:read_page}} then returns it under `memories` whenever you read such a page, so you are reminded at the right moment without searching, and it shows in those pages' backlinks.
+Link a memory to the objects it is about with `[title](cerbo:///<uuid>)` in its body: {{tool:read_page}}, {{tool:database_read}}, {{tool:view_get}} and {{tool:ontology_types}} then return it under `memories` whenever you read such a page, database, view or ontology, so you are reminded at the right moment without searching, and it shows in those objects' backlinks. Write every other vault object the body mentions (a page, a database, another memory) as such a link too, not as a bare title: a link still finds its object after a rename.
 
 <!--if write-->
 ## Changing memories
