@@ -26,9 +26,6 @@ pkgs.mkShell {
 
   env = {
     PKG_CONFIG_PATH = "${pkgs.openssl.dev}/lib/pkgconfig";
-    WEBKIT_DISABLE_COMPOSITING_MODE = "1";
-    WEBKIT_DISABLE_DMABUF_RENDERER = "1";
-    GDK_BACKEND = "x11";
     # fastembed loads ONNX Runtime at run time (ort `load-dynamic`).
     ORT_DYLIB_PATH = "${pkgs.onnxruntime}/lib/libonnxruntime.so";
     # The agent sandbox (cerboid) and its integration test run bwrap from here.

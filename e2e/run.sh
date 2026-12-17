@@ -13,6 +13,11 @@ fi
 
 # GTK prefers Wayland when it can reach a compositor: keep the app on Xvfb.
 unset WAYLAND_DISPLAY
+export GDK_BACKEND=x11
+# Xvfb has no GPU: WebKitGTK draws without compositing or DMA-BUF there. Not
+# set for `tauri dev` on a real display, where they make the transparent
+# window flicker.
+export WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
 # Xvfb defaults to 100 DPI and a 640x480 screen. WebKitGTK then runs at a
 # devicePixelRatio of 100/96, and WebDriver clicks land left of their
 # target; the 1200px session window would not fit either.
