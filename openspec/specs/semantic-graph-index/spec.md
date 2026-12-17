@@ -23,7 +23,7 @@ The system SHALL keep each vault's semantic index in the user's cache directory 
 
 ### Requirement: Index contains every live object's graph
 
-For every live object, the index SHALL contain the triples of its `meta.ttl` and `annotations.ttl`, with every `cerbo:///` IRI resolved to the vault (`cerbo://<vault>/…`), and one `schema:citation` triple from the object to each object its `page.md` links to with `cerbo:///<uuid>` or `cerbo://<vault>/<uuid>`, whether or not the target exists. Each object's triples SHALL live in the named graph whose name is the object's own IRI. Ontology objects SHALL be included. Trashed objects SHALL NOT appear in the index.
+For every live object, the index SHALL contain the triples of its `meta.ttl`, `annotations.ttl` and `ontology.ttl`, with every `cerbo:///` IRI resolved to the vault (`cerbo://<vault>/…`), and one `schema:citation` triple from the object to each object its `page.md` links to with `cerbo:///<uuid>` or `cerbo://<vault>/<uuid>`, whether or not the target exists. Each object's triples SHALL live in the named graph whose name is the object's own IRI. Ontology objects SHALL be included. Trashed objects SHALL NOT appear in the index.
 
 #### Scenario: Object metadata is queryable
 - **WHEN** an object's `meta.ttl` states `schema:name "Index"`
@@ -41,6 +41,14 @@ For every live object, the index SHALL contain the triples of its `meta.ttl` and
 #### Scenario: Annotation is queryable
 - **WHEN** a page contains `[Berlin]{schema:Place}` and has been indexed
 - **THEN** the index SHALL contain that page's annotation triples
+
+#### Scenario: Vocabulary is queryable
+- **WHEN** a vault-owned vocabulary `T` declares class `Recipe` in its `ontology.ttl`
+- **THEN** the index SHALL contain `<cerbo://<vault>/T#Recipe> rdf:type rdfs:Class` in the graph of `T`
+
+#### Scenario: Vocabulary edited behind Cerbo's back
+- **WHEN** an ontology's `ontology.ttl` is changed by git or a text editor
+- **THEN** the next query SHALL see the changed vocabulary
 
 #### Scenario: Trashed object is absent
 - **WHEN** an object is moved to the trash

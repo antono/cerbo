@@ -8,9 +8,9 @@ Define the core UUID-based object storage model for Cerbo vaults, replacing slug
 ### Requirement: Object Storage Layout
 The system SHALL store all objects (pages, attachments, ontologies) under
 `.cerbo/objects/<uuid>/` directory within the vault root. Each object MUST have a `meta.ttl`
-file. Pages and ontologies MUST have `page.md`. Attachments store their binary file. Objects
-MAY have `annotations.ttl`. Objects SHALL NOT have a `backrefs.ttl`; backlinks are derived
-data held only in the semantic index.
+file. Pages MUST have `page.md`. Ontologies MUST have `ontology.ttl` and SHALL NOT have
+`page.md`. Attachments store their binary file. Objects MAY have `annotations.ttl`. Objects
+SHALL NOT have a `backrefs.ttl`; backlinks are derived data held only in the semantic index.
 
 An object's class SHALL be exactly one of four schema.org classes, which also decides its
 behaviour: `schema:NoteDigitalDocument` for a user-created page (formerly `:Product`),
@@ -29,7 +29,8 @@ ontology (formerly `:Ontology`). In the rest of the specifications, "Product", "
 #### Scenario: Object directory structure
 - **WHEN** listing `.cerbo/objects/<uuid>/` contents
 - **THEN** `meta.ttl` MUST exist
-- **THEN** `page.md` exists for Product/Source/Ontology types
+- **THEN** `page.md` exists for Product/Source types
+- **THEN** `ontology.ttl` exists for the Ontology type, and `page.md` does not
 - **THEN** binary file exists for Attachment type
 - **THEN** `backrefs.ttl` SHALL NOT exist, however many objects link to this one
 - **THEN** `annotations.ttl` exists if object has HackMD annotations
