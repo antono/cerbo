@@ -1408,11 +1408,7 @@ impl Shared {
             ));
         }
         let agent_name = client.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "agent".to_string());
-        // A call that reaches outside the machine asks a person even at `auto`.
-        let level = match agent::get_permission(&self.ctx, &vault.info.id) {
-            AgentPermission::Auto if call.always_asks() => AgentPermission::Approve,
-            other => other,
-        };
+        let level = agent::get_permission(&self.ctx, &vault.info.id);
         // A memory change is the agent's own explicit call: applied without
         // approval, but never under `read` (spec `agent-memory`).
         if call.is_memory_write() {

@@ -717,7 +717,7 @@ pub enum Call {
     IndexRebuild { vault: String },
     /// Put a page back from the trash.
     PageRestore { vault: String, page: String },
-    /// Import an ontology file from an http(s) address; always asks a person.
+    /// Import an ontology file from an http(s) address; asks a person under `approve`.
     OntologyImport {
         vault: String,
         url: String,
@@ -1045,12 +1045,6 @@ impl Call {
                 | Call::GitDraftRequest { .. }
                 | Call::GitConflicts { .. }
         )
-    }
-
-    /// True for writes that wait for a person even when the vault is `auto`:
-    /// they reach outside the machine.
-    pub fn always_asks(&self) -> bool {
-        matches!(self, Call::OntologyImport { .. })
     }
 
     /// True for the memory writes: an agent's is applied without approval

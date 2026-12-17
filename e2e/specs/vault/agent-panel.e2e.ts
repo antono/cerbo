@@ -2,7 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
-import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 
 // Spec `desktop-agent-panel` and `agent-sessions` (change `add-agent-panel`,
 // task 5.1): the Agent tab against the real daemon, which the harness
@@ -375,6 +375,53 @@ describe('the Agent tab with a scripted agent', () => {
     await byTestId('agent-permission-approve').click();
     await browser.waitUntil(async () => (await permission()) === 'approve', { timeout: 5_000 });
     expect(await byTestId('agent-permission-confirm').isExisting()).toBe(false);
+  });
+
+  /**
+   * Change `auto-mode-skips-approvals`: under auto no tool asks, so the switch
+   * says that commands and the person's own tools run without asking too.
+   * On a phone the dialog's buttons stay reachable, also when it is taller
+   * than the screen.
+   */
+  async function autoWarningFlow(phone: boolean) {
+    await setPermission('approve');
+    await byTestId('agent-permission-auto').click();
+    const confirm = byTestId('agent-permission-confirm');
+    await confirm.waitForExist({ timeout: 5_000 });
+    const message = (await confirm.$('.confirm-modal').getProperty('textContent')) as string;
+    expect(message).toContain('commands');
+    expect(message).toContain('ssh');
+    const buttons = ['.btn-ghost', '.btn-danger'].map((b) => `[data-testid="agent-permission-confirm"] ${b}`);
+    for (const b of buttons) await expectOnScreen(b);
+    if (phone) {
+      const undo = await enlarge('[data-testid="agent-permission-confirm"] .confirm-modal');
+      try {
+        for (const b of buttons) await expectReachable(b);
+      } finally {
+        await undo();
+      }
+    }
+    await confirm.$('.btn-ghost').click();
+    await confirm.waitForExist({ reverse: true, timeout: 5_000 });
+    expect(await permission()).toBe('approve');
+  }
+
+  it('warns that auto runs commands and the person\'s tools without asking', async () => {
+    await autoWarningFlow(false);
+  });
+
+  it('warns that auto runs commands without asking on a phone', async () => {
+    await asPhone();
+    try {
+      await openPhoneAgentPanel();
+      await autoWarningFlow(true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+    }
   });
 
   it('shows an approval card, applies the change on Approve and refreshes the open page', async () => {

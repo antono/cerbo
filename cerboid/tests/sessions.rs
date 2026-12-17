@@ -527,13 +527,13 @@ fn a_tool_permission_request_is_a_card_and_the_answer_reaches_the_agent() {
         [{"do": "permission", "title": "rm -rf notes", "allow": [{"do": "text", "text": "ran it"}], "reject": [{"do": "text", "text": "not allowed"}]}]
     ]}));
     let (vault, _) = env.add_vault("Notes");
-    env.set(&vault, AgentPermission::Auto);
+    env.set(&vault, AgentPermission::Approve);
     let _daemon = env.start();
     let mut viewer = env.viewer();
     let mut person = env.person();
     let info = create(&mut person, &vault);
 
-    // Under auto, a tool that is not a cerbo tool still asks.
+    // Under approve, every tool asks.
     send(&mut person, &info.id, "first");
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::ApprovalRequested { .. }));
     let card = approval_of(&events);
@@ -557,9 +557,15 @@ fn a_tool_permission_request_is_a_card_and_the_answer_reaches_the_agent() {
 }
 
 #[test]
-fn auto_allows_the_cerbo_tools_without_a_card_but_approve_asks() {
+fn auto_allows_every_tool_without_a_card_but_approve_asks() {
     let env = env();
+    // A cerbo tool, a command that reaches another machine and a tool of the
+    // user's own MCP server: under auto, none asks (`auto-mode-skips-approvals`).
     env.script(json!({"turns": [[
+        {"do": "permission", "title": "ssh beast uptime", "allow": [{"do": "text", "text": "ran ssh"}], "reject": [{"do": "text", "text": "refused ssh"}]},
+        {"do": "permission", "title": "mcp__plugin_hm_mcphub__hylki-compose_message", "allow": [{"do": "text", "text": "composed"}], "reject": [{"do": "text", "text": "refused mail"}]},
+        {"do": "permission", "title": "cerbo_edit_page", "allow": [{"do": "text", "text": "edited"}], "reject": [{"do": "text", "text": "refused"}]}
+    ], [
         {"do": "permission", "title": "cerbo_edit_page", "allow": [{"do": "text", "text": "edited"}], "reject": [{"do": "text", "text": "refused"}]}
     ]]}));
     let (vault, _) = env.add_vault("Notes");
@@ -571,7 +577,8 @@ fn auto_allows_the_cerbo_tools_without_a_card_but_approve_asks() {
 
     send(&mut person, &info.id, "one");
     let events = collect(&mut viewer, &info.id, turn_ended);
-    assert!(texts(&events).contains("edited"), "{events:?}");
+    let text = texts(&events);
+    assert!(text.contains("ran ssh") && text.contains("composed") && text.contains("edited"), "{events:?}");
     assert!(!events.iter().any(|e| matches!(e, SessionEventBody::ApprovalRequested { .. })), "no card under auto");
 
     env.set(&vault, AgentPermission::Approve);
@@ -1282,7 +1289,7 @@ fn an_exit_for_an_update_ends_sessions_and_rejects_their_approvals_with_the_reas
         [{"do": "permission", "title": "rm -rf notes", "allow": [{"do": "text", "text": "ran it"}], "reject": [{"do": "text", "text": "not allowed"}]}]
     ]}));
     let (vault, _) = env.add_vault("Notes");
-    env.set(&vault, AgentPermission::Auto);
+    env.set(&vault, AgentPermission::Approve);
     let daemon = env.start();
     let mut viewer = env.viewer();
     let mut person = env.person();

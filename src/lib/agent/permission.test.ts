@@ -19,6 +19,8 @@ describe('isWidening', () => {
 
   it('warns about unattended edits for auto', () => {
     expect(wideningWarning('auto')).toMatch(/without asking/);
+    expect(wideningWarning('auto')).toMatch(/commands/);
+    expect(wideningWarning('auto')).toMatch(/ssh/);
     expect(wideningWarning('approve')).toMatch(/approval/);
   });
 });

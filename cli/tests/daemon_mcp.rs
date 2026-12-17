@@ -773,12 +773,31 @@ fn an_agent_can_restore_a_deleted_page_and_see_the_index() {
     assert_eq!(status["pages"], 1);
 }
 
+/// One http response with `body`, served once on a local port; returns its address.
+fn serve_once(body: &'static str) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/turtle\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+        }
+    });
+    format!("http://{addr}/vocab.ttl")
+}
+
+/// Change `auto-mode-skips-approvals`: an import asks under `approve` and
+/// applies at once under `auto`, like any other change.
 #[test]
-fn importing_an_ontology_asks_a_person_even_in_an_auto_vault() {
+fn importing_an_ontology_asks_under_approve_and_applies_at_once_under_auto() {
     let env = Env::new();
     let (_id, _) = env.add_vault("notes");
     let _daemon = env.start_daemon();
-    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    env.cerbo_ok(&["vault", "agent", "notes", "approve"]);
     let mut mcp = env.mcp("notes", Some("opencode"));
 
     let call = mcp.start_call(
@@ -791,7 +810,7 @@ fn importing_an_ontology_asks_a_person_even_in_an_auto_vault() {
         if let Some(first) = list.as_array().and_then(|l| l.first()) {
             break first.clone();
         }
-        assert!(Instant::now() < deadline, "no approval was asked for, in an auto vault");
+        assert!(Instant::now() < deadline, "no approval was asked for, in an approve vault");
         std::thread::sleep(Duration::from_millis(50));
     };
     assert!(pending["summary"].as_str().unwrap().contains("https://example.org/vocab.ttl"), "{pending}");
@@ -806,6 +825,19 @@ fn importing_an_ontology_asks_a_person_even_in_an_auto_vault() {
     // A local file is not an ontology address, so it is refused before anyone is asked.
     let (is_error, text) = mcp.call("ontology_import", json!({ "url": "file:///etc/passwd" }));
     assert!(is_error, "{text}");
+
+    // Under auto: no approval, the ontology is stored and its prefix registered.
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let url = serve_once(
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<https://example.org/vocab137#Thing> a owl:Class ; rdfs:label \"Thing\" .\n",
+    );
+    let (is_error, text) =
+        mcp.call("ontology_import", json!({ "url": url, "prefix": "ex", "namespace": "https://example.org/vocab137#" }));
+    assert!(!is_error, "{text}");
+    let list: Value = serde_json::from_str(&env.cerbo_ok(&["approvals", "list", "--json"])).unwrap();
+    assert!(list.as_array().unwrap().is_empty(), "{list}");
+    let list = mcp.call_ok("ontology_list", json!({}));
+    assert!(list.as_array().unwrap().iter().any(|r| r["prefix"] == "ex"), "{list}");
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ export const PERMISSION_LABELS: Record<AgentPermission, string> = {
 export const PERMISSION_HINTS: Record<AgentPermission, string> = {
   read: 'The agent can read pages but not change them.',
   approve: 'The agent asks you before each change.',
-  auto: 'The agent changes pages without asking.',
+  auto: 'The agent changes pages, runs commands and uses your tools without asking.',
 };
 
 /** How much a level lets the agent do. */
@@ -28,7 +28,7 @@ export function isWidening(from: AgentPermission, to: AgentPermission): boolean 
 /** The confirmation text for a widening switch. */
 export function wideningWarning(to: AgentPermission): string {
   return to === 'auto'
-    ? 'Edits will apply without asking. You can review what changed afterwards in the feed.'
+    ? 'Edits, commands and calls of your own tools (ssh and your MCP servers included) will run without asking. You can review what happened afterwards in the feed.'
     : 'The agent will be able to propose changes to pages. Each change waits for your approval.';
 }
 

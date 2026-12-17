@@ -137,8 +137,9 @@ pub struct SessionSpec {
 
 /// What of the user's own setup an agent session gets, so the agent has the
 /// MCP servers its CLI has outside Cerbo and can use ssh when asked to. Every
-/// call of those servers and every command still asks a person (see
-/// `sessions::permission`).
+/// call of those servers and every command is a permission request answered
+/// from the vault's mode: `auto` allows it, `read` and `approve` ask a person
+/// (see `sessions::permission`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostShares {
     /// Claude Code's personal plugins (`<claude dir>/skills`, where
@@ -178,7 +179,8 @@ pub enum RuntimePath {
 
 /// A server name that could pass for the daemon's own `cerbo` server: its
 /// tools would be named `cerbo_*` (OpenCode) or `mcp__cerbo__*` (Claude Code),
-/// which `sessions::permission` allows under `auto`. Such a server is left out.
+/// and the agent could not tell them from the vault's tools. Such a server is
+/// left out.
 fn looks_like_cerbo(name: &str) -> bool {
     name.to_ascii_lowercase().starts_with("cerbo")
 }
