@@ -212,9 +212,18 @@ fn window_bounds_save(app: tauri::AppHandle, width: f64, height: f64) -> Result<
     cerbo_core::ui_settings::save_ui_settings(&ctx, &merged)
 }
 
+/// The builder with the app's own native plugins: on Android the file
+/// opener, elsewhere none.
+fn app_builder() -> tauri::Builder<tauri::Wry> {
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::file_opener());
+    builder
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    app_builder()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -224,6 +233,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "android")]
             android::use_app_dirs(app.handle());
+            #[cfg(target_os = "android")]
+            android::start_daemon(app.handle());
             let presence = CoreContext::new()
                 .and_then(|core| cerbo_core::app_lock::AppLock::shared(&core.cache_dir))
                 .inspect_err(|e| eprintln!("Warning: could not take the app lock: {e}"))

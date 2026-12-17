@@ -426,6 +426,7 @@ pub fn attachment_open(
     app: AppHandle,
     uuid: String,
 ) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
     use tauri_plugin_opener::OpenerExt;
     let ctx = get_vault_ctx(&app)?;
     // `uuid` is the attachment's own UUID; anything else is refused.
@@ -435,6 +436,9 @@ pub fn attachment_open(
     if let Some(why) = object::not_downloaded_error(&ctx, &uuid) {
         return Err(why);
     }
+    #[cfg(target_os = "android")]
+    return crate::android::open_file(&app, &path);
+    #[cfg(not(target_os = "android"))]
     app.opener()
         .open_path(path.to_string_lossy(), None::<String>)
         .map_err(|e| e.to_string())

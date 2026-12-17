@@ -30,6 +30,11 @@ cerbo-core = { path = "../core", features = ["embeddings"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tauri-plugin-notification = "2"
 
+# Android ships no cerboid binary: the app runs the daemon on a thread of
+# its own (src/android.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+cerboid = { path = "../cerboid" }
+
 # Reads files copied in a file manager when the webview's paste event lacks them.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"

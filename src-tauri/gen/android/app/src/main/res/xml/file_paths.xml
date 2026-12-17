@@ -2,4 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
   <external-path name="my_images" path="." />
   <cache-path name="my_cache_images" path="." />
+  <!-- Vaults: XDG_DATA_HOME is <app data>/data (src-tauri/src/android.rs),
+       next to filesDir, so they are reached from it. FileOpenerPlugin.kt opens
+       vault files in other apps through this root. -->
+  <files-path name="vaults" path="../data/cerbo/vaults/" />
 </paths>
