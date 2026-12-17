@@ -18,6 +18,7 @@
   import NewFolderDialog from '#lib/NewFolderDialog.svelte';
   import ImportVaultDialog from '#lib/ImportVaultDialog.svelte';
   import KeyboardHelp from '#lib/KeyboardHelp.svelte';
+  import SelectionMenu from '#lib/agent/SelectionMenu.svelte';
   import SparqlConsole from '#lib/SparqlConsole.svelte';
   import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
   import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
@@ -453,6 +454,8 @@
 {#if app.showImportVault}
   <ImportVaultDialog onClose={() => app.showImportVault = false} />
 {/if}
+
+<SelectionMenu />
 
 {#if app.showHelp}
   <KeyboardHelp onClose={() => app.showHelp = false} />

@@ -3,6 +3,7 @@
  * session, and go out one by one as each turn ends.
  */
 
+import { addContext } from './composer';
 import type { PageRef, SessionState } from './types';
 
 export interface QueuedMessage {
@@ -53,7 +54,7 @@ export function mustQueue(state: SessionState | null, waiting: number): boolean 
 
 /**
  * Text and context to put back in the composer from messages taken off the
- * queue: their texts in order, then what was already typed; their pages,
+ * queue: their texts in order, then what was already typed; their context,
  * without duplicates.
  */
 export function restoreDraft(
@@ -61,9 +62,7 @@ export function restoreDraft(
   typed: string,
 ): { text: string; context: PageRef[] } {
   const text = [...messages.map((m) => m.text), typed].filter((t) => t.trim()).join('\n\n');
-  const context: PageRef[] = [];
-  for (const ref of messages.flatMap((m) => m.context)) {
-    if (!context.some((r) => r.path === ref.path)) context.push(ref);
-  }
+  let context: PageRef[] = [];
+  for (const ref of messages.flatMap((m) => m.context)) context = addContext(context, ref);
   return { text, context };
 }

@@ -995,6 +995,8 @@
   class="page-editor"
   class:write-mode={app.editorTab === 'write'}
   data-caret-restored={restoredUuid ?? ''}
+  data-quote-source="page"
+  data-page={uuid}
   bind:this={editorContainer}
 >
 

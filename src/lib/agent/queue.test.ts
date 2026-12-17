@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dropQueue, enqueue, moveQueue, mustQueue, requeue, restoreDraft, unqueue } from './queue';
 
-const m = (id: number, text = `m${id}`, context = [] as { path: string; title: string }[]) => ({ id, text, context });
+const m = (id: number, text = `m${id}`, context = [] as { path: string; title: string; quote?: string }[]) => ({ id, text, context });
 
 describe('message queue', () => {
   it('keeps messages per session in the order they were written', () => {
@@ -44,5 +44,8 @@ describe('message queue', () => {
     expect(draft.text).toBe('first\n\nsecond\n\ntyped');
     expect(draft.context).toEqual([page]);
     expect(restoreDraft([m(1, 'only')], '  ').text).toBe('only');
+    // A quote of the page is a separate entry.
+    const quote = { ...page, quote: 'net 137 days' };
+    expect(restoreDraft([m(1, 'a', [page, quote]), m(2, 'b', [quote])], '').context).toEqual([page, quote]);
   });
 });

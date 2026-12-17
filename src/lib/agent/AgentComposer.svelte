@@ -1,22 +1,25 @@
 <script lang="ts">
   /**
-   * The composer: Enter sends, Shift+Enter breaks the line; the open page is a
-   * removable context chip; `@` offers vault pages to attach. While the agent
+   * The composer: Enter sends, Shift+Enter breaks the line; what the person
+   * added as context (`agentContext`: objects from the tree, quoted passages,
+   * `@` pages) are removable chips, and nothing is added on its own. While the agent
    * works, Cancel stands beside Send, and what is sent waits in a queue above
    * the field until the turn ends; Cancel brings the queue back into the field.
    */
   import { Clock, Send, Square, X } from 'lucide-svelte';
-  import { app, panelSubject } from '../stores.svelte';
+  import { app } from '../stores.svelte';
   import {
     applyMention,
     canSend,
     composerKey,
     detectMention,
+    contextKey,
     filterMentions,
-    messageContext,
+    quotePreview,
     type MentionTrigger,
   } from './composer';
   import { clampSelection, moveSelection } from '../link-picker';
+  import { agentContext } from './context.svelte';
   import { restoreDraft, type QueuedMessage } from './queue';
   import type { PageRef } from './types';
 
@@ -38,27 +41,24 @@
 
   let text = $state('');
   let input = $state<HTMLTextAreaElement | null>(null);
-  let mentions = $state<PageRef[]>([]);
-  /** The open page's chip was removed; the next page that opens brings it back. */
-  let removedFor = $state<string | null>(null);
   let trigger = $state<MentionTrigger | null>(null);
   let selected = $state(0);
   let sending = $state(false);
 
-  // The open object: the page in the editor, or the object in a viewer (a database).
-  let openPage = $derived.by<PageRef | null>(() => {
-    const subject = panelSubject();
-    return subject ? { path: subject.uuid, title: subject.title } : null;
+  let context = $derived(agentContext.items);
+
+  // Context added from the tree or a selection: take the focus to type the question.
+  $effect(() => {
+    if (agentContext.focusRequest === 0) return;
+    input?.focus();
   });
-  let openPageRemoved = $derived(openPage !== null && removedFor === openPage.path);
-  let context = $derived(messageContext({ openPage, openPageRemoved, mentions }));
 
   let candidates = $derived(
     trigger
       ? filterMentions(
           app.pages,
           trigger.query,
-          mentions.map((m) => m.path),
+          context.filter((m) => m.quote === undefined).map((m) => m.path),
         )
       : [],
   );
@@ -81,7 +81,7 @@
     const caret = input.selectionStart ?? text.length;
     const next = applyMention(text, trigger, caret);
     text = next.text;
-    mentions = [...mentions, { path: page.uuid, title: page.title }];
+    agentContext.restore([{ path: page.uuid, title: page.title }]);
     trigger = null;
     await Promise.resolve();
     input.focus();
@@ -121,7 +121,9 @@
       const ok = await onSend(sent, ctx);
       if (ok) {
         text = '';
-        mentions = [];
+        // Only what was sent: an entry added while sending stays.
+        const sentKeys = new Set(ctx.map(contextKey));
+        for (const key of sentKeys) agentContext.remove(key);
         trigger = null;
       }
     } finally {
@@ -134,8 +136,7 @@
     if (!held?.length) return;
     const draft = restoreDraft(held, text);
     text = draft.text;
-    const shown = new Set([...(openPage && !openPageRemoved ? [openPage.path] : []), ...mentions.map((m) => m.path)]);
-    mentions = [...mentions, ...draft.context.filter((ref) => !shown.has(ref.path))];
+    agentContext.restore(draft.context);
     input?.focus();
   }
 
@@ -186,27 +187,24 @@
     </ol>
   {/if}
   {#if context.length > 0}
-    <ul class="chips" aria-label="Context pages" data-testid="agent-context">
-      {#if openPage && !openPageRemoved}
-        <li class="chip" data-testid="agent-context-chip" data-page={openPage.path} data-kind="open">
-          <span class="chip-label" title={openPage.title}>{openPage.title}</span>
+    <ul class="chips" aria-label="Context" data-testid="agent-context">
+      {#each context as ref (contextKey(ref))}
+        {@const label = ref.quote === undefined ? ref.title : `“${quotePreview(ref.quote)}”`}
+        {@const source = ref.quote === undefined ? '' : ref.path ? ref.title : 'Agent chat'}
+        <li
+          class="chip"
+          class:quote={ref.quote !== undefined}
+          data-testid="agent-context-chip"
+          data-page={ref.path}
+          data-kind={ref.quote === undefined ? 'object' : 'quote'}
+        >
+          <span class="chip-label" title={ref.quote ?? ref.title}>{label}</span>
+          {#if source}<span class="chip-source" title={source}>{source}</span>{/if}
           <button
             class="chip-remove"
             data-testid="agent-context-remove"
-            aria-label="Remove {openPage.title} from the context"
-            onclick={() => (removedFor = openPage.path)}
-          >
-            <X size={11} />
-          </button>
-        </li>
-      {/if}
-      {#each mentions as ref (ref.path)}
-        <li class="chip" data-testid="agent-context-chip" data-page={ref.path} data-kind="mention">
-          <span class="chip-label" title={ref.title}>{ref.title}</span>
-          <button
-            class="chip-remove"
-            aria-label="Remove {ref.title} from the context"
-            onclick={() => (mentions = mentions.filter((m) => m.path !== ref.path))}
+            aria-label="Remove {ref.quote === undefined ? ref.title : `the quote from ${source}`} from the context"
+            onclick={() => agentContext.remove(contextKey(ref))}
           >
             <X size={11} />
           </button>
@@ -305,6 +303,20 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .chip.quote .chip-label {
+    font-style: italic;
+  }
+
+  .chip-source {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.7;
   }
 
   .queued {

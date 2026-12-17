@@ -581,3 +581,208 @@ describe('the Agent tab with a scripted agent', () => {
     }
   });
 });
+
+// Change `add-agent-chat-context`: no context unless the person adds it; a
+// page from the tree's row menu; a selection of the note or of the chat from
+// the right-click menu, sent to the agent as a quote with its source. The
+// scripted agent echoes the text blocks of each prompt, so a quote shows in
+// its answer; an object is a resource link, so it shows in the sent message's
+// context list.
+describe('adding context to the agent chat', () => {
+  let uuid: string;
+  const ECHO = { turns: [[{ do: 'echo' }]] };
+  const chips = () =>
+    browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid="agent-context-chip"]')).map((el) => ({
+        kind: el.getAttribute('data-kind'),
+        page: el.getAttribute('data-page'),
+      })),
+    );
+  /** The context lists of the sent user messages, newest last. */
+  const sentContext = () =>
+    browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid="agent-message"][data-role="user"]')).map((m) =>
+        Array.from(m.querySelectorAll('.context li')).map((li) => (li.textContent ?? '').trim()),
+      ),
+    );
+  const textarea = () => $('.carta-input textarea');
+  const modeToggle = () => $('[data-testid="floating-mode"]');
+
+  async function toMode(target: 'write' | 'preview') {
+    if ((await modeToggle().getAttribute('data-mode')) !== target) await modeToggle().click();
+    await browser.waitUntil(async () => (await modeToggle().getAttribute('data-mode')) === target, { timeout: 10_000 });
+    if (target === 'write') await textarea().waitForDisplayed({ timeout: 10_000 });
+    else await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+  }
+
+  /** Choose an entry of the open menu, pressed in the page (WebDriver's pointer lands off on a phone). */
+  async function choose(action: string) {
+    const item = $(`.row-menu .menu-item[data-action="${action}"]`);
+    await item.waitForDisplayed({ timeout: 5_000 });
+    await browser.execute((a) => (document.querySelector(`.row-menu .menu-item[data-action="${a}"]`) as HTMLButtonElement).click(), action);
+    await $('.row-menu').waitForExist({ reverse: true, timeout: 5_000 });
+  }
+
+  /** Select `word` in the editor's textarea and right-click it (a cancelable `contextmenu` at its middle). */
+  async function rightClickInTextarea(word: string) {
+    await browser.execute((w) => {
+      const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
+      const at = ta.value.indexOf(w);
+      ta.focus();
+      ta.setSelectionRange(at, at + w.length);
+      const r = ta.getBoundingClientRect();
+      ta.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 40, clientY: r.top + 20 }));
+    }, word);
+    await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
+  }
+
+  /** Select the text of the first `selector` element and right-click it. */
+  async function rightClickSelected(selector: string) {
+    await browser.execute((s) => {
+      const el = document.querySelector(s)!;
+      el.scrollIntoView({ block: 'center' });
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    }, selector);
+    await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
+  }
+
+  /** Remove every chip, pressed in the page: on a phone the panel may be closed. */
+  async function clearChips() {
+    await browser.execute(() =>
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="agent-context-remove"]').forEach((b) => b.click()),
+    );
+    await browser.waitUntil(async () => (await chips()).length === 0, { timeout: 5_000, timeoutMsg: 'chips stayed' });
+  }
+
+  before(async () => {
+    await asDesktop();
+    await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
+    uuid = await openRow(PAGE);
+    await openAgentTab();
+  });
+
+  beforeEach(async () => {
+    writeAgentScript(ECHO);
+    await clearChips();
+  });
+
+  it('sends no context unless the person adds some', async () => {
+    expect(await chips()).toEqual([]);
+    await startAndSend('Ctx none 137');
+    await waitForAgentText('Ctx none 137');
+    expect((await sentContext()).at(-1)).toEqual([]);
+  });
+
+  it('adds a page from the tree and sends it as context', async () => {
+    await byTestId('right-tab-links').click();
+    await rowMenu(uuid, 'row.add-to-chat');
+    // The Agent tab comes forward with the chip.
+    await byTestId('agent-panel').waitForDisplayed({ timeout: 5_000 });
+    expect(await chips()).toEqual([{ kind: 'object', page: uuid }]);
+    await rowMenu(uuid, 'row.add-to-chat');
+    expect((await chips()).length).toBe(1);
+    await startAndSend('Ctx tree 137');
+    await waitForAgentText('Ctx tree 137');
+    expect((await sentContext()).at(-1)).toEqual([PAGE]);
+    expect(await chips()).toEqual([]);
+  });
+
+  it('quotes a selection of the note, in the editor and in the preview', async () => {
+    await toMode('write');
+    await rightClickInTextarea(PAGE);
+    await choose('selection.add-to-chat');
+    expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
+    await startAndSend('Ctx quote 137');
+    await waitForAgentText(`Quoted from "${PAGE}" (cerbo://`);
+    // The agent's answer is Markdown: the quote is a block quote of the passage.
+    expect((await texts('[data-testid="agent-message"][data-role="agent"] blockquote')).at(-1)).toBe(PAGE);
+
+    await toMode('preview');
+    await rightClickSelected('.carta-renderer h1');
+    await choose('selection.add-to-chat');
+    expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
+    await clearChips();
+    await toMode('write');
+  });
+
+  it('quotes the agent chat', async () => {
+    await startAndSend('Ctx chat 137');
+    await waitForAgentText('Ctx chat 137');
+    await rightClickSelected('[data-testid="agent-message"][data-role="agent"] p');
+    await choose('selection.add-to-chat');
+    expect(await chips()).toEqual([{ kind: 'quote', page: '' }]);
+    await send('Ctx again 137');
+    await waitForAgentText('Quoted from the agent chat:');
+  });
+
+  it('leaves the native menu alone without a selection', async () => {
+    const prevented = await browser.execute(() => {
+      window.getSelection()?.removeAllRanges();
+      const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
+      ta.setSelectionRange(0, 0);
+      const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+      ta.dispatchEvent(e);
+      return e.defaultPrevented;
+    });
+    expect(prevented).toBe(false);
+    expect(await $('.row-menu').isExisting()).toBe(false);
+  });
+
+  it('adds a quote on a phone: the menu, the chip and Send fit the screen', async () => {
+    await asPhone();
+    try {
+      await toMode('write');
+      await rightClickInTextarea(PAGE);
+      await expectOnScreen('.row-menu .menu-item[data-action="selection.add-to-chat"]');
+      await choose('selection.add-to-chat');
+      const sheet = byTestId('right-panel-sheet');
+      await sheet.waitForDisplayed({ timeout: 5_000 });
+      await byTestId('agent-panel').waitForDisplayed({ timeout: 10_000 });
+      await expectOnScreen('[data-testid="agent-context-chip"]');
+      await expectOnScreen('[data-testid="agent-send"]');
+      await send('Ctx phone 137');
+      await waitForAgentText(`Quoted from "${PAGE}"`);
+      await browser.keys('Escape');
+      await sheet.waitForExist({ reverse: true, timeout: 5_000 });
+
+      // The tree's row menu offers it too.
+      await byTestId('toolbar-left-panel').click();
+      await byTestId('tree-drawer').waitForDisplayed({ timeout: 5_000 });
+      await openRowMenuOf(uuid);
+      await expectOnScreen('.row-menu .menu-item[data-action="row.add-to-chat"]');
+      await choose('row.add-to-chat');
+      await sheet.waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="agent-context-chip"][data-kind="object"]');
+    } finally {
+      for (const id of ['right-panel-sheet', 'tree-drawer']) {
+        if (await byTestId(id).isExisting()) await browser.keys('Escape');
+      }
+      await clearChips();
+      await asDesktop();
+    }
+  });
+});
+
+/** Open the context menu of the tree row `uuid`, sending the event to the row itself. */
+async function openRowMenuOf(uuid: string) {
+  await browser.execute((u) => {
+    const el = document.querySelector(`.page-list .item.page[data-uuid="${u}"] .row-btn`)!;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 20, clientY: r.top + r.height / 2 }));
+  }, uuid);
+  await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
+}
+
+/** Open a tree row's menu and choose `action`. */
+async function rowMenu(uuid: string, action: string) {
+  await openRowMenuOf(uuid);
+  await browser.execute((a) => (document.querySelector(`.row-menu .menu-item[data-action="${a}"]`) as HTMLButtonElement).click(), action);
+  await $('.row-menu').waitForExist({ reverse: true, timeout: 5_000 });
+}

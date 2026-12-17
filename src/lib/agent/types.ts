@@ -18,11 +18,16 @@ export interface AgentInfo {
 
 export type SessionState = "starting" | "idle" | "working" | "ended" | "failed";
 
-/** A page attached to a message as context. */
+/**
+ * What a message carries as context: an object (a page or any other), or a
+ * passage quoted from one or from the agent chat.
+ */
 export interface PageRef {
-  /** The page's UUID; the agent receives it as `cerbo://<vault>/<uuid>`. */
+  /** The object's UUID; the agent receives it as `cerbo://<vault>/<uuid>`. Empty for a quote from the chat. */
   path: string;
   title: string;
+  /** The selected passage; the agent gets it and its source, not the whole object. */
+  quote?: string;
 }
 
 export interface SessionInfo {

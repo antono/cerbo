@@ -8,6 +8,7 @@
   import { ArrowDown } from 'lucide-svelte';
   import { app, openPage } from '../stores.svelte';
   import { FEED_WINDOW, clipText, TEXT_LIMIT, windowItems, type FeedItem } from './feed';
+  import { contextKey, quotePreview } from './composer';
   import ApprovalCard from './ApprovalCard.svelte';
   import ToolRow from './ToolRow.svelte';
   import AgentMarkdown from './AgentMarkdown.svelte';
@@ -97,6 +98,7 @@
   <div
     class="feed"
     data-testid="agent-feed"
+    data-quote-source="chat"
     data-stuck={stuck}
     role="log"
     aria-live="polite"
@@ -116,9 +118,15 @@
           <p class="text">{shown(item.key, item.text)}</p>
           {@render more(item.key, item.text)}
           {#if item.context.length > 0}
-            <ul class="context" aria-label="Context pages">
-              {#each item.context as ref (ref.path)}
-                <li>{ref.title}</li>
+            <ul class="context" aria-label="Context">
+              {#each item.context as ref (contextKey(ref))}
+                {#if ref.quote === undefined}
+                  <li>{ref.title}</li>
+                {:else}
+                  <li class="quote" title={ref.quote} data-testid="agent-message-quote">
+                    “{quotePreview(ref.quote)}” · {ref.path ? ref.title : 'Agent chat'}
+                  </li>
+                {/if}
               {/each}
             </ul>
           {/if}

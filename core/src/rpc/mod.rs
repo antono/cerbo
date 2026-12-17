@@ -310,12 +310,18 @@ pub enum SessionState {
     Failed,
 }
 
-/// A page the person attached to a message as context.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What the person attached to a message as context: an object (a page or
+/// any other), or a passage quoted from one or from the agent chat.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PageRef {
-    /// The page's UUID. The agent receives it as `cerbo://<vault>/<uuid>`.
+    /// The object's UUID. The agent receives it as `cerbo://<vault>/<uuid>`.
+    /// Empty for a passage quoted from the agent chat.
     pub path: String,
     pub title: String,
+    /// The selected passage. With a quote the agent gets the passage and its
+    /// source, not the whole object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
 }
 
 /// One agent session, as listed.
@@ -1538,12 +1544,15 @@ mod tests {
             call: Call::SessionSend {
                 session: "s".into(),
                 text: "hi".into(),
-                context: vec![PageRef { path: "a/b".into(), title: "B".into() }],
+                context: vec![
+                    PageRef { path: "a/b".into(), title: "B".into(), quote: None },
+                    PageRef { path: String::new(), title: "Chat".into(), quote: Some("net 137 days".into()) },
+                ],
             },
         });
         assert_eq!(
             line,
-            r#"{"id":4,"method":"session_send","params":{"session":"s","text":"hi","context":[{"path":"a/b","title":"B"}]}}"#
+            r#"{"id":4,"method":"session_send","params":{"session":"s","text":"hi","context":[{"path":"a/b","title":"B"},{"path":"","title":"Chat","quote":"net 137 days"}]}}"#
         );
         round_trip(Request { id: 5, call: Call::SessionCancel { session: "s".into() } });
         round_trip(Request { id: 6, call: Call::SessionEnd { session: "s".into() } });

@@ -1,4 +1,4 @@
-/** Composer logic: the `@` mention, the context chips and the keys. */
+/** Composer logic: the `@` mention, the context entries and the keys. */
 
 import { buildLinkIndex, searchLinkIndex, type LinkCandidate } from '../link-picker';
 import type { PageRef } from './types';
@@ -56,22 +56,32 @@ export function filterMentions(
     .slice(0, limit);
 }
 
-/**
- * The context a message carries: the open page unless its chip was removed,
- * then the mentioned pages, without duplicates.
- */
-export function messageContext(input: {
-  openPage: PageRef | null;
-  openPageRemoved: boolean;
-  mentions: readonly PageRef[];
-}): PageRef[] {
-  const out: PageRef[] = [];
-  const add = (ref: PageRef) => {
-    if (!out.some((r) => r.path === ref.path)) out.push(ref);
-  };
-  if (input.openPage && !input.openPageRemoved) add(input.openPage);
-  input.mentions.forEach(add);
-  return out;
+/** The longest passage a quote keeps; a longer selection is cut. */
+export const QUOTE_LIMIT = 20_000;
+
+/** Two entries are the same context when they name the same object, or quote the same passage of the same source. */
+export function contextKey(ref: PageRef): string {
+  return ref.quote === undefined ? ref.path : `${ref.path}\u0000${ref.quote}`;
+}
+
+/** `list` with `ref` added at the end, unless it is already there. */
+export function addContext(list: readonly PageRef[], ref: PageRef): PageRef[] {
+  const key = contextKey(ref);
+  return list.some((r) => contextKey(r) === key) ? [...list] : [...list, ref];
+}
+
+/** A selected passage as a quote entry: trimmed and cut at `QUOTE_LIMIT`; null when blank. */
+export function quoteRef(text: string, source: { path: string; title: string }): PageRef | null {
+  const quote = text.trim();
+  if (!quote) return null;
+  const cut = quote.length > QUOTE_LIMIT ? `${quote.slice(0, QUOTE_LIMIT)}…` : quote;
+  return { path: source.path, title: source.title, quote: cut };
+}
+
+/** The start of a quote on one line, for its chip. */
+export function quotePreview(quote: string, max = 40): string {
+  const line = quote.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 export type ComposerKey = 'send' | 'newline' | 'none';

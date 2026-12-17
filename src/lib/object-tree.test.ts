@@ -81,6 +81,14 @@ describe('object row menu', () => {
     objectRowMenu({ noPage: true }, actions).find((i) => i.id === 'row.rename')!.onSelect();
     expect(actions.rename).toHaveBeenCalled();
   });
+
+  it('offers Add to chat context after Open where there is an Agent panel', () => {
+    const addToChat = vi.fn();
+    const items = objectRowMenu({ noPage: true }, { ...actions, addToChat });
+    expect(items.map((i) => i.label)).toEqual(['Open', 'Add to chat context', 'Move to…', 'Rename', 'Delete']);
+    items.find((i) => i.id === 'row.add-to-chat')!.onSelect();
+    expect(addToChat).toHaveBeenCalled();
+  });
 });
 
 describe('row icons and type names', () => {

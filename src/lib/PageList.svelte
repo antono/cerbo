@@ -45,7 +45,8 @@
     openCerboObject,
   } from './stores.svelte';
   import { rowIcon, rowTypeLabel, type RowObject } from './object-icons';
-  import { objectRowMenu } from './tree-menu';
+  import { addToChatItem, objectRowMenu } from './tree-menu';
+  import { AGENT_CONTEXT_AVAILABLE, agentContext } from './agent/context.svelte';
   import { kinds, kindsInTree } from './object-kinds/registry.js';
   import { newMenuItems } from './object-kinds/menu';
   import { isInputFocused } from './hotkeys';
@@ -157,6 +158,7 @@
     const items: RowMenuItem[] = [];
     if (row.kind === 'page' && !row.missing) {
       items.push({ label: 'Open', icon: FileText, onSelect: () => openRow(row) });
+      if (AGENT_CONTEXT_AVAILABLE) items.push(addToChatItem(() => addRowToChat(row)));
     }
     if (path) {
       items.push(
@@ -179,6 +181,12 @@
   function addToViewItems(uuid: string): RowMenuItem[] {
     return addableViews(app.views, app.activeViewId)
       .map((v) => ({ label: `Add to view: ${v.title}`, icon: FilePlus, onSelect: () => void addPageToView(v.uuid, uuid) }));
+  }
+
+  /** Add an object row to the agent composer's context (change `add-agent-chat-context`). */
+  function addRowToChat(row: TreeRow) {
+    if (row.kind === 'folder') return;
+    agentContext.add({ path: row.uuid, title: row.title });
   }
 
   function menuItemsFor(row: TreeRow): RowMenuItem[] {
@@ -207,6 +215,7 @@
         move: () => triggerMove(uuid),
         rename: () => triggerRename(uuid),
         remove: () => triggerDelete(uuid),
+        addToChat: AGENT_CONTEXT_AVAILABLE ? () => addRowToChat(row) : undefined,
       },
       orderItems(row),
       addToViewItems(uuid),

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { applyMention, canSend, composerKey, detectMention, filterMentions, messageContext } from './composer';
+import {
+  addContext,
+  applyMention,
+  canSend,
+  composerKey,
+  contextKey,
+  detectMention,
+  filterMentions,
+  QUOTE_LIMIT,
+  quotePreview,
+  quoteRef,
+} from './composer';
 
 const PAGES = [
   { uuid: 'a', title: 'Vendor onboarding', virtualPath: 'work' },
@@ -64,24 +75,34 @@ describe('filterMentions', () => {
   });
 });
 
-describe('messageContext', () => {
-  const open = { path: 'a', title: 'Vendor onboarding' };
-  const other = { path: 'd', title: 'Meeting notes' };
+describe('context entries', () => {
+  const page = { path: 'a', title: 'Vendor onboarding' };
+  const quote = { path: 'a', title: 'Vendor onboarding', quote: 'net 137 days' };
 
-  it('puts the open page first', () => {
-    expect(messageContext({ openPage: open, openPageRemoved: false, mentions: [other] })).toEqual([open, other]);
+  it('adds an object or a passage once', () => {
+    let list = addContext([], page);
+    list = addContext(list, quote);
+    list = addContext(list, { ...page });
+    list = addContext(list, { ...quote });
+    expect(list).toEqual([page, quote]);
   });
 
-  it('leaves the open page out once its chip is removed', () => {
-    expect(messageContext({ openPage: open, openPageRemoved: true, mentions: [other] })).toEqual([other]);
+  it('keeps a page and a quote of it apart, and quotes from different sources apart', () => {
+    expect(contextKey(page)).not.toBe(contextKey(quote));
+    expect(contextKey(quote)).not.toBe(contextKey({ path: '', title: 'Agent chat', quote: 'net 137 days' }));
   });
 
-  it('does not repeat a page that is both open and mentioned', () => {
-    expect(messageContext({ openPage: open, openPageRemoved: false, mentions: [open] })).toEqual([open]);
+  it('makes a quote of a selection: trimmed, cut when long, none when blank', () => {
+    expect(quoteRef('  net 137 days \n', page)).toEqual(quote);
+    expect(quoteRef(' \n ', page)).toBeNull();
+    const long = quoteRef('x'.repeat(QUOTE_LIMIT + 137), page);
+    expect(long?.quote?.length).toBe(QUOTE_LIMIT + 1);
+    expect(long?.quote?.endsWith('…')).toBe(true);
   });
 
-  it('has no context without an open page', () => {
-    expect(messageContext({ openPage: null, openPageRemoved: false, mentions: [] })).toEqual([]);
+  it('previews a quote on one line', () => {
+    expect(quotePreview('net\n 137\tdays')).toBe('net 137 days');
+    expect(quotePreview('a'.repeat(50), 10)).toBe(`${'a'.repeat(9)}…`);
   });
 });
 
