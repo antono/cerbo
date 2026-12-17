@@ -78,6 +78,7 @@ impl Env {
             current_exe: None,
             sockets_dir: self.paths.dir.join("sessions"),
             feed_cap: self.feed_cap,
+            volo_in_process: false,
         }
     }
 

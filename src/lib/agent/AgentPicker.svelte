@@ -15,6 +15,8 @@
   } = $props();
 
   const KINDS: AgentKind[] = ['opencode', 'claude', 'volo'];
+  /** The agents this daemon knows: all three, or only Volo on Android. */
+  let kinds = $derived(agents ? KINDS.filter((k) => agents.some((a) => a.agent === k)) : KINDS);
 
   function available(kind: AgentKind): boolean {
     return agents?.find((a) => a.agent === kind)?.available ?? false;
@@ -32,7 +34,7 @@
       placeholder="No agent"
       disabled={!agents}
       value={selected}
-      options={KINDS.map((kind) => ({
+      options={kinds.map((kind) => ({
         value: kind,
         label: AGENT_LABELS[kind],
         hint: available(kind) ? undefined : 'Not found',

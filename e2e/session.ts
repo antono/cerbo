@@ -77,6 +77,9 @@ export function fakeAgentBinary(): string {
 
 /** Spec files whose name holds this get Volo as their only agent. */
 const VOLO_SPEC = 'volo';
+/** Spec files whose name holds this get the daemon as on Android: Volo its
+ * only agent, running in the daemon's own process. */
+const VOLO_IN_PROCESS_SPEC = 'volo-in-process';
 
 /**
  * Volo, the built-in agent (`cerbo-volo`): `$CERBO_E2E_VOLO`, else beside the
@@ -378,6 +381,7 @@ export function createSession(specs: string[]): Session {
         ? [`export HOME='${join(root, 'home')}'`, 'export GIT_CONFIG_NOSYSTEM=1', 'export CERBO_TEST_FETCH_INTERVAL_MS=1000']
         : []),
       ...(bwrap ? [`export CERBO_BWRAP='${bwrap}'`] : []),
+      ...(specs.some((s) => basename(s).includes(VOLO_IN_PROCESS_SPEC)) ? ['export CERBO_VOLO_IN_PROCESS=1'] : []),
       // A `cerbo` beside a cargo-built daemon is the agents' MCP shim; the
       // Nix package of the daemon knows its own.
       ...(existsSync(join(dirname(daemonBin), 'cerbo')) ? [`export CERBO_BIN='${join(dirname(daemonBin), 'cerbo')}'`] : []),

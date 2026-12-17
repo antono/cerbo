@@ -22,6 +22,9 @@ uuid = "1"
 similar = "2"
 chrono = "0.4"
 # Volo's API client (the same ureq as core: no new crate).
+# The vault's MCP server (moved from the CLI), served by `cerbo mcp` and in-process.
+rmcp = { version = "3.11", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]

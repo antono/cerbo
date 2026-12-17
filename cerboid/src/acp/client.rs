@@ -11,8 +11,8 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStderr, ChildStdout, Command};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{ChildStderr, Command};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
@@ -284,6 +284,17 @@ impl Inner {
     }
 }
 
+/// The ends of the channels [`AcpClient::wire`] makes, for the I/O tasks.
+struct Parts {
+    writer_rx: mpsc::UnboundedReceiver<String>,
+    close_rx: watch::Receiver<bool>,
+    kill_rx: mpsc::UnboundedReceiver<()>,
+    exit_tx: watch::Sender<Option<Arc<ExitInfo>>>,
+    events_tx: mpsc::UnboundedSender<AcpEvent>,
+    events_rx: AcpEvents,
+    ring: Arc<Ring>,
+}
+
 /// A running agent and the calls to it. Not `Clone`; share it in an `Arc`.
 /// Dropping it stops the agent.
 pub struct AcpClient {
@@ -338,7 +349,35 @@ impl AcpClient {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
+        let (inner, parts) = Self::wire(opts, record, pid);
+        let Parts { writer_rx, close_rx, kill_rx, exit_tx, events_tx, events_rx, ring } = parts;
+        tokio::spawn(write_loop(stdin, writer_rx, close_rx));
+        let stderr_task = tokio::spawn(stderr_loop(stderr, ring));
+        let reader_task = tokio::spawn(read_loop(Arc::clone(&inner), stdout, events_tx.clone()));
+        tokio::spawn(supervise(child, Arc::clone(&inner), kill_rx, reader_task, stderr_task, exit_tx, events_tx));
+        Ok((Self { inner }, events_rx))
+    }
 
+    /// An agent that runs in this process (Volo on Android, design D1 of
+    /// `add-volo-android`): the client writes to `writer` and reads from
+    /// `reader`, as it would a child's stdin and stdout. `done` resolves when
+    /// the agent has ended, with why when it failed. Dropping the client, or
+    /// ending it, closes `writer`: the agent sees the end of its input.
+    pub fn in_process<R, W>(reader: R, writer: W, done: oneshot::Receiver<Option<String>>, opts: ClientOptions) -> (Self, AcpEvents)
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        let (inner, parts) = Self::wire(opts, None, None);
+        let Parts { writer_rx, close_rx, kill_rx, exit_tx, events_tx, events_rx, ring: _ } = parts;
+        tokio::spawn(write_loop(writer, writer_rx, close_rx));
+        let reader_task = tokio::spawn(read_loop(Arc::clone(&inner), reader, events_tx.clone()));
+        tokio::spawn(supervise_in_process(done, Arc::clone(&inner), kill_rx, reader_task, exit_tx, events_tx));
+        (Self { inner }, events_rx)
+    }
+
+    /// The shared state and the ends of its channels.
+    fn wire(opts: ClientOptions, record: Option<Mutex<std::fs::File>>, pid: Option<u32>) -> (Arc<Inner>, Parts) {
         let (writer_tx, writer_rx) = mpsc::unbounded_channel::<String>();
         let (close_tx, close_rx) = watch::channel(false);
         let (kill_tx, kill_rx) = mpsc::unbounded_channel::<()>();
@@ -364,13 +403,7 @@ impl AcpClient {
             fatal: Mutex::new(None),
             pid,
         });
-
-        tokio::spawn(write_loop(stdin, writer_rx, close_rx));
-        let stderr_task = tokio::spawn(stderr_loop(stderr, ring));
-        let reader_task = tokio::spawn(read_loop(Arc::clone(&inner), stdout, events_tx.clone()));
-        tokio::spawn(supervise(child, Arc::clone(&inner), kill_rx, reader_task, stderr_task, exit_tx, events_tx));
-
-        Ok((Self { inner }, events_rx))
+        (inner, Parts { writer_rx, close_rx, kill_rx, exit_tx, events_tx, events_rx, ring })
     }
 
     /// The process id of the agent (of the sandbox wrapper, when wrapped).
@@ -630,7 +663,7 @@ impl AcpClient {
 // Tasks
 // ---------------------------------------------------------------------------
 
-async fn write_loop(mut stdin: tokio::process::ChildStdin, mut rx: mpsc::UnboundedReceiver<String>, mut close: watch::Receiver<bool>) {
+async fn write_loop<W: AsyncWrite + Unpin>(mut stdin: W, mut rx: mpsc::UnboundedReceiver<String>, mut close: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             line = rx.recv() => {
@@ -654,7 +687,7 @@ async fn write_loop(mut stdin: tokio::process::ChildStdin, mut rx: mpsc::Unbound
     // Dropping `stdin` closes the pipe: the agent sees EOF.
 }
 
-async fn write_line(stdin: &mut tokio::process::ChildStdin, line: &str) -> std::io::Result<()> {
+async fn write_line<W: AsyncWrite + Unpin>(stdin: &mut W, line: &str) -> std::io::Result<()> {
     stdin.write_all(line.as_bytes()).await?;
     stdin.write_all(b"\n").await?;
     stdin.flush().await
@@ -677,7 +710,7 @@ enum LineRead {
 }
 
 /// One line, at most `max` bytes, into `buf` (without the newline).
-async fn read_line_bounded(r: &mut BufReader<ChildStdout>, buf: &mut Vec<u8>, max: usize) -> std::io::Result<LineRead> {
+async fn read_line_bounded<R: AsyncRead + Unpin>(r: &mut BufReader<R>, buf: &mut Vec<u8>, max: usize) -> std::io::Result<LineRead> {
     buf.clear();
     loop {
         let available = r.fill_buf().await?;
@@ -702,7 +735,7 @@ async fn read_line_bounded(r: &mut BufReader<ChildStdout>, buf: &mut Vec<u8>, ma
     }
 }
 
-async fn read_loop(inner: Arc<Inner>, stdout: ChildStdout, events: mpsc::UnboundedSender<AcpEvent>) {
+async fn read_loop<R: AsyncRead + Unpin>(inner: Arc<Inner>, stdout: R, events: mpsc::UnboundedSender<AcpEvent>) {
     let mut reader = BufReader::new(stdout);
     let mut buf = Vec::new();
     loop {
@@ -847,6 +880,41 @@ fn handle_request(inner: &Arc<Inner>, events: &mpsc::UnboundedSender<AcpEvent>, 
         inner.open_requests.lock().unwrap().retain(|(_, f)| !Arc::ptr_eq(f, &flag));
         inner.respond_ok(id, outcome.to_result());
     });
+}
+
+/// [`supervise`] for an agent in this process: it ends when `done` resolves.
+/// A kill closes the agent's input and waits a little for it to finish.
+async fn supervise_in_process(
+    done: oneshot::Receiver<Option<String>>,
+    inner: Arc<Inner>,
+    mut kill_rx: mpsc::UnboundedReceiver<()>,
+    reader: JoinHandle<()>,
+    exit_tx: watch::Sender<Option<Arc<ExitInfo>>>,
+    events: mpsc::UnboundedSender<AcpEvent>,
+) {
+    let mut done = done;
+    let failure = tokio::select! {
+        result = &mut done => result.unwrap_or_else(|_| Some("the agent thread ended without a word".to_string())),
+        _ = kill_rx.recv() => {
+            let _ = inner.close_stdin.send(true);
+            match tokio::time::timeout(Duration::from_secs(2), done).await {
+                Ok(result) => result.unwrap_or(None),
+                Err(_) => None,
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_millis(500), reader).await;
+    let reason = inner.fatal.lock().unwrap().clone().or(failure.clone());
+    let info = Arc::new(ExitInfo { code: Some(if failure.is_some() { 1 } else { 0 }), signal: None, success: failure.is_none(), stderr_tail: inner.stderr.tail(), reason });
+    {
+        let mut pending = inner.pending.lock().unwrap();
+        pending.closed = Some(Arc::clone(&info));
+        for (_, tx) in pending.map.drain() {
+            let _ = tx.send(Err(AcpError::Exited(Arc::clone(&info))));
+        }
+    }
+    let _ = exit_tx.send(Some(Arc::clone(&info)));
+    let _ = events.send(AcpEvent::Exited(info));
 }
 
 fn exit_info(status: &ExitStatus, stderr_tail: String, reason: Option<String>) -> ExitInfo {

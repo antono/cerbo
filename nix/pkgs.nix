@@ -51,7 +51,7 @@ let
       ../cerboid
       ../src-tauri
       ../build-support
-      # A cli test (mcp_guide) checks these against the guides it generates.
+      # A cerboid test (mcp::guide) checks these against the guides it generates.
       cerboMcpSkills
       # A cli test (docs_fixtures) checks the fixture vault and the CLI skill
       # guide follow the flat vault layout.

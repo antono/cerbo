@@ -80,6 +80,10 @@ pub struct Settings {
     pub sockets_dir: PathBuf,
     /// The most a session's feed file may hold, in bytes.
     pub feed_cap: u64,
+    /// Volo is the only agent and runs in this process (Android; change
+    /// `add-volo-android`): no binaries, no sandbox, the `cerbo` tools
+    /// served in-process.
+    pub volo_in_process: bool,
 }
 
 impl Settings {
@@ -91,6 +95,8 @@ impl Settings {
             current_exe: std::env::current_exe().ok(),
             sockets_dir: paths.dir.join("sessions"),
             feed_cap: store::FEED_CAP_BYTES,
+            // `CERBO_VOLO_IN_PROCESS=1`: the Android way on another system (e2e).
+            volo_in_process: cfg!(target_os = "android") || std::env::var_os("CERBO_VOLO_IN_PROCESS").is_some_and(|v| v == "1"),
         }
     }
 
@@ -513,6 +519,9 @@ impl Manager {
         }
         let this = Arc::clone(self);
         let detected = tokio::task::spawn_blocking(move || {
+            if this.settings.volo_in_process {
+                return Ok(Arc::new(AgentRegistry::volo_in_process(&this.ctx.config_dir)));
+            }
             let probe_home = this.settings.data_root()?.join("agents").join("_probe");
             let section = agent::agent_section(&this.ctx);
             let places = agents::Places::new(&this.ctx.config_dir, this.settings.current_exe.as_deref());
@@ -588,6 +597,9 @@ impl Manager {
             return Err(failed(format!("{} is not signed in: {}", agent_title(agent), login_hint(agent))));
         }
         let binary = entry.binary.clone().ok_or_else(|| failed("the agent has no binary"))?;
+        if self.settings.volo_in_process {
+            return self.create_in_process(vault, agent, old, reservation, resume_from.is_some(), text_only, open_socket).await;
+        }
         let section = agent::agent_section(&self.ctx);
         let mode = section.sandbox_mode().map_err(failed)?;
         let bwrap_env = self.settings.bwrap_env.clone();
@@ -639,6 +651,59 @@ impl Manager {
         tokio::spawn(async move {
             let _reservation = reservation;
             let result = manager.start(&session, &launch, &confinement, &vault_root, &cerbo_bin, &socket_dir, &open_socket, resume, text_only).await;
+            if let Err(failure) = result
+                && !failure.aborted
+                && !manager.start_cancelled(&session)
+            {
+                manager.set_state(&session, SessionState::Failed, Some(failure.reason), failure.stderr_tail);
+            }
+        });
+        Ok(info)
+    }
+
+    /// [`Self::create`] for Volo in this process: no sandbox, no agent home,
+    /// the `cerbo` tools served in-process.
+    #[allow(clippy::too_many_arguments)]
+    async fn create_in_process(
+        self: &Arc<Self>,
+        vault: VaultRef,
+        agent: AgentKind,
+        old: Option<Meta>,
+        reservation: Option<Reservation>,
+        resume: bool,
+        text_only: bool,
+        open_socket: SocketOpener,
+    ) -> Result<SessionInfo, RpcError> {
+        if agent != AgentKind::Volo {
+            return Err(failed("only Volo runs here"));
+        }
+        let vault_root = std::fs::canonicalize(&vault.root).map_err(|e| failed(format!("{}: {e}", vault.root.display())))?;
+        let id = old.as_ref().map_or_else(|| uuid::Uuid::new_v4().hyphenated().to_string(), |m| m.id.clone());
+        let reservation = match reservation {
+            Some(reservation) => reservation,
+            None => self.reserve(&id)?,
+        };
+        let socket_dir = self.settings.sockets_dir.join(&id);
+        // The app's own sandbox is the boundary (design D5): no warning.
+        let launch = Launch {
+            program: PathBuf::from(crate::volo::mcp::IN_PROCESS_CERBO),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: None,
+            sandboxed: false,
+            warning: None,
+        };
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping"));
+        }
+        let session = self.open_session(&vault, agent, &id, old, &launch)?;
+        self.set_state(&session, SessionState::Starting, None, None);
+        let info = session.info();
+        let manager = Arc::clone(self);
+        let cerbo = PathBuf::from(crate::volo::mcp::IN_PROCESS_CERBO);
+        tokio::spawn(async move {
+            let _reservation = reservation;
+            let result = manager.start(&session, &launch, &Confinement::None, &vault_root, &cerbo, &socket_dir, &open_socket, resume, text_only).await;
             if let Err(failure) = result
                 && !failure.aborted
                 && !manager.start_cancelled(&session)
@@ -808,8 +873,12 @@ impl Manager {
             open_socket(&session.id, &session.vault, socket_dir)
         }
         .map_err(|e| StartFailure::plain(format!("cannot open the session socket: {e}")))?;
-        let command = tokio::process::Command::from(launch.command());
-        let (client, mut events) = AcpClient::spawn(command, ClientOptions::default()).map_err(|e| StartFailure::of(&e, None))?;
+        let (client, mut events) = if self.settings.volo_in_process {
+            crate::volo::in_process::start(&self.ctx)
+        } else {
+            let command = tokio::process::Command::from(launch.command());
+            AcpClient::spawn(command, ClientOptions::default()).map_err(|e| StartFailure::of(&e, None))?
+        };
         let client = Arc::new(client);
         let init = client.initialize().await.map_err(|e| StartFailure::of(&e, Some(&client)))?;
         let caps = init.capabilities;

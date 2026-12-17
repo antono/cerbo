@@ -1,9 +1,12 @@
-//! `cerbo mcp --vault <name-or-path>`: a stdio MCP server for agent CLIs.
+//! The vault's MCP server: `cerbo mcp --vault <name-or-path>` serves it over
+//! stdio for agent CLIs, and Volo on Android gets it in-process (`serve`).
 //!
 //! It is a shim (design D5): every tool call is forwarded to the daemon over a
 //! connection that announces itself as an agent, and the shim opens no vault.
 //! Permission is decided in the daemon alone; the shim only asks for the level
 //! so it can leave the write tools out of the list at `read`.
+
+pub mod guide;
 
 use cerbo_core::agent::AgentPermission;
 use cerbo_core::daemon_paths::DaemonPaths;
@@ -95,6 +98,13 @@ const SYNC_WAIT: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
 const TIMEOUT_MESSAGE: &str = "the daemon did not answer in time. The connection was closed, so a change that was \
 still waiting for approval or in the write queue is dropped and not applied, but one that was being applied at that \
 moment may still have gone through. Read the page again before trying again.";
+
+/// The version the server reports: Cerbo's (a Nix build sets `CERBO_VERSION`),
+/// else the daemon crate's.
+const SERVER_VERSION: &str = match option_env!("CERBO_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// How often the shim checks whether the vault's permission changed.
 const PERMISSION_POLL: Duration = Duration::from_secs(1);
@@ -558,10 +568,10 @@ impl VaultServer {
     )]
     async fn guide(&self, Parameters(p): Parameters<GuideParams>) -> Result<CallToolResult, ErrorData> {
         let id = p.topic.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or("usage");
-        let Some(topic) = crate::mcp_guide::topic(id) else {
+        let Some(topic) = crate::mcp::guide::topic(id) else {
             return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "no guide named {id:?}: the topics are {}",
-                crate::mcp_guide::ids()
+                crate::mcp::guide::ids()
             ))]));
         };
         let (permission, host, git) = self.link.state().await;
@@ -959,7 +969,7 @@ impl VaultServer {
 impl ServerHandler for VaultServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().enable_resources().build())
-            .with_server_info(rmcp::model::Implementation::new("cerbo", env!("CERBO_VERSION")))
+            .with_server_info(rmcp::model::Implementation::new("cerbo", SERVER_VERSION))
             .with_instructions(instructions(self.memory_index.as_deref()))
     }
 
@@ -1016,10 +1026,10 @@ impl ServerHandler for VaultServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        let resources = crate::mcp_guide::TOPICS
+        let resources = crate::mcp::guide::TOPICS
             .iter()
             .map(|t| {
-                Resource::new(crate::mcp_guide::uri(t), format!("guide-{}", t.id))
+                Resource::new(crate::mcp::guide::uri(t), format!("guide-{}", t.id))
                     .with_title(t.title)
                     .with_description(t.about)
                     .with_mime_type("text/markdown")
@@ -1034,7 +1044,7 @@ impl ServerHandler for VaultServer {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        let Some(topic) = crate::mcp_guide::topic_of_uri(&request.uri) else {
+        let Some(topic) = crate::mcp::guide::topic_of_uri(&request.uri) else {
             return Err(ErrorData::resource_not_found(format!("no such resource: {}", request.uri), None));
         };
         let (permission, host, git) = self.link.state().await;
@@ -1122,22 +1132,42 @@ fn instructions(memory_index: Option<&str>) -> String {
         ),
         None => "\n\nYou remember nothing about this vault yet.".to_string(),
     };
-    format!("{INSTRUCTIONS} {}{memory}", crate::mcp_guide::SUMMARY)
+    format!("{INSTRUCTIONS} {}{memory}", crate::mcp::guide::SUMMARY)
 }
 
 pub fn socket_override(flag: Option<std::path::PathBuf>, env: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
     flag.or_else(|| env.filter(|v| !v.is_empty()).map(std::path::PathBuf::from))
 }
 
+/// `cerbo mcp`: serve the vault's tools over stdio until the client closes it.
 pub async fn run(
     ctx: &CerboContext,
     vault: String,
     name: Option<String>,
     socket: Option<std::path::PathBuf>,
 ) -> Result<(), String> {
+    let socket = socket_override(socket, std::env::var_os("CERBO_SOCKET"));
+    let (stdin, stdout) = stdio();
+    serve_on(ctx, vault, name, socket, stdin, stdout).await
+}
+
+/// Serve the vault's tools over any byte stream (Volo in-process on Android
+/// reads and writes an in-memory pipe), until the client closes it.
+pub async fn serve_on<R, W>(
+    ctx: &CerboContext,
+    vault: String,
+    name: Option<String>,
+    socket: Option<std::path::PathBuf>,
+    reader: R,
+    writer: W,
+) -> Result<(), String>
+where
+    R: tokio::io::AsyncRead + Send + Unpin + 'static,
+    W: tokio::io::AsyncWrite + Send + Unpin + 'static,
+{
     let paths = DaemonPaths::for_user(&ctx.cache_dir);
     let mut link = Link::new(paths, vault.clone(), name);
-    link.socket = socket_override(socket, std::env::var_os("CERBO_SOCKET"));
+    link.socket = socket;
     let link = Arc::new(link);
 
     // Start the daemon now, and refuse a vault it does not serve, so a wrong
@@ -1168,7 +1198,7 @@ pub async fn run(
         .and_then(Result::ok)
         .and_then(|list| serde_json::from_value::<Vec<cerbo_core::memory::MemoryEntry>>(list).ok())
         .and_then(|entries| cerbo_core::memory::memory_index(&entries, cerbo_core::memory::INDEX_LIMIT));
-    let service = VaultServer::new(link, memory_index).serve(stdio()).await.map_err(|e| format!("cannot start the MCP server: {e}"))?;
+    let service = VaultServer::new(link, memory_index).serve((reader, writer)).await.map_err(|e| format!("cannot start the MCP server: {e}"))?;
     service.waiting().await.map_err(|e| format!("the MCP server stopped: {e}"))?;
     Ok(())
 }

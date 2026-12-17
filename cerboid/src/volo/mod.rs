@@ -4,6 +4,7 @@
 //! (`src/bin/cerbo-volo.rs`); the logic is here so it is tested.
 
 pub mod agent;
+pub mod in_process;
 pub mod mcp;
 pub mod openai;
 pub mod prompt;

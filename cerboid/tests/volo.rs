@@ -96,6 +96,15 @@ impl Env {
     }
 
     fn start(&self) -> Running {
+        self.start_with(false)
+    }
+
+    /// The daemon as on Android: Volo the only agent, in this process.
+    fn start_in_process(&self) -> Running {
+        self.start_with(true)
+    }
+
+    fn start_with(&self, volo_in_process: bool) -> Running {
         let mut config = Config::new(self.ctx.clone(), self.paths.clone());
         config.registry_poll = Duration::from_millis(50);
         config.event_quiet = Duration::from_millis(30);
@@ -111,6 +120,7 @@ impl Env {
             current_exe: None,
             sockets_dir: self.paths.dir.join("sessions"),
             feed_cap: cerboid::sessions::store::FEED_CAP_BYTES,
+            volo_in_process,
         };
         cerboid::spawn(config).unwrap().expect("no other daemon runs")
     }
@@ -307,4 +317,62 @@ fn volo_without_settings_cannot_start_a_session() {
         .call(Call::SessionCreate { vault, agent: AgentKind::Volo, resume_from: None, ephemeral: true, text_only: false })
         .unwrap_err();
     assert!(err.message.contains("Volo"), "{}", err.message);
+}
+
+// ── In-process, as on Android (change `add-volo-android`) ─────────────────────
+
+#[test]
+fn in_process_volo_is_the_only_agent() {
+    let env = Env::new();
+    let _daemon = env.start_in_process();
+    let mut client = env.client();
+    let list = agents(&mut client);
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].agent, AgentKind::Volo);
+    assert!(list[0].available, "{list:?}");
+    assert_eq!(list[0].logged_in, Some(false));
+    env.set_up("http://127.0.0.1:9/v1");
+    assert_eq!(agents(&mut client)[0].logged_in, Some(true));
+}
+
+#[test]
+fn in_process_volo_runs_the_real_vault_tools() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let call = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"cerbo__list_pages","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
+    let (url, seen) = mock_api(vec![
+        (200, "text/event-stream", sse(&[call])),
+        (200, "text/event-stream", sse(&[r#"{"choices":[{"delta":{"content":"One page."},"finish_reason":"stop"}]}"#])),
+    ]);
+    env.set_up(&url);
+    let _daemon = env.start_in_process();
+    let mut person = env.client();
+    person.call(Call::PageCreate { vault: vault.clone(), title: "Garden 137".into(), content: None, path: None }).unwrap();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    assert_eq!(info.state, SessionState::Idle, "{info:?}");
+
+    let events = turn(&mut viewer, &mut person, &info.id, "Which pages are there?");
+    assert_eq!(texts(&events), "One page.", "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolCall { title, .. } if title == "mcp__cerbo__list_pages")), "{events:?}");
+
+    let log = seen.lock().unwrap().clone();
+    let tools: Vec<&str> = log[0].body["tools"].as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str()).collect();
+    assert!(tools.contains(&"cerbo__read_page") && tools.contains(&"cerbo__guide"), "{tools:?}");
+    let result = log[1].body["messages"][3]["content"].as_str().unwrap();
+    assert!(result.contains("Garden 137"), "{result}");
+
+    // Ending the session stops Volo; the daemon (this process) goes on.
+    person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let list: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: None }).unwrap()).unwrap();
+        if list.iter().find(|s| s.id == info.id).is_none_or(|s| s.state == SessionState::Ended) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the session did not end");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let again = session(&mut person, &vault);
+    assert_eq!(again.state, SessionState::Idle, "a new session starts after the end: {again:?}");
 }

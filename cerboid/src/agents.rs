@@ -289,6 +289,19 @@ impl AgentRegistry {
         Self { entries }
     }
 
+    /// Volo alone, running in this process (Android): always available,
+    /// signed in once `volo.toml` is in `config_dir`.
+    pub fn volo_in_process(config_dir: &Path) -> Self {
+        let entry = AgentEntry {
+            kind: AgentKind::Volo,
+            binary: Some(PathBuf::from(crate::volo::mcp::IN_PROCESS_CERBO)),
+            version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            problem: None,
+            login_file: Some(cerbo_core::volo::path(config_dir)),
+        };
+        Self { entries: vec![entry] }
+    }
+
     pub fn get(&self, kind: AgentKind) -> Option<&AgentEntry> {
         self.entries.iter().find(|e| e.kind == kind)
     }

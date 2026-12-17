@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -58,15 +58,37 @@ pub fn function_name(server: &str, tool: &str, taken: &[String]) -> String {
         .expect("an unused name")
 }
 
-struct Conn {
-    child: Child,
-    stdin: ChildStdin,
-    lines: Receiver<String>,
-    next_id: u64,
+/// The command of an MCP entry that is served in this process (Volo on
+/// Android): the vault's own server, `cerboid::mcp`.
+pub const IN_PROCESS_CERBO: &str = "cerbo:in-process";
+
+/// A started MCP server: lines to write, lines read, and what keeps it alive.
+pub struct Pipe {
+    pub writer: Box<dyn Write + Send>,
+    pub lines: Receiver<String>,
+    /// Dropped with the connection: a child to kill, a task to end.
+    pub guard: Box<dyn Send>,
 }
 
-impl Conn {
-    fn start(entry: &Value) -> Result<Self, String> {
+/// How an MCP entry is started.
+pub trait Connector: Send + Sync {
+    fn connect(&self, entry: &Value) -> Result<Pipe, String>;
+}
+
+/// The usual way: run the entry's command as a child on stdio.
+pub struct Spawn;
+
+struct KillOnDrop(Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Connector for Spawn {
+    fn connect(&self, entry: &Value) -> Result<Pipe, String> {
         let command = entry.get("command").and_then(Value::as_str).ok_or("the entry has no command")?;
         let args: Vec<String> = entry.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let mut cmd = Command::new(command);
@@ -87,7 +109,21 @@ impl Conn {
                 }
             }
         });
-        let mut conn = Conn { child, stdin, lines, next_id: 0 };
+        Ok(Pipe { writer: Box::new(stdin), lines, guard: Box::new(KillOnDrop(child)) })
+    }
+}
+
+struct Conn {
+    stdin: Box<dyn Write + Send>,
+    lines: Receiver<String>,
+    next_id: u64,
+    _guard: Box<dyn Send>,
+}
+
+impl Conn {
+    fn start(entry: &Value, connector: &dyn Connector) -> Result<Self, String> {
+        let pipe = connector.connect(entry)?;
+        let mut conn = Conn { stdin: pipe.writer, lines: pipe.lines, next_id: 0, _guard: pipe.guard };
         conn.request(
             "initialize",
             json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "cerbo-volo", "version": env!("CARGO_PKG_VERSION")}}),
@@ -130,13 +166,6 @@ impl Conn {
     }
 }
 
-impl Drop for Conn {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 /// The result of a tool call, for the model and for the panel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallResult {
@@ -155,8 +184,13 @@ pub struct McpHost {
 }
 
 impl McpHost {
-    /// Start every stdio entry of `mcpServers` and list its tools.
+    /// Start every stdio entry of `mcpServers` as a child and list its tools.
     pub fn start(entries: &[Value]) -> Self {
+        Self::start_with(entries, &Spawn)
+    }
+
+    /// [`Self::start`], with entries started by `connector`.
+    pub fn start_with(entries: &[Value], connector: &dyn Connector) -> Self {
         let mut host = McpHost::default();
         for entry in entries {
             let name = entry.get("name").and_then(Value::as_str).unwrap_or("mcp").to_string();
@@ -164,7 +198,7 @@ impl McpHost {
                 host.problems.push(format!("{name}: only stdio MCP servers are supported"));
                 continue;
             }
-            let started = Conn::start(entry).and_then(|mut conn| {
+            let started = Conn::start(entry, connector).and_then(|mut conn| {
                 let list = conn.request("tools/list", json!({}), START_TIMEOUT)?;
                 Ok((conn, list))
             });

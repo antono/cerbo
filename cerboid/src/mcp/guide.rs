@@ -277,7 +277,7 @@ mod tests {
                 std::fs::write(&path, &want).unwrap();
             }
             let have = std::fs::read_to_string(&path).unwrap_or_default();
-            assert_eq!(have, want, "run `UPDATE_SKILL=1 cargo test -p cerbo mcp_guide` to rewrite {}", path.display());
+            assert_eq!(have, want, "run `UPDATE_SKILL=1 cargo test -p cerboid mcp::guide` to rewrite {}", path.display());
         }
     }
 }

@@ -16,6 +16,7 @@ pub mod approvals;
 pub mod embed;
 pub mod fetch;
 pub mod instance;
+pub mod mcp;
 pub mod ops;
 pub mod queue;
 pub mod registry;

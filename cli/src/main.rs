@@ -1,8 +1,6 @@
 mod agent;
 mod credentials;
 mod daemon;
-mod mcp;
-mod mcp_guide;
 
 use cerbo_core::CerboContext;
 use cerbo_core::context::CoreContext;
@@ -2477,7 +2475,7 @@ async fn main() -> Result<(), String> {
                 agent::volo(&ctx, base_url, model, api_key_stdin, clear_key, json)?
             }
         },
-        Commands::Mcp { vault, name, socket } => mcp::run(&ctx, vault, name, socket).await?,
+        Commands::Mcp { vault, name, socket } => cerboid::mcp::run(&ctx, vault, name, socket).await?,
         Commands::Approvals { action } => match action {
             ApprovalCommands::List { vault, json } => daemon::approvals_list(&ctx, vault, json)?,
             ApprovalCommands::Approve { id, json } => daemon::approvals_answer(&ctx, id, true, json)?,

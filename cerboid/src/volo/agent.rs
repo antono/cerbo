@@ -6,7 +6,8 @@
 //! `session/cancel` is seen at once; a worker whose turn was cancelled is
 //! left to finish and its reports are dropped by their turn number.
 
-use super::mcp::{CallResult, McpHost};
+use std::sync::Arc;
+use super::mcp::{CallResult, Connector, McpHost, Spawn};
 use super::openai::{Client, Reply};
 use super::prompt;
 use cerbo_core::volo::VoloSettings;
@@ -43,6 +44,8 @@ struct Session {
 enum Wait<T> {
     Got(T),
     Cancelled,
+    /// The client closed its side: stop at once.
+    Closed,
 }
 
 pub struct Agent<W: FnMut(&Value)> {
@@ -53,6 +56,10 @@ pub struct Agent<W: FnMut(&Value)> {
     sessions: HashMap<String, Session>,
     created: u64,
     turn: u64,
+    /// The client closed its side during a turn.
+    closed: bool,
+    /// How the session's MCP servers are started.
+    connector: Arc<dyn Connector>,
 }
 
 fn ok(id: &Value, result: Value) -> Value {
@@ -66,16 +73,26 @@ fn err(id: &Value, code: i64, message: &str) -> Value {
 impl<W: FnMut(&Value)> Agent<W> {
     /// `settings` is what was read from `volo.toml`, or why it could not be.
     pub fn new(settings: Result<VoloSettings, String>, rx: Receiver<Input>, tx: Sender<Input>, out: W) -> Self {
-        Self { settings, rx, tx, out, sessions: HashMap::new(), created: 0, turn: 0 }
+        Self { settings, rx, tx, out, sessions: HashMap::new(), created: 0, turn: 0, closed: false, connector: Arc::new(Spawn) }
     }
 
-    /// Serve until the client closes stdin.
+    /// Start the MCP servers with `connector` instead of as children.
+    pub fn with_connector(mut self, connector: Arc<dyn Connector>) -> Self {
+        self.connector = connector;
+        self
+    }
+
+    /// Serve until the client closes its side. Returns then, also in the
+    /// middle of a turn: in-process (Android) there is no process to end.
     pub fn run(&mut self) {
         while let Ok(input) = self.rx.recv() {
             match input {
                 Input::Line(line) => {
                     if let Some(msg) = self.parse(&line) {
                         self.handle(msg);
+                    }
+                    if self.closed {
+                        return;
                     }
                 }
                 Input::Closed => return,
@@ -149,7 +166,7 @@ impl<W: FnMut(&Value)> Agent<W> {
     /// comes meanwhile.
     fn wait<T>(&mut self, sid: &str, turn: u64, mut pick: impl FnMut(Input) -> Result<T, Option<String>>) -> Wait<T> {
         loop {
-            let Ok(input) = self.rx.recv() else { std::process::exit(0) };
+            let Ok(input) = self.rx.recv() else { return Wait::Closed };
             let input = match input {
                 Input::Line(line) => {
                     let Some(msg) = self.parse(&line) else { continue };
@@ -166,7 +183,7 @@ impl<W: FnMut(&Value)> Agent<W> {
                     }
                     continue;
                 }
-                Input::Closed => std::process::exit(0),
+                Input::Closed => return Wait::Closed,
                 Input::Text { turn: t, .. } | Input::Reply { turn: t, .. } | Input::Tool { turn: t, .. } if t != turn => continue,
                 other => other,
             };
@@ -205,7 +222,7 @@ impl<W: FnMut(&Value)> Agent<W> {
         // The MCP servers start with the first prompt of the session.
         let session = self.sessions.get_mut(sid).expect("checked");
         if session.mcp.is_none() {
-            let host = McpHost::start(&session.mcp_entries);
+            let host = McpHost::start_with(&session.mcp_entries, self.connector.as_ref());
             let problems = host.problems.clone();
             session.mcp = Some(host);
             for p in problems {
@@ -236,6 +253,10 @@ impl<W: FnMut(&Value)> Agent<W> {
                 _ => Err(None),
             }) {
                 Wait::Cancelled => return "cancelled",
+                Wait::Closed => {
+                    self.closed = true;
+                    return "cancelled";
+                }
                 Wait::Got(Err(e)) => {
                     self.say(sid, &format!("Volo could not get an answer: {e}"));
                     return "end_turn";
@@ -253,6 +274,7 @@ impl<W: FnMut(&Value)> Agent<W> {
                 } else {
                     match self.run_tool(sid, turn, call) {
                         Some(result) => result,
+                        None if self.closed => return "cancelled",
                         None => {
                             cancelled = true;
                             CallResult { text: "Cancelled by the person.".into(), failed: true, raw: Value::Null }
@@ -304,6 +326,10 @@ impl<W: FnMut(&Value)> Agent<W> {
         }) {
             Wait::Cancelled => {
                 self.update(sid, json!({"sessionUpdate": "tool_call_update", "toolCallId": call.id, "status": "failed"}));
+                return None;
+            }
+            Wait::Closed => {
+                self.closed = true;
                 return None;
             }
             Wait::Got(result) => result,
