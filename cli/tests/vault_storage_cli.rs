@@ -160,7 +160,9 @@ fn vault_bare(env: &Env, name: &str) -> String {
 fn create_puts_the_vault_in_storage_under_its_id() {
     // Scenario "Create" and "Path".
     let env = Env::new();
-    let out = env.ok(&["vault", "create", "Braindump"]);
+    let created = env.run(&["vault", "create", "Braindump"]);
+    assert!(created.status.success(), "{}", stderr(&created));
+    let out = stdout(&created);
     let vaults = env.vaults();
     assert_eq!(vaults.len(), 1, "{vaults:?}");
     let id = vaults[0]["id"].as_str().unwrap();
@@ -176,13 +178,20 @@ fn create_puts_the_vault_in_storage_under_its_id() {
     let readme = std::fs::read_to_string(root.join(layout::README_FILE)).unwrap();
     assert!(readme.contains("\n# Braindump\n"), "{readme}");
     assert!(!readme.contains(&format!("# {id}")), "{readme}");
-    let vocabularies: Vec<String> = std::fs::read_dir(layout::objects_dir(&root))
-        .unwrap()
-        .filter_map(|e| std::fs::read_to_string(e.unwrap().path().join("ontology.ttl")).ok())
-        .collect();
-    assert_eq!(vocabularies.len(), 2, "Schema.org and FOAF");
-    assert!(vocabularies.iter().any(|v| v.contains("schema:Recipe")), "Schema.org parsed");
-    assert!(vocabularies.iter().any(|v| v.contains("<http://xmlns.com/foaf/0.1/Person>")), "FOAF parsed");
+    // They are downloaded: without a network (the Nix build sandbox) the
+    // create warns and goes on, and this part skips itself with a message.
+    let warnings = stderr(&created);
+    if warnings.contains("Failed to bundle") {
+        eprintln!("skipping the bundled ontology checks, no network: {warnings}");
+    } else {
+        let vocabularies: Vec<String> = std::fs::read_dir(layout::objects_dir(&root))
+            .unwrap()
+            .filter_map(|e| std::fs::read_to_string(e.unwrap().path().join("ontology.ttl")).ok())
+            .collect();
+        assert_eq!(vocabularies.len(), 2, "Schema.org and FOAF");
+        assert!(vocabularies.iter().any(|v| v.contains("schema:Recipe")), "Schema.org parsed");
+        assert!(vocabularies.iter().any(|v| v.contains("<http://xmlns.com/foaf/0.1/Person>")), "FOAF parsed");
+    }
 
     // `cerbo vault path Braindump` prints `<storage>/<id>`, by name, id or path.
     assert_eq!(env.ok(&["vault", "path", "Braindump"]).trim_end(), root.to_str().unwrap());
