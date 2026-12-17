@@ -1024,6 +1024,8 @@ enum VaultCommands {
 enum AgentArg {
     Opencode,
     Claude,
+    /// Volo, the agent built into Cerbo (needs its settings, see the agent panel)
+    Volo,
 }
 
 #[derive(Subcommand)]
@@ -1061,6 +1063,25 @@ enum AgentCommands {
         /// The session id from `cerbo agent list`, or the start of it
         session: String,
         /// Output the result as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show or set the settings of Volo, the built-in agent (an OpenAI-compatible API).
+    /// Without options it prints them; the API key is never printed
+    Volo {
+        /// The API's base URL, e.g. https://api.openai.com/v1 or http://localhost:11434/v1
+        #[arg(long)]
+        base_url: Option<String>,
+        /// The model name the API knows
+        #[arg(long)]
+        model: Option<String>,
+        /// Read the API key from the first line of standard input
+        #[arg(long, conflicts_with = "clear_key")]
+        api_key_stdin: bool,
+        /// Remove the stored API key (for a local server that needs none)
+        #[arg(long)]
+        clear_key: bool,
+        /// Output the settings as JSON ({"base_url", "model", "has_key", "configured"})
         #[arg(long)]
         json: bool,
     },
@@ -2428,6 +2449,7 @@ async fn main() -> Result<(), String> {
                 let agent = match agent {
                     AgentArg::Opencode => cerbo_core::rpc::AgentKind::Opencode,
                     AgentArg::Claude => cerbo_core::rpc::AgentKind::Claude,
+                    AgentArg::Volo => cerbo_core::rpc::AgentKind::Volo,
                 };
                 let options = agent::RunOptions {
                     vault,
@@ -2451,6 +2473,9 @@ async fn main() -> Result<(), String> {
             }
             AgentCommands::List { all, json } => agent::list(&ctx, all, json)?,
             AgentCommands::Stop { session, json } => agent::stop(&ctx, &session, json)?,
+            AgentCommands::Volo { base_url, model, api_key_stdin, clear_key, json } => {
+                agent::volo(&ctx, base_url, model, api_key_stdin, clear_key, json)?
+            }
         },
         Commands::Mcp { vault, name, socket } => mcp::run(&ctx, vault, name, socket).await?,
         Commands::Approvals { action } => match action {

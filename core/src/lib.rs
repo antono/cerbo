@@ -89,6 +89,7 @@ impl From<context::CoreContext> for CerboContext {
 }
 
 pub mod agent;
+pub mod volo;
 pub mod cerbo_toml;
 pub mod git;
 pub mod layout;

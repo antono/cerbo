@@ -16,6 +16,7 @@
   import PermissionControl from './agent/PermissionControl.svelte';
   import { PERMISSION_LABELS } from './agent/permission';
   import SessionsList from './agent/SessionsList.svelte';
+  import VoloSettings from './agent/VoloSettings.svelte';
 
   let { visible = true }: { visible?: boolean } = $props();
 
@@ -65,6 +66,9 @@
   {#if settingsOpen}
     <div class="settings" data-testid="agent-settings">
       <AgentPicker agents={store.agents} selected={store.agent} onPick={(kind) => store.chooseAgent(kind)} />
+      {#if store.agent === 'volo' && store.panelView === 'ready'}
+        <VoloSettings compact onSaved={() => store.refreshAgents()} />
+      {/if}
       {#if store.panelView === 'ready'}
         <PermissionControl value={store.permission} onChange={(level) => store.setPermission(level)} />
         <HostAccessControl

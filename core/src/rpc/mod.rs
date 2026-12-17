@@ -278,6 +278,8 @@ pub enum ApprovalOutcome {
 pub enum AgentKind {
     Opencode,
     Claude,
+    /// Volo, the agent built into Cerbo (`cerbo-volo`).
+    Volo,
 }
 
 /// What [`Call::AgentList`] says about one agent CLI.

@@ -109,6 +109,7 @@ fn word(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Opencode => "opencode",
         AgentKind::Claude => "claude",
+        AgentKind::Volo => "volo",
     }
 }
 
@@ -419,6 +420,49 @@ pub fn stop(ctx: &CerboContext, session: &str, json: bool) -> Result<(), String>
         println!("{}", json!({ "success": true, "session": target.id }));
     } else {
         println!("Stopped session {}", target.id);
+    }
+    Ok(())
+}
+
+/// `cerbo agent volo`: print Volo's settings, or change them. Options left
+/// out keep their stored value; the key is read from stdin, never argv.
+pub fn volo(
+    ctx: &CerboContext,
+    base_url: Option<String>,
+    model: Option<String>,
+    api_key_stdin: bool,
+    clear_key: bool,
+    json: bool,
+) -> Result<(), String> {
+    use cerbo_core::volo;
+    let changing = base_url.is_some() || model.is_some() || api_key_stdin || clear_key;
+    if changing {
+        let current = volo::view(&ctx.config_dir)?;
+        let key = if api_key_stdin {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).map_err(|e| format!("reading the API key from stdin: {e}"))?;
+            let key = line.trim().to_string();
+            if key.is_empty() {
+                return Err("no API key on standard input".to_string());
+            }
+            Some(key)
+        } else {
+            None
+        };
+        let base_url = base_url.unwrap_or(current.base_url);
+        let model = model.unwrap_or(current.model);
+        volo::save(&ctx.config_dir, &base_url, &model, key.as_deref(), clear_key)?;
+    }
+    let view = volo::view(&ctx.config_dir)?;
+    if json {
+        println!("{}", serde_json::to_string(&view).map_err(|e| e.to_string())?);
+    } else if !view.configured {
+        println!("Volo is not set up. Set it with: cerbo agent volo --base-url <URL> --model <MODEL> --api-key-stdin");
+    } else {
+        println!("Base URL: {}", view.base_url);
+        println!("Model:    {}", view.model);
+        println!("API key:  {}", if view.has_key { "set" } else { "none" });
+        println!("File:     {}", volo::path(&ctx.config_dir).display());
     }
     Ok(())
 }

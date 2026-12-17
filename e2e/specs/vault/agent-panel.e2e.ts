@@ -278,11 +278,12 @@ describe('the Agent tab with a scripted agent', () => {
     await expect(byTestId('agent-connection')).toHaveAttribute('data-state', 'connected');
     await openSettings();
     expect(await byTestId('agent-picker').getAttribute('data-value')).toBe('opencode');
-    // The picker opens the app's own list (not a native one) with both agents.
+    // The picker opens the app's own list (not a native one) with every agent,
+    // Volo (not found here) included.
     await byTestId('agent-picker').click();
     const opencode = $('[data-testid="agent-picker-option"][data-value="opencode"]');
     await opencode.waitForDisplayed({ timeout: 5_000 });
-    expect(await $$('[data-testid="agent-picker-option"]').length).toBe(2);
+    expect(await $$('[data-testid="agent-picker-option"]').length).toBe(3);
     if (process.env.CERBO_E2E_SHOT_PICKER) await browser.saveScreenshot(process.env.CERBO_E2E_SHOT_PICKER);
     await browser.keys('Escape');
     await opencode.waitForDisplayed({ reverse: true, timeout: 5_000 });

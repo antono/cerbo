@@ -4,7 +4,7 @@
 // through a wrapper script because WebKitWebDriver starts the binary itself
 // and its environment is shared by all sessions.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { writeLargePage } from './fixtures/large-page.ts';
@@ -71,6 +71,27 @@ export function fakeAgentBinary(): string {
   ]);
   if (!found) {
     throw new Error('cerbo-fake-agent not found; run `cargo build -p cerbo --bins` or set CERBO_E2E_FAKE_AGENT');
+  }
+  return found;
+}
+
+/** Spec files whose name holds this get Volo as their only agent. */
+const VOLO_SPEC = 'volo';
+
+/**
+ * Volo, the built-in agent (`cerbo-volo`): `$CERBO_E2E_VOLO`, else beside the
+ * daemon (the Nix package of `cerboid` installs it there), else a cargo build
+ * (`cargo build -p cerboid --bins`).
+ */
+export function voloBinary(daemonBin: string): string {
+  const found = firstExisting([
+    process.env.CERBO_E2E_VOLO ? resolve(repoRoot, process.env.CERBO_E2E_VOLO) : undefined,
+    join(dirname(realpathSync(daemonBin)), 'cerbo-volo'),
+    join(dirname(daemonBin), 'cerbo-volo'),
+    ...cargoDirs().map((d) => join(d, 'cerbo-volo')),
+  ]);
+  if (!found) {
+    throw new Error('cerbo-volo not found; run `nix build .#cerboid -o result-cerboid` or set CERBO_E2E_VOLO');
   }
   return found;
 }
@@ -328,7 +349,12 @@ export function createSession(specs: string[]): Session {
   // wherever the machine running the tests keeps them.
   agentLines.push(`claude = "${unavailable}/claude-agent-acp"`);
   if (!sandboxed) agentLines.push('sandbox = "none"');
-  if (withAgent) {
+  // Volo, the built-in agent: only `*volo*` specs get it (and then only it,
+  // so the panel picks it and asks to set it up); elsewhere it is not found,
+  // so the other specs see the agents they always did.
+  const withVolo = specs.some((s) => basename(s).includes(VOLO_SPEC));
+  agentLines.push(`volo = "${withVolo ? voloBinary(daemonBin) : `${unavailable}/cerbo-volo`}"`);
+  if (withAgent && !withVolo) {
     agentLines.push(`opencode = "${fakeAgentBinary()}"`);
     // "Signed in": the login file the daemon checks for.
     mkdirSync(join(root, 'data', 'opencode'), { recursive: true });

@@ -14,7 +14,7 @@
     onPick: (agent: AgentKind) => void;
   } = $props();
 
-  const KINDS: AgentKind[] = ['opencode', 'claude'];
+  const KINDS: AgentKind[] = ['opencode', 'claude', 'volo'];
 
   function available(kind: AgentKind): boolean {
     return agents?.find((a) => a.agent === kind)?.available ?? false;

@@ -1,0 +1,310 @@
+//! Volo, the built-in agent, in a real daemon (in this process) against a
+//! mock OpenAI-compatible server on 127.0.0.1. Its MCP server is the fake
+//! agent's `mcp-echo` standing in for `cerbo mcp`: a shell script given to
+//! the daemon as `CERBO_BIN`. No sandbox here (`sandbox = "none"`).
+
+#![cfg(unix)]
+
+use cerbo_core::daemon_paths::DaemonPaths;
+use cerbo_core::rpc::client::Client;
+use cerbo_core::rpc::{AgentInfo, AgentKind, Call, ClientKind, Event, SessionEventBody, SessionInfo, SessionState};
+use cerbo_core::semantic::{LazyEmbedder, MockEmbedder};
+use cerbo_core::CerboContext;
+use cerboid::agents::HostEnv;
+use cerboid::sessions::Settings;
+use cerboid::{Config, Running};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const VOLO: &str = env!("CARGO_BIN_EXE_cerbo-volo");
+const FAKE: &str = env!("CARGO_BIN_EXE_fake-acp-agent");
+
+/// What the mock API received: the headers (lower-cased) and the JSON body.
+#[derive(Debug, Clone)]
+struct Received {
+    headers: String,
+    body: Value,
+}
+
+/// A mock Chat Completions API: the i-th request gets `answers[i]` (the last
+/// one repeats), `(status, content type, body)`.
+fn mock_api(answers: Vec<(u16, &'static str, String)>) -> (String, Arc<Mutex<Vec<Received>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for (n, stream) in listener.incoming().enumerate() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut headers = String::new();
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                let lower = line.to_ascii_lowercase();
+                if let Some(v) = lower.strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+                headers.push_str(&lower);
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            log.lock().unwrap().push(Received { headers, body: serde_json::from_slice(&body).unwrap_or(Value::Null) });
+            let (status, kind, text) = answers[n.min(answers.len() - 1)].clone();
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", text.len());
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(text.as_bytes());
+        }
+    });
+    (url, seen)
+}
+
+fn sse(pieces: &[&str]) -> String {
+    pieces.iter().map(|p| format!("data: {p}\n\n")).collect::<String>() + "data: [DONE]\n\n"
+}
+
+struct Env {
+    tmp: tempfile::TempDir,
+    ctx: CerboContext,
+    paths: DaemonPaths,
+}
+
+impl Env {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
+        let paths = DaemonPaths::in_dir(tmp.path().join("run").join("cerbo"));
+        std::fs::create_dir_all(&ctx.config_dir).unwrap();
+        std::fs::write(ctx.config_dir.join("agents.toml"), format!("[agent]\nsandbox = \"none\"\nvolo = \"{VOLO}\"\n")).unwrap();
+        Env { tmp, ctx, paths }
+    }
+
+    /// A `cerbo` that is the echo MCP server, whatever its arguments.
+    fn echo_cerbo(&self) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = self.tmp.path().join("echo-cerbo");
+        std::fs::write(&path, format!("#!/bin/sh\nexec '{FAKE}' mcp-echo\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn start(&self) -> Running {
+        let mut config = Config::new(self.ctx.clone(), self.paths.clone());
+        config.registry_poll = Duration::from_millis(50);
+        config.event_quiet = Duration::from_millis(30);
+        config.approval_timeout = Some(Duration::from_secs(30));
+        config.embedder = Arc::new(|_| {
+            let dim = cerbo_core::semantic::Embedder::dim(&MockEmbedder::default());
+            LazyEmbedder::new(dim, || Ok(Box::new(MockEmbedder::default())))
+        });
+        config.agents = Settings {
+            host: HostEnv { path: Some("/nonexistent".into()), home: Some(self.tmp.path().join("home")), xdg_data_home: Some(self.tmp.path().join("data")), ..Default::default() },
+            bwrap_env: None,
+            cerbo_bin_env: Some(self.echo_cerbo().into()),
+            current_exe: None,
+            sockets_dir: self.paths.dir.join("sessions"),
+            feed_cap: cerboid::sessions::store::FEED_CAP_BYTES,
+        };
+        cerboid::spawn(config).unwrap().expect("no other daemon runs")
+    }
+
+    fn client(&self) -> Client {
+        Client::connect(&self.paths.socket, ClientKind::Cli, Some("test")).unwrap()
+    }
+
+    fn add_vault(&self) -> (String, PathBuf) {
+        let path = self.tmp.path().join("vaults").join("notes");
+        let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, "notes".to_string(), false).unwrap();
+        (vault.id, vault.path)
+    }
+
+    fn set_up(&self, url: &str) {
+        cerbo_core::volo::save(&self.ctx.config_dir, url, "m137", Some("sk-137"), false).unwrap();
+    }
+}
+
+fn agents(client: &mut Client) -> Vec<AgentInfo> {
+    serde_json::from_value(client.call(Call::AgentList {}).unwrap()).unwrap()
+}
+
+/// Start a Volo session and wait until it is idle.
+fn session(client: &mut Client, vault: &str) -> SessionInfo {
+    let value = client.call(Call::SessionCreate { vault: vault.into(), agent: AgentKind::Volo, resume_from: None, ephemeral: true, text_only: false }).unwrap();
+    let id = serde_json::from_value::<SessionInfo>(value).unwrap().id;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let list: Vec<SessionInfo> = serde_json::from_value(client.call(Call::SessionList { vault: None }).unwrap()).unwrap();
+        let info = list.into_iter().find(|s| s.id == id).unwrap();
+        if info.state != SessionState::Starting {
+            return info;
+        }
+        assert!(Instant::now() < deadline, "the session never left starting");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Send `text` and collect the session's events until the turn ends.
+fn turn(viewer: &mut Client, person: &mut Client, session: &str, text: &str) -> Vec<SessionEventBody> {
+    person.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![] }).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut seen = Vec::new();
+    while Instant::now() < deadline {
+        if let Some(Event::Session { session: s, event, .. }) = viewer.next_event(Duration::from_millis(200)).unwrap()
+            && s == session
+        {
+            let done = matches!(event.body, SessionEventBody::TurnEnded { .. });
+            seen.push(event.body);
+            if done {
+                return seen;
+            }
+        }
+    }
+    panic!("the turn did not end: {seen:?}");
+}
+
+fn texts(events: &[SessionEventBody]) -> String {
+    events.iter().filter_map(|e| if let SessionEventBody::AgentText { text } = e { Some(text.as_str()) } else { None }).collect()
+}
+
+fn viewer(env: &Env) -> Client {
+    let mut client = env.client();
+    client.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
+    client
+}
+
+#[test]
+fn volo_is_listed_and_logs_in_with_its_settings() {
+    let env = Env::new();
+    let _daemon = env.start();
+    let mut client = env.client();
+    let volo = agents(&mut client).into_iter().find(|a| a.agent == AgentKind::Volo).unwrap();
+    assert!(volo.available, "{volo:?}");
+    assert_eq!(volo.logged_in, Some(false));
+    env.set_up("http://127.0.0.1:9/v1");
+    let volo = agents(&mut client).into_iter().find(|a| a.agent == AgentKind::Volo).unwrap();
+    assert_eq!(volo.logged_in, Some(true));
+}
+
+#[test]
+fn volo_answers_and_runs_the_tools_of_the_session() {
+    let env = Env::new();
+    let (vault, root) = env.add_vault();
+    std::fs::write(root.join("AGENTS.md"), "Always answer in 137 words.\n").unwrap();
+    let call = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"cerbo__echo","arguments":"{\"page\":"}}]}}]}"#;
+    let more = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a\"}"}}]},"finish_reason":"tool_calls"}]}"#;
+    let (url, seen) = mock_api(vec![
+        (200, "text/event-stream", sse(&[call, more])),
+        (200, "text/event-stream", sse(&[r#"{"choices":[{"delta":{"content":"The vault "}}]}"#, r#"{"choices":[{"delta":{"content":"has pages."},"finish_reason":"stop"}]}"#])),
+    ]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    assert_eq!(info.state, SessionState::Idle, "{info:?}");
+    assert_eq!(info.agent, AgentKind::Volo);
+
+    let events = turn(&mut viewer, &mut person, &info.id, "Which pages are there?");
+    assert_eq!(texts(&events), "The vault has pages.", "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolCall { title, .. } if title == "mcp__cerbo__echo")), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::TurnEnded { stop_reason } if stop_reason == "end_turn")));
+
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log.len(), 2, "{log:?}");
+    let first = &log[0];
+    assert!(first.headers.contains("authorization: bearer sk-137"), "{}", first.headers);
+    assert_eq!(first.body["model"], "m137");
+    assert_eq!(first.body["stream"], true);
+    let system = first.body["messages"][0]["content"].as_str().unwrap();
+    assert!(system.starts_with("You are Volo") && system.contains("Always answer in 137 words."), "{system}");
+    assert_eq!(first.body["messages"][1], json!({"role": "user", "content": "Which pages are there?"}));
+    let tools: Vec<&str> = first.body["tools"].as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str()).collect();
+    assert_eq!(tools, ["cerbo__echo", "cerbo__fail"]);
+    let messages = log[1].body["messages"].as_array().unwrap();
+    assert_eq!(messages[2]["tool_calls"][0]["function"]["arguments"], r#"{"page":"a"}"#);
+    assert_eq!(messages[3], json!({"role": "tool", "tool_call_id": "call_1", "content": r#"echo[]:{"page":"a"}"#}));
+
+    // The next prompt continues the conversation.
+    turn(&mut viewer, &mut person, &info.id, "Thanks");
+    let log = seen.lock().unwrap().clone();
+    let messages = log[2].body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 6, "system, user, call, result, answer, user: {messages:?}");
+    assert_eq!(messages[5]["content"], "Thanks");
+}
+
+#[test]
+fn an_api_error_is_shown_and_the_session_stays_usable() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let (url, seen) = mock_api(vec![
+        (401, "application/json", r#"{"error":{"message":"Incorrect API key provided"}}"#.to_string()),
+        (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"Hello 137"},"finish_reason":"stop"}]}"#.to_string()),
+    ]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    let events = turn(&mut viewer, &mut person, &info.id, "hello");
+    let text = texts(&events);
+    assert!(text.contains("HTTP 401") && text.contains("Incorrect API key provided"), "{text}");
+    // A server that does not stream is understood too.
+    let events = turn(&mut viewer, &mut person, &info.id, "again");
+    assert_eq!(texts(&events), "Hello 137");
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_cancel_ends_a_turn_that_waits_for_the_api() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    // A server that accepts and never answers.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    person.call(Call::SessionSend { session: info.id.clone(), text: "slow".into(), context: vec![] }).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    person.call(Call::SessionCancel { session: info.id.clone() }).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "the turn did not end");
+        if let Some(Event::Session { session, event, .. }) = viewer.next_event(Duration::from_millis(200)).unwrap()
+            && session == info.id
+            && let SessionEventBody::TurnEnded { stop_reason } = event.body
+        {
+            assert_eq!(stop_reason, "cancelled");
+            break;
+        }
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn volo_without_settings_cannot_start_a_session() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let _daemon = env.start();
+    let mut person = env.client();
+    let err = person
+        .call(Call::SessionCreate { vault, agent: AgentKind::Volo, resume_from: None, ephemeral: true, text_only: false })
+        .unwrap_err();
+    assert!(err.message.contains("Volo"), "{}", err.message);
+}

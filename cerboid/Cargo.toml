@@ -21,6 +21,8 @@ notify = "8"
 uuid = "1"
 similar = "2"
 chrono = "0.4"
+# Volo's API client (the same ureq as core: no new crate).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 cerbo-core = { path = "../core", features = ["test-utils"] }

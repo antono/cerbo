@@ -61,7 +61,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 function savedAgent(): AgentKind | null {
   try {
     const v = localStorage.getItem(AGENT_KEY);
-    return v === 'opencode' || v === 'claude' ? v : null;
+    return v === 'opencode' || v === 'claude' || v === 'volo' ? v : null;
   } catch {
     return null;
   }

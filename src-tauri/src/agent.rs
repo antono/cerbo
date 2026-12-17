@@ -471,6 +471,30 @@ pub fn vault_agent_permission_set(
     Ok(agent_registry::get_permission(&ctx, &vault_id).as_str().to_string())
 }
 
+/// The settings of Volo, the built-in agent: `{base_url, model, has_key,
+/// configured}`. Never the key itself (spec `volo-agent`).
+#[tauri::command]
+pub fn volo_settings_get(app: AppHandle) -> Result<cerbo_core::volo::VoloSettingsView, CommandError> {
+    let ctx = get_context(&app)?;
+    Ok(cerbo_core::volo::view(&ctx.config_dir)?)
+}
+
+/// Save Volo's settings. An empty `api_key` keeps the stored one;
+/// `clear_key` removes it. Answers the settings now in force. The daemon
+/// reads the file at each session start, so nothing else is needed.
+#[tauri::command]
+pub fn volo_settings_set(
+    app: AppHandle,
+    base_url: String,
+    model: String,
+    api_key: Option<String>,
+    clear_key: Option<bool>,
+) -> Result<cerbo_core::volo::VoloSettingsView, CommandError> {
+    let ctx = get_context(&app)?;
+    cerbo_core::volo::save(&ctx.config_dir, &base_url, &model, api_key.as_deref(), clear_key.unwrap_or(false))?;
+    Ok(cerbo_core::volo::view(&ctx.config_dir)?)
+}
+
 /// The host access of a vault, as the app shows it: `{enabled, paths: [{path,
 /// write}]}`. Read from the registry file; the daemon looks at it on every
 /// host call.

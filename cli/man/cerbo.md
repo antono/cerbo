@@ -507,15 +507,18 @@ The queue also holds the tool requests of agent sessions (see `cerbo agent`): an
 
 ## agent
 
-Run an agent CLI, OpenCode or Claude Code (through the ACP adapter `claude-agent-acp`), on a vault without a window, and look after the agent sessions of the daemon. The daemon owns the agent process, so a session keeps running when the desktop app is closed; these commands only ask the daemon (and start it if it does not run). The agent works on the vault through `cerbo mcp` and is held to the vault's agent level (`cerbo vault agent`); it runs in a bubblewrap sandbox (see AGENT PERMISSIONS). Each session is stored, with its messages, tool calls and outcomes, under `$XDG_DATA_HOME/cerbo/sessions/<vault-id>/` (owner-only), outside the vault.
+Run an agent, OpenCode, Claude Code (through the ACP adapter `claude-agent-acp`) or Volo (the agent built into Cerbo, see below), on a vault without a window, and look after the agent sessions of the daemon. The daemon owns the agent process, so a session keeps running when the desktop app is closed; these commands only ask the daemon (and start it if it does not run). The agent works on the vault through `cerbo mcp` and is held to the vault's agent level (`cerbo vault agent`); it runs in a bubblewrap sandbox (see AGENT PERMISSIONS). Each session is stored, with its messages, tool calls and outcomes, under `$XDG_DATA_HOME/cerbo/sessions/<vault-id>/` (owner-only), outside the vault.
 
 Usage: `cerbo agent <SUBCOMMAND>`
 
 ### Subcommands:
 
-- `cerbo agent run --vault <VAULT> [--agent opencode|claude] [--json] [--timeout <SECONDS>] "<PROMPT>"` - Start a session on the vault, wait until the agent is ready, send the prompt, wait for the agent's turn to end and print its final answer. The session ends with the command, on every way out of it: after an error, on `SIGINT` or `SIGTERM` (the turn is cancelled and the command exits `130` or `143`), and even when the command is killed outright, because the session is made for this connection and the daemon ends it when the connection closes. Its transcript stays in the store. `--agent` defaults to `opencode`. With `--timeout`, a turn that has not ended after that many seconds is cancelled and the command exits 4. With `--json` the whole transcript is printed as one JSON object: `{"session", "vault", "agent", "exit_code", "stop_reason", "rejected", "timed_out", "error", "text", "events"}`, where `events` are the session's feed entries (`{"seq", "at", "body"}`). Under `read` and `auto` no person is needed. Under `approve` a change waits for an answer from any client (`cerbo approvals`, or the app) and counts as rejected when nobody answers within the approval time limit (`approval_timeout_secs` in `agents.toml`, default 10 minutes), so a cron job never hangs.
+- `cerbo agent run --vault <VAULT> [--agent opencode|claude|volo] [--json] [--timeout <SECONDS>] "<PROMPT>"` - Start a session on the vault, wait until the agent is ready, send the prompt, wait for the agent's turn to end and print its final answer. The session ends with the command, on every way out of it: after an error, on `SIGINT` or `SIGTERM` (the turn is cancelled and the command exits `130` or `143`), and even when the command is killed outright, because the session is made for this connection and the daemon ends it when the connection closes. Its transcript stays in the store. `--agent` defaults to `opencode`. With `--timeout`, a turn that has not ended after that many seconds is cancelled and the command exits 4. With `--json` the whole transcript is printed as one JSON object: `{"session", "vault", "agent", "exit_code", "stop_reason", "rejected", "timed_out", "error", "text", "events"}`, where `events` are the session's feed entries (`{"seq", "at", "body"}`). Under `read` and `auto` no person is needed. Under `approve` a change waits for an answer from any client (`cerbo approvals`, or the app) and counts as rejected when nobody answers within the approval time limit (`approval_timeout_secs` in `agents.toml`, default 10 minutes), so a cron job never hangs.
 - `cerbo agent list [--all] [--json]` - The running sessions, one per line: session id, vault, agent, state (`starting`, `idle`, `working`) and title. A session whose agent stopped with a daemon that has since restarted shows as ended (its feed ends with `ended`, reason `daemon restarted`). With `--all` also ended and failed ones. With `--json`, an array of session objects.
 - `cerbo agent stop <SESSION> [--json]` - End a session: its waiting approvals are rejected and the agent process stops. `SESSION` is the id from `cerbo agent list`, or the start of it when that is unambiguous.
+- `cerbo agent volo [--base-url <URL>] [--model <MODEL>] [--api-key-stdin | --clear-key] [--json]` - Show or change the settings of Volo. Without options it prints the base URL, the model and whether an API key is set (never the key). Options left out keep their stored value; `--api-key-stdin` reads the key from the first line of standard input, so it does not end up in the shell history or the process list; `--clear-key` removes it, for a local server that needs none.
+
+**Volo, the built-in agent.** Volo ships with Cerbo as `cerbo-volo`, beside `cerboid`, and needs no agent CLI of its own: it talks to any OpenAI-compatible Chat Completions API (`<base URL>/chat/completions`: OpenAI, OpenRouter, a company gateway, a local Ollama or llama.cpp server) with an API key. Its settings are `volo.toml` in Cerbo's config directory (`$XDG_CONFIG_HOME/cerbo/volo.toml`, mode 0600), written by `cerbo agent volo` or the agent panel; the file is Volo's login, so without it Volo counts as not signed in. In the sandbox Volo sees that file read-only and nothing else of yours. Its only tools are the MCP servers of the session, the vault's `cerbo` among them, so every change it makes goes through the vault's agent level like any agent's. It reads the vault's `AGENTS.md` into its instructions. A Volo session lives as long as the daemon: it cannot be resumed after the daemon restarts.
 
 **Exit status of `cerbo agent run`:**
 
@@ -532,6 +535,8 @@ cerbo agent run --vault Notes "Summarize today's inbox page"
 cerbo agent run --vault Notes --agent claude --timeout 600 --json "Tidy the Reading list page" > run.json
 cerbo agent list
 cerbo agent stop 4f2c
+echo "$OPENAI_API_KEY" | cerbo agent volo --base-url https://api.openai.com/v1 --model gpt-4.1-mini --api-key-stdin
+cerbo agent run --vault Notes --agent volo "What did I write about Berlin?"
 ```
 
 ## symlink
@@ -571,6 +576,7 @@ What an agent connected through `cerbo mcp` may do is set per vault, with `cerbo
 sandbox = "bwrap"                 # or "none": no sandbox, with a warning in every session
 opencode = "/abs/path/opencode"   # optional; default: found on PATH when the daemon starts
 claude = "/abs/path/claude-agent-acp"
+volo = "/abs/path/cerbo-volo"     # optional; default: beside cerboid, else on PATH
 ```
 
 `bwrap` is taken from the absolute path in the environment variable `CERBO_BWRAP` (the Nix package sets it), never from `PATH`. If it is missing or a test sandbox cannot start (for example user namespaces are disabled), sessions are refused with the reason; they are never started unsandboxed unless `sandbox = "none"` is set. `CERBO_BIN` names the `cerbo` binary the agent runs as its MCP server (default: `cerbo` beside `cerboid`).

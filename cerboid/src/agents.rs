@@ -2,7 +2,8 @@
 //! at which version, and whether each is signed in.
 //!
 //! OpenCode runs as `opencode acp`; Claude Code through the ACP adapter
-//! `claude-agent-acp`. Each is looked up once when the daemon starts, on
+//! `claude-agent-acp`; Volo, the built-in agent, is `cerbo-volo`, installed
+//! beside the daemon. Each is looked up once when the daemon starts, on
 //! `PATH` or at the absolute path of `agents.toml` (`[agent] opencode = ...`),
 //! and resolved to its real path, which is what the sandbox binds.
 
@@ -101,6 +102,7 @@ pub fn command_of(kind: AgentKind) -> (&'static str, &'static [&'static str]) {
     match kind {
         AgentKind::Opencode => ("opencode", &["acp"]),
         AgentKind::Claude => ("claude-agent-acp", &[]),
+        AgentKind::Volo => (VOLO_BIN, &[]),
     }
 }
 
@@ -109,6 +111,7 @@ pub fn name_of(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::Opencode => "opencode",
         AgentKind::Claude => "claude",
+        AgentKind::Volo => "volo",
     }
 }
 
@@ -121,6 +124,30 @@ pub fn login_file(kind: AgentKind, env: &HostEnv) -> Option<PathBuf> {
             .clone()
             .or_else(|| env.home.as_ref().map(|h| h.join(".claude")))
             .map(|d| d.join(".credentials.json")),
+        // Volo's settings file is in Cerbo's own config directory, which the
+        // registry is told about (see [`Places`]); this is its usual place.
+        AgentKind::Volo => env.config_home().map(|c| c.join("cerbo").join(cerbo_core::volo::FILE_NAME)),
+    }
+}
+
+/// The binary name of Volo, the built-in agent.
+pub const VOLO_BIN: &str = "cerbo-volo";
+
+/// Where the daemon itself lives: what the built-in agent is looked up by.
+#[derive(Debug, Clone, Default)]
+pub struct Places {
+    /// Cerbo's config directory: Volo's settings are `volo.toml` in it.
+    pub config_dir: Option<PathBuf>,
+    /// The directory of the daemon's own executable: `cerbo-volo` is
+    /// installed beside it.
+    pub beside: Option<PathBuf>,
+}
+
+impl Places {
+    /// From the daemon's config directory and its own executable.
+    pub fn new(config_dir: &Path, current_exe: Option<&Path>) -> Self {
+        let beside = current_exe.and_then(|exe| std::fs::canonicalize(exe).ok()).and_then(|exe| exe.parent().map(Path::to_path_buf));
+        Self { config_dir: Some(config_dir.to_path_buf()), beside }
     }
 }
 
@@ -190,9 +217,22 @@ pub fn probe_version(binary: &Path, home: &Path, path_env: Option<&OsString>, ti
 
 /// Look one agent up. `configured` is the absolute path from `agents.toml`.
 pub fn detect(kind: AgentKind, configured: Option<&str>, env: &HostEnv, probe_home: &Path, timeout: Duration) -> AgentEntry {
+    detect_in(kind, configured, env, &Places::default(), probe_home, timeout)
+}
+
+/// [`detect`], knowing where the daemon lives: Volo is looked up beside the
+/// daemon before `PATH`, and its login file is in the daemon's config
+/// directory.
+pub fn detect_in(kind: AgentKind, configured: Option<&str>, env: &HostEnv, places: &Places, probe_home: &Path, timeout: Duration) -> AgentEntry {
     let (bin_name, _) = command_of(kind);
-    let login_file = login_file(kind, env);
+    let login_file = match (kind, &places.config_dir) {
+        (AgentKind::Volo, Some(dir)) => Some(cerbo_core::volo::path(dir)),
+        _ => login_file(kind, env),
+    };
     let mut entry = AgentEntry { kind, binary: None, version: None, problem: None, login_file };
+    let beside = (kind == AgentKind::Volo && configured.is_none())
+        .then(|| places.beside.as_ref().map(|d| d.join(bin_name)).filter(|p| is_executable(p)))
+        .flatten();
 
     let found = match configured {
         Some(path) => {
@@ -207,7 +247,7 @@ pub fn detect(kind: AgentKind, configured: Option<&str>, env: &HostEnv, probe_ho
             }
             path.to_path_buf()
         }
-        None => match which(bin_name, env.path.as_ref()) {
+        None => match beside.or_else(|| which(bin_name, env.path.as_ref())) {
             Some(path) => path,
             None => {
                 entry.problem = Some(format!("{bin_name} was not found on PATH; install it or set [agent] {} in agents.toml", name_of(kind)));
@@ -237,11 +277,15 @@ pub struct AgentRegistry {
 }
 
 impl AgentRegistry {
-    pub fn detect(section: &AgentSection, env: &HostEnv, probe_home: &Path) -> Self {
-        let entries = [(AgentKind::Opencode, section.opencode.as_deref()), (AgentKind::Claude, section.claude.as_deref())]
-            .into_iter()
-            .map(|(kind, configured)| detect(kind, configured, env, &probe_home.join(name_of(kind)), VERSION_TIMEOUT))
-            .collect();
+    pub fn detect(section: &AgentSection, env: &HostEnv, places: &Places, probe_home: &Path) -> Self {
+        let entries = [
+            (AgentKind::Opencode, section.opencode.as_deref()),
+            (AgentKind::Claude, section.claude.as_deref()),
+            (AgentKind::Volo, section.volo.as_deref()),
+        ]
+        .into_iter()
+        .map(|(kind, configured)| detect_in(kind, configured, env, places, &probe_home.join(name_of(kind)), VERSION_TIMEOUT))
+        .collect();
         Self { entries }
     }
 
@@ -335,6 +379,26 @@ mod tests {
         env.claude_config_dir = Some("/cc".into());
         assert_eq!(login_file(AgentKind::Opencode, &env), Some("/xdg/opencode/auth.json".into()));
         assert_eq!(login_file(AgentKind::Claude, &env), Some("/cc/.credentials.json".into()));
+    }
+
+    #[test]
+    fn volo_is_found_beside_the_daemon_and_logs_in_with_its_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = tmp.path().join("own");
+        std::fs::create_dir_all(&own).unwrap();
+        script(&own, VOLO_BIN, "echo 'cerbo-volo 0.1.0'");
+        let config = tmp.path().join("config");
+        let env = env_with(&tmp.path().join("empty"), tmp.path());
+        let places = Places { config_dir: Some(config.clone()), beside: Some(own.clone()) };
+        let info = detect_in(AgentKind::Volo, None, &env, &places, &tmp.path().join("p"), Duration::from_secs(5)).info();
+        assert!(info.available, "{:?}", info.reason);
+        assert_eq!(info.version.as_deref(), Some("cerbo-volo 0.1.0"));
+        assert_eq!(info.logged_in, Some(false));
+        cerbo_core::volo::save(&config, "https://example.org/v1", "m137", Some("k"), false).unwrap();
+        let info = detect_in(AgentKind::Volo, None, &env, &places, &tmp.path().join("p"), Duration::from_secs(5)).info();
+        assert_eq!(info.logged_in, Some(true));
+        let missing = detect_in(AgentKind::Volo, None, &env, &Places::default(), &tmp.path().join("p"), Duration::from_secs(5)).info();
+        assert!(!missing.available);
     }
 
     #[test]

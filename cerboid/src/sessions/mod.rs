@@ -281,6 +281,7 @@ fn login_hint(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::Opencode => "run `opencode auth login` in a terminal",
         AgentKind::Claude => "run `claude` in a terminal and sign in with /login",
+        AgentKind::Volo => "set up Volo (base URL, model and API key) in the agent panel",
     }
 }
 
@@ -288,6 +289,7 @@ fn agent_title(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::Opencode => "OpenCode",
         AgentKind::Claude => "Claude Code",
+        AgentKind::Volo => "Volo",
     }
 }
 
@@ -513,7 +515,8 @@ impl Manager {
         let detected = tokio::task::spawn_blocking(move || {
             let probe_home = this.settings.data_root()?.join("agents").join("_probe");
             let section = agent::agent_section(&this.ctx);
-            Ok::<_, String>(Arc::new(AgentRegistry::detect(&section, &this.settings.host, &probe_home)))
+            let places = agents::Places::new(&this.ctx.config_dir, this.settings.current_exe.as_deref());
+            Ok::<_, String>(Arc::new(AgentRegistry::detect(&section, &this.settings.host, &places, &probe_home)))
         })
         .await
         .map_err(|_| failed("looking for the agents crashed"))?
@@ -678,7 +681,7 @@ impl Manager {
         if let Some(runtime) = self.settings.sockets_dir.parent() {
             dirs.push(runtime.to_path_buf());
         }
-        for kind in [AgentKind::Opencode, AgentKind::Claude] {
+        for kind in [AgentKind::Opencode, AgentKind::Claude, AgentKind::Volo] {
             if let Some(login) = registry.get(kind).and_then(|e| e.login_file.clone())
                 && let Some(parent) = login.parent()
             {

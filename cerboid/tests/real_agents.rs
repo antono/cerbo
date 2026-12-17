@@ -246,10 +246,7 @@ async fn smoke(s: Smoke) -> Option<Report> {
     let stderr = std::fs::read_to_string(agent_home.join("agent-stderr.log")).unwrap_or_default();
     client.shutdown().await;
     if let Some(dir) = std::env::var_os("CERBO_RECORD_DIR") {
-        let name = format!("{}.jsonl", match s.kind {
-            AgentKind::Claude => "claude",
-            AgentKind::Opencode => "opencode",
-        });
+        let name = format!("{}.jsonl", cerboid::agents::name_of(s.kind));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(&record, Path::new(&dir).join(name)).unwrap();
     }
