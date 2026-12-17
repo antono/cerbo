@@ -404,10 +404,106 @@ html.mobile body {
   margin: 3rem 0;
 }
 
-.carta-renderer table {
+/* Markdown tables (notes' preview and agent messages, see markdown-tables.ts).
+   The table fills the width and wraps its text; only when it still does not
+   fit (many columns, long words) does its box scroll sideways, and a shadow
+   on an edge shows that more of the table lies past it. */
+.md-table {
+  position: relative;
+  max-width: 100%;
+}
+
+.md-table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.md-table-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.md-table table {
   width: 100%;
-  border-collapse: collapse;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.md-table th {
+  white-space: nowrap;
+}
+
+.md-table::before,
+.md-table::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.25rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+  z-index: 1;
+}
+
+.md-table::before {
+  left: 0;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.18), transparent);
+}
+
+.md-table::after {
+  right: 0;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.18), transparent);
+}
+
+:root.dark .md-table::before {
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.55), transparent);
+}
+
+:root.dark .md-table::after {
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.55), transparent);
+}
+
+.md-table[data-overflow-start]::before,
+.md-table[data-overflow-end]::after {
+  opacity: 1;
+}
+
+/* Sortable headers (tablesort sets role and aria-sort). */
+.md-table th[role='columnheader'] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.md-table th[role='columnheader']::after {
+  content: '↕';
+  display: inline-block;
+  margin-left: 0.35em;
+  opacity: 0.35;
+  font-size: 0.9em;
+}
+
+.md-table th[aria-sort='ascending']::after {
+  content: '↑';
+  opacity: 1;
+}
+
+.md-table th[aria-sort='descending']::after {
+  content: '↓';
+  opacity: 1;
+}
+
+.md-table th[role='columnheader']:hover::after,
+.md-table th[role='columnheader']:focus-visible::after {
+  opacity: 1;
+}
+
+.carta-renderer .md-table {
   margin-bottom: 1.5rem;
+}
+
+.carta-renderer table {
+  border-collapse: collapse;
   font-size: 0.9375rem;
 }
 

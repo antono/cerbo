@@ -34,6 +34,7 @@
   } from './wikilink-plugin';
   import { mentionPlugin } from './mention-plugin';
   import { mermaidPlugin, observeMermaid } from './mermaid-plugin';
+  import { observeTables } from './markdown-tables';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import {
     cursorKey,
@@ -437,6 +438,14 @@
     const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
     if (!previewSurface) return;
     return observeMermaid(previewSurface);
+  });
+
+  // Tables scroll sideways when too wide and sort by a header click, again as it re-renders.
+  $effect(() => {
+    if (app.editorTab !== 'preview' || !editorContainer) return;
+    const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
+    if (!previewSurface) return;
+    return observeTables(previewSurface);
   });
 
   // Attach link click handlers via event delegation on the container
@@ -913,7 +922,7 @@
     if (app.editorTab !== 'preview') return;
     const target = e.target as Element | null;
     if (!target?.closest('.carta-renderer')) return;
-    if (target.closest('a, button, input, select, textarea, label, [contenteditable="true"], [role="button"]')) return;
+    if (target.closest('a, button, input, select, textarea, label, [contenteditable="true"], [role="button"], [role="columnheader"]')) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     app.editorTab = 'write';

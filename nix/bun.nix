@@ -2749,6 +2749,10 @@
     url = "https://registry.npmjs.org/tabbable/-/tabbable-6.5.1.tgz";
     hash = "sha512-dMCuwDUY6Noz3zVKLefBC4wq+aJV20yc7vWmM7uTNGwtQSFF5kX7OUIUsxuVajz/bdt5Xqdah3/0NLjth+cM5A==";
   };
+  "tablesort@5.8.0" = fetchurl {
+    url = "https://registry.npmjs.org/tablesort/-/tablesort-5.8.0.tgz";
+    hash = "sha512-YUeiq9uZgL5F4OyZDRbBmL8Np3wOob62LCIMtClcnYlqYFZXtDeQJ+JcQs20iTZuC4OQVnH0N2XLC49zv7XUQw==";
+  };
   "tagged-tag@1.0.0" = fetchurl {
     url = "https://registry.npmjs.org/tagged-tag/-/tagged-tag-1.0.0.tgz";
     hash = "sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==";

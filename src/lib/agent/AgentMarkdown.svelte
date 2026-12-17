@@ -7,6 +7,7 @@
   import { untrack } from 'svelte';
   import { app, openCerboObjectIn } from '../stores.svelte';
   import { mermaid } from '../mermaid-plugin';
+  import { markdownTables } from '../markdown-tables';
   import { agentCarta, codeBlocks, linkAction } from './markdown';
 
   let { text }: { text: string } = $props();
@@ -47,6 +48,7 @@
   class="agent-markdown markdown-body"
   data-testid="agent-markdown"
   use:mermaid
+  use:markdownTables
   use:codeBlocks
   use:linkAction={{ vaultId: () => app.activeVaultId, openObject: openCerboObjectIn }}
 >
@@ -71,7 +73,7 @@
   .agent-markdown :global(ul),
   .agent-markdown :global(ol),
   .agent-markdown :global(pre),
-  .agent-markdown :global(table),
+  .agent-markdown :global(.md-table),
   .agent-markdown :global(blockquote) {
     margin: 0.4em 0;
   }
@@ -183,9 +185,6 @@
   }
 
   .agent-markdown :global(table) {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
     border-collapse: collapse;
     font-size: 0.75rem;
   }
