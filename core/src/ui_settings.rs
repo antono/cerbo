@@ -58,7 +58,7 @@ pub struct UiSettings {
 }
 
 /// The object types the sidebar tree hides in a vault the user never filtered.
-pub const DEFAULT_HIDDEN_TYPES: &[&str] = &["Attachment"];
+pub const DEFAULT_HIDDEN_TYPES: &[&str] = &["Attachment", "Memory"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -418,14 +418,14 @@ mod tests {
     fn tree_filter_defaults_to_hiding_attachments_and_round_trips() {
         let tmp = TempDir::new().unwrap();
         let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
-        assert_eq!(tree_hidden_types(&load_ui_settings(&ctx).unwrap(), "vault-a"), ["Attachment"]);
+        assert_eq!(tree_hidden_types(&load_ui_settings(&ctx).unwrap(), "vault-a"), ["Attachment", "Memory"]);
 
         set_tree_hidden_types(&ctx, "vault-a", vec!["Ontology".into(), "Attachment".into(), "Ontology".into()]).unwrap();
         set_tree_hidden_types(&ctx, "vault-b", vec![]).unwrap();
         let loaded = load_ui_settings(&ctx).unwrap();
         assert_eq!(tree_hidden_types(&loaded, "vault-a"), ["Attachment", "Ontology"], "sorted, once each");
         assert!(tree_hidden_types(&loaded, "vault-b").is_empty(), "an empty list shows every type");
-        assert_eq!(tree_hidden_types(&loaded, "vault-c"), ["Attachment"]);
+        assert_eq!(tree_hidden_types(&loaded, "vault-c"), ["Attachment", "Memory"]);
 
         let kept = merge_ui_settings(&loaded, Some("light".into()), None, None, None, None, None, None, None);
         assert_eq!(kept.tree_hidden_types, loaded.tree_hidden_types, "saving other settings keeps the filter");

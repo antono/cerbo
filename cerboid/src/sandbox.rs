@@ -546,6 +546,9 @@ fn agent_env(spec: &SessionSpec, home: &Path, socket: &Path, host_path: Option<&
         AgentKind::Claude => {
             vars.push(("CLAUDE_CONFIG_DIR".into(), h(".claude")));
             vars.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
+            // What the agent remembers about a vault lives in the vault, as
+            // Memory objects (spec `agent-memory`): not in the agent home.
+            vars.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
         }
     }
     vars
@@ -1351,6 +1354,41 @@ mod tests {
         }
         assert_eq!(config["agents"]["build"]["permissions"], config["permissions"]);
         assert_eq!(config["agents"]["plan"]["permissions"], config["permissions"]);
+    }
+
+    #[test]
+    fn only_claude_has_its_auto_memory_switched_off() {
+        // Memory lives in the vault (spec `agent-memory`); OpenCode has none of its own.
+        let opencode = bwrap_args(&spec(), &nixos()).unwrap();
+        assert!(!opencode.iter().any(|a| a == "CLAUDE_CODE_DISABLE_AUTO_MEMORY"), "{opencode:?}");
+        let mut s = spec();
+        s.kind = AgentKind::Claude;
+        s.agent_binary = "/nix/store/ccc-claude-agent-acp/bin/claude-agent-acp".into();
+        let claude = bwrap_args(&s, &nixos()).unwrap();
+        assert!(pair_present(&claude, "--setenv", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"), "{claude:?}");
+    }
+
+    #[test]
+    fn memory_tools_need_no_agent_side_permission() {
+        // The daemon is the only gate for memory writes (design D4 of
+        // `add-agent-memory-object`): neither agent asks for them itself.
+        let config = opencode_config(&Default::default());
+        let rules = config["permissions"].as_array().unwrap();
+        // OpenCode names an MCP tool `<server>_<tool>`, and its last matching rule wins.
+        let allowing: Vec<&str> = rules
+            .iter()
+            .filter(|r| r["effect"] == "allow")
+            .filter_map(|r| r["action"].as_str())
+            .collect();
+        for tool in ["cerbo_memory_write", "cerbo_memory_delete", "cerbo_memory_list", "cerbo_memory_read"] {
+            let last = rules
+                .iter()
+                .rev()
+                .find(|r| r["action"].as_str().is_some_and(|a| a == "*" || a.strip_suffix('*').is_some_and(|p| tool.starts_with(p))))
+                .unwrap();
+            assert_eq!(last["effect"], "allow", "{tool} under {allowing:?}");
+        }
+        assert!(claude_settings()["permissions"]["allow"].as_array().unwrap().contains(&json!("mcp__cerbo")));
     }
 
     #[test]

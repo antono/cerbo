@@ -190,6 +190,70 @@ impl VaultRepo {
     }
 }
 
+impl VaultRepo {
+    /// Commit the changes of the objects `uuids` only (spec `agent-memory`,
+    /// "Each memory change is its own commit"): their folders under `vault/`
+    /// and their entries in `trash/`. Every other uncommitted change stays
+    /// uncommitted and unstaged, and the agent journal is left alone. `agents`
+    /// names who wrote each object. Refused on a detached HEAD and while a
+    /// sync waits on conflicts; nothing changed makes no commit.
+    pub fn commit_objects(
+        &self,
+        uuids: &[String],
+        trigger: Trigger,
+        agents: &AgentJournal,
+        fallback_identity: Option<(&str, &str)>,
+    ) -> Result<CommitOutcome, GitError> {
+        let branch = self.require_on_branch()?;
+        self.require_no_sync()?;
+        let status = self.status()?;
+        let objects: Vec<ObjectStatus> = status.objects.into_iter().filter(|o| uuids.contains(&o.uuid)).collect();
+        if objects.is_empty() {
+            return Ok(CommitOutcome::NothingToCommit { other_files: Vec::new() });
+        }
+        let author = super::identity(&self.repository().config()?, fallback_identity)?;
+        let message = Message::commit(trigger, &objects, &[], agents, None);
+        let rendered = message.render();
+        let own = |rel: &str| of_objects(rel, uuids);
+        let is_data = |rel: &str| crate::layout::is_vault_data(rel) && own(rel);
+        let is_lfs = |rel: &str| crate::layout::is_lfs_path(rel) && own(rel);
+        let select = super::Selection {
+            is_data: &is_data,
+            is_lfs: &is_lfs,
+            lfs_dirs: crate::layout::VAULT_DATA_DIRS.iter().map(|dir| self.root().join(dir)).collect(),
+            drop: &|_| false,
+            extra: None,
+            force: None,
+        };
+        let Some(oid) = self.commit_selected(&rendered, &author, &select)? else {
+            return Ok(CommitOutcome::NothingToCommit { other_files: Vec::new() });
+        };
+        Ok(CommitOutcome::Committed(CommitReport {
+            commit: oid.to_string(),
+            branch,
+            subject: message.subject.clone(),
+            message: rendered,
+            objects: message.objects,
+            files: message.files,
+            other_files: Vec::new(),
+        }))
+    }
+}
+
+/// Whether `rel` lies in the folder of one of `uuids`: `vault/<uuid>/...` or
+/// a trash entry `trash/<stamp>-<uuid>[-<n>]/...`.
+fn of_objects(rel: &str, uuids: &[String]) -> bool {
+    let mut parts = rel.trim_end_matches('/').split('/');
+    let (Some(top), Some(dir)) = (parts.next(), parts.next()) else { return false };
+    uuids.iter().any(|uuid| match top {
+        crate::layout::OBJECTS_DIR => dir == uuid,
+        crate::layout::TRASH_DIR => dir.split_once('-').is_some_and(|(_, rest)| {
+            rest == uuid || rest.strip_prefix(uuid.as_str()).is_some_and(|n| n.starts_with('-') && n[1..].bytes().all(|b| b.is_ascii_digit()))
+        }),
+        _ => false,
+    })
+}
+
 /// Open the vault at `root` and commit ([`VaultRepo::commit`]).
 pub fn commit(root: &Path, request: &CommitRequest<'_>) -> Result<CommitOutcome, GitError> {
     super::open(root)?.commit(request)

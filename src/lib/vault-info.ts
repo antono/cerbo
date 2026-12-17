@@ -108,6 +108,7 @@ const TYPE_LABELS: [string, string][] = [
   ['Attachment', 'Attachments'],
   ['View', 'Views'],
   ['Ontology', 'Ontologies'],
+  ['Memory', 'Agent memories'],
 ];
 
 /** The object counts as rows, known types first, unknown types after by name; empty types left out. */

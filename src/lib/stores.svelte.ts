@@ -178,7 +178,7 @@ export const app = $state({
   // falls back to `pages`.
   treeObjects: null as TreeObject[] | null,
   // Object types the tree hides in the open vault (`ui_tree_filter_get`).
-  hiddenTypes: ['Attachment'] as string[],
+  hiddenTypes: ['Attachment', 'Memory'] as string[],
   // The open vault's `prefix → namespace` map for mentions; null until loaded.
   prefixMap: null as PrefixMap | null,
   currentUuid: null as string | null,
@@ -1194,14 +1194,14 @@ export function treeTypes(): string[] {
   return [...known, ...[...present].filter((t) => !TREE_TYPE_ORDER.includes(t)).sort()];
 }
 
-const TREE_TYPE_ORDER = ['Product', 'Source', 'Ontology', 'Database', 'Attachment'];
+const TREE_TYPE_ORDER = ['Product', 'Source', 'Ontology', 'Database', 'Memory', 'Attachment'];
 
-/** Read which object types the tree hides in vault `vaultId` (attachments by default). */
+/** Read which object types the tree hides in vault `vaultId` (attachments and memories by default). */
 export async function loadHiddenTypes(vaultId: string): Promise<void> {
   try {
     app.hiddenTypes = await invoke<string[]>('ui_tree_filter_get', { vaultId });
   } catch (e) {
-    app.hiddenTypes = ['Attachment'];
+    app.hiddenTypes = ['Attachment', 'Memory'];
     console.error('Failed to read the tree filter:', e);
   }
 }

@@ -46,6 +46,13 @@ stored under its UUID.
 - `README.md` and `AGENTS.md` - guides. Cerbo rewrites only the text between
   its `cerbo:begin` and `cerbo:end` markers.
 
+## Memory
+
+What an agent remembers about this vault is kept here too, as Memory
+objects (`rdf:type cerbo:AgentMemory`, in the folder `Agent memory`), so it
+travels with the vault. Read and change them with the Cerbo MCP memory tools
+(`memory_list`, `memory_read`, `memory_write`, `memory_delete`), not by hand.
+
 ## Links
 
 Pages link to each other with `cerbo:///<uuid>`, for example

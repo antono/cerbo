@@ -1,0 +1,29 @@
+# Remembering: what you keep about this vault
+
+What you learn about this vault and the person who keeps it is kept in the vault itself, as memories: one memory per fact, with a title, a one-line description, a kind and a short markdown body. They travel with the vault (git), so you remember the same things on every device and in every session. The server's instructions list every memory (title, description, kind, UUID) at the start of each session; {{tool:memory_list}} lists them again and {{tool:memory_read}} gives one with its body.
+
+## The kinds
+
+- `user`: who the person is, their role, what they know, how they like to work.
+- `feedback`: guidance the person gave on how you should work here, both corrections and approaches they confirmed. Say why in the body, so you can judge edge cases.
+- `project`: the vault's ongoing work, goals, decisions and constraints that the pages themselves do not say. Write dates as dates (2026-12-17), never "next week".
+- `reference`: pointers to places outside the vault (a site, a ticket, a dashboard) and what they are for.
+
+## What is worth remembering
+
+Save what would change how you work next time and that you cannot find again by reading the vault: a rule the person gave ("tech pages go to the Hardware folder"), a preference, a decision and its reason. Do not save what the pages already say, what only mattered in this conversation, or secrets. Before saving, check the list: update the memory that covers the fact rather than adding a second one, and delete one that turned out wrong.
+
+Link a memory to the pages it is about with `[title](cerbo:///<uuid>)` in its body: {{tool:read_page}} then returns it under `memories` whenever you read such a page, so you are reminded at the right moment without searching, and it shows in those pages' backlinks.
+
+<!--if write-->
+## Changing memories
+
+- {{tool:memory_write}} creates a memory (no `memory`) or replaces the title, description, kind and body of one (its UUID as `memory`). It never waits for the person's approval: it is your own notebook. In a git vault each call is committed on its own, so the person can see and revert every change.
+- {{tool:memory_delete}} moves a memory to the vault trash.
+- Save a memory when you learn the fact, not at the end: a session may stop at any time. Tell the person in one line what you saved.
+<!--end-->
+<!--if not write-->
+This vault is read-only for you, so you cannot save or change memories. When you learn something worth keeping, tell the person, who can allow you to change the vault.
+<!--end-->
+
+Memories are not pages: the page tools ({{tool:read_page}}, {{tool:list_pages}}, the searches and the tools that change pages) neither show nor change them.

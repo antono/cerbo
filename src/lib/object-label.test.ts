@@ -9,6 +9,7 @@ describe('objectTypeLabel', () => {
     expect(objectTypeLabel(object('Source'))).toBe('Web page');
     expect(objectTypeLabel(object('Database'))).toBe('Database');
     expect(objectTypeLabel(object('Ontology'))).toBe('Ontology');
+    expect(objectTypeLabel(object('Memory'))).toBe('Agent memory');
   });
 
   it('names attachments by their viewer, or File', () => {

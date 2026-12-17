@@ -654,6 +654,15 @@ pub enum Call {
     ViewList { vault: String },
     /// One view with its pages looked up and its query nodes run.
     ViewGet { vault: String, view: String },
+    /// The vault's memories without their bodies (spec `agent-memory`).
+    MemoryList { vault: String },
+    /// One memory with its body.
+    MemoryRead { vault: String, memory: String },
+    /// The vault's databases as `{uuid, title, virtualPath, tables}` (spec
+    /// `agent-database-tools`).
+    DatabaseList { vault: String },
+    /// One database with its tables, columns, row ids and rows.
+    DatabaseRead { vault: String, database: String },
 
     // Writes
     PageCreate {
@@ -687,6 +696,21 @@ pub enum Call {
     },
     /// Move the page to the vault trash.
     PageTrash { vault: String, page: String },
+    /// Create a memory, or replace the memory `memory` (spec `agent-memory`).
+    /// An agent's call is applied without approval under `approve` and
+    /// `auto`, refused under `read`, and committed on its own in a git vault.
+    MemoryWrite {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memory: Option<String>,
+        title: String,
+        description: String,
+        kind: String,
+        #[serde(default)]
+        body: String,
+    },
+    /// Move a memory to the vault trash, as [`Call::MemoryWrite`] is judged.
+    MemoryDelete { vault: String, memory: String },
     /// Append a link to `to` at the end of page `from`.
     LinkAdd { vault: String, from: String, to: String },
     /// Rebuild the vault's semantic index (a full index run, without embeddings).
@@ -728,6 +752,17 @@ pub enum Call {
     },
     /// Move a view to the vault trash; its pages are not touched.
     ViewDelete { vault: String, view: String },
+    /// Create a database with its first table. The answer holds its `uuid`.
+    DatabaseCreate {
+        vault: String,
+        title: String,
+        /// The database's virtual path (its folder).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Apply one edit to a database: a table, a column or a row. The answer
+    /// is the database after the edit, with the id of a row `addRow` made.
+    DatabaseEdit { vault: String, database: String, edit: crate::database_edit::DatabaseEdit },
     /// Add a type to a vault-owned ontology.
     OntologyAddType {
         vault: String,
@@ -962,6 +997,8 @@ impl Call {
                 | Call::PageRename { .. }
                 | Call::PageMove { .. }
                 | Call::PageTrash { .. }
+                | Call::MemoryWrite { .. }
+                | Call::MemoryDelete { .. }
                 | Call::LinkAdd { .. }
                 | Call::OntologyCreate { .. }
                 | Call::OntologyAddType { .. }
@@ -971,6 +1008,8 @@ impl Call {
                 | Call::ViewCreate { .. }
                 | Call::ViewUpdate { .. }
                 | Call::ViewDelete { .. }
+                | Call::DatabaseCreate { .. }
+                | Call::DatabaseEdit { .. }
                 | Call::GitCommit { .. }
                 | Call::GitSync { .. }
                 | Call::GitResolve { .. }
@@ -1014,6 +1053,12 @@ impl Call {
         matches!(self, Call::OntologyImport { .. })
     }
 
+    /// True for the memory writes: an agent's is applied without approval
+    /// unless the vault is `read` (spec `agent-memory`).
+    pub fn is_memory_write(&self) -> bool {
+        matches!(self, Call::MemoryWrite { .. } | Call::MemoryDelete { .. })
+    }
+
     /// True for the calls that reach files outside the vault.
     pub fn is_host(&self) -> bool {
         matches!(self, Call::HostList { .. } | Call::HostRead { .. } | Call::HostWrite { .. })
@@ -1027,6 +1072,8 @@ impl Call {
             Call::PageRename { .. } => "rename",
             Call::PageMove { .. } => "move",
             Call::PageTrash { .. } => "trash",
+            Call::MemoryWrite { .. } => "memory_write",
+            Call::MemoryDelete { .. } => "memory_delete",
             Call::LinkAdd { .. } => "link",
             Call::OntologyCreate { .. } => "ontology",
             Call::OntologyAddType { .. } => "add_type",
@@ -1036,6 +1083,8 @@ impl Call {
             Call::ViewCreate { .. } => "view_create",
             Call::ViewUpdate { .. } => "view_update",
             Call::ViewDelete { .. } => "view_delete",
+            Call::DatabaseCreate { .. } => "database_create",
+            Call::DatabaseEdit { .. } => "database_edit",
             Call::GitCommit { .. } => "git_commit",
             Call::GitSync { .. } => "git_sync",
             Call::GitResolve { .. } => "git_resolve",
@@ -1083,9 +1132,17 @@ impl Call {
             | Call::Sparql { vault, .. }
             | Call::ViewList { vault }
             | Call::ViewGet { vault, .. }
+            | Call::MemoryList { vault }
+            | Call::MemoryRead { vault, .. }
+            | Call::MemoryWrite { vault, .. }
+            | Call::MemoryDelete { vault, .. }
             | Call::ViewCreate { vault, .. }
             | Call::ViewUpdate { vault, .. }
             | Call::ViewDelete { vault, .. }
+            | Call::DatabaseList { vault }
+            | Call::DatabaseRead { vault, .. }
+            | Call::DatabaseCreate { vault, .. }
+            | Call::DatabaseEdit { vault, .. }
             | Call::PageCreate { vault, .. }
             | Call::PageEdit { vault, .. }
             | Call::PageRename { vault, .. }
@@ -1392,6 +1449,37 @@ mod tests {
         assert!(Call::ViewUpdate { vault: "v".into(), view: "x".into(), title: None, nodes: vec![] }.is_write());
         assert!(!Call::ViewGet { vault: "v".into(), view: "x".into() }.is_write());
         assert_eq!(Call::ViewDelete { vault: "v".into(), view: "x".into() }.action(), Some("view_delete"));
+    }
+
+    #[test]
+    fn database_calls_round_trip_and_only_create_and_edit_are_writes() {
+        use crate::database_edit::DatabaseEdit;
+        let list = Call::DatabaseList { vault: "v".into() };
+        let read = Call::DatabaseRead { vault: "v".into(), database: "d".into() };
+        let create = Call::DatabaseCreate { vault: "v".into(), title: "Library".into(), path: Some("home".into()) };
+        let edit = Call::DatabaseEdit {
+            vault: "v".into(),
+            database: "d".into(),
+            edit: DatabaseEdit::AddRow {
+                table: "Books".into(),
+                cells: [("Year".to_string(), "137".to_string())].into_iter().collect(),
+            },
+        };
+        let line = round_trip(Request { id: 7, call: edit.clone() });
+        assert_eq!(
+            line,
+            r#"{"id":7,"method":"database_edit","params":{"vault":"v","database":"d","edit":{"kind":"addRow","table":"Books","cells":{"Year":"137"}}}}"#
+        );
+        for call in [&list, &read, &create] {
+            round_trip(Request { id: 8, call: call.clone() });
+        }
+        assert!(!list.is_write() && !read.is_write());
+        assert_eq!(list.action(), None);
+        assert_eq!((create.is_write(), create.action()), (true, Some("database_create")));
+        assert_eq!((edit.is_write(), edit.action()), (true, Some("database_edit")));
+        for call in [&list, &read, &create, &edit] {
+            assert_eq!(call.vault(), Some("v"));
+        }
     }
 
     #[test]

@@ -3,13 +3,15 @@ import { join } from 'node:path';
 
 /**
  * `*object-tree*` specs (change `add-object-creation`, task 4.4): an ontology
- * at the root, and an image attachment beside the page "Trip" in folder `img`.
+ * at the root, an image attachment beside the page "Trip" in folder `img`,
+ * and an agent memory in `Agent memory` (change `add-agent-memory-object`).
  * The spec makes its view itself.
  */
 export const OBJECT_TREE_SPEC = 'object-tree';
 export const ONTOLOGY_UUID = 'b7000137-0000-4000-8000-000000000001';
 export const IMAGE_UUID = 'b7000137-0000-4000-8000-000000000002';
 export const TRIP_UUID = 'b7000137-0000-4000-8000-000000000003';
+export const MEMORY_UUID = 'b7000137-0000-4000-8000-000000000004';
 
 /** A 1x1 PNG. */
 const PNG = Buffer.from(
@@ -39,4 +41,10 @@ export function writeObjectTreeFixture(vaultDir: string): void {
   object(vaultDir, TRIP_UUID, 'a schema:NoteDigitalDocument ;\n\tschema:name "Trip" ;\n\tcerbo:slug "trip" ;\n\tcerbo:virtualPath "img"', {
     'page.md': '# Trip\n\nA trip with a map.\n',
   });
+  object(
+    vaultDir,
+    MEMORY_UUID,
+    'a cerbo:AgentMemory ;\n\tschema:name "Trip rule" ;\n\tschema:description "Trips go to img" ;\n\tcerbo:memoryKind "feedback" ;\n\tcerbo:virtualPath "Agent memory"',
+    { 'page.md': '# Trip rule\n\nTrips go to img.\n' },
+  );
 }

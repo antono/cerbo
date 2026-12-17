@@ -1,5 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
-import { IMAGE_UUID, ONTOLOGY_UUID, TRIP_UUID } from '../../fixtures/object-tree.ts';
+import { IMAGE_UUID, MEMORY_UUID, ONTOLOGY_UUID, TRIP_UUID } from '../../fixtures/object-tree.ts';
 import { asDesktop, asPhone, expectOnScreen, expectScrollsToEnd, waitForSettled } from '../phone.ts';
 
 // Spec `object-tree` (change `add-object-creation`, task 4.4): every object
@@ -110,6 +110,7 @@ describe('objects in the tree', () => {
   it('shows the ontology at the root and hides attachments by default', async () => {
     await waitForRows((r) => r.includes('|Vocab|Ontology') && r.includes('img|Trip|Product'), 'ontology and Trip');
     expect(await row(IMAGE_UUID).isExisting()).toBe(false);
+    expect(await row(MEMORY_UUID).isExisting()).toBe(false);
     await expect(tb('tree-filter')).toHaveElementClass('active');
   });
 
@@ -128,7 +129,7 @@ describe('objects in the tree', () => {
     const shown = await browser.execute(() =>
       Array.from(document.querySelectorAll('.row-menu .menu-item'), (b) => `${b.getAttribute('data-action')}=${b.getAttribute('aria-checked')}`),
     );
-    expect(shown).toEqual(['filter:Product=true', 'filter:Ontology=true', 'filter:Attachment=false']);
+    expect(shown).toEqual(['filter:Product=true', 'filter:Ontology=true', 'filter:Memory=false', 'filter:Attachment=false']);
     await filterItem('Attachment').click();
     await expect(filterItem('Attachment')).toHaveAttribute('aria-checked', 'true');
     await closeMenu();
@@ -176,6 +177,31 @@ describe('objects in the tree', () => {
     expect(objects.find((o) => o.uuid === IMAGE_UUID)?.file).toMatch(/map\.png$/);
   });
 
+  // Change `add-agent-memory-object`: memories are hidden until turned on,
+  // then show in their folder and open in the page editor.
+  it('shows agent memories once turned on and opens one as a page', async () => {
+    await openFilter();
+    await filterItem('Memory').click();
+    await expect(filterItem('Memory')).toHaveAttribute('aria-checked', 'true');
+    await closeMenu();
+    await waitForRows((r) => r.includes('Agent memory|Trip rule|Memory'), 'memory shown');
+    const spoken = await browser.execute(
+      (u) => document.querySelector(`.page-list .item.page[data-uuid="${u}"] .sr-only`)?.textContent,
+      MEMORY_UUID,
+    );
+    expect(spoken).toBe(', Agent memory');
+    await clickRow(MEMORY_UUID);
+    await expect(row(MEMORY_UUID)).toHaveElementClass('active');
+    await browser.waitUntil(async () => (await browser.execute(() => document.body.textContent ?? '')).includes('Trips go to img'), {
+      timeout: 10_000,
+      timeoutMsg: 'the memory body never showed',
+    });
+    await openFilter();
+    await filterItem('Memory').click();
+    await closeMenu();
+    await waitForRows((r) => !r.some((x) => x.includes('|Trip rule|')), 'memory hidden again');
+  });
+
   it('hides attachments again, and the folder holding only them', async () => {
     // Move the page out, so `img` holds only the attachment.
     await invoke('page_move', { uuid: TRIP_UUID, virtualPath: null });
@@ -210,7 +236,7 @@ describe('objects in the tree', () => {
       await drawer();
       await expectOnScreen('[data-testid="tree-filter"]');
       await openFilter();
-      for (const type of ['Product', 'Ontology', 'Attachment']) {
+      for (const type of ['Product', 'Ontology', 'Memory', 'Attachment']) {
         await expectOnScreen(`.row-menu .menu-item[data-action="filter:${type}"]`);
       }
       await filterItem('Attachment').click();

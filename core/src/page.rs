@@ -222,7 +222,9 @@ fn set_virtual_path(ctx: &CerboContext, uuid: &str, path: Option<String>) -> Res
 pub fn page_list(ctx: &CerboContext) -> Result<Vec<PageMeta>, String> {
     Ok(crate::object::object_list(ctx)?
         .into_iter()
-        .filter(|o| o.has_page)
+        // A memory has a `page.md` too, but page tools leave it out
+        // (spec `agent-memory`, "Page tools skip memories").
+        .filter(|o| o.has_page && o.object_type != crate::object::ObjectType::Memory)
         .map(|o| PageMeta { uuid: o.uuid, title: o.title, virtual_path: o.virtual_path })
         .collect())
 }

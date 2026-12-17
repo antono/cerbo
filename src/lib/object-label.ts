@@ -11,6 +11,7 @@ const BY_TYPE: Record<string, string> = {
   Ontology: 'Ontology',
   View: 'View',
   Database: 'Database',
+  Memory: 'Agent memory',
   Attachment: 'File',
 };
 

@@ -1,8 +1,9 @@
 //! The guides an agent gets for working with a vault through `cerbo mcp`.
 //!
-//! Three topics, one source file each under `guide/`: `usage` (finding and
-//! reading), `management` (changing the vault) and `ontology` (types,
-//! vocabularies and the RDF graph). Each is rendered for what the session may
+//! Four topics, one source file each under `guide/`: `usage` (finding and
+//! reading), `management` (changing the vault), `ontology` (types,
+//! vocabularies and the RDF graph) and `memory` (what the agent remembers
+//! about the vault). Each is rendered for what the session may
 //! do: sections between `<!--if write-->`, `<!--if not write-->`,
 //! `<!--if host-->` or `<!--if git-->` and `<!--end-->` appear only when the
 //! vault lets the agent change it, host access is on, or the vault is
@@ -27,7 +28,7 @@ pub struct Topic {
     skill_description: &'static str,
 }
 
-pub const TOPICS: [Topic; 3] = [
+pub const TOPICS: [Topic; 4] = [
     Topic {
         id: "usage",
         title: "Using a Cerbo vault",
@@ -55,6 +56,15 @@ renaming, linking and deleting pages safely with base_version, and when changes 
 (schema, foaf, dcterms, skos), querying the RDF graph with SPARQL, or adding a new type to the vault's own vocabulary. \
 Examples: \\\"Annotate the people in this page\\\", \\\"There is no type for recipes, add one\\\", \\\"Which \
 annotations are broken?\\\"",
+    },
+    Topic {
+        id: "memory",
+        title: "Remembering: what you keep about this vault",
+        about: "Memories: what is worth remembering about the vault and the person, the four kinds, and how to save, update and delete them.",
+        source: include_str!("guide/memory.md"),
+        skill_description: "Use when saving, updating or reading what an agent remembers about a Cerbo vault through \
+the cerbo MCP memory tools: rules and preferences the person gave, project decisions, pointers outside the vault. \
+Examples: \\\"Remember that tech pages go to Hardware\\\", \\\"What do you remember about this vault?\\\"",
     },
 ];
 
@@ -154,10 +164,11 @@ fn replace_tools(text: &str) -> String {
 pub const SUMMARY: &str = "To find notes: search_semantic when you know the meaning but not the words (any language), \
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
 ontology_list and ontology_types before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
-diagrams as ```mermaid code blocks. When a reply names a page, attachment, view or vocabulary of the vault, link it as \
-[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. Three guides explain the rest: call the `guide` tool with \
-topic `usage` (finding and reading), `management` (changing the vault) or `ontology` (types, vocabularies, the RDF \
-graph); they are also the resources cerbo://system/guide/usage, cerbo://system/guide/management and cerbo://system/guide/ontology.";
+diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_write. When a reply names a page, attachment, view or vocabulary of the vault, link it as \
+[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. Four guides explain the rest: call the `guide` tool with \
+topic `usage` (finding and reading), `management` (changing the vault), `ontology` (types, vocabularies, the RDF \
+graph) or `memory` (what to remember and how); they are also the resources cerbo://system/guide/usage, \
+cerbo://system/guide/management, cerbo://system/guide/ontology and cerbo://system/guide/memory.";
 
 #[cfg(test)]
 mod tests {

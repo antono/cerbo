@@ -4,6 +4,14 @@
 
 Never guess. Always ask perplexity or user if you cannot decide.
 
+## OpenSpec Changes
+
+Every feature (and every change of behaviour) starts as an OpenSpec change in
+`openspec/changes/<name>/`: proposal, delta specs, design and tasks, made with
+`openspec new change <name>` and the `openspec-*` skills. Write the change
+first, then implement it task by task and tick `tasks.md` as you go. Only a
+pure refactor, tooling or docs change goes without one.
+
 ## Nix Development Environment
 
 The project uses Nix Flakes for managing dependencies and development

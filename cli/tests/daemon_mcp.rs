@@ -99,6 +99,8 @@ struct Mcp {
     stdin: ChildStdin,
     lines: Receiver<Value>,
     next_id: u64,
+    /// The server's `instructions` from the `initialize` answer.
+    instructions: String,
 }
 
 impl Mcp {
@@ -114,7 +116,7 @@ impl Mcp {
                 }
             }
         });
-        let mut mcp = Mcp { child, stdin, lines, next_id: 0 };
+        let mut mcp = Mcp { child, stdin, lines, next_id: 0, instructions: String::new() };
         let init = mcp.request(
             "initialize",
             json!({
@@ -125,6 +127,7 @@ impl Mcp {
         );
         let answer = mcp.wait(init);
         assert!(answer["result"]["serverInfo"].is_object(), "initialize failed: {answer}");
+        mcp.instructions = answer["result"]["instructions"].as_str().unwrap_or_default().to_string();
         mcp.notify("notifications/initialized");
         mcp
     }
@@ -206,13 +209,17 @@ impl Drop for Mcp {
     }
 }
 
-const READ_TOOLS: [&str; 15] = [
+const READ_TOOLS: [&str; 19] = [
     "backlinks",
+    "database_list",
+    "database_read",
     "guide",
     "index_status",
     "list_attachments",
     "list_pages",
     "list_trash",
+    "memory_list",
+    "memory_read",
     "ontology_list",
     "ontology_types",
     "outgoing_links",
@@ -223,12 +230,16 @@ const READ_TOOLS: [&str; 15] = [
     "view_get",
     "view_list",
 ];
-const WRITE_TOOLS: [&str; 14] = [
+const WRITE_TOOLS: [&str; 18] = [
     "create_page",
+    "database_create",
+    "database_edit",
     "delete_page",
     "edit_page",
     "index_rebuild",
     "link_pages",
+    "memory_delete",
+    "memory_write",
     "move_page",
     "ontology_add_type",
     "ontology_create",
@@ -429,7 +440,10 @@ fn the_guides_are_also_resources_rendered_for_the_session() {
         .map(|r| r["uri"].as_str().unwrap().to_string())
         .collect();
     uris.sort();
-    assert_eq!(uris, ["cerbo://system/guide/management", "cerbo://system/guide/ontology", "cerbo://system/guide/usage"]);
+    assert_eq!(
+        uris,
+        ["cerbo://system/guide/management", "cerbo://system/guide/memory", "cerbo://system/guide/ontology", "cerbo://system/guide/usage"]
+    );
     assert_eq!(listed["result"]["resources"][0]["mimeType"], "text/markdown");
 
     let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/management" }));
@@ -1261,4 +1275,140 @@ fn a_killed_mcp_shim_cancels_the_change_it_left_waiting() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!pages_on_disk(&env, &root).contains("Never"), "an abandoned request is never applied");
+}
+
+// ── Memory (change `add-agent-memory-object`, tasks 3.1–3.2) ─────────────────
+
+#[test]
+fn the_memory_index_is_in_the_instructions_and_the_tools_change_memories() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "approve"]);
+
+    // No memory yet.
+    let mut mcp = env.mcp("notes", Some("claude"));
+    assert!(mcp.instructions.contains("You remember nothing about this vault yet."), "{}", mcp.instructions);
+
+    let hardware = mcp.call_ok("memory_list", json!({}));
+    assert_eq!(hardware, json!([]));
+    let (is_error, text) =
+        mcp.call("memory_write", json!({ "title": "Rule", "description": "d", "kind": "note", "body": "x" }));
+    assert!(is_error && text.contains("user, feedback, project, reference"), "{text}");
+    let mut ids = Vec::new();
+    for (title, kind) in [("Hardware tree", "feedback"), ("Role", "user"), ("Trip plan", "project")] {
+        let written = mcp.call_ok(
+            "memory_write",
+            json!({ "title": title, "description": format!("about {title}"), "kind": kind, "body": "text" }),
+        );
+        ids.push(written["uuid"].as_str().unwrap().to_string());
+    }
+    let read = mcp.call_ok("memory_read", json!({ "memory": ids[0] }));
+    assert_eq!(read["body"], "text");
+    drop(mcp);
+
+    // The next session gets the three in its instructions, grouped by kind.
+    let mcp = env.mcp(root.to_str().unwrap(), Some("opencode"));
+    let text = &mcp.instructions;
+    for (title, id) in ["Hardware tree", "Role", "Trip plan"].iter().zip(&ids) {
+        assert!(text.contains(&format!("- {title} — about {title} ({id})")), "{text}");
+    }
+    let (user, feedback, project) =
+        (text.find("user:").unwrap(), text.find("feedback:").unwrap(), text.find("project:").unwrap());
+    assert!(user < feedback && feedback < project, "{text}");
+}
+
+// ── Databases (spec `agent-database-tools`) ──────────────────────────────────
+
+#[test]
+fn an_agent_creates_reads_and_edits_a_database() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let mut mcp = env.mcp(root.to_str().unwrap(), Some("opencode"));
+    let page = mcp.call_ok("create_page", json!({ "title": "Trip" }))["uuid"].as_str().unwrap().to_string();
+
+    let db = mcp.call_ok("database_create", json!({ "title": "Library", "path": "home" }))["uuid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let listed = mcp.call_ok("database_list", json!({}));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed[0]["uuid"], db.as_str());
+    assert_eq!((listed[0]["title"].as_str(), listed[0]["virtualPath"].as_str()), (Some("Library"), Some("home")));
+    assert_eq!(listed[0]["tables"], json!(["Table"]));
+    // A database is not a page.
+    assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 1);
+
+    let edit = |mcp: &mut Mcp, edit: Value| mcp.call_ok("database_edit", json!({ "database": db, "edit": edit }));
+    edit(&mut mcp, json!({ "kind": "renameTable", "table": "Table", "name": "Books" }));
+    edit(&mut mcp, json!({ "kind": "addColumn", "table": "Books", "name": "Year", "type": "number" }));
+    let added = edit(&mut mcp, json!({ "kind": "addRow", "table": "Books", "cells": { "Name": "Dune", "Year": "1965" } }));
+    let dune = added["rowId"].as_str().unwrap().to_string();
+    edit(&mut mcp, json!({ "kind": "addRow", "table": "Books", "cells": { "Name": "Solaris" } }));
+    let changed = edit(&mut mcp, json!({ "kind": "updateRow", "table": "Books", "id": dune, "cells": { "Year": "137" } }));
+    let books = &changed["database"]["tables"][0];
+    assert_eq!(books["name"], "Books");
+    assert_eq!(books["columns"][1], json!({ "name": "Year", "type": "number" }));
+
+    let read = mcp.call_ok("database_read", json!({ "database": db }));
+    let table = &read["tables"][0];
+    let row = table["ids"].as_array().unwrap().iter().position(|id| id == dune.as_str()).unwrap();
+    assert_eq!(table["rows"][row], json!(["Dune", "137"]), "{read}");
+    assert_eq!(table["rows"].as_array().unwrap().len(), 2);
+
+    // A value that does not fit, an unknown kind and a page are refused, and nothing changes.
+    let (is_error, text) = mcp.call(
+        "database_edit",
+        json!({ "database": db, "edit": { "kind": "addRow", "table": "Books", "cells": { "Year": "soon" } } }),
+    );
+    assert!(is_error && text.contains("a number"), "{text}");
+    let (is_error, text) = mcp.call("database_edit", json!({ "database": db, "edit": { "kind": "addSheet" } }));
+    assert!(is_error && text.contains("not a database edit") && text.contains("addRow"), "{text}");
+    let (is_error, text) = mcp.call("database_read", json!({ "database": page }));
+    assert!(is_error && text.contains("not a database"), "{text}");
+    let read = mcp.call_ok("database_read", json!({ "database": db }));
+    assert_eq!(read["tables"][0]["rows"].as_array().unwrap().len(), 2);
+
+    // delete_page trashes it and restore_page brings it back with its rows.
+    mcp.call_ok("delete_page", json!({ "page": db }));
+    assert_eq!(mcp.call_ok("database_list", json!({})).as_array().unwrap().len(), 0);
+    mcp.call_ok("restore_page", json!({ "page": db }));
+    let read = mcp.call_ok("database_read", json!({ "database": db }));
+    assert_eq!(read["tables"][0]["rows"].as_array().unwrap().len(), 2, "{read}");
+}
+
+#[test]
+fn approve_mode_shows_a_database_edit_in_words_and_applies_it_after_approval() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let ctx = CerboContext { config_dir: root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() };
+    let db = cerbo_core::database_edit::database_create(&ctx, "Library", None).unwrap();
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "approve"]);
+    let mut mcp = env.mcp("notes", Some("opencode"));
+
+    let call = mcp.start_call(
+        "database_edit",
+        json!({ "database": db, "edit": { "kind": "addRow", "table": "Table", "cells": { "Name": "Dune" } } }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pending = loop {
+        let list: Value = serde_json::from_str(&env.cerbo_ok(&["approvals", "list", "--json"])).unwrap();
+        if let Some(first) = list.as_array().and_then(|l| l.first()) {
+            break first.clone();
+        }
+        assert!(Instant::now() < deadline, "the request never showed up");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(pending["summary"], "Add a row to \"Table\" in \"Library\": Name = Dune", "{pending}");
+    let before = cerbo_core::database::database_read(&ctx, &db).unwrap();
+    assert!(before.tables[0].rows.is_empty(), "nothing is written before approval");
+
+    env.cerbo_ok(&["approvals", "approve", &pending["id"].to_string()]);
+    let (is_error, text) = mcp.finish(call);
+    assert!(!is_error, "{text}");
+    let after = cerbo_core::database::database_read(&ctx, &db).unwrap();
+    assert_eq!(after.tables[0].rows, vec![vec!["Dune".to_string()]]);
 }

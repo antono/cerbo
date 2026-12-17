@@ -111,6 +111,7 @@ pub mod app_lock;
 pub mod metadata_index;
 pub mod links;
 pub mod migration;
+pub mod memory;
 pub mod object;
 pub mod page;
 pub mod paths;

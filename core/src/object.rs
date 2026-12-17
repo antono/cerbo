@@ -14,6 +14,7 @@ pub enum ObjectType {
     Ontology,  // Ontology definition
     View,      // Alternative sidebar tree over pages (spec `vault-views`)
     Database,  // Tables of rows: `schema.toml` + `tables/*.csv`
+    Memory,    // What an agent remembers about the vault (spec `agent-memory`)
 }
 
 impl ObjectType {
@@ -25,6 +26,7 @@ impl ObjectType {
             ObjectType::Ontology => "Ontology",
             ObjectType::View => "View",
             ObjectType::Database => "Database",
+            ObjectType::Memory => "Memory",
         }
     }
 
@@ -32,8 +34,12 @@ impl ObjectType {
         matches!(self, ObjectType::Source)
     }
 
-    /// The schema.org class recorded as this object's `rdf:type`.
+    /// The class recorded as this object's `rdf:type`: schema.org, except
+    /// for what schema.org has no class for (a memory, `cerbo:AgentMemory`).
     pub fn class_iri(&self) -> oxrdf::NamedNode {
+        if *self == ObjectType::Memory {
+            return crate::rdf::cerbo("AgentMemory");
+        }
         crate::rdf::schema(match self {
             ObjectType::Product => "NoteDigitalDocument",
             ObjectType::Source => "WebPage",
@@ -41,6 +47,7 @@ impl ObjectType {
             ObjectType::Ontology => "DefinedTermSet",
             ObjectType::View => "ItemList",
             ObjectType::Database => "Dataset",
+            ObjectType::Memory => unreachable!("a memory's class is cerbo:AgentMemory"),
         })
     }
 
@@ -54,6 +61,7 @@ impl ObjectType {
             ObjectType::Ontology,
             ObjectType::View,
             ObjectType::Database,
+            ObjectType::Memory,
         ]
         .into_iter()
         .find(|t| t.class_iri().as_str() == iri)

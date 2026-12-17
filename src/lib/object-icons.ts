@@ -3,7 +3,7 @@
  * rows"). An attachment is named and drawn by the viewer that shows it, as
  * the toolbar title names it (`object-label.ts`).
  */
-import { BookA, Database, FileImage, FileText, Globe, Paperclip, type FilePlus } from 'lucide-svelte';
+import { BookA, Brain, Database, FileImage, FileText, Globe, Paperclip, type FilePlus } from 'lucide-svelte';
 import { objectTypeLabel } from './object-label';
 import { viewerFor } from './viewers/registry';
 
@@ -14,6 +14,7 @@ const BY_TYPE: Record<string, RowIcon> = {
   Source: Globe,
   Ontology: BookA,
   Database,
+  Memory: Brain,
   Attachment: Paperclip,
 };
 
@@ -55,5 +56,6 @@ const FILTER_LABELS: Record<string, string> = {
   Source: 'Web pages',
   Ontology: 'Ontologies',
   Database: 'Databases',
+  Memory: 'Agent memories',
   Attachment: 'Attachments',
 };

@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The tools that change the vault. Not listed at `read`.
-pub(crate) const WRITE_TOOLS: [&str; 17] = [
+pub(crate) const WRITE_TOOLS: [&str; 21] = [
     "create_page",
     "edit_page",
     "rename_page",
@@ -40,9 +40,13 @@ pub(crate) const WRITE_TOOLS: [&str; 17] = [
     "view_create",
     "view_update",
     "view_delete",
+    "database_create",
+    "database_edit",
     "git_commit",
     "git_sync",
     "git_resolve",
+    "memory_write",
+    "memory_delete",
 ];
 
 /// The tools that reach files outside the vault. Listed only while the vault's
@@ -221,6 +225,26 @@ struct GuideParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct MemoryParams {
+    /// UUID of the memory.
+    memory: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct MemoryWriteParams {
+    /// UUID of the memory to replace. Omit to create a new memory.
+    memory: Option<String>,
+    /// A short title, one line.
+    title: String,
+    /// One line that says what the memory is about; the memory index shows it at the start of every session.
+    description: String,
+    /// `user`, `feedback`, `project` or `reference` (see the `memory` guide).
+    kind: String,
+    /// The memory in markdown. Link the pages it is about as [title](cerbo:///<uuid>).
+    body: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct PageParams {
     /// UUID of the page.
     page: String,
@@ -355,6 +379,33 @@ struct LinkParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct DatabaseParams {
+    /// UUID of the database.
+    database: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct DatabaseCreateParams {
+    /// Title of the new database.
+    title: String,
+    /// Folder of the database, such as `projects/2026`. Default: the root.
+    path: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct DatabaseEditParams {
+    /// UUID of the database.
+    database: String,
+    /// One edit, an object with `kind` and that kind's fields: `addTable` {}; `renameTable` {table, name};
+    /// `deleteTable` {table}; `addColumn` {table, name, type, ref?}; `renameColumn` {table, column, name};
+    /// `setColumnType` {table, column, type, ref?}; `deleteColumn` {table, column}; `addRow` {table, cells?};
+    /// `updateRow` {table, id, cells}; `deleteRow` {table, id}; `assignIds` {table}. `cells` maps column names
+    /// to text values. Column types: string, number, bool, date, ref (a row id of the table named in `ref`),
+    /// page (a cerbo:///<uuid> link).
+    edit: serde_json::Map<String, Value>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct ViewParams {
     /// UUID of the view.
     view: String,
@@ -434,6 +485,9 @@ fn view_nodes(nodes: Vec<Value>) -> Result<Vec<cerbo_core::view::ViewNode>, RpcE
 #[derive(Clone)]
 struct VaultServer {
     link: Arc<Link>,
+    /// The vault's memory index, read when the server started (spec
+    /// `agent-memory`, "Memory index at session start").
+    memory_index: Option<String>,
 }
 
 /// A tool answer: the daemon's JSON as text, or an error result carrying the
@@ -450,8 +504,44 @@ fn answer(result: Result<Value, RpcError>) -> Result<CallToolResult, ErrorData> 
 
 #[tool_router]
 impl VaultServer {
-    fn new(link: Arc<Link>) -> Self {
-        Self { link }
+    fn new(link: Arc<Link>, memory_index: Option<String>) -> Self {
+        Self { link, memory_index }
+    }
+
+    #[tool(description = "List what you remember about this vault: every memory as {uuid, title, description, kind}.")]
+    async fn memory_list(&self) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::MemoryList { vault: self.vault() }).await)
+    }
+
+    #[tool(description = "Read one memory with its markdown body.")]
+    async fn memory_read(&self, Parameters(p): Parameters<MemoryParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::MemoryRead { vault: self.vault(), memory: p.memory }).await)
+    }
+
+    #[tool(
+        description = "Remember something about this vault or the person: create a memory, or replace one given its \
+                       `memory` UUID. Never waits for approval; in a git vault it is committed on its own. Update an \
+                       existing memory rather than adding a second one about the same thing, and link the pages it \
+                       is about. See the `memory` guide for what is worth remembering."
+    )]
+    async fn memory_write(&self, Parameters(p): Parameters<MemoryWriteParams>) -> Result<CallToolResult, ErrorData> {
+        answer(
+            self.link
+                .call(Call::MemoryWrite {
+                    vault: self.vault(),
+                    memory: p.memory,
+                    title: p.title,
+                    description: p.description,
+                    kind: p.kind,
+                    body: p.body,
+                })
+                .await,
+        )
+    }
+
+    #[tool(description = "Forget a memory that turned out wrong or no longer holds: move it to the vault trash.")]
+    async fn memory_delete(&self, Parameters(p): Parameters<MemoryParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::MemoryDelete { vault: self.vault(), memory: p.memory }).await)
     }
 
     fn vault(&self) -> String {
@@ -485,7 +575,8 @@ impl VaultServer {
     #[tool(
         description = "Read one page: its title, markdown content, metadata and `version`. Pass that version as \
                        `base_version` to edit_page, so an edit built on this read cannot overwrite a change made \
-                       after it."
+                       after it. `memories` lists what you remember about this page (the memories that link to it, \
+                       as {uuid, title, description, kind}): follow them while you work on it."
     )]
     async fn read_page(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageRead { vault: self.vault(), page: p.page }).await)
@@ -572,6 +663,48 @@ impl VaultServer {
     #[tool(description = "Delete a view by moving it to the vault trash; its pages are not touched. May wait for the user's approval.")]
     async fn view_delete(&self, Parameters(p): Parameters<ViewParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewDelete { vault: self.vault(), view: p.view }).await)
+    }
+
+    #[tool(
+        description = "List the vault's databases (tables of rows) as {uuid, title, virtualPath, tables}. Databases \
+                       are not pages: list_pages and the page tools do not show their rows."
+    )]
+    async fn database_list(&self) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::DatabaseList { vault: self.vault() }).await)
+    }
+
+    #[tool(
+        description = "Read one database: its title and each table with its columns ({name, type, ref}), the id of \
+                       each row (`ids`) and the rows (`rows`, cells in column order). Use the row ids with \
+                       database_edit."
+    )]
+    async fn database_read(&self, Parameters(p): Parameters<DatabaseParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::DatabaseRead { vault: self.vault(), database: p.database }).await)
+    }
+
+    #[tool(
+        description = "Create a database with one table \"Table\" and one column \"Name\". Returns its uuid; add \
+                       columns and rows with database_edit. May wait for the user's approval."
+    )]
+    async fn database_create(
+        &self,
+        Parameters(p): Parameters<DatabaseCreateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::DatabaseCreate { vault: self.vault(), title: p.title, path: p.path }).await)
+    }
+
+    #[tool(
+        description = "Apply one edit to a database: a table, a column or a row (see `edit`). Rows are addressed by \
+                       their id from database_read; a cell must fit its column's type or nothing is written. Returns \
+                       the database after the edit and, for addRow, the new row's `rowId`. May wait for the user's \
+                       approval."
+    )]
+    async fn database_edit(&self, Parameters(p): Parameters<DatabaseEditParams>) -> Result<CallToolResult, ErrorData> {
+        let edit = match serde_json::from_value(Value::Object(p.edit)) {
+            Ok(edit) => edit,
+            Err(e) => return answer(Err(RpcError::failed(format!("not a database edit: {e}")))),
+        };
+        answer(self.link.call(Call::DatabaseEdit { vault: self.vault(), database: p.database, edit }).await)
     }
 
     #[tool(
@@ -820,7 +953,7 @@ impl ServerHandler for VaultServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().enable_resources().build())
             .with_server_info(rmcp::model::Implementation::new("cerbo", env!("CERBO_VERSION")))
-            .with_instructions(format!("{INSTRUCTIONS} {}", crate::mcp_guide::SUMMARY))
+            .with_instructions(instructions(self.memory_index.as_deref()))
     }
 
     /// The agent's name for the change log and approval prompts is the MCP
@@ -972,6 +1105,19 @@ pub(crate) fn tool_names() -> Vec<String> {
 /// Run the server until the client closes stdin.
 /// The socket to use instead of the user's daemon: `--socket`, else a
 /// non-empty `CERBO_SOCKET`.
+/// The server instructions: what the tools are for, where the guides are,
+/// and the vault's memory index.
+fn instructions(memory_index: Option<&str>) -> String {
+    let memory = match memory_index {
+        Some(index) => format!(
+            "\n\nWhat you remember about this vault (title — description (uuid), by kind; read a body with \
+             memory_read, keep them current with memory_write and memory_delete):\n{index}"
+        ),
+        None => "\n\nYou remember nothing about this vault yet.".to_string(),
+    };
+    format!("{INSTRUCTIONS} {}{memory}", crate::mcp_guide::SUMMARY)
+}
+
 pub fn socket_override(flag: Option<std::path::PathBuf>, env: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
     flag.or_else(|| env.filter(|v| !v.is_empty()).map(std::path::PathBuf::from))
 }
@@ -1006,7 +1152,16 @@ pub async fn run(
         });
     }
 
-    let service = VaultServer::new(link).serve(stdio()).await.map_err(|e| format!("cannot start the MCP server: {e}"))?;
+    // The memory index is read once, at the start of the session: a memory
+    // written during it is in the next session's index.
+    let memories = Arc::clone(&link);
+    let memory_index = tokio::task::spawn_blocking(move || memories.run(Call::MemoryList { vault: memories.vault.clone() }))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(|list| serde_json::from_value::<Vec<cerbo_core::memory::MemoryEntry>>(list).ok())
+        .and_then(|entries| cerbo_core::memory::memory_index(&entries, cerbo_core::memory::INDEX_LIMIT));
+    let service = VaultServer::new(link, memory_index).serve(stdio()).await.map_err(|e| format!("cannot start the MCP server: {e}"))?;
     service.waiting().await.map_err(|e| format!("the MCP server stopped: {e}"))?;
     Ok(())
 }
@@ -1196,7 +1351,7 @@ mod tests {
         let (client_side, server_side) = tokio::io::duplex(64 * 1024);
         let (server_read, server_write) = tokio::io::split(server_side);
         tokio::spawn(async move {
-            if let Ok(service) = VaultServer::new(link).serve((server_read, server_write)).await {
+            if let Ok(service) = VaultServer::new(link, None).serve((server_read, server_write)).await {
                 let _ = service.waiting().await;
             }
         });

@@ -52,6 +52,10 @@ pub fn page_read(vault: &VaultHandle, id: &str) -> OpResult {
     let id = existing(vault, id)?;
     let content = object::object_read(&vault.page_ctx, &id).map_err(failed)?;
     let meta = meta_of(vault, &id)?;
+    // The memories saved about this page come with it (spec
+    // `agent-memory-recall`), read from the files so a memory written a
+    // moment ago is there.
+    let memories = cerbo_core::memory::memories_linking_to(&vault.page_ctx, &id).map_err(failed)?;
     Ok(json!({
         "uuid": id,
         "title": meta.title,
@@ -60,6 +64,7 @@ pub fn page_read(vault: &VaultHandle, id: &str) -> OpResult {
         "type": meta.object_type.as_str(),
         "virtualPath": meta.virtual_path,
         "modified": meta.modified,
+        "memories": memories,
     }))
 }
 
@@ -224,7 +229,7 @@ pub fn search_semantic(
         .run(move |embedder| semantic::search(&ctx, &query, &options, embedder, IndexOptions::default()))
         .map_err(failed)?
         .map_err(sem_err)?;
-    serde_json::to_value(hits).map_err(failed)
+    serde_json::to_value(hits).map(|hits| without_memories(vault, hits)).map_err(failed)
 }
 
 pub fn similar(
@@ -243,7 +248,7 @@ pub fn similar(
         .run(move |embedder| semantic::similar(&ctx, &id, &options, embedder, IndexOptions::default()))
         .map_err(failed)?
         .map_err(sem_err)?;
-    serde_json::to_value(hits).map_err(failed)
+    serde_json::to_value(hits).map(|hits| without_memories(vault, hits)).map_err(failed)
 }
 
 pub fn sparql(vault: &VaultHandle, query: &str) -> OpResult {
@@ -271,6 +276,54 @@ pub fn view_get(vault: &VaultHandle, id: &str) -> OpResult {
     let run = view_queries(vault);
     let tree = cerbo_core::view::view_get(&vault.page_ctx, id, &run).map_err(failed)?;
     serde_json::to_value(tree).map_err(failed)
+}
+
+// ── Databases (spec `agent-database-tools`) ─────────────────────────────────
+
+pub fn database_list(vault: &VaultHandle) -> OpResult {
+    let objects = object::object_list(&vault.page_ctx).map_err(failed)?;
+    let mut list = Vec::new();
+    for entry in objects.into_iter().filter(|o| o.object_type == ObjectType::Database) {
+        let tables: Vec<String> = cerbo_core::database::database_read(&vault.page_ctx, &entry.uuid)
+            .map(|db| db.tables.into_iter().map(|t| t.name).collect())
+            .unwrap_or_default();
+        list.push(json!({
+            "uuid": entry.uuid,
+            "title": entry.title,
+            "virtualPath": entry.virtual_path,
+            "tables": tables,
+        }));
+    }
+    Ok(Value::Array(list))
+}
+
+pub fn database_read(vault: &VaultHandle, id: &str) -> OpResult {
+    let id = page_id(id)?;
+    let db = cerbo_core::database::database_read(&vault.page_ctx, &id).map_err(failed)?;
+    serde_json::to_value(db).map_err(failed)
+}
+
+pub fn database_create(vault: &VaultHandle, title: &str, path: Option<String>) -> Written {
+    let _gate = vault.index_guard();
+    match cerbo_core::database_edit::database_create(&vault.page_ctx, title, path) {
+        Ok(id) => written(&id, json!({ "uuid": id })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+pub fn database_edit(vault: &VaultHandle, id: &str, edit: cerbo_core::database_edit::DatabaseEdit) -> Written {
+    let _gate = vault.index_guard();
+    let id = match page_id(id) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    match cerbo_core::database_edit::database_edit(&vault.page_ctx, &id, edit) {
+        Ok(result) => match serde_json::to_value(result) {
+            Ok(value) => written(&id, value),
+            Err(e) => Written { page: Some(id), result: Err(failed(e)) },
+        },
+        Err(e) => refused(failed(e)),
+    }
 }
 
 // ── Writes ───────────────────────────────────────────────────────────────────
@@ -1404,6 +1457,19 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
             summary: format!("Move the view {} to the trash", view_title(vault, view)),
             diff: None,
         },
+        Call::DatabaseCreate { title, path, .. } => Preview {
+            page: None,
+            summary: format!(
+                "Create the database \"{title}\" in {}",
+                path.as_deref().filter(|p| !p.is_empty()).unwrap_or("the root")
+            ),
+            diff: None,
+        },
+        Call::DatabaseEdit { database, edit, .. } => Preview {
+            page: Some(database.clone()),
+            summary: database_edit_summary(&title_of(vault, database), edit),
+            diff: None,
+        },
         Call::IndexRebuild { .. } => Preview {
             page: None,
             summary: "Rebuild the semantic index of the vault".to_string(),
@@ -1429,6 +1495,39 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
             resolve_preview(vault, object, resolution.as_deref(), content.clone(), *kind)
         }
         other => Preview { page: None, summary: format!("{other:?}"), diff: None },
+    }
+}
+
+/// A database edit in words, for the approval card.
+fn database_edit_summary(database: &str, edit: &cerbo_core::database_edit::DatabaseEdit) -> String {
+    use cerbo_core::database_edit::DatabaseEdit as E;
+    let cells = |cells: &std::collections::BTreeMap<String, String>| {
+        cells.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join(", ")
+    };
+    let of = |what: String| format!("{what} in \"{database}\"");
+    match edit {
+        E::AddTable => of("Add a table".to_string()),
+        E::RenameTable { table, name } => of(format!("Rename the table \"{table}\" to \"{name}\"")),
+        E::DeleteTable { table } => of(format!("Delete the table \"{table}\" with all its rows")),
+        E::AddColumn { table, name, column_type, .. } => {
+            of(format!("Add the {column_type} column \"{name}\" to \"{table}\""))
+        }
+        E::RenameColumn { table, column, name } => {
+            of(format!("Rename the column \"{column}\" of \"{table}\" to \"{name}\""))
+        }
+        E::SetColumnType { table, column, column_type, .. } => {
+            of(format!("Make the column \"{column}\" of \"{table}\" a {column_type} column"))
+        }
+        E::DeleteColumn { table, column } => {
+            of(format!("Delete the column \"{column}\" of \"{table}\" with its values"))
+        }
+        E::AddRow { table, cells: c } if c.is_empty() => of(format!("Add an empty row to \"{table}\"")),
+        E::AddRow { table, cells: c } => format!("{}: {}", of(format!("Add a row to \"{table}\"")), cells(c)),
+        E::UpdateRow { table, id, cells: c } => {
+            format!("{}: {}", of(format!("Change the row {id} of \"{table}\"")), cells(c))
+        }
+        E::DeleteRow { table, id } => of(format!("Delete the row {id} of \"{table}\"")),
+        E::AssignIds { table } => of(format!("Give the rows of \"{table}\" their ids")),
     }
 }
 
@@ -1501,5 +1600,127 @@ fn resolve_preview(
         page,
         summary: format!("Resolve the {} conflict on \"{title}\" {how}", kinds.join(" and ")),
         diff: Some(diff.trim_end().to_string() + "\n"),
+    }
+}
+
+// ── Memories (spec `agent-memory`) ───────────────────────────────────────────
+
+pub fn memory_list(vault: &VaultHandle) -> OpResult {
+    let entries = cerbo_core::memory::memory_list(&vault.page_ctx).map_err(failed)?;
+    serde_json::to_value(entries).map_err(failed)
+}
+
+pub fn memory_read(vault: &VaultHandle, id: &str) -> OpResult {
+    let id = page_id(id)?;
+    let memory = cerbo_core::memory::memory_read(&vault.page_ctx, &id).map_err(failed)?;
+    serde_json::to_value(memory).map_err(failed)
+}
+
+/// Whether `id` names a memory of the vault, for the guard that keeps agents'
+/// page tools off memories.
+pub fn is_memory(vault: &VaultHandle, id: &str) -> bool {
+    page_id(id).is_ok_and(|id| cerbo_core::memory::is_memory(&vault.page_ctx, &id))
+}
+
+/// Write a memory and, in a git vault, commit it alone (spec `agent-memory`,
+/// "Each memory change is its own commit"). A failed commit leaves the memory
+/// written and says so in the answer.
+pub fn memory_write(vault: &VaultHandle, mut input: cerbo_core::memory::MemoryInput, agent: Option<&str>) -> Written {
+    let _gate = vault.index_guard();
+    if let Some(id) = &input.uuid {
+        match page_id(id) {
+            Ok(id) => input.uuid = Some(id),
+            Err(e) => return refused(e),
+        }
+    }
+    let creating = input.uuid.is_none();
+    match cerbo_core::memory::memory_write(&vault.page_ctx, &input) {
+        Ok(id) => {
+            let mut answer = json!({ "uuid": id, "created": creating });
+            commit_memory(vault, &id, agent, &mut answer);
+            written(&id, answer)
+        }
+        Err(e) => refused(failed(e)),
+    }
+}
+
+pub fn memory_delete(vault: &VaultHandle, id: &str, agent: Option<&str>) -> Written {
+    let _gate = vault.index_guard();
+    let id = match page_id(id) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    match cerbo_core::memory::memory_delete(&vault.page_ctx, &id) {
+        Ok(()) => {
+            let mut answer = json!({ "uuid": id, "trashed": true });
+            commit_memory(vault, &id, agent, &mut answer);
+            written(&id, answer)
+        }
+        Err(e) => refused(failed(e)),
+    }
+}
+
+/// Commit the memory `id` on its own when the vault has git, putting
+/// `commit` (or `commit_error`) into `answer`.
+fn commit_memory(vault: &VaultHandle, id: &str, agent: Option<&str>, answer: &mut Value) {
+    use cerbo_core::git::{self, AgentJournal, CommitOutcome, Trigger};
+    if !git::is_git_backed(&vault.root) {
+        return;
+    }
+    let mut agents = AgentJournal::new();
+    if let Some(agent) = agent {
+        agents.entry(id.to_string()).or_default().insert(agent.to_string());
+    }
+    let fallback = git::cerbo_identity(&vault.vault_ctx.global.config_dir);
+    let outcome = git::open(&vault.root).and_then(|repo| {
+        repo.commit_objects(&[id.to_string()], Trigger::Memory, &agents, fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())))
+    });
+    match outcome {
+        Ok(CommitOutcome::Committed(report)) => {
+            answer["commit"] = json!(report.commit);
+            // The memory is committed: an agent write noted for it before
+            // must not be credited by a later commit.
+            if let Err(e) = git::journal::clear_objects(&git_journal_path(vault), [id]) {
+                eprintln!("cerboid: cannot update the agent journal: {e}");
+            }
+        }
+        Ok(CommitOutcome::NothingToCommit { .. }) => {}
+        Err(e) => {
+            answer["commit_error"] = json!(format!("the memory was written but not committed: {e}"));
+        }
+    }
+}
+
+/// Drop memories from search hits: page tools leave them out (spec
+/// `agent-memory`, "Page tools skip memories").
+fn without_memories(vault: &VaultHandle, mut hits: Value) -> Value {
+    if let Some(items) = hits.as_array_mut() {
+        items.retain(|hit| !hit["uuid"].as_str().is_some_and(|id| is_memory(vault, id)));
+    }
+    hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::database_edit_summary;
+    use cerbo_core::database_edit::DatabaseEdit;
+
+    #[test]
+    fn a_database_edit_is_described_by_database_table_and_change() {
+        let add = DatabaseEdit::AddRow {
+            table: "Books".into(),
+            cells: [("Name".to_string(), "Dune".to_string()), ("Year".to_string(), "1965".to_string())]
+                .into_iter()
+                .collect(),
+        };
+        assert_eq!(
+            database_edit_summary("Library", &add),
+            "Add a row to \"Books\" in \"Library\": Name = Dune, Year = 1965"
+        );
+        let delete = DatabaseEdit::DeleteColumn { table: "Books".into(), column: "Year".into() };
+        assert_eq!(
+            database_edit_summary("Library", &delete),
+            "Delete the column \"Year\" of \"Books\" with its values in \"Library\""
+        );
     }
 }

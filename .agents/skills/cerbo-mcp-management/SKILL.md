@@ -33,6 +33,16 @@ A view is an alternative sidebar tree over the same pages. Make one to gather pa
 - `view_update` replaces the whole tree, so read the view first and send the full tree back with your change. `view_delete` moves the view to the trash; its pages are not touched.
 - `view_list` lists the default view "All notes" first (`default: true`). It shows every page by folder; `view_get` reads it, but you cannot update or delete it, and views never change a page's folder.
 
+## Databases
+
+A database holds tables of rows; its files are a schema and one CSV file per table, and you change them only with these tools.
+
+- `database_create` makes a database with one table "Table" and one column "Name", in an optional folder `path`. Search `database_list` first so you do not make a second one.
+- `database_edit` applies one edit, an object with a `kind`: `addTable`, `renameTable`, `deleteTable`; `addColumn` and `setColumnType` (types `string`, `number`, `bool`, `date`, `ref` with the referenced table in `ref`, `page`), `renameColumn`, `deleteColumn`; `addRow` and `updateRow` with `cells` by column name (an update names only the cells that change), `deleteRow`; `assignIds` for a table whose rows have no ids yet. Rows are addressed by the id from `database_read`, never by position.
+- A value must fit its column (a number such as 137, `true` or `false`, a date as YYYY-MM-DD, a row id for `ref`, a `cerbo:///<uuid>` link for `page`), or nothing is written and the error says what was expected.
+- Each edit returns the database as it is now, so you need not read it again. Make many rows one call at a time, and say what you added.
+- `delete_page` moves a database to the trash like a page, and `restore_page` puts it back with its tables.
+
 ## After a change
 
 Reading the page again with `read_page` confirms the result. Page changes are entered in the agent change log with your name, so the user can see what you did.

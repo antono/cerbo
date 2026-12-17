@@ -51,6 +51,10 @@ Prefer a table or a diagram to a long list when it makes the answer clearer. Raw
 
 `view_list` lists the user's views, alternative sidebar trees over the pages, and `view_get` reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
 
+## Databases
+
+A database is a vault object that holds tables of rows (a reading list, a budget), not a page: `list_pages`, the searches and `read_page` do not show its rows. `database_list` lists the databases with their tables, and `database_read` returns one with each table's columns (name and type), row ids and rows, cells in column order. Link a database like a page, `[title](cerbo:///<uuid>)`.
+
 ## Limits
 
 - You only see the tools the user allowed. If a tool you want is not there, say what you would do and let the user decide; there is no way around it.

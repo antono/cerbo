@@ -34,10 +34,11 @@ pub enum ObjectKind {
     View,
     Ontology,
     Database,
+    Memory,
 }
 
 impl ObjectKind {
-    /// The lowercase name (`page`, `attachment`, `view`, `ontology`, `database`).
+    /// The lowercase name (`page`, `attachment`, `view`, `ontology`, `database`, `memory`).
     pub fn as_str(&self) -> &'static str {
         match self {
             ObjectKind::Page => "page",
@@ -45,6 +46,7 @@ impl ObjectKind {
             ObjectKind::View => "view",
             ObjectKind::Ontology => "ontology",
             ObjectKind::Database => "database",
+            ObjectKind::Memory => "memory",
         }
     }
 
@@ -57,6 +59,7 @@ impl ObjectKind {
             ObjectType::View => ObjectKind::View,
             ObjectType::Ontology => ObjectKind::Ontology,
             ObjectType::Database => ObjectKind::Database,
+            ObjectType::Memory => ObjectKind::Memory,
         }
     }
 }

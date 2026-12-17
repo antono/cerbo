@@ -56,6 +56,8 @@ pub enum Trigger {
     Init,
     /// The safety commit and the commit of a layout migration.
     Migrate,
+    /// The commit of one memory an agent wrote or deleted (spec `agent-memory`).
+    Memory,
 }
 
 impl Trigger {
@@ -67,6 +69,7 @@ impl Trigger {
             Trigger::Sync => "sync",
             Trigger::Init => "init",
             Trigger::Migrate => "migrate",
+            Trigger::Memory => "memory",
         }
     }
 }
@@ -447,6 +450,7 @@ fn noun_of(kind: ObjectKind) -> &'static str {
         ObjectKind::View => "view",
         ObjectKind::Ontology => "ontology",
         ObjectKind::Database => "database",
+        ObjectKind::Memory => "memory",
     }
 }
 
@@ -454,6 +458,7 @@ fn plural(noun: &str, n: usize) -> String {
     match (noun, n) {
         (_, 1) => noun.to_string(),
         ("ontology", _) => "ontologies".to_string(),
+        ("memory", _) => "memories".to_string(),
         _ => format!("{noun}s"),
     }
 }

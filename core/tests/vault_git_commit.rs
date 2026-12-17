@@ -397,3 +397,52 @@ fn saving_cerbo_identity_keeps_other_settings_and_refuses_bad_input() {
     assert_eq!(table["user"]["signingkey"].as_str(), Some("137"));
     assert_eq!(table["other"]["keep"].as_bool(), Some(true));
 }
+
+// ── One memory per commit (change `add-agent-memory-object`, task 1.5) ──────
+
+#[test]
+fn memory_commit_holds_only_the_memory_and_leaves_other_edits_uncommitted() {
+    use cerbo_core::memory::{self, MemoryInput};
+    let vault = Vault::new();
+    let page = vault.page("Hardware", "first");
+    vault.commit(None).unwrap();
+    page::page_write(&vault.ctx, page.clone(), "edited, not committed".to_string()).unwrap();
+
+    let input = MemoryInput {
+        uuid: None,
+        title: "Hardware tree".into(),
+        description: "tech pages go to Hardware".into(),
+        kind: "feedback".into(),
+        body: format!("See [Hardware](cerbo:///{page})."),
+    };
+    let id = memory::memory_write(&vault.ctx, &input).unwrap();
+    let repo = git::open(vault.root()).unwrap();
+    let mut agents = git::AgentJournal::new();
+    agents.entry(id.clone()).or_default().insert("claude".to_string());
+    let outcome = repo.commit_objects(std::slice::from_ref(&id), Trigger::Memory, &agents, None).unwrap();
+    let CommitOutcome::Committed(report) = outcome else { panic!("no commit") };
+    assert!(report.message.contains("Cerbo-Trigger: memory"), "{}", report.message);
+    assert!(report.message.contains(&format!("Cerbo-Object: memory {id} created")), "{}", report.message);
+
+    let git_repo = vault.repo();
+    let head = git_repo.head().unwrap().peel_to_commit().unwrap();
+    let parent = head.parent(0).unwrap();
+    let diff = git_repo.diff_tree_to_tree(Some(&parent.tree().unwrap()), Some(&head.tree().unwrap()), None).unwrap();
+    let paths: Vec<String> = diff.deltas().map(|d| d.new_file().path().unwrap().to_string_lossy().into_owned()).collect();
+    assert!(!paths.is_empty() && paths.iter().all(|p| p.starts_with(&format!("vault/{id}/"))), "{paths:?}");
+
+    // The page edit is still uncommitted.
+    let status = repo.status().unwrap();
+    assert!(status.objects.iter().any(|o| o.uuid == page), "{:?}", status.objects);
+    assert!(!status.objects.iter().any(|o| o.uuid == id), "{:?}", status.objects);
+
+    // Deleting commits the move to the trash, again on its own.
+    memory::memory_delete(&vault.ctx, &id).unwrap();
+    let CommitOutcome::Committed(report) = repo.commit_objects(std::slice::from_ref(&id), Trigger::Memory, &agents, None).unwrap() else {
+        panic!("no commit")
+    };
+    assert!(report.message.contains("trashed"), "{}", report.message);
+    let status = repo.status().unwrap();
+    assert!(!status.objects.iter().any(|o| o.uuid == id), "{:?}", status.objects);
+    assert!(status.objects.iter().any(|o| o.uuid == page));
+}

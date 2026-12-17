@@ -944,6 +944,14 @@ impl Shared {
                     }
                     _ => {}
                 }
+                if conn.hello.client == ClientKind::Agent
+                    && let Some(id) = page_tool_target(&call)
+                    && ops::is_memory(&vault, id)
+                {
+                    return Err(RpcError::failed(format!(
+                        "{id} is a memory, not a page: read it with memory_read and change it with memory_write or memory_delete"
+                    )));
+                }
                 if call.is_write() { self.begin_write(vault, call, conn) } else { Ok(self.begin_read(vault, call)) }
             }
         }
@@ -1405,6 +1413,18 @@ impl Shared {
             AgentPermission::Auto if call.always_asks() => AgentPermission::Approve,
             other => other,
         };
+        // A memory change is the agent's own explicit call: applied without
+        // approval, but never under `read` (spec `agent-memory`).
+        if call.is_memory_write() {
+            return match level {
+                AgentPermission::Read => Err(read_only(&vault)),
+                AgentPermission::Approve | AgentPermission::Auto => {
+                    let closed = Some(conn.closed.clone());
+                    let log = AgentLog::new(agent_name, false, conn.session.clone());
+                    self.queue_write(vault, call, Origin::Agent, Some(log), given, closed)
+                }
+            };
+        }
         match level {
             AgentPermission::Read => Err(read_only(&vault)),
             // Sync under `approve` merges at once and asks once, before the
@@ -1675,6 +1695,8 @@ impl Shared {
             }
             let id = job_vault.info.id.clone();
             let action = call.action().unwrap_or("change");
+            // A memory write commits itself; the journal must not credit it later.
+            let commits_itself = call.is_memory_write();
             // Attribute the file events before the files change.
             if let Some(page) = target_page(&call) {
                 tracker.note(&id, &page, origin);
@@ -1690,7 +1712,9 @@ impl Shared {
                     // The next commit names the agent (design D9). A page
                     // made by a write that then failed half-way is noted too:
                     // its files changed.
-                    ops::record_agent_write(&job_vault, page, &log.agent);
+                    if !commits_itself {
+                        ops::record_agent_write(&job_vault, page, &log.agent);
+                    }
                     let entry = ChangeEntry {
                         time: approvals::now_secs(),
                         vault: id.clone(),
@@ -1786,6 +1810,22 @@ fn read_only(vault: &VaultHandle) -> RpcError {
     )
 }
 
+/// The object a page tool works on, for the guard that keeps an agent's page
+/// tools off memories (spec `agent-memory`, "Page tools skip memories").
+/// Backlinks and outgoing links are left out: they may name memories.
+fn page_tool_target(call: &Call) -> Option<&str> {
+    match call {
+        Call::PageRead { page, .. }
+        | Call::PageEdit { page, .. }
+        | Call::PageRename { page, .. }
+        | Call::PageMove { page, .. }
+        | Call::PageTrash { page, .. }
+        | Call::Similar { page, .. } => Some(page),
+        Call::LinkAdd { from, .. } => Some(from),
+        _ => None,
+    }
+}
+
 /// The page a write names up front, when it names one.
 fn target_page(call: &Call) -> Option<String> {
     let id = match call {
@@ -1793,6 +1833,7 @@ fn target_page(call: &Call) -> Option<String> {
         | Call::PageRename { page, .. }
         | Call::PageMove { page, .. }
         | Call::PageTrash { page, .. } => page,
+        Call::DatabaseEdit { database, .. } => database,
         Call::LinkAdd { from, .. } => from,
         _ => return None,
     };
@@ -1818,6 +1859,10 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::Sparql { query, .. } => ops::sparql(vault, &query),
         Call::ViewList { .. } => ops::view_list(vault),
         Call::ViewGet { view, .. } => ops::view_get(vault, &view),
+        Call::MemoryList { .. } => ops::memory_list(vault),
+        Call::MemoryRead { memory, .. } => ops::memory_read(vault, &memory),
+        Call::DatabaseList { .. } => ops::database_list(vault),
+        Call::DatabaseRead { database, .. } => ops::database_read(vault, &database),
         Call::IndexStatus { .. } => ops::index_status(vault),
         Call::TrashList { .. } => ops::trash_list(vault),
         Call::OntologyList { .. } => ops::ontology_list(vault),
@@ -1890,9 +1935,17 @@ fn write(
         Call::PageRename { page, title, .. } => ops::page_rename(vault, &page, title),
         Call::PageMove { page, path, .. } => ops::page_move(vault, &page, path),
         Call::PageTrash { page, .. } => ops::page_trash(vault, &page),
+        Call::MemoryWrite { memory, title, description, kind, body, .. } => ops::memory_write(
+            vault,
+            cerbo_core::memory::MemoryInput { uuid: memory, title, description, kind, body },
+            agent,
+        ),
+        Call::MemoryDelete { memory, .. } => ops::memory_delete(vault, &memory, agent),
         Call::ViewCreate { title, nodes, .. } => ops::view_create(vault, &title, &nodes),
         Call::ViewUpdate { view, title, nodes, .. } => ops::view_update(vault, &view, title.as_deref(), &nodes),
         Call::ViewDelete { view, .. } => ops::view_delete(vault, &view),
+        Call::DatabaseCreate { title, path, .. } => ops::database_create(vault, &title, path),
+        Call::DatabaseEdit { database, edit, .. } => ops::database_edit(vault, &database, edit),
         Call::LinkAdd { from, to, .. } => ops::link_add(vault, &from, &to),
         Call::IndexRebuild { .. } => ops::index_rebuild(vault),
         Call::PageRestore { page, .. } => ops::page_restore(vault, &page),
