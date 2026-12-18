@@ -87,7 +87,7 @@ struct AgentSettings {
 /// sandbox = "bwrap"            # or "none": run agents unsandboxed, with a warning
 /// opencode = "/abs/opencode"   # optional, else found on PATH at daemon start
 /// claude = "/abs/claude-agent-acp"
-/// volo = "/abs/cerbo-volo"     # optional, else beside cerboid or on PATH
+/// agilo = "/abs/cerbo-agilo"     # optional, else beside cerboid or on PATH
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSection {
@@ -101,9 +101,9 @@ pub struct AgentSection {
     /// Absolute path of the `claude-agent-acp` adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude: Option<String>,
-    /// Absolute path of Volo, the built-in agent (`cerbo-volo`).
+    /// Absolute path of Agilo, the built-in agent (`cerbo-agilo`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub volo: Option<String>,
+    pub agilo: Option<String>,
 }
 
 /// How agent processes are confined (design D8).

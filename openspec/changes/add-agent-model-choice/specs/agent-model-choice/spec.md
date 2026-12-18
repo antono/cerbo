@@ -54,8 +54,8 @@ offered SHALL be skipped without failing the start.
 
 The daemon SHALL remember, per agent, the last model and effort choices the
 agent offered, and the settings SHALL list them. Before an agent has had a
-session, the settings SHALL offer only "the agent's default". For Volo the
-daemon SHALL ask Volo's API for the model list instead.
+session, the settings SHALL offer only "the agent's default". For Agilo the
+daemon SHALL ask Agilo's API for the model list instead.
 
 #### Scenario: Settings before any session
 

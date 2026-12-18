@@ -2,7 +2,7 @@
   /** The Agent tab when there is no chat to show: daemon, agent or login missing. */
   import { AGENT_COMMANDS, AGENT_LABELS, AGENT_LOGIN_HINTS, type PanelView } from './status';
   import type { AgentInfo, AgentKind } from './types';
-  import VoloSettings from './VoloSettings.svelte';
+  import AgiloSettings from './AgiloSettings.svelte';
 
   let {
     view,
@@ -21,7 +21,7 @@
     onRecheck: () => void | Promise<void>;
   } = $props();
 
-  const KINDS: AgentKind[] = ['opencode', 'claude', 'volo'];
+  const KINDS: AgentKind[] = ['opencode', 'claude', 'agilo'];
   let signedOut = $derived(agents.find((a) => a.available && a.agent === (selected ?? a.agent) && a.logged_in === false));
 </script>
 
@@ -52,9 +52,9 @@
     </ul>
     <button class="btn" data-testid="agent-recheck" onclick={() => onRecheck()}>Check again</button>
   </div>
-{:else if view === 'not_logged_in' && signedOut?.agent === 'volo'}
-  <div class="empty" data-testid="agent-empty-volo">
-    <VoloSettings onSaved={() => onRecheck()} />
+{:else if view === 'not_logged_in' && signedOut?.agent === 'agilo'}
+  <div class="empty" data-testid="agent-empty-agilo">
+    <AgiloSettings onSaved={() => onRecheck()} />
   </div>
 {:else if view === 'not_logged_in'}
   <div class="empty" data-testid="agent-empty-login">

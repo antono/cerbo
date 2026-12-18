@@ -281,8 +281,8 @@ pub enum ApprovalOutcome {
 pub enum AgentKind {
     Opencode,
     Claude,
-    /// Volo, the agent built into Cerbo (`cerbo-volo`).
-    Volo,
+    /// Agilo, the agent built into Cerbo (`cerbo-agilo`).
+    Agilo,
 }
 
 /// What [`Call::AgentList`] says about one agent CLI.
@@ -399,7 +399,7 @@ pub struct AgentDefaults {
 /// What [`Call::AgentOptions`] answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentOptionsInfo {
-    /// The choices the agent offered last (Volo: asked from its API now).
+    /// The choices the agent offered last (Agilo: asked from its API now).
     pub choices: Vec<AgentChoice>,
     pub defaults: AgentDefaults,
     /// Whether `choices` are known; false before the agent's first session.

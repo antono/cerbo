@@ -293,7 +293,7 @@ describe('the Agent tab with a scripted agent', () => {
     await openSettings();
     expect(await byTestId('agent-picker').getAttribute('data-value')).toBe('opencode');
     // The picker opens the app's own list (not a native one) with every agent,
-    // Volo (not found here) included.
+    // Agilo (not found here) included.
     await byTestId('agent-picker').click();
     const opencode = $('[data-testid="agent-picker-option"][data-value="opencode"]');
     await opencode.waitForDisplayed({ timeout: 5_000 });

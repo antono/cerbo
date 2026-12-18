@@ -1,5 +1,5 @@
 //! The vault's MCP server: `cerbo mcp --vault <name-or-path>` serves it over
-//! stdio for agent CLIs, and Volo on Android gets it in-process (`serve`).
+//! stdio for agent CLIs, and Agilo on Android gets it in-process (`serve`).
 //!
 //! It is a shim (design D5): every tool call is forwarded to the daemon over a
 //! connection that announces itself as an agent, and the shim opens no vault.
@@ -1164,7 +1164,7 @@ pub async fn run(
     serve_on(ctx, vault, name, socket, stdin, stdout).await
 }
 
-/// Serve the vault's tools over any byte stream (Volo in-process on Android
+/// Serve the vault's tools over any byte stream (Agilo in-process on Android
 /// reads and writes an in-memory pipe), until the client closes it.
 pub async fn serve_on<R, W>(
     ctx: &CerboContext,

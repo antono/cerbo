@@ -1,4 +1,4 @@
-# Design: model and effort for every agent, quick OpenRouter set-up for Volo
+# Design: model and effort for every agent, quick OpenRouter set-up for Agilo
 
 ## Context
 
@@ -49,23 +49,23 @@ specific.
 - Applying defaults at start: after `pin_mode`, model first (the effort list
   may depend on it), then effort, each only when offered.
 
-### D4 Volo
+### D4 Agilo
 
 - `openai::Client::models()` does `GET <base>/models` (10 s timeout) and
   reads `data[].id`, `name`, `reasoning.supported_efforts`. On failure the
   list is the configured model alone.
-- Volo's `session/new` answers `configOptions` `model` and `effort`;
+- Agilo's `session/new` answers `configOptions` `model` and `effort`;
   `session/set_config_option` changes them per session and answers the new
   options (the effort list follows the model).
 - The effort goes as `reasoning: {effort}` when the base URL's host is
   `openrouter.ai`, else as `reasoning_effort`.
-- `AgentOptions` for Volo calls the same `models()` from the daemon.
+- `AgentOptions` for Agilo calls the same `models()` from the daemon.
 
 ### D5 Quick OpenRouter set-up
 
-`core::volo::OPENROUTER_BASE_URL`. The form's provider switch (OpenRouter /
+`core::agilo::OPENROUTER_BASE_URL`. The form's provider switch (OpenRouter /
 Other API) only decides which fields show; OpenRouter saves the fixed base
-URL and `openrouter/auto` unless Volo was on OpenRouter with another model.
+URL and `openrouter/auto` unless Agilo was on OpenRouter with another model.
 The model is then chosen like any agent's (D6). A link points to
 `https://openrouter.ai/keys`.
 
@@ -79,7 +79,7 @@ The model is then chosen like any agent's (D6). A link points to
   whole sheet (found by the phone e2e).
 - The session header shows both when the session reports them; the
   settings get an "Model and effort" section for the selected agent.
-- Volo's form: a provider switch, OpenRouter (key only) first, "Other API"
+- Agilo's form: a provider switch, OpenRouter (key only) first, "Other API"
   with the manual fields.
 
 ## Risks
@@ -89,7 +89,7 @@ The model is then chosen like any agent's (D6). A link points to
 ## Testing
 
 - Rust: choice parsing, defaults applied at start (fake ACP agent with
-  config options), `SessionOptionSet`, Volo `models()`/effort bodies,
+  config options), `SessionOptionSet`, Agilo `models()`/effort bodies,
   the OpenRouter defaults of the form.
 - vitest: the store and the choice helpers.
 - e2e desktop and phone: header choices with the fake agent; the settings

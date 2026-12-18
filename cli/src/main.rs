@@ -1022,8 +1022,8 @@ enum VaultCommands {
 enum AgentArg {
     Opencode,
     Claude,
-    /// Volo, the agent built into Cerbo (needs its settings, see the agent panel)
-    Volo,
+    /// Agilo, the agent built into Cerbo (needs its settings, see the agent panel)
+    Agilo,
 }
 
 #[derive(Subcommand)]
@@ -1064,9 +1064,9 @@ enum AgentCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Show or set the settings of Volo, the built-in agent (an OpenAI-compatible API).
+    /// Show or set the settings of Agilo, the built-in agent (an OpenAI-compatible API).
     /// Without options it prints them; the API key is never printed
-    Volo {
+    Agilo {
         /// The API's base URL, e.g. https://api.openai.com/v1 or http://localhost:11434/v1
         #[arg(long)]
         base_url: Option<String>,
@@ -2447,7 +2447,7 @@ async fn main() -> Result<(), String> {
                 let agent = match agent {
                     AgentArg::Opencode => cerbo_core::rpc::AgentKind::Opencode,
                     AgentArg::Claude => cerbo_core::rpc::AgentKind::Claude,
-                    AgentArg::Volo => cerbo_core::rpc::AgentKind::Volo,
+                    AgentArg::Agilo => cerbo_core::rpc::AgentKind::Agilo,
                 };
                 let options = agent::RunOptions {
                     vault,
@@ -2471,8 +2471,8 @@ async fn main() -> Result<(), String> {
             }
             AgentCommands::List { all, json } => agent::list(&ctx, all, json)?,
             AgentCommands::Stop { session, json } => agent::stop(&ctx, &session, json)?,
-            AgentCommands::Volo { base_url, model, api_key_stdin, clear_key, json } => {
-                agent::volo(&ctx, base_url, model, api_key_stdin, clear_key, json)?
+            AgentCommands::Agilo { base_url, model, api_key_stdin, clear_key, json } => {
+                agent::agilo(&ctx, base_url, model, api_key_stdin, clear_key, json)?
             }
         },
         Commands::Mcp { vault, name, socket } => cerboid::mcp::run(&ctx, vault, name, socket).await?,

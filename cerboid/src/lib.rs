@@ -23,7 +23,7 @@ pub mod registry;
 pub mod sandbox;
 pub mod server;
 pub mod sessions;
-pub mod volo;
+pub mod agilo;
 pub mod watch;
 
 pub use server::{run, Config, ShutdownCtl, Started};
