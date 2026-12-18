@@ -228,7 +228,7 @@ impl SemanticIndex {
         let mut uuids: Vec<String> = current.keys().cloned().collect();
         uuids.sort();
         report(BuildProgress::Started { objects: uuids.len() });
-        let mut objects = read_objects(&self.objects_dir, &self.location.vault_id, &uuids, &|done, total| {
+        let mut objects = read_objects(&self.objects_dir, &self.location.vault_id, &self.prefixes(), &uuids, &|done, total| {
             report(BuildProgress::Read { done, total })
         });
 
@@ -305,7 +305,7 @@ impl SemanticIndex {
         if changed.is_empty() && removed.is_empty() {
             return Ok(CatchUp::default());
         }
-        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &changed, &|_, _| {});
+        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &self.prefixes(), &changed, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
         self.fingerprints = current;
         self.save_fingerprints()?;
@@ -353,7 +353,7 @@ impl SemanticIndex {
         }
 
         let changed_uuids: Vec<String> = changed.iter().map(|(u, _)| u.clone()).collect();
-        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &changed_uuids, &|_, _| {});
+        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &self.prefixes(), &changed_uuids, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
         for uuid in &removed {
             self.fingerprints.remove(uuid);
@@ -361,6 +361,14 @@ impl SemanticIndex {
         self.fingerprints.extend(changed);
         self.save_fingerprints()?;
         Ok(CatchUp { upserted: changed_uuids.len(), removed: removed.len(), rebuilt: false })
+    }
+
+    /// The vault's prefix map, which names the semantic attributes of databases.
+    fn prefixes(&self) -> PrefixMap {
+        PrefixMap::load(&self.vault_root).unwrap_or_else(|e| {
+            eprintln!("Warning: indexing databases without the vault's prefixes: {e}");
+            PrefixMap::default()
+        })
     }
 
     /// Number of triples in the live generation.
@@ -1352,5 +1360,126 @@ mod tests {
 
         assert_eq!(vault.titles(), ["A"]);
         assert_eq!(IndexState::load(&location.state_path()).unwrap().unwrap().generation, 2);
+    }
+
+    // ── Databases in the graph (spec `database-semantics`) ───────────────────
+
+    /// A database `Hardware` with an enum `GPU` column (`hw:gpu`, class
+    /// `hw:GPU`) and a `VRAM` number column, two rows, in a vault that maps
+    /// `hw`. Returns the database and the ids of its rows.
+    fn hardware(vault: &TestVault) -> (String, Vec<String>) {
+        use crate::database::EnumOption;
+        use crate::database_edit::{database_edit, database_create, DatabaseEdit as E};
+        let ctx = vault.cerbo();
+        crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", "https://example.org/hw#", None).unwrap();
+        let db = database_create(&ctx, "Hardware", None).unwrap();
+        let go = |e: E| database_edit(&ctx, &db, e).unwrap();
+        go(E::RenameTable { table: "Table".into(), name: "Hardware".into() });
+        let add = |name: &str, ty: &str| E::AddColumn { table: "Hardware".into(), name: name.into(), column_type: ty.into(), references: None };
+        go(add("GPU", "enum"));
+        go(add("VRAM", "number"));
+        go(E::UpdateColumn {
+            table: "Hardware".into(),
+            column: "GPU".into(),
+            column_type: None,
+            references: None,
+            multiple: None,
+            unit: None,
+            unit_iri: None,
+            property: Some("hw:gpu".into()),
+            class: Some("hw:GPU".into()),
+            options: Some(vec![
+                EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()) },
+                EnumOption { value: "RX 7900 XTX".into(), iri: None },
+            ]),
+        });
+        go(E::SetTableClass { table: "Hardware".into(), class: Some("schema:Product".into()) });
+        let row = |name: &str, gpu: &str, vram: &str| {
+            let cells = BTreeMap::from([("Name".into(), name.into()), ("GPU".into(), gpu.into()), ("VRAM".into(), vram.into())]);
+            go(E::AddRow { table: "Hardware".into(), cells }).row_id.unwrap()
+        };
+        let rows = vec![row("Workstation", "RTX 4090", "24"), row("Gaming PC", "RX 7900 XTX", "-1.5e3")];
+        (db, rows)
+    }
+
+    #[test]
+    fn database_rows_and_shapes_are_queryable_and_follow_edits() {
+        let vault = TestVault::new();
+        // The index exists before the database, so every edit below reindexes it.
+        vault.titles();
+        let (db, rows) = hardware(&vault);
+        let base = vault.iri(&db);
+        let row = |i: usize| format!("{base}#row/Hardware/{}", rows[i]);
+
+        assert_eq!(column(&vault.query("SELECT ?pc WHERE { ?pc hw:gpu hw:RTX4090 }")), [row(0)]);
+        assert_eq!(column(&vault.query("SELECT ?g WHERE { ?pc hw:gpu ?g FILTER(isLiteral(?g)) }")), ["RX 7900 XTX"]);
+        assert_eq!(
+            column(&vault.query(&format!("SELECT ?l WHERE {{ <{}> rdfs:label ?l }}", row(0)))),
+            ["Workstation"]
+        );
+        assert!(ask(&vault, &format!("ASK {{ <{}> a <{base}#table/Hardware>, schema:Product }}", row(1))));
+        assert!(ask(&vault, "ASK { hw:RTX4090 a hw:GPU }"));
+        // Numbers keep their datatype: a decimal, and a double with an exponent.
+        let vram = format!("<{base}#column/Hardware/VRAM>");
+        assert!(ask(&vault, &format!("ASK {{ <{}> {vram} ?v FILTER(?v = 24 && datatype(?v) = xsd:decimal) }}", row(0))));
+        assert!(ask(&vault, &format!("ASK {{ <{}> {vram} ?v FILTER(?v < 0 && datatype(?v) = xsd:double) }}", row(1))));
+
+        let sh = "http://www.w3.org/ns/shacl#";
+        let shape = format!("<{base}#shape/Hardware>");
+        assert!(ask(&vault, &format!("ASK {{ {shape} a <{sh}NodeShape> ; <{sh}targetClass> <{base}#table/Hardware> }}")));
+        let gpu = format!("{shape} <{sh}property> ?p . ?p <{sh}path> hw:gpu");
+        assert!(ask(&vault, &format!("ASK {{ {gpu} ; <{sh}class> hw:GPU ; <{sh}maxCount> 1 ; <{sh}name> \"GPU\" ; <{sh}order> 1 }}")));
+        assert_eq!(
+            column(&vault.query(&format!(
+                "SELECT ?m WHERE {{ {gpu} ; <{sh}in>/rdf:rest*/rdf:first ?m }}"
+            ))),
+            ["RX 7900 XTX", "https://example.org/hw#RTX4090"]
+        );
+
+        // A deleted row and a changed cell leave the graph with the edit.
+        let ctx = vault.cerbo();
+        crate::database_edit::database_edit(&ctx, &db, crate::database_edit::DatabaseEdit::DeleteRow { table: "Hardware".into(), id: rows[0].clone() }).unwrap();
+        assert!(column(&vault.query("SELECT ?pc WHERE { ?pc hw:gpu hw:RTX4090 }")).is_empty());
+    }
+
+    #[test]
+    fn database_cells_that_do_not_fit_are_left_out_and_unknown_names_fall_back() {
+        let vault = TestVault::new();
+        let (db, rows) = hardware(&vault);
+        let base = vault.iri(&db);
+        // A hand-edited file: a number cell that is not a number, and a
+        // property with a prefix nobody knows.
+        let dir = vault.ctx.object_path(&db);
+        let schema = fs::read_to_string(dir.join("schema.toml")).unwrap().replace("hw:gpu", "zz:gpu");
+        fs::write(dir.join("schema.toml"), schema).unwrap();
+        let path = dir.join("tables/Hardware.csv");
+        let csv = fs::read_to_string(&path).unwrap().replace("-1.5e3", "many");
+        fs::write(&path, csv).unwrap();
+
+        let row = |i: usize| format!("<{base}#row/Hardware/{}>", rows[i]);
+        assert!(!ask(&vault, &format!("ASK {{ {} <{base}#column/Hardware/VRAM> ?v }}", row(1))), "a cell that does not fit is in the graph");
+        assert!(ask(&vault, &format!("ASK {{ {} <{base}#column/Hardware/VRAM> ?v FILTER(?v = 24) }}", row(0))));
+        // The unknown prefix is not a property: the column's default IRI is.
+        assert!(ask(&vault, &format!("ASK {{ {} <{base}#column/Hardware/GPU> hw:RTX4090 }}", row(0))));
+        assert!(!ask(&vault, "ASK { ?s hw:gpu ?o }"));
+    }
+
+    #[test]
+    fn a_table_changed_on_disk_is_caught_up() {
+        let vault = TestVault::new();
+        let (db, rows) = hardware(&vault);
+        assert_eq!(column(&vault.query("SELECT ?l WHERE { ?r rdfs:label ?l }")), ["Gaming PC", "Workstation"]);
+
+        // A new row arrives the way git sync delivers it: the file, not an edit.
+        let path = vault.ctx.object_path(&db).join("tables/Hardware.csv");
+        let mut csv = fs::read_to_string(&path).unwrap();
+        csv.push_str("0193aaaa-0000-7000-8000-000000000137,Laptop,RTX 4090,8\n");
+        fs::write(&path, csv).unwrap();
+
+        assert_eq!(column(&vault.query("SELECT ?l WHERE { ?r rdfs:label ?l }")), ["Gaming PC", "Laptop", "Workstation"]);
+        assert_eq!(rows.len(), 2);
+        // Nothing changed since: the next catch-up finds nothing to do.
+        let mut index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
+        assert_eq!(index.catch_up(None).unwrap(), CatchUp::default());
     }
 }

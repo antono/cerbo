@@ -1,14 +1,35 @@
 /** A database as `database_read` returns it. */
 export interface DatabaseColumn {
   name: string;
-  /** `string`, `number`, `bool`, `date`, `ref` or `page`. */
+  /** One of `COLUMN_TYPES` (`./types`). */
   type: string;
   /** The table a `ref` column points to. */
   ref?: string;
+  /** A cell holds several values, one per line (`enum`, `ref`, `page`, `file`). */
+  multiple?: boolean;
+  /** The symbol shown after a `number` value. */
+  unit?: string;
+  /** The unit's IRI, as a prefixed name or `<IRI>`. */
+  unit_iri?: string;
+  /** What the column means, as a prefixed name or `<IRI>`. */
+  property?: string;
+  /** What the column's values are, as a prefixed name or `<IRI>`. */
+  class?: string;
+  /** The choices of an `enum` column, in order. */
+  options?: DatabaseOption[];
+}
+
+/** One option of an `enum` column. */
+export interface DatabaseOption {
+  value: string;
+  /** The individual the option stands for, as a prefixed name or `<IRI>`. */
+  iri?: string;
 }
 
 export interface DatabaseTable {
   name: string;
+  /** What each row is, as a prefixed name or `<IRI>`. */
+  class?: string;
   /** The visible columns: never the `id` column. */
   columns: DatabaseColumn[];
   /** The id of each row, in the order of `rows`; '' while the table has no ids. */
@@ -21,6 +42,8 @@ export interface DatabaseData {
   uuid: string;
   title: string;
   tables: DatabaseTable[];
+  /** Semantic names that do not resolve, one message each. */
+  warnings?: string[];
 }
 
 const CERBO_LINK = /^cerbo:\/\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -38,9 +61,26 @@ export type DatabaseEdit =
   | { kind: 'addColumn'; table: string; name: string; type: string; ref?: string }
   | { kind: 'renameColumn'; table: string; column: string; name: string }
   | { kind: 'setColumnType'; table: string; column: string; type: string; ref?: string }
+  | {
+      kind: 'updateColumn';
+      table: string;
+      column: string;
+      type?: string;
+      ref?: string;
+      multiple?: boolean;
+      /** An empty `unit`, `unitIri`, `property` or `class` clears it. */
+      unit?: string;
+      unitIri?: string;
+      property?: string;
+      class?: string;
+      /** Replaces the whole list. */
+      options?: DatabaseOption[];
+    }
+  | { kind: 'renameOption'; table: string; column: string; option: string; name: string }
+  | { kind: 'setTableClass'; table: string; class?: string }
   | { kind: 'deleteColumn'; table: string; column: string }
-  | { kind: 'addRow'; table: string; cells?: Record<string, string> }
-  | { kind: 'updateRow'; table: string; id: string; cells: Record<string, string> }
+  | { kind: 'addRow'; table: string; cells?: Record<string, string | string[]> }
+  | { kind: 'updateRow'; table: string; id: string; cells: Record<string, string | string[]> }
   | { kind: 'deleteRow'; table: string; id: string }
   | { kind: 'assignIds'; table: string };
 

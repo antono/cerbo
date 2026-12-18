@@ -407,11 +407,20 @@ struct DatabaseEditParams {
     /// UUID of the database.
     database: String,
     /// One edit, an object with `kind` and that kind's fields: `addTable` {}; `renameTable` {table, name};
-    /// `deleteTable` {table}; `addColumn` {table, name, type, ref?}; `renameColumn` {table, column, name};
-    /// `setColumnType` {table, column, type, ref?}; `deleteColumn` {table, column}; `addRow` {table, cells?};
-    /// `updateRow` {table, id, cells}; `deleteRow` {table, id}; `assignIds` {table}. `cells` maps column names
-    /// to text values. Column types: string, number, bool, date, ref (a row id of the table named in `ref`),
-    /// page (a cerbo:///<uuid> link).
+    /// `deleteTable` {table}; `setTableClass` {table, class?} (what each row is, such as `schema:Product`; empty
+    /// clears it); `addColumn` {table, name, type, ref?}; `renameColumn` {table, column, name}; `updateColumn`
+    /// {table, column, type?, ref?, multiple?, unit?, unit_iri?, property?, class?, options?} (only what is given
+    /// changes; an empty `unit`, `unit_iri`, `property` or `class` clears it; `options` is the whole list of
+    /// `{value, iri?}` and replaces the old one); `setColumnType` {table, column, type, ref?} (an `updateColumn`
+    /// with only a type); `renameOption` {table, column, option, name} (renames an `enum` option and the cells
+    /// that hold it); `deleteColumn` {table, column}; `addRow` {table, cells?}; `updateRow` {table, id, cells};
+    /// `deleteRow` {table, id}; `assignIds` {table}. `cells` maps column names to text values; a cell of a
+    /// `multiple` column is an array of values or one text with a value per line. Column types: string, number,
+    /// bool, date, datetime (2026-12-18T10:30:00Z), duration (ISO 8601, PT1H30M), url, email, enum (one of the
+    /// column's `options`), ref (a row id of the table named in `ref`), page (a cerbo:///<uuid> link) and file
+    /// (a cerbo:///<uuid> of an attachment). `multiple` is for enum, ref, page and file. `property`, `class` and
+    /// each option's `iri` are prefixed names (`hw:gpu`) or `<IRI>`s; they say what the column, its values and
+    /// an option mean in the knowledge graph, and never make a write fail.
     edit: serde_json::Map<String, Value>,
 }
 
@@ -689,9 +698,11 @@ impl VaultServer {
     }
 
     #[tool(
-        description = "Read one database: its title and each table with its columns ({name, type, ref}), the id of \
-                       each row (`ids`) and the rows (`rows`, cells in column order). Use the row ids with \
-                       database_edit. `memories` lists the memories that link to this database ({uuid, title, \
+        description = "Read one database: its title and each table with its `class` (what a row is, when set), its \
+                       columns ({name, type, ref} and, where set, `multiple`, `unit`, `unit_iri`, `property`, `class` \
+                       and `options` [{value, iri?}], as written in the schema), the id of each row (`ids`) and the \
+                       rows (`rows`, cells in column order; a multiple cell holds one value per line). Use the row \
+                       ids with database_edit. `warnings` lists names that do not resolve to an IRI. `memories` lists the memories that link to this database ({uuid, title, \
                        description, kind}): follow them while you work on it."
     )]
     async fn database_read(&self, Parameters(p): Parameters<DatabaseParams>) -> Result<CallToolResult, ErrorData> {
@@ -710,8 +721,10 @@ impl VaultServer {
     }
 
     #[tool(
-        description = "Apply one edit to a database: a table, a column or a row (see `edit`). Rows are addressed by \
-                       their id from database_read; a cell must fit its column's type or nothing is written. Returns \
+        description = "Apply one edit to a database: a table, a column, its meaning or a row (see `edit`). Rows are \
+                       addressed by their id from database_read; a cell must fit its column's type or nothing is \
+                       written. Rows and columns with a meaning are part of the vault graph, so sparql_query finds \
+                       them. Returns \
                        the database after the edit and, for addRow, the new row's `rowId`. May wait for the user's \
                        approval."
     )]

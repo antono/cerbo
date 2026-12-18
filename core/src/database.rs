@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::CerboContext;
 use crate::object::{object_path, ObjectMeta, ObjectType};
+use crate::prefix_map::PrefixMap;
 
 /// File name of the schema inside a database's object directory.
 pub const SCHEMA_FILE: &str = "schema.toml";
@@ -38,7 +39,15 @@ pub const DEFAULT_COLUMN_TYPE: &str = "string";
 pub const ID_COLUMN: &str = "id";
 
 /// The column types a database knows.
-pub const COLUMN_TYPES: [&str; 6] = ["string", "number", "bool", "date", "ref", "page"];
+pub const COLUMN_TYPES: [&str; 12] = [
+    "string", "number", "bool", "date", "datetime", "duration", "url", "email", "enum", "ref", "page", "file",
+];
+
+/// The column types whose cell may hold several values (`multiple = true`).
+pub const MULTIPLE_TYPES: [&str; 4] = ["enum", "ref", "page", "file"];
+
+/// The column types whose values have a `class` (spec `database-semantics`).
+pub const CLASS_TYPES: [&str; 4] = ["enum", "ref", "page", "file"];
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -46,23 +55,63 @@ struct SchemaFile {
     table: Vec<SchemaTable>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 struct SchemaTable {
     name: String,
+    /// What each row is, as a prefixed name or `<IRI>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    class: Option<String>,
     #[serde(default)]
     column: Vec<Column>,
+    /// Attributes this version does not know, kept for the next write (design D5).
+    #[serde(flatten, default, skip_serializing_if = "toml::Table::is_empty")]
+    extra: toml::Table,
 }
 
 /// One column of a table, as `schema.toml` declares it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Column {
     pub name: String,
-    /// `string`, `number`, `bool`, `date`, `ref` or `page`; shown as written.
+    /// One of [`COLUMN_TYPES`]; shown as written.
     #[serde(rename = "type", default = "default_type")]
     pub column_type: String,
     /// The table a `ref` column points to.
     #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
     pub references: Option<String>,
+    /// A cell holds several values, one per line (`enum`, `ref`, `page`, `file`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub multiple: bool,
+    /// The symbol shown after a `number` value; not part of the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// The unit's IRI in the graph, as a prefixed name or `<IRI>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_iri: Option<String>,
+    /// What the column means, as a prefixed name or `<IRI>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub property: Option<String>,
+    /// What the column's values are, as a prefixed name or `<IRI>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    /// The choices of an `enum` column, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<EnumOption>,
+    /// Attributes this version does not know, kept for the next write (design D5).
+    #[serde(flatten, default, skip_serializing_if = "toml::Table::is_empty")]
+    pub extra: toml::Table,
+}
+
+/// One option of an `enum` column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnumOption {
+    pub value: String,
+    /// The individual the option stands for, as a prefixed name or `<IRI>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iri: Option<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn default_type() -> String {
@@ -71,14 +120,66 @@ fn default_type() -> String {
 
 impl Column {
     pub(crate) fn plain(name: &str) -> Self {
-        Column { name: name.to_string(), column_type: default_type(), references: None }
+        Column {
+            name: name.to_string(),
+            column_type: default_type(),
+            references: None,
+            multiple: false,
+            unit: None,
+            unit_iri: None,
+            property: None,
+            class: None,
+            options: Vec::new(),
+            extra: toml::Table::new(),
+        }
+    }
+
+    /// Whether `value` may be stored in this column as far as the column alone
+    /// can tell (spec "Column types", "Multiple values"): the form of each
+    /// value, an `enum` value among the options, and in a `multiple` column
+    /// every line valid and none repeated. That a row or an object exists is
+    /// checked by the edit.
+    pub fn fits(&self, value: &str) -> bool {
+        if value.is_empty() {
+            return true;
+        }
+        if !self.multiple {
+            return self.value_fits_one(value);
+        }
+        let mut seen = std::collections::HashSet::new();
+        value.split('\n').all(|v| !v.is_empty() && self.value_fits_one(v) && seen.insert(v))
+    }
+
+    fn value_fits_one(&self, value: &str) -> bool {
+        match self.column_type.as_str() {
+            "enum" => self.options.iter().any(|o| o.value == value),
+            t => value_fits(t, value),
+        }
+    }
+
+    /// The values of a cell: one in a plain column, the lines of a `multiple`
+    /// one; none when it is empty.
+    pub fn values<'a>(&self, cell: &'a str) -> Vec<&'a str> {
+        if cell.is_empty() {
+            Vec::new()
+        } else if self.multiple {
+            cell.split('\n').collect()
+        } else {
+            vec![cell]
+        }
     }
 }
 
 /// One table with its rows, cells in the order of `columns`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Table {
     pub name: String,
+    /// What each row is, as a prefixed name or `<IRI>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    /// Attributes of the table this version does not know, kept on write.
+    #[serde(skip)]
+    pub extra: toml::Table,
     /// The visible columns: never the `id` column.
     pub columns: Vec<Column>,
     /// The id of each row, in the order of `rows`; empty strings when the
@@ -88,11 +189,70 @@ pub struct Table {
 }
 
 /// A database as the viewer shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Database {
     pub uuid: String,
     pub title: String,
     pub tables: Vec<Table>,
+    /// Semantic names that do not resolve (spec `database-semantics`,
+    /// "Unresolvable semantic names"); reading never fails because of them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+impl Table {
+    pub(crate) fn new(name: &str, columns: Vec<Column>) -> Self {
+        Table {
+            name: name.to_string(),
+            class: None,
+            extra: toml::Table::new(),
+            columns,
+            ids: Vec::new(),
+            rows: Vec::new(),
+        }
+    }
+}
+
+/// Resolve a semantic name, a prefixed name (`hw:GPU`, the vault's prefix map
+/// and the well-known prefixes) or a full IRI in angle brackets. The error says
+/// why it does not resolve, naming the unknown prefix (spec `database-semantics`).
+pub fn resolve_semantic_name(prefixes: &PrefixMap, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if let Some(iri) = name.strip_prefix('<').and_then(|n| n.strip_suffix('>')) {
+        return oxrdf::NamedNode::new(iri)
+            .map(|n| n.into_string())
+            .map_err(|e| format!("{name:?} is not an IRI: {e}"));
+    }
+    match name.split_once(':') {
+        Some(("", _)) => Err(format!("{name:?} has no prefix")),
+        Some((prefix, local)) => prefixes
+            .resolve(prefix, local)
+            .ok_or_else(|| format!("unknown prefix {prefix:?} in {name:?}")),
+        None => Err(format!("{name:?} is neither a prefixed name nor an <IRI>")),
+    }
+}
+
+/// The semantic names of `tables` that do not resolve, one message each.
+fn semantic_warnings(prefixes: &PrefixMap, tables: &[Table]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let mut check = |place: String, name: &Option<String>| {
+        if let Some(Err(e)) = name.as_ref().map(|n| resolve_semantic_name(prefixes, n)) {
+            warnings.push(format!("{place}: {e}"));
+        }
+    };
+    for t in tables {
+        check(format!("table {:?} class", t.name), &t.class);
+        for c in &t.columns {
+            let at = |what: &str| format!("table {:?} column {:?} {what}", t.name, c.name);
+            check(at("property"), &c.property);
+            check(at("class"), &c.class);
+            check(at("unit_iri"), &c.unit_iri);
+            for o in &c.options {
+                check(at(&format!("option {:?} iri", o.value)), &o.iri);
+            }
+        }
+    }
+    warnings
 }
 
 /// Read database `uuid` of the vault: its title, tables, columns and rows.
@@ -101,23 +261,31 @@ pub fn database_read(ctx: &CerboContext, uuid: &str) -> Result<Database, String>
         .map_err(|_| format!("not a database id: {uuid}"))?
         .hyphenated()
         .to_string();
-    let dir = object_path(ctx, &uuid);
+    let prefixes = PrefixMap::load(&ctx.config_dir).unwrap_or_default();
+    database_read_at(&object_path(ctx, &uuid), &uuid, &prefixes)
+}
+
+/// Read the database `uuid` that lives in object directory `dir`, resolving
+/// its semantic names with `prefixes`. The semantic index reads databases
+/// this way, without a context.
+pub fn database_read_at(dir: &Path, uuid: &str, prefixes: &PrefixMap) -> Result<Database, String> {
     let meta = ObjectMeta::read_from_file(&dir.join("meta.ttl"))
         .map_err(|e| format!("database {uuid}: {e}"))?;
     if meta.object_type != ObjectType::Database {
         return Err(format!("{uuid} is a {}, not a database", meta.object_type.as_str()));
     }
 
-    let schema = read_schema(&dir)?;
+    let schema = read_schema(dir)?;
     let tables_dir = dir.join(TABLES_DIR);
     let mut tables = Vec::new();
     for declared in &schema.table {
-        tables.push(read_table(&tables_dir, &declared.name, declared.column.clone())?);
+        tables.push(read_table(&tables_dir, &declared.name, Some(declared))?);
     }
     for name in undeclared_tables(&tables_dir, &schema)? {
-        tables.push(read_table(&tables_dir, &name, Vec::new())?);
+        tables.push(read_table(&tables_dir, &name, None)?);
     }
-    Ok(Database { uuid, title: meta.title, tables })
+    let warnings = semantic_warnings(prefixes, &tables);
+    Ok(Database { uuid: uuid.to_string(), title: meta.title, tables, warnings })
 }
 
 fn read_schema(dir: &Path) -> Result<SchemaFile, String> {
@@ -151,13 +319,16 @@ fn undeclared_tables(tables_dir: &Path, schema: &SchemaFile) -> Result<Vec<Strin
 
 /// Read `tables/<name>.csv` into the schema's columns (plus any the header
 /// adds). A table without a file has no rows.
-fn read_table(tables_dir: &Path, name: &str, mut columns: Vec<Column>) -> Result<Table, String> {
+fn read_table(tables_dir: &Path, name: &str, declared: Option<&SchemaTable>) -> Result<Table, String> {
+    let mut columns = declared.map(|d| d.column.clone()).unwrap_or_default();
     columns.retain(|c| c.name != ID_COLUMN);
+    let class = declared.and_then(|d| d.class.clone());
+    let extra = declared.map(|d| d.extra.clone()).unwrap_or_default();
     let path = tables_dir.join(format!("{name}.csv"));
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Table { name: name.to_string(), columns, ids: Vec::new(), rows: Vec::new() });
+            return Ok(Table { class, extra, ..Table::new(name, columns) });
         }
         Err(e) => return Err(format!("{TABLES_DIR}/{name}.csv: {e}")),
     };
@@ -178,7 +349,7 @@ fn read_table(tables_dir: &Path, name: &str, mut columns: Vec<Column>) -> Result
         ids.push(cell(&record, id_position));
         rows.push(positions.iter().map(|p| cell(&record, *p)).collect());
     }
-    Ok(Table { name: name.to_string(), columns, ids, rows })
+    Ok(Table { class, extra, ids, rows, ..Table::new(name, columns) })
 }
 
 // ── Writing (spec `database-editing`, "Canonical file form") ─────────────────
@@ -267,6 +438,8 @@ pub fn write_schema(dir: &Path, tables: &[Table]) -> Result<(), String> {
             .iter()
             .map(|t| SchemaTable {
                 name: t.name.clone(),
+                class: t.class.clone(),
+                extra: t.extra.clone(),
                 column: std::iter::once(Column::plain(ID_COLUMN)).chain(t.columns.iter().cloned()).collect(),
             })
             .collect(),
@@ -306,9 +479,10 @@ pub fn ensure_ids(table: &mut Table) -> Result<(), String> {
 // ── Column types (spec `database-editing`, "Column types") ───────────────────
 
 /// Whether `value` has the form `column_type` asks for. An empty value fits
-/// every type. A `ref` value is any id here and a `page` value any
-/// `cerbo:///<uuid>` link: that the row or the page exists is checked by the
-/// edit, which can see the database and the vault.
+/// every type. A `ref` value is any id here, an `enum` value any text (the
+/// options are the column's: see [`Column::fits`]), and a `page` or `file`
+/// value any `cerbo:///<uuid>` link: that the row, the page or the attachment
+/// exists is checked by the edit, which can see the database and the vault.
 pub fn value_fits(column_type: &str, value: &str) -> bool {
     if value.is_empty() {
         return true;
@@ -322,8 +496,60 @@ pub fn value_fits(column_type: &str, value: &str) -> bool {
                 && value.as_bytes()[7] == b'-'
                 && chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok()
         }
-        "page" => page_link_uuid(value).is_some(),
+        "datetime" => datetime_fits(value),
+        "duration" => duration_fits(value),
+        "url" => url_regex().is_match(value),
+        "email" => email_fits(value),
+        "page" | "file" => page_link_uuid(value).is_some(),
         _ => true,
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM[:SS[.f+]]` with an optional `Z` or `±HH:MM`, a real date
+/// and a real time (design D4).
+fn datetime_fits(value: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r"^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]+)?)?(?:Z|[+-]([0-9]{2}):([0-9]{2}))?$",
+        )
+        .unwrap()
+    });
+    let Some(m) = re.captures(value) else { return false };
+    let num = |i: usize| m.get(i).map_or(0, |g| g.as_str().parse::<u32>().unwrap_or(99));
+    chrono::NaiveDate::parse_from_str(&m[1], "%Y-%m-%d").is_ok()
+        && num(2) < 24
+        && num(3) < 60
+        && num(4) < 60
+        && num(5) < 24
+        && num(6) < 60
+}
+
+/// ISO 8601 `P[nY][nM][nW][nD][T[nH][nM][n[.f]S]]` with at least one part.
+fn duration_fits(value: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r"^P(?:[0-9]+Y)?(?:[0-9]+M)?(?:[0-9]+W)?(?:[0-9]+D)?(?:T(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:\.[0-9]+)?S)?)?$",
+        )
+        .unwrap()
+    });
+    re.is_match(value) && value != "P" && !value.ends_with('T')
+}
+
+/// An absolute URL: a scheme, `:`, then something, no whitespace.
+fn url_regex() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$").unwrap())
+}
+
+/// One `@`, a local part, a domain with a dot, no whitespace.
+fn email_fits(value: &str) -> bool {
+    match value.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty() && !domain.contains('@') && domain.contains('.') && !value.chars().any(char::is_whitespace)
+        }
+        None => false,
     }
 }
 
@@ -333,8 +559,14 @@ pub fn expected_value(column_type: &str) -> &'static str {
         "number" => "a number, such as 137 or -1.5e3",
         "bool" => "true or false",
         "date" => "a date as YYYY-MM-DD",
+        "datetime" => "a date and time such as 2026-12-18T09:30 or 2026-12-18T09:30:00+01:00",
+        "duration" => "an ISO 8601 duration such as PT2H30M or P1Y2M10D",
+        "url" => "an absolute URL such as https://example.org",
+        "email" => "an email address such as name@example.org",
+        "enum" => "one of the column's options",
         "ref" => "a row of the referenced table",
         "page" => "a page of the vault",
+        "file" => "an attachment of the vault",
         _ => "any text",
     }
 }
@@ -623,7 +855,7 @@ name = "name"
         let db = database_read(&ctx, &uuid).unwrap();
         assert_eq!(
             db.tables,
-            vec![Table { name: "todo".into(), columns: vec![Column::plain("task")], ids: vec![], rows: vec![] }]
+            vec![Table::new("todo", vec![Column::plain("task")])]
         );
     }
 
@@ -644,11 +876,11 @@ name = "name"
     }
 
     fn table(ids: &[&str], rows: &[&[&str]]) -> Table {
+        let pages = Column { column_type: "number".into(), ..Column::plain("pages") };
         Table {
-            name: "books".into(),
-            columns: vec![Column::plain("title"), Column { name: "pages".into(), column_type: "number".into(), references: None }],
             ids: ids.iter().map(|s| s.to_string()).collect(),
             rows: rows.iter().map(|r| r.iter().map(|s| s.to_string()).collect()).collect(),
+            ..Table::new("books", vec![Column::plain("title"), pages])
         }
     }
 
@@ -694,10 +926,9 @@ name = "name"
 
     fn csv(rows: &[(&str, &str, &str)]) -> String {
         let t = Table {
-            name: "books".into(),
-            columns: vec![Column::plain("title"), Column::plain("pages")],
             ids: rows.iter().map(|r| r.0.to_string()).collect(),
             rows: rows.iter().map(|r| vec![r.1.to_string(), r.2.to_string()]).collect(),
+            ..Table::new("books", vec![Column::plain("title"), Column::plain("pages")])
         };
         table_csv(&t)
     }
@@ -769,11 +1000,21 @@ name = "name"
             column_type: String,
             value: String,
             fits: bool,
+            #[serde(default)]
+            multiple: bool,
+            #[serde(default)]
+            options: Vec<String>,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!("../tests/fixtures/database-values.json")).unwrap();
-        assert!(cases.len() > 20);
+        assert!(cases.len() > 60);
         for case in cases {
-            assert_eq!(value_fits(&case.column_type, &case.value), case.fits, "{} {:?}", case.column_type, case.value);
+            let column = Column {
+                column_type: case.column_type.clone(),
+                multiple: case.multiple,
+                options: case.options.iter().map(|o| EnumOption { value: o.clone(), iri: None }).collect(),
+                ..Column::plain("c")
+            };
+            assert_eq!(column.fits(&case.value), case.fits, "{} {:?}", case.column_type, case.value);
         }
     }
 
@@ -801,5 +1042,118 @@ name = "name"
         assert!(err.contains("\"books\"") && err.contains("repeated id 7"), "{err}");
         let mut t = table(&["7", ""], &[&["x", ""], &["y", ""]]);
         assert!(ensure_ids(&mut t).unwrap_err().contains("empty id"));
+    }
+
+    const ANNOTATED: &str = r#"
+[[table]]
+name = "Hardware"
+class = "schema:Product"
+colour = "grey"
+
+[[table.column]]
+name = "GPU"
+type = "enum"
+property = "hw:gpu"
+class = "hw:GPU"
+multiple = true
+future = { a = 1 }
+options = [{ value = "RTX 4090", iri = "hw:RTX4090" }, { value = "RX 7900 XTX" }]
+
+[[table.column]]
+name = "VRAM"
+type = "number"
+unit = "GiB"
+unit_iri = "<http://qudt.org/vocab/unit/GigaBYTE>"
+"#;
+
+    #[test]
+    fn an_annotated_schema_reads_with_class_column_and_options() {
+        let (_tmp, ctx) = vault();
+        let uuid = database(&ctx, &[(SCHEMA_FILE, ANNOTATED)]);
+        let db = database_read(&ctx, &uuid).unwrap();
+        let t = &db.tables[0];
+        assert_eq!(t.class.as_deref(), Some("schema:Product"));
+        let gpu = &t.columns[0];
+        assert_eq!(gpu.column_type, "enum");
+        assert!(gpu.multiple);
+        assert_eq!(gpu.property.as_deref(), Some("hw:gpu"));
+        assert_eq!(gpu.class.as_deref(), Some("hw:GPU"));
+        assert_eq!(
+            gpu.options,
+            vec![
+                EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()) },
+                EnumOption { value: "RX 7900 XTX".into(), iri: None }
+            ]
+        );
+        let vram = &t.columns[1];
+        assert_eq!((vram.unit.as_deref(), vram.unit_iri.as_deref()), (Some("GiB"), Some("<http://qudt.org/vocab/unit/GigaBYTE>")));
+    }
+
+    #[test]
+    fn an_old_schema_reads_unchanged_and_writes_no_new_keys() {
+        let (_tmp, ctx) = vault();
+        let uuid = database(&ctx, &[(SCHEMA_FILE, "[[table]]\nname = \"t\"\n[[table.column]]\nname = \"a\"\ntype = \"date\"\n")]);
+        let db = database_read(&ctx, &uuid).unwrap();
+        assert_eq!(db.tables[0].columns, vec![Column { column_type: "date".into(), ..Column::plain("a") }]);
+        let dir = object_path(&ctx, &uuid);
+        write_schema(&dir, &db.tables).unwrap();
+        let text = fs::read_to_string(dir.join(SCHEMA_FILE)).unwrap();
+        for key in ["multiple", "unit", "property", "class", "options"] {
+            assert!(!text.contains(key), "{key}: {text}");
+        }
+    }
+
+    #[test]
+    fn unknown_attributes_survive_a_write() {
+        let (_tmp, ctx) = vault();
+        let uuid = database(&ctx, &[(SCHEMA_FILE, ANNOTATED)]);
+        let dir = object_path(&ctx, &uuid);
+        let db = database_read(&ctx, &uuid).unwrap();
+        write_schema(&dir, &db.tables).unwrap();
+        let text = fs::read_to_string(dir.join(SCHEMA_FILE)).unwrap();
+        let schema: toml::Table = toml::from_str(&text).unwrap();
+        let table = &schema["table"][0];
+        assert_eq!(table["colour"].as_str(), Some("grey"));
+        assert_eq!(table["column"][1]["future"]["a"].as_integer(), Some(1));
+        let again = database_read(&ctx, &uuid).unwrap();
+        assert_eq!(again.tables, db.tables);
+    }
+
+    #[test]
+    fn semantic_names_resolve_with_the_prefix_map_or_as_full_iris() {
+        let mut map = PrefixMap::default();
+        map.register("hw", "https://example.org/hw#", None);
+        assert_eq!(resolve_semantic_name(&map, "hw:gpu").unwrap(), "https://example.org/hw#gpu");
+        assert_eq!(resolve_semantic_name(&map, "schema:Product").unwrap(), "https://schema.org/Product");
+        assert_eq!(resolve_semantic_name(&map, "<https://schema.org/Product>").unwrap(), "https://schema.org/Product");
+        assert!(resolve_semantic_name(&map, "zz:gpu").unwrap_err().contains("zz"));
+        assert!(resolve_semantic_name(&map, "gpu").is_err());
+    }
+
+    #[test]
+    fn an_unknown_prefix_is_a_warning_and_never_an_error() {
+        let (_tmp, ctx) = vault();
+        let schema = "[[table]]\nname = \"t\"\n[[table.column]]\nname = \"GPU\"\nproperty = \"zz:gpu\"\nclass = \"schema:Thing\"\n";
+        let uuid = database(&ctx, &[(SCHEMA_FILE, schema)]);
+        let db = database_read(&ctx, &uuid).unwrap();
+        assert_eq!(db.tables[0].columns[0].property.as_deref(), Some("zz:gpu"));
+        assert_eq!(db.warnings.len(), 1, "{:?}", db.warnings);
+        assert!(db.warnings[0].contains("GPU") && db.warnings[0].contains("zz"), "{:?}", db.warnings);
+    }
+
+    #[test]
+    fn multiple_values_are_lines_and_none_repeat() {
+        let tags = Column {
+            column_type: "enum".into(),
+            multiple: true,
+            options: ["gpu", "linux"].map(|v| EnumOption { value: v.into(), iri: None }).to_vec(),
+            ..Column::plain("Tags")
+        };
+        assert!(tags.fits("gpu\nlinux"));
+        assert!(!tags.fits("gpu\ngpu"));
+        assert!(!tags.fits("gpu\n"));
+        assert!(!tags.fits("gpu\nwindows"));
+        assert_eq!(tags.values("gpu\nlinux"), ["gpu", "linux"]);
+        assert!(tags.values("").is_empty());
     }
 }

@@ -7,7 +7,20 @@
 import { cerboUuid, type DatabaseColumn, type DatabaseData } from './database';
 
 /** The column types, in the order the column dialog offers them. */
-export const COLUMN_TYPES = ['string', 'number', 'bool', 'date', 'ref', 'page'] as const;
+export const COLUMN_TYPES = [
+  'string',
+  'number',
+  'bool',
+  'date',
+  'datetime',
+  'duration',
+  'url',
+  'email',
+  'enum',
+  'ref',
+  'page',
+  'file',
+] as const;
 export type ColumnType = (typeof COLUMN_TYPES)[number];
 
 /** What the column dialog calls each type. */
@@ -16,12 +29,51 @@ export const COLUMN_TYPE_LABELS: Record<ColumnType, string> = {
   number: 'Number',
   bool: 'Yes / no',
   date: 'Date',
+  datetime: 'Date and time',
+  duration: 'Duration',
+  url: 'URL',
+  email: 'Email',
+  enum: 'Choice',
   ref: 'Row of a table',
   page: 'Page',
+  file: 'File',
 };
+
+/** The types whose cell may hold several values, one per line. */
+export const MULTIPLE_TYPES: readonly string[] = ['enum', 'ref', 'page', 'file'];
+
+/** The types whose values have a `class`. */
+export const CLASS_TYPES: readonly string[] = ['enum', 'ref', 'page', 'file'];
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATETIME = /^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]+)?)?(?:Z|[+-]([0-9]{2}):([0-9]{2}))?$/;
+const DURATION =
+  /^P(?:[0-9]+Y)?(?:[0-9]+M)?(?:[0-9]+W)?(?:[0-9]+D)?(?:T(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:\.[0-9]+)?S)?)?$/;
+const URL_FORM = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/;
+
+/** A `YYYY-MM-DD` string that is a real calendar date. */
+function realDate(value: string): boolean {
+  const m = DATE.exec(value);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+}
+
+function datetimeFits(value: string): boolean {
+  const m = DATETIME.exec(value);
+  if (!m) return false;
+  const num = (i: number) => (m[i] === undefined ? 0 : Number(m[i]));
+  return realDate(m[1]) && num(2) < 24 && num(3) < 60 && num(4) < 60 && num(5) < 24 && num(6) < 60;
+}
+
+function emailFits(value: string): boolean {
+  const at = value.indexOf('@');
+  if (at < 0) return false;
+  const [local, domain] = [value.slice(0, at), value.slice(at + 1)];
+  return local !== '' && !domain.includes('@') && domain.includes('.') && !/\s/.test(value);
+}
 
 /** Whether `value` has the form `type` asks for; empty fits every type. */
 export function valueFits(type: string, value: string): boolean {
@@ -31,18 +83,45 @@ export function valueFits(type: string, value: string): boolean {
       return NUMBER.test(value);
     case 'bool':
       return value === 'true' || value === 'false';
-    case 'date': {
-      const m = DATE.exec(value);
-      if (!m) return false;
-      const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-      const date = new Date(Date.UTC(y, mo - 1, d));
-      return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
-    }
+    case 'date':
+      return realDate(value);
+    case 'datetime':
+      return datetimeFits(value);
+    case 'duration':
+      return DURATION.test(value) && value !== 'P' && !value.endsWith('T');
+    case 'url':
+      return URL_FORM.test(value);
+    case 'email':
+      return emailFits(value);
     case 'page':
+    case 'file':
       return /^cerbo:\/\/\//.test(value) && cerboUuid(value) !== null;
     default:
       return true;
   }
+}
+
+/** The shape of a column the value rules need. */
+export type ColumnShape = Pick<DatabaseColumn, 'type' | 'multiple' | 'options'>;
+
+/** The values of a cell: one, or the lines of a `multiple` column; none when empty. */
+export function cellValues(column: Pick<DatabaseColumn, 'multiple'>, cell: string): string[] {
+  if (cell === '') return [];
+  return column.multiple ? cell.split('\n') : [cell];
+}
+
+/**
+ * Whether `value` may be stored in `column` as far as the column alone can
+ * tell: each value's form, an `enum` value among the options, and in a
+ * `multiple` column no empty line and no repeat. Empty fits.
+ */
+export function columnFits(column: ColumnShape, value: string): boolean {
+  if (value === '') return true;
+  const one = (v: string) =>
+    column.type === 'enum' ? (column.options ?? []).some((o) => o.value === v) : valueFits(column.type, v);
+  if (!column.multiple) return one(value);
+  const seen = new Set<string>();
+  return value.split('\n').every((v) => v !== '' && one(v) && !seen.has(v) && !!seen.add(v));
 }
 
 /** What a value of `type` must look like, as the messages say it. */
@@ -54,10 +133,22 @@ export function expectedValue(type: string): string {
       return 'true or false';
     case 'date':
       return 'a date as YYYY-MM-DD';
+    case 'datetime':
+      return 'a date and time such as 2026-12-18T09:30 or 2026-12-18T09:30:00+01:00';
+    case 'duration':
+      return 'an ISO 8601 duration such as PT2H30M or P1Y2M10D';
+    case 'url':
+      return 'an absolute URL such as https://example.org';
+    case 'email':
+      return 'an email address such as name@example.org';
+    case 'enum':
+      return "one of the column's options";
     case 'ref':
       return 'a row of the referenced table';
     case 'page':
       return 'a page of the vault';
+    case 'file':
+      return 'an attachment of the vault';
     default:
       return 'any text';
   }
@@ -92,7 +183,12 @@ export function rowLabel(data: DatabaseData, table: string, id: string): string 
 /** How `value` of `column` shows: its text, or what a `ref` / `page` points to. */
 export function cellView(column: DatabaseColumn, value: string, data: DatabaseData, pages: readonly PageRef[]): CellView {
   if (value === '') return { text: '', invalid: false, missing: false };
-  if (!valueFits(column.type, value)) return { text: value, invalid: true, missing: false };
+  if (!columnFits(column, value)) return { text: value, invalid: true, missing: false };
+  if (column.multiple) {
+    // Each value shows as it would alone; the cell shows them in a list.
+    const parts = cellValues(column, value).map((v) => cellView({ ...column, multiple: false }, v, data, pages));
+    return { text: parts.map((p) => p.text).join(', '), invalid: false, missing: parts.some((p) => p.missing) };
+  }
   if (column.type === 'ref') {
     const label = column.ref ? rowLabel(data, column.ref, value) : null;
     return label === null ? { text: value, invalid: false, missing: true } : { text: label, invalid: false, missing: false };
@@ -110,7 +206,9 @@ export function cellView(column: DatabaseColumn, value: string, data: DatabaseDa
 /** The accessible name of a cell that is marked. */
 export function cellNote(column: DatabaseColumn, view: CellView): string | null {
   if (view.invalid) return `does not fit: expected ${expectedValue(column.type)}`;
-  if (view.missing) return column.type === 'page' ? 'page not found' : 'row not found';
+  if (view.missing) {
+    return column.type === 'page' ? 'page not found' : column.type === 'file' ? 'attachment not found' : 'row not found';
+  }
   return null;
 }
 

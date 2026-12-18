@@ -1880,6 +1880,7 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::MemoryRead { memory, .. } => ops::memory_read(vault, &memory),
         Call::DatabaseList { .. } => ops::database_list(vault),
         Call::DatabaseRead { database, .. } => ops::database_read(vault, &database),
+        Call::PagesOfClass { class, .. } => ops::pages_of_class(vault, &class),
         Call::IndexStatus { .. } => ops::index_status(vault),
         Call::TrashList { .. } => ops::trash_list(vault),
         Call::OntologyList { .. } => ops::ontology_list(vault),

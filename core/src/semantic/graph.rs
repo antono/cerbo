@@ -3,6 +3,7 @@
 
 use super::query::{self, QueryOutput};
 use super::{GraphIndex, SemanticError};
+use crate::prefix_map::PrefixMap;
 use crate::rdf;
 use oxigraph::model::{GraphNameRef, NamedOrBlankNode, Quad, QuadRef, Term, Triple};
 use oxigraph::store::{Store, Transaction};
@@ -14,8 +15,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// One object's triples, as stored in its named graph (the object's own IRI
 /// `cerbo://<vault>/<uuid>`): its `meta.ttl`, `annotations.ttl` and, for an
 /// ontology, `ontology.ttl`, with every
-/// `cerbo:///` IRI made absolute, and one `schema:citation` per distinct
-/// object link in its `page.md`.
+/// `cerbo:///` IRI made absolute, one `schema:citation` per distinct
+/// object link in its `page.md` and, for a database, its rows and table
+/// shapes (spec `database-semantics`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGraph {
     pub uuid: String,
@@ -41,6 +43,12 @@ impl ObjectGraph {
     /// skipped and named in the returned warnings: one bad file must not hide
     /// the rest of the vault.
     pub fn read(objects_dir: &Path, vault: &str, uuid: &str) -> (Self, Vec<String>) {
+        Self::read_with(objects_dir, vault, uuid, &PrefixMap::default())
+    }
+
+    /// [`Self::read`], resolving the semantic names of a database with
+    /// `prefixes` (the vault's prefix map).
+    pub fn read_with(objects_dir: &Path, vault: &str, uuid: &str, prefixes: &PrefixMap) -> (Self, Vec<String>) {
         let dir = objects_dir.join(uuid);
         let mut warnings = Vec::new();
         let mut triples = Vec::new();
@@ -58,6 +66,13 @@ impl ObjectGraph {
             triples.extend(link_targets(&content, vault).iter().map(|target| rdf::citation(vault, uuid, target)));
         }
 
+        if is_database(&triples, vault, uuid) {
+            match crate::database::database_read_at(&dir, uuid, prefixes) {
+                Ok(db) => triples.extend(super::database_graph::database_triples(&db, vault, prefixes)),
+                Err(e) => warnings.push(format!("{uuid} rows not indexed: {e}")),
+            }
+        }
+
         (Self::new(vault, uuid, triples), warnings)
     }
 
@@ -73,6 +88,16 @@ impl ObjectGraph {
             .iter()
             .map(move |t| t.clone().in_graph(graph.clone()))
     }
+}
+
+/// Whether `triples` say object `uuid` is a database.
+fn is_database(triples: &[Triple], vault: &str, uuid: &str) -> bool {
+    let (subject, class) = (rdf::object_iri_in(vault, uuid), crate::object::ObjectType::Database.class_iri());
+    triples.iter().any(|t| {
+        t.predicate == rdf::rdf_type()
+            && t.subject == NamedOrBlankNode::from(subject.clone())
+            && t.object == Term::from(class.clone())
+    })
 }
 
 /// Distinct absolute IRIs of the objects `page.md` links to, in vault `vault`
@@ -95,6 +120,7 @@ const PROGRESS_EVERY: usize = 1000;
 pub fn read_objects(
     objects_dir: &Path,
     vault: &str,
+    prefixes: &PrefixMap,
     uuids: &[String],
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Vec<ObjectGraph> {
@@ -104,7 +130,7 @@ pub fn read_objects(
         chunk
             .iter()
             .map(|uuid| {
-                let (graph, warnings) = ObjectGraph::read(objects_dir, vault, uuid);
+                let (graph, warnings) = ObjectGraph::read_with(objects_dir, vault, uuid, prefixes);
                 for warning in warnings {
                     eprintln!("Warning: {warning}");
                 }

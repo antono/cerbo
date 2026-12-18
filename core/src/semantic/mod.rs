@@ -15,6 +15,7 @@
 //! ```
 
 mod backlinks;
+mod database_graph;
 mod embed;
 pub(crate) mod fingerprints;
 mod graph;

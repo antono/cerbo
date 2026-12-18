@@ -781,6 +781,10 @@ pub enum Call {
     DatabaseList { vault: String },
     /// One database with its tables, columns, row ids and rows.
     DatabaseRead { vault: String, database: String },
+    /// The pages of a class for a page picker: `{pages, filtered, note?}`.
+    /// All pages with a note when the index cannot answer (spec
+    /// `database-editing`, "Page picker narrowed by class").
+    PagesOfClass { vault: String, class: String },
 
     // Writes
     PageCreate {
@@ -1274,6 +1278,7 @@ impl Call {
             | Call::ViewDelete { vault, .. }
             | Call::DatabaseList { vault }
             | Call::DatabaseRead { vault, .. }
+            | Call::PagesOfClass { vault, .. }
             | Call::DatabaseCreate { vault, .. }
             | Call::DatabaseEdit { vault, .. }
             | Call::PageCreate { vault, .. }
@@ -1603,6 +1608,12 @@ mod tests {
             line,
             r#"{"id":7,"method":"database_edit","params":{"vault":"v","database":"d","edit":{"kind":"addRow","table":"Books","cells":{"Year":"137"}}}}"#
         );
+        let pages = Call::PagesOfClass { vault: "v".into(), class: "hw:GPU".into() };
+        assert_eq!(
+            round_trip(Request { id: 9, call: pages.clone() }),
+            r#"{"id":9,"method":"pages_of_class","params":{"vault":"v","class":"hw:GPU"}}"#
+        );
+        assert!(!pages.is_write() && pages.vault() == Some("v"));
         for call in [&list, &read, &create] {
             round_trip(Request { id: 8, call: call.clone() });
         }

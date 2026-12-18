@@ -25,6 +25,7 @@ Any name from these namespaces can be used in an annotation, whether or not {{to
 - An annotation whose prefix the vault does not know is kept as `cerbo:unresolvedType "prefix:Type"` on that node, instead of `a`. These are mistakes to fix.
 - Every `cerbo:///<uuid>` link in a page is `?page schema:citation ?target`, also when the target does not exist.
 - When the vault has embeddings, the graph `cerbo://<vault>/graphs/similarity` holds `?page cerbo:similarTo ?other`.
+- A database's rows and the shapes of its tables are in the database's own graph, as `<cerbo://<vault>/<uuid>#row/<table>/<row id>>` with one triple per filled cell, and `sh:NodeShape`s for the columns; a column's `property` and `class` decide the predicate and the types. The `usage` guide shows a query.
 - A vocabulary's types are `rdfs:Class` declarations with `rdfs:label`, `rdfs:comment` and `rdfs:subClassOf` in the vocabulary's own graph.
 - The `schema`, `foaf`, `dcterms`, `skos`, `rdf`, `rdfs`, `owl`, `xsd` and `cerbo` prefixes and every prefix of the vault need no `PREFIX` line. Queries are read-only; `SERVICE` is not supported.
 

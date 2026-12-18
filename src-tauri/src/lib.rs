@@ -333,9 +333,11 @@ pub fn run() {
             semantic::embeddings_refresh,
             semantic::prefix_map_get,
             semantic::sparql_query,
+            semantic::pages_of_class,
             vault_open,
             // page
             page::page_create,
+            page::page_create_of_class,
             page::page_read,
             page::page_write,
             page::page_delete,

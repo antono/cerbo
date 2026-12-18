@@ -25,6 +25,20 @@ pub async fn page_create(app: AppHandle, title: String, slug: Option<String>, vi
     off_main(&app, move || cerbo_core::page::page_create_with_metadata(&ctx, title, slug, virtualPath)).await
 }
 
+/// Create a page typed `class` (a prefixed name or `<IRI>`) besides being a
+/// note, for the page picker's "Create «title» as <class>".
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn page_create_of_class(
+    app: AppHandle,
+    title: String,
+    class: String,
+    virtualPath: Option<String>,
+) -> Result<String, String> {
+    let ctx = get_vault_ctx(&app)?;
+    off_main(&app, move || cerbo_core::class_pages::page_create_of_class(&ctx, title, &class, virtualPath)).await
+}
+
 #[tauri::command]
 #[allow(non_snake_case)]
 pub fn page_read(app: AppHandle, uuid: String) -> Result<String, String> {

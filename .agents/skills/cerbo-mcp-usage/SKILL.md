@@ -53,7 +53,9 @@ Prefer a table or a diagram to a long list when it makes the answer clearer. Raw
 
 ## Databases
 
-A database is a vault object that holds tables of rows (a reading list, a budget), not a page: `list_pages`, the searches and `read_page` do not show its rows. `database_list` lists the databases with their tables, and `database_read` returns one with each table's columns (name and type), row ids and rows, cells in column order. Link a database like a page, `[title](cerbo:///<uuid>)`.
+A database is a vault object that holds tables of rows (a reading list, a budget), not a page: `list_pages`, the searches and `read_page` do not show its rows. `database_list` lists the databases with their tables, and `database_read` returns one with each table's columns (name, type and, where set, `multiple`, `unit`, `property`, `class`, `options`), row ids and rows, cells in column order; a cell of a `multiple` column holds one value per line. A table's `class` says what its rows are, and a column's `property` and `class` say what it means. Link a database like a page, `[title](cerbo:///<uuid>)`.
+
+The rows are also in the RDF graph, so `sparql_query` can ask about them: each row is `<cerbo://<vault>/<uuid>#row/<table>/<row id>>` with `rdfs:label` (its first column), `a` its table `<…#table/<table>>` and `a` the table's `class` when set, and one triple per filled cell, with the column's `property` as predicate (a column with none uses its own `#column/<table>/<column>` IRI). Numbers, dates, booleans and durations are typed literals, and `url`, `ref`, `page`, `file` and enum cells with an IRI are IRIs. A table's columns are also described as a SHACL shape, `a sh:NodeShape` with one `sh:property` per column (`sh:path`, `sh:name`, `sh:datatype` or `sh:class`, `sh:in` for an enum, `sh:maxCount 1` unless `multiple`). Example, the GPU of every computer: `SELECT ?row ?name ?gpu WHERE { ?row a <cerbo://<vault>/<uuid>#table/Hardware> ; rdfs:label ?name ; hw:gpu ?gpu }`. A cell that does not fit its column is left out of the graph.
 
 ## Limits
 

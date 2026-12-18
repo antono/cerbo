@@ -324,6 +324,14 @@ pub fn database_read(vault: &VaultHandle, id: &str) -> OpResult {
     with_memories(serde_json::to_value(db).map_err(failed)?, memories)
 }
 
+/// The pages of a class for a page picker; all pages with a note when the
+/// index cannot answer (spec `database-editing`).
+pub fn pages_of_class(vault: &VaultHandle, class: &str) -> OpResult {
+    let _gate = vault.index_guard();
+    let found = cerbo_core::class_pages::pages_of_class(&vault.vault_ctx, &vault.page_ctx, class).map_err(failed)?;
+    serde_json::to_value(found).map_err(failed)
+}
+
 pub fn database_create(vault: &VaultHandle, title: &str, path: Option<String>) -> Written {
     let _gate = vault.index_guard();
     match cerbo_core::database_edit::database_create(&vault.page_ctx, title, path) {
@@ -1529,7 +1537,8 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
 fn database_edit_summary(database: &str, edit: &cerbo_core::database_edit::DatabaseEdit) -> String {
     use cerbo_core::database_edit::DatabaseEdit as E;
     let cells = |cells: &std::collections::BTreeMap<String, String>| {
-        cells.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join(", ")
+        // A multiple cell holds one value per line; the card shows them on one line.
+        cells.iter().map(|(k, v)| format!("{k} = {}", v.replace('\n', " | "))).collect::<Vec<_>>().join(", ")
     };
     let of = |what: String| format!("{what} in \"{database}\"");
     match edit {
@@ -1545,6 +1554,41 @@ fn database_edit_summary(database: &str, edit: &cerbo_core::database_edit::Datab
         E::SetColumnType { table, column, column_type, .. } => {
             of(format!("Make the column \"{column}\" of \"{table}\" a {column_type} column"))
         }
+        E::UpdateColumn { table, column, column_type, references, multiple, unit, unit_iri, property, class, options } => {
+            let shown = |v: &Option<String>| match v.as_deref() {
+                Some("") => "none".to_string(),
+                Some(v) => format!("\"{v}\""),
+                None => String::new(),
+            };
+            let mut changes: Vec<String> = Vec::new();
+            if let Some(t) = column_type {
+                changes.push(format!("type {t}"));
+            }
+            if let Some(r) = references {
+                changes.push(format!("ref {r}"));
+            }
+            if let Some(m) = multiple {
+                changes.push(if *m { "several values".to_string() } else { "one value".to_string() });
+            }
+            for (name, value) in [("unit", unit), ("unit IRI", unit_iri), ("property", property), ("class", class)] {
+                if value.is_some() {
+                    changes.push(format!("{name} {}", shown(value)));
+                }
+            }
+            if let Some(options) = options {
+                let list = options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>().join(", ");
+                changes.push(format!("options [{list}]"));
+            }
+            let what = if changes.is_empty() { "nothing".to_string() } else { changes.join("; ") };
+            of(format!("Change the column \"{column}\" of \"{table}\": {what}"))
+        }
+        E::RenameOption { table, column, option, name } => {
+            of(format!("Rename the option \"{option}\" of the column \"{column}\" of \"{table}\" to \"{name}\""))
+        }
+        E::SetTableClass { table, class } => match class.as_deref().filter(|c| !c.is_empty()) {
+            Some(class) => of(format!("Make the rows of \"{table}\" {class}")),
+            None => of(format!("Clear what the rows of \"{table}\" are")),
+        },
         E::DeleteColumn { table, column } => {
             of(format!("Delete the column \"{column}\" of \"{table}\" with its values"))
         }

@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DatabaseColumn, DatabaseData } from './database';
-import { cellNote, cellView, pageOptions, refOptions, refusal, rowLabel, valueFits } from './types';
+import { cellNote, cellView, columnFits, pageOptions, refOptions, refusal, rowLabel } from './types';
 
 interface Case {
   type: string;
   value: string;
   fits: boolean;
+  multiple?: boolean;
+  options?: string[];
 }
 
 const fixture = new URL('../../../../core/tests/fixtures/database-values.json', import.meta.url);
@@ -36,8 +38,11 @@ const pages = [{ uuid: PAGE, title: 'Reading' }];
 
 describe('database column types', () => {
   it('agree with core on every case of the shared fixture', () => {
-    expect(cases.length).toBeGreaterThan(20);
-    for (const c of cases) expect([c.type, c.value, valueFits(c.type, c.value)]).toEqual([c.type, c.value, c.fits]);
+    expect(cases.length).toBeGreaterThan(60);
+    for (const c of cases) {
+      const column = { type: c.type, multiple: c.multiple, options: (c.options ?? []).map((value) => ({ value })) };
+      expect([c.type, c.value, columnFits(column, c.value)]).toEqual([c.type, c.value, c.fits]);
+    }
   });
 
   it('show a ref cell by the row it points to, and a missing row as missing', () => {
@@ -71,5 +76,12 @@ describe('database column types', () => {
     ]);
     expect(refOptions(data, undefined)).toEqual([]);
     expect(pageOptions(pages)).toEqual([{ value: `cerbo:///${PAGE}`, label: 'Reading' }]);
+  });
+
+  it('show a multiple cell by its values and mark a repeat as invalid', () => {
+    const tags: DatabaseColumn = { name: 'Tags', type: 'enum', multiple: true, options: [{ value: 'gpu' }, { value: 'linux' }] };
+    expect(cellView(tags, 'gpu\nlinux', data, pages)).toEqual({ text: 'gpu, linux', invalid: false, missing: false });
+    expect(cellView(tags, 'gpu\ngpu', data, pages).invalid).toBe(true);
+    expect(refusal(tags, 'windows', data, pages)).toBe("Tags: expected one of the column's options");
   });
 });

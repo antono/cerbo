@@ -54,6 +54,15 @@ impl IndexGate {
         self.turn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The turn at once, or `None` while other index work holds it.
+    fn try_hold(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.turn.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// Register a new similar-notes request; it supersedes every older one.
     fn similar_ticket(&self) -> u64 {
         self.latest_similar.fetch_add(1, Ordering::SeqCst) + 1
@@ -322,6 +331,24 @@ pub async fn sparql_query(app: AppHandle, query: String) -> Result<SparqlResult,
         sparql_result(output, SPARQL_ROW_LIMIT)
     })
     .await
+}
+
+/// The pages of `class` for a page picker (spec `database-editing`, "Page
+/// picker narrowed by class"). Never waits for the index: while this process
+/// uses it, or when it is not built or busy, every page comes back with a note.
+#[tauri::command]
+pub async fn pages_of_class(app: AppHandle, class: String) -> Result<cerbo_core::class_pages::ClassPages, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ctx = get_vault_ctx(&app)?;
+        let gate = app.state::<IndexGate>();
+        let Some(_turn) = gate.try_hold() else {
+            return cerbo_core::class_pages::all_pages(&ctx, "the index is busy, so all pages are listed");
+        };
+        let vault_ctx = vault_context(&app).map_err(|_| "the vault is not open".to_string())?;
+        cerbo_core::class_pages::pages_of_class(&vault_ctx, &ctx, &class)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Cut `output` to `limit` rows or triples and encode it for the console.

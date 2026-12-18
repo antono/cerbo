@@ -2,7 +2,8 @@
 //!
 //! For every indexed object the table keeps `(mtime_ns, size)` of `meta.ttl`,
 //! `annotations.ttl`, `page.md` and `ontology.ttl` as they were when the object was last
-//! indexed. Comparing it with a fresh `stat` of the vault finds the objects
+//! indexed, plus one combined stamp of a database's `schema.toml` and
+//! `tables/*.csv` (design D7). Comparing it with a fresh `stat` of the vault finds the objects
 //! that git, file sync or an editor changed behind Cerbo's back.
 
 use super::SemanticError;
@@ -14,15 +15,21 @@ use std::time::UNIX_EPOCH;
 /// The files of an object that feed its graph, in fingerprint order.
 pub const INDEXED_FILES: [&str; 4] = ["meta.ttl", "annotations.ttl", "page.md", crate::vocabulary::VOCAB_FILE];
 
+/// Slots of an [`ObjectStamp`]: the [`INDEXED_FILES`], then the database files.
+const SLOTS: usize = INDEXED_FILES.len() + 1;
+
+/// Name of the schema file of a database, first of its stamped files.
+const SCHEMA_FILE: &str = crate::database::SCHEMA_FILE;
+
 /// Threads that `stat` a large vault in parallel.
 const SCAN_THREADS: usize = 8;
 /// Below this many objects one thread is faster than starting the pool.
 const PARALLEL_THRESHOLD: usize = 1024;
 
 /// Header of the binary table file, with its format version.
-/// `CFP2` added `ontology.ttl`; a table of an older format is not read, which
-/// only costs one full re-check.
-const MAGIC: &[u8; 4] = b"CFP2";
+/// `CFP2` added `ontology.ttl`, `CFP3` the database files; a table of an older
+/// format is not read, which only costs one full re-check.
+const MAGIC: &[u8; 4] = b"CFP3";
 
 /// `(mtime in ns since the epoch, size)` of one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,30 +38,79 @@ pub struct FileStamp {
     pub size: u64,
 }
 
-/// The stamps of [`INDEXED_FILES`]; `None` for a file that does not exist.
-pub type ObjectStamp = [Option<FileStamp>; INDEXED_FILES.len()];
+/// The stamps of [`INDEXED_FILES`] and, last, of the database files
+/// ([`stamp_database_files`]); `None` for a file that does not exist.
+pub type ObjectStamp = [Option<FileStamp>; SLOTS];
 
 /// UUID → stamp of every object in the index.
 pub type Fingerprints = HashMap<String, ObjectStamp>;
 
 /// `stat` the indexed files of the object directory `dir`.
 pub fn stamp_object(dir: &Path) -> io::Result<ObjectStamp> {
-    let mut stamp = [None; INDEXED_FILES.len()];
+    let mut stamp = [None; SLOTS];
     for (slot, name) in stamp.iter_mut().zip(INDEXED_FILES) {
-        *slot = match std::fs::metadata(dir.join(name)) {
-            Ok(meta) => Some(FileStamp {
-                mtime_ns: meta
-                    .modified()?
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_nanos() as i64)
-                    .unwrap_or(0),
-                size: meta.len(),
-            }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        };
+        *slot = stamp_file(&dir.join(name))?;
     }
+    stamp[SLOTS - 1] = stamp_database_files(dir)?;
     Ok(stamp)
+}
+
+fn stamp_file(path: &Path) -> io::Result<Option<FileStamp>> {
+    match std::fs::metadata(path) {
+        Ok(meta) => Ok(Some(stamp_of(&meta)?)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn stamp_of(meta: &std::fs::Metadata) -> io::Result<FileStamp> {
+    Ok(FileStamp {
+        mtime_ns: meta.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as i64).unwrap_or(0),
+        size: meta.len(),
+    })
+}
+
+/// Bits of a combined stamp's `size` that hold the total size; the file count
+/// sits above them.
+const COUNT_SHIFT: u32 = 48;
+
+/// One stamp for `schema.toml` and every `tables/*.csv` of a database: the
+/// newest mtime, the total size and, above it, the number of files, so that an
+/// edited, added or removed file changes it. `None` when there are none.
+pub fn stamp_database_files(dir: &Path) -> io::Result<Option<FileStamp>> {
+    let (mut count, mut newest, mut total) = (0u64, i64::MIN, 0u64);
+    let mut add = |stamp: FileStamp| {
+        count += 1;
+        newest = newest.max(stamp.mtime_ns);
+        total = total.wrapping_add(stamp.size);
+    };
+    if let Some(stamp) = stamp_file(&dir.join(SCHEMA_FILE))? {
+        add(stamp);
+    }
+    match std::fs::read_dir(dir.join(crate::database::TABLES_DIR)) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.ends_with(".csv") || crate::fsio::is_temp_name(&name) {
+                    continue;
+                }
+                match entry.metadata() {
+                    Ok(meta) if meta.is_file() => add(stamp_of(&meta)?),
+                    Ok(_) => {}
+                    // Removed while listing: the next scan sees it gone.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.kind() == io::ErrorKind::NotADirectory => {}
+        Err(e) => return Err(e),
+    }
+    Ok((count > 0).then_some(FileStamp {
+        mtime_ns: newest,
+        size: (count << COUNT_SHIFT) | (total & ((1 << COUNT_SHIFT) - 1)),
+    }))
 }
 
 /// UUIDs of the live objects under `objects_dir`: directories named by a UUID.
@@ -172,7 +228,7 @@ fn decode(bytes: &[u8]) -> Option<Fingerprints> {
     for _ in 0..count {
         let len = r.take(1)?[0] as usize;
         let uuid = std::str::from_utf8(r.take(len)?).ok()?.to_string();
-        let mut stamp = [None; INDEXED_FILES.len()];
+        let mut stamp = [None; SLOTS];
         for slot in &mut stamp {
             if r.take(1)?[0] == 1 {
                 *slot = Some(FileStamp { mtime_ns: r.u64()? as i64, size: r.u64()? });
@@ -217,8 +273,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("fingerprints-1.bin");
         let mut table = Fingerprints::new();
-        table.insert(A.into(), [Some(FileStamp { mtime_ns: 137, size: 1 }), None, None, None]);
-        table.insert(B.into(), [None, None, Some(FileStamp { mtime_ns: -1, size: 137 }), Some(FileStamp { mtime_ns: 137, size: 2 })]);
+        table.insert(A.into(), [Some(FileStamp { mtime_ns: 137, size: 1 }), None, None, None, None]);
+        table.insert(B.into(), [None, None, Some(FileStamp { mtime_ns: -1, size: 137 }), Some(FileStamp { mtime_ns: 137, size: 2 }), Some(FileStamp { mtime_ns: 7, size: 137 })]);
 
         save(&path, &table).unwrap();
         assert_eq!(load(&path).unwrap(), Some(table));
@@ -249,5 +305,33 @@ mod tests {
 
         assert_eq!(diff(&before, &after), (vec![A.to_string()], vec![B.to_string()]));
         assert_eq!(diff(&Fingerprints::new(), &after), (vec![A.to_string()], vec![]));
+    }
+
+    #[test]
+    fn database_files_have_one_combined_stamp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        assert_eq!(stamp_database_files(dir).unwrap(), None, "a page has no database files");
+
+        fs::create_dir_all(dir.join("tables")).unwrap();
+        fs::write(dir.join("schema.toml"), "x").unwrap();
+        fs::write(dir.join("tables/a.csv"), "id\n").unwrap();
+        let before = stamp_database_files(dir).unwrap();
+        assert!(before.is_some());
+
+        // An empty table file added, a table file changed, a file removed: each shows.
+        fs::write(dir.join("tables/b.csv"), "").unwrap();
+        let added = stamp_database_files(dir).unwrap();
+        assert_ne!(added, before);
+        fs::remove_file(dir.join("tables/b.csv")).unwrap();
+        assert_eq!(stamp_database_files(dir).unwrap().map(|s| s.size), before.map(|s| s.size));
+        fs::write(dir.join("tables/a.csv"), "id\nlonger\n").unwrap();
+        assert_ne!(stamp_database_files(dir).unwrap(), before);
+
+        // Other files of the object do not count.
+        fs::write(dir.join("tables/notes.txt"), "x").unwrap();
+        let counted = stamp_database_files(dir).unwrap();
+        fs::write(dir.join("tables/notes.txt"), "xyz").unwrap();
+        assert_eq!(stamp_database_files(dir).unwrap(), counted);
     }
 }
