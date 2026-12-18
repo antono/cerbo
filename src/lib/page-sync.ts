@@ -43,6 +43,14 @@ export interface OwnPageWrite {
 }
 
 /**
+ * The editor's last write per page (by change key). Kept at module level: a
+ * save of a page being left (another page or vault opened within the autosave
+ * delay) can land after the editor was torn down by a vault switch, and its
+ * change event must not read as an outside change once the page is open again.
+ */
+export const ownPageWrites = new Map<string, OwnPageWrite>();
+
+/**
  * Whether a change event is the editor's own write: the file still holds the
  * text it wrote, so the event says nothing new even when the editor has more
  * edits since. Checked by content, not by counting events, because the watcher

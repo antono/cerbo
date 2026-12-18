@@ -140,8 +140,10 @@
     background: rgba(0, 0, 0, 0.42);
     backdrop-filter: blur(2px);
     display: flex;
-    align-items: center;
+    align-items: safe center;
     justify-content: center;
+    /* A dialog taller than the screen (phone, large text) scrolls here. */
+    overflow-y: auto;
     z-index: 5000;
   }
 
@@ -205,6 +207,7 @@
   .modal-actions {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 0.75rem;
     padding: 1rem 1.5rem;
     background: var(--sidebar-bg);

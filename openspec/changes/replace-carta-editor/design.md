@@ -304,8 +304,10 @@ pass, and no spec selects `.cm-*` or `.carta-*` classes.
 
 Typing in e2e goes through WebDriver keys into `.cm-content`. The
 `setValue` shortcuts that wrote to the textarea become a helper that
-dispatches through a test-only `window.__cerboEditor` hook, present only in
-e2e builds.
+dispatches through a test-only `window.__cerboEditor` hook. The hook is
+present in every build: the e2e runs the normal nix-built app and the project
+has no separate e2e build flag, and the view gives no access beyond what the
+page's own DOM (and so any script in the window) already has.
 
 ### D10. Order of work
 

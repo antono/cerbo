@@ -1,7 +1,10 @@
 import { $, browser, expect } from '@wdio/globals';
-import { blurActive, caret, caretToEnd, editorFocused, editorInput, editorText, selectAllInEditor, typeInEditor } from '../editor-helpers.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { blurActive, caret, caretToEnd, editorFocused, editorInput, editorText, focusEditor, setEditorText } from '../editor-helpers.ts';
 
-// Spec `cerbo-link-autocomplete`: the `[` link picker in write mode. Typing
+// Specs `cerbo-link-autocomplete` and `live-preview-editing` (pickers): the
+// link (`[`), emoji (`:`) and mention (`]{`) pickers in the CodeMirror write
+// mode, on the desktop and the phone layout. Typing
 // goes through real key events so the picker sees the same `input` and
 // `keydown` events as with a user. The fixture vault holds one object, the
 // "Index" page, which is also the page being edited.
@@ -12,6 +15,8 @@ const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
 const INDEX_LINK = `[Index](cerbo:///${INDEX_UUID})`;
 
 const textarea = () => editorInput();
+const activeIsEditor = () =>
+  browser.execute(() => document.activeElement?.classList.contains('cm-content') ?? false);
 const picker = () => $('.wikilink-autocomplete');
 
 /** Textarea value and caret offset. */
@@ -21,8 +26,7 @@ async function editorState(): Promise<{ value: string; caret: number }> {
 
 /** Replace the page text with `text` through the editor and put the caret at the end. */
 async function resetText(text: string) {
-  await selectAllInEditor();
-  await typeInEditor(text);
+  await setEditorText(text);
   await caretToEnd();
 }
 
@@ -36,29 +40,43 @@ async function expectClosed() {
   await expect(picker()).not.toExist();
 }
 
-describe('link picker on [', () => {
+for (const [size, resize] of [
+  ['desktop', asDesktop],
+  ['phone', asPhone],
+] as const) {
+  describe(`link picker on [ (${size})`, () => {
   before(async () => {
+    // The page list is a drawer on the phone: open the page on the desktop layout first.
+    await asDesktop();
     const page = $('.page-list .page-btn');
-    await page.waitForDisplayed({ timeout: 30_000 });
+    await page.waitForExist({ timeout: 30_000 });
     await browser.execute(() => document.querySelector<HTMLElement>('.page-list .page-btn')!.click());
     // `i` enters write mode when no input has focus.
-    await blurActive();
-    await browser.keys('i');
+    if (!(await $('.page-editor.write-mode').isExisting())) {
+      await blurActive();
+      await browser.keys('i');
+    }
     await textarea().waitForExist({ timeout: 10_000 });
-    await browser.waitUntil(() => editorFocused(), { timeout: 10_000, timeoutMsg: 'editor textarea never got focus' });
+    await resize();
+    // Let the layout switch settle before the first key.
+    await browser.pause(500);
+    await focusEditor();
+    await browser.waitUntil(() => editorFocused(), { timeout: 10_000, timeoutMsg: 'editor never got focus' });
   });
+  after(asDesktop);
 
   it('opens with a search field mirroring the query and inserts on Enter', async () => {
     await resetText('See ');
     await type('[Ind');
     await picker().waitForExist({ timeout: 5_000 });
+    await expectOnScreen('.wikilink-autocomplete');
     await expect($('.link-picker-query')).toHaveElementProperty('value', 'Ind');
     const titles = await browser.execute(() =>
       Array.from(document.querySelectorAll('.wikilink-autocomplete-item .object-title'), (e) => e.textContent),
     );
     expect(titles).toEqual(['Index']);
     // Focus stays in the editor while the picker is open.
-    expect(await browser.execute(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+    expect(await activeIsEditor()).toBe(true);
 
     await browser.keys('Enter');
     await expect(picker()).not.toExist();
@@ -92,7 +110,7 @@ describe('link picker on [', () => {
     const { value, caret } = await editorState();
     expect(value).toBe(`A ${INDEX_LINK}`);
     expect(caret).toBe(value.length);
-    expect(await browser.execute(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+    expect(await activeIsEditor()).toBe(true);
   });
 
   it('moves the selection with ArrowDown/ArrowUp and inserts it on Enter', async () => {
@@ -169,4 +187,93 @@ describe('link picker on [', () => {
     await browser.keys('Enter');
     expect((await editorState()).value).toBe(INDEX_LINK);
   });
-});
+
+  it('inserts as one undo step', async () => {
+    await resetText('Undo ');
+    await type('[In');
+    await picker().waitForExist({ timeout: 5_000 });
+    await browser.keys('Enter');
+    expect((await editorState()).value).toBe(`Undo ${INDEX_LINK}`);
+    await browser.keys(['Control', 'z']);
+    await browser.waitUntil(async () => (await editorText()) === 'Undo [In', {
+      timeout: 5_000,
+      timeoutMsg: 'one Ctrl+Z did not take the whole link back to the typed text',
+    });
+  });
+
+  it('opens next to the caret and stays on screen', async () => {
+    await resetText('Next to the caret ');
+    await type('[');
+    await picker().waitForExist({ timeout: 5_000 });
+    await expectOnScreen('.wikilink-autocomplete');
+    const near = await browser.execute(() => {
+      const view = (window as unknown as { __cerboEditor: { coordsAtPos(pos: number): { left: number; bottom: number } | null; state: { doc: { length: number } } } }).__cerboEditor;
+      const caretRect = view.coordsAtPos(view.state.doc.length - 1)!;
+      const box = document.querySelector('.wikilink-autocomplete')!.getBoundingClientRect();
+      return { dx: Math.abs(box.left - caretRect.left), dy: Math.abs(box.top - caretRect.bottom) };
+    });
+    // Below the caret, unless pushed left by the window's edge.
+    expect(near.dy).toBeLessThan(40);
+  });
+
+  it('offers emoji for :name, inserts the shortcode and undoes it in one step', async () => {
+    await resetText('Hi ');
+    await type(':smi');
+    await $('[data-testid="page-emoji-picker"]').waitForDisplayed({ timeout: 10_000 });
+    await expectOnScreen('[data-testid="page-emoji-picker"]');
+    const names = await browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid="page-emoji-picker"] .object-title'), (e) => e.textContent),
+    );
+    expect(names).toContain(':smile:');
+    expect(await activeIsEditor()).toBe(true);
+    await browser.keys('ArrowDown');
+    await browser.keys('Enter');
+    await expect($('[data-testid="page-emoji-picker"]')).not.toExist();
+    const { value, caret } = await editorState();
+    expect(value).toMatch(/^Hi :[a-z_0-9+-]+:$/);
+    expect(caret).toBe(value.length);
+    await browser.keys(['Control', 'z']);
+    await browser.waitUntil(async () => (await editorText()) === 'Hi :smi', { timeout: 5_000 });
+  });
+
+  it('does not offer emoji for a time, a URL or code', async () => {
+    for (const text of ['at 10', 'see https', '`', '```\n']) {
+      await resetText(text);
+      await type(text.startsWith('at') ? ':30' : text.startsWith('see') ? '://x' : ':smi');
+      await browser.pause(150);
+      await expect($('[data-testid="page-emoji-picker"]')).not.toExist();
+    }
+  });
+
+  it('keeps Escape for the emoji picker, then leaves for the preview', async () => {
+    await resetText('');
+    await type(':smi');
+    await $('[data-testid="page-emoji-picker"]').waitForDisplayed({ timeout: 10_000 });
+    await browser.keys('Escape');
+    await expect($('[data-testid="page-emoji-picker"]')).not.toExist();
+    await expect(textarea()).toBeDisplayed();
+    expect((await editorState()).value).toBe(':smi');
+  });
+
+  it('offers the prefixes of the vault for a mention and completes the prefix', async () => {
+    await resetText('[Berlin]');
+    await type('{');
+    const mention = $('[data-testid="page-mention-picker"]');
+    await mention.waitForDisplayed({ timeout: 10_000 });
+    await expectOnScreen('[data-testid="page-mention-picker"]');
+    await type('sch');
+    await browser.waitUntil(
+      () =>
+        browser.execute(() =>
+          Array.from(document.querySelectorAll('[data-testid="page-mention-picker"] .object-title'), (e) => e.textContent).includes('schema:'),
+        ),
+      { timeout: 5_000, timeoutMsg: 'the schema prefix was not offered' },
+    );
+    await browser.keys('Enter');
+    await expect(mention).not.toExist();
+    const { value, caret } = await editorState();
+    expect(value).toBe('[Berlin]{schema:');
+    expect(caret).toBe(value.length);
+  });
+  });
+}

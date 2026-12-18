@@ -4,7 +4,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 const openUrl = vi.fn(() => Promise.resolve());
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl }));
-vi.mock('./WikilinkAutocomplete.svelte', () => ({ default: {} }));
 
 const { createRenderer } = await import('./markdown/render');
 const { attachPreviewClickHandler, resolvePendingImages, resolveDownloadedAttachments } = await import('./wikilink-plugin');

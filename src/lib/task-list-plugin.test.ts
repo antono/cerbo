@@ -3,7 +3,6 @@ import { createRenderer } from './markdown/render';
 
 vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (path: string) => path }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
-vi.mock('./WikilinkAutocomplete.svelte', () => ({ default: {} }));
 
 const { toggleTaskListItemAtIndex } = await import('./task-list');
 

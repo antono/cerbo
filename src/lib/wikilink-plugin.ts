@@ -9,7 +9,6 @@ import type { Root as MdastRoot, Image } from 'mdast';
 import type { Root as HastRoot, Element } from 'hast';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import WikilinkAutocomplete from './WikilinkAutocomplete.svelte';
 import { isForeignObjectUri, objectUuidInVault } from './cerbo-uri';
 import { titleToSlug } from './markdown/cerbo-rules';
 import { NOT_DOWNLOADED_TITLE, notDownloadedLabel, type VaultObject } from './markdown/cerbo-images';
@@ -273,15 +272,6 @@ export function wikilinkPlugin(options: WikilinkPluginOptions): Plugin {
             });
           });
         },
-      },
-    ],
-
-    // ── 3. Autocomplete component injected into the editor input area ─────────
-    components: [
-      {
-        component: WikilinkAutocomplete as any,
-        props: { getVaultObjects: options.getVaultObjects, getPagePaths: options.getPagePaths } as any,
-        parent: 'input',
       },
     ],
   };

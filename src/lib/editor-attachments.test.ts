@@ -1,31 +1,36 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({}) }));
 
-import { storeAndInsert, type PendingAttachment, type StoreAndInsertDeps, type TextareaLike } from './editor-attachments';
+import { history, undo } from '@codemirror/commands';
+import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { insertIntoView, storeAndInsert, type PendingAttachment, type StoreAndInsertDeps } from './editor-attachments';
 
 const UUID = 'f7e435db-9740-4a2a-8e57-b439c4f8bb18';
 
-/** A textarea stand-in and the calls `storeAndInsert` made. */
+/** A text buffer stand-in and the calls `storeAndInsert` made. */
 function harness(value = 'hello world', pageKey = 'vault/page') {
-  const textarea: TextareaLike = { value, selectionStart: value.length, selectionEnd: value.length };
+  const doc = { value, start: value.length, end: value.length };
   let key: string | null = pageKey;
   const errors: string[] = [];
   const inserted: { start: number; end: number; text: string }[] = [];
   let insertedCalls = 0;
-  const deps: StoreAndInsertDeps<TextareaLike> = {
-    getTextarea: () => textarea,
+  const deps: StoreAndInsertDeps = {
+    getText: () => doc.value,
+    getSelection: () => ({ start: doc.start, end: doc.end }),
     getPageKey: () => key,
     isDisposed: () => false,
-    insert: (t, start, end, text) => {
+    insert: (start, end, text) => {
       inserted.push({ start, end, text });
-      t.value = t.value.slice(0, start) + text + t.value.slice(end);
+      doc.value = doc.value.slice(0, start) + text + doc.value.slice(end);
     },
     onInserted: () => insertedCalls++,
     onError: (message) => errors.push(message),
   };
   return {
-    textarea,
+    textarea: doc,
     deps,
     errors,
     inserted,
@@ -99,11 +104,40 @@ describe('storeAndInsert', () => {
       name: 'photo.png',
       store: async () => {
         h.textarea.value = 'hello';
-        h.textarea.selectionStart = h.textarea.selectionEnd = 5;
+        h.textarea.start = h.textarea.end = 5;
         return { uuid: UUID, name: 'photo.png' };
       },
     };
     await storeAndInsert([item], { start: 6, end: 11, value: 'hello world' }, h.deps);
     expect(h.textarea.value).toBe(`hello![photo.png](cerbo:///${UUID})`);
+  });
+});
+
+describe('insertIntoView', () => {
+  function open(doc: string) {
+    return new EditorView({ state: EditorState.create({ doc, extensions: [history()] }), parent: document.body });
+  }
+
+  it('inserts the reference at the point and puts the caret after it', () => {
+    const view = open('hello world');
+    insertIntoView(view, 6, 6, `[a.pdf](cerbo:///${UUID})`, 'input.drop');
+    expect(view.state.doc.toString()).toBe(`hello [a.pdf](cerbo:///${UUID})world`);
+    expect(view.state.selection.main.head).toBe(6 + `[a.pdf](cerbo:///${UUID})`.length);
+    view.destroy();
+  });
+
+  it('is one undo step, also for several references', () => {
+    const view = open('hello world');
+    insertIntoView(view, 5, 5, `\n[a](cerbo:///${UUID})\n![b](cerbo:///${UUID})`, 'input.paste');
+    expect(undo(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe('hello world');
+    view.destroy();
+  });
+
+  it('clamps a point past the end of the page', () => {
+    const view = open('abc');
+    insertIntoView(view, 99, 120, 'X', 'input.drop');
+    expect(view.state.doc.toString()).toBe('abcX');
+    view.destroy();
   });
 });

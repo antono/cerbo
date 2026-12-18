@@ -12,3 +12,9 @@ declare module 'markdown-it-emoji' {
   export const light: PluginWithOptions<EmojiOptions>;
   export const bare: PluginWithOptions<EmojiOptions>;
 }
+
+declare module 'markdown-it-emoji/lib/data/full.mjs' {
+  /** Shortcode name to emoji. */
+  const defs: Record<string, string>;
+  export default defs;
+}

@@ -1,3 +1,4 @@
+import { EditorSelection, EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 import { cursorKey, getCursorPositionFromOffset, restoreCursorPosition, scrollTopShowingCaret } from './cursor-position';
 
@@ -90,5 +91,19 @@ describe('cursor-position', () => {
     it('never returns a negative offset', () => {
       expect(scrollTopShowingCaret(137, 400, -5, 20)).toBe(0);
     });
+  });
+
+  it('restores a cursor.toml entry written before the change (no scrollTop) to the same caret in CodeMirror', () => {
+    const value = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join('\n');
+    // The entry as the textarea editor stored it: line and column only.
+    const legacy = { line: 137, column: 5 };
+    const target = restoreCursorPosition(value, legacy);
+    const state = EditorState.create({ doc: value, selection: EditorSelection.cursor(target.offset) });
+    const head = state.selection.main.head;
+    expect(state.doc.lineAt(head).number).toBe(137);
+    expect(head - state.doc.lineAt(head).from + 1).toBe(5);
+    expect(target.scrollTop).toBe(0);
+    // And the caret saves back as the same line and column.
+    expect(getCursorPositionFromOffset(state.doc.toString(), head)).toEqual(legacy);
   });
 });

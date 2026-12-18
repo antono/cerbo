@@ -1,5 +1,5 @@
 /**
- * Pure logic behind the editor link picker (`WikilinkAutocomplete.svelte`,
+ * Pure logic behind the editor link picker (`EditorPickers.svelte`,
  * design Decision 2): trigger detection on the text before the caret, and a
  * precomputed search index over vault objects.
  *
@@ -57,12 +57,47 @@ const LIST_MARKER = /^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+$/;
 const LABEL_OF_LINK = /^[^[\]\n]*\]\([^)\n]*\)/;
 
 /**
+ * Where the detector reads from: the caret's line and, only when a trigger
+ * candidate is found, whether that line sits in a fenced block. A string is one
+ * source; the CodeMirror editor reads its `Text` without joining it.
+ */
+export interface TriggerSource {
+  /** Start offset of the caret's line, with the line's text before and after the caret. */
+  lineAt(caret: number): { start: number; before: string; after: string };
+  /** Whether the line starting at `lineStart` sits inside a fenced code block. */
+  inFence(lineStart: number): boolean;
+}
+
+function stringSource(text: string): TriggerSource {
+  return {
+    lineAt(caret) {
+      const start = text.lastIndexOf('\n', caret - 1) + 1;
+      return { start, before: text.slice(start, caret), after: restOfLine(text, caret) };
+    },
+    inFence: (lineStart) => inFencedBlock(text, lineStart),
+  };
+}
+
+/** Whether the line after `linesAbove` (the lines before it, in order) sits in a fenced block. */
+export function inFencedLines(linesAbove: Iterable<string>): boolean {
+  let open: string | null = null;
+  for (const line of linesAbove) {
+    if (open === null) open = fenceOf(line);
+    else if (isClosingFence(line, open)) open = null;
+  }
+  return open !== null;
+}
+
+/**
  * The link trigger ending at `caret` in `text`, or null when the picker must
  * stay closed.
  */
 export function detectTrigger(text: string, caret: number, options: DetectOptions = {}): LinkTrigger | null {
-  const lineStart = text.lastIndexOf('\n', caret - 1) + 1;
-  const line = text.slice(lineStart, caret);
+  return detectTriggerIn(stringSource(text), caret, options);
+}
+
+export function detectTriggerIn(source: TriggerSource, caret: number, options: DetectOptions = {}): LinkTrigger | null {
+  const { start: lineStart, before: line, after } = source.lineAt(caret);
 
   const memo = options.fenceMemo;
   if (memo?.last && memo.last.lineStart !== lineStart) memo.last = null;
@@ -70,13 +105,19 @@ export function detectTrigger(text: string, caret: number, options: DetectOption
   const trigger = matchLine(line, lineStart);
   if (!trigger) return null;
   // Typing inside the label of a complete link, `[Ber|lin](url)`, is editing that label.
-  if (trigger.kind === 'link' && LABEL_OF_LINK.test(restOfLine(text, caret))) return null;
+  if (trigger.kind === 'link' && LABEL_OF_LINK.test(after)) return null;
 
   // For `](cerbo://` the code check looks at the `](`, which ends the link text.
   const at = trigger.start - lineStart - (trigger.kind === 'cerbo-link' ? 2 : 0);
   if (inInlineCode(line, at)) return null;
   if (isFenceLine(line)) return null;
-  if (inFencedBlockMemo(text, lineStart, memo)) return null;
+  if (memo?.last) {
+    if (memo.last.inFence) return null;
+  } else {
+    const inFence = source.inFence(lineStart);
+    if (memo) memo.last = { lineStart, inFence };
+    if (inFence) return null;
+  }
   return trigger;
 }
 
@@ -84,13 +125,6 @@ export function detectTrigger(text: string, caret: number, options: DetectOption
 function restOfLine(text: string, caret: number): string {
   const end = text.indexOf('\n', caret);
   return text.slice(caret, end < 0 ? text.length : end);
-}
-
-function inFencedBlockMemo(text: string, lineStart: number, memo: FenceMemo | undefined): boolean {
-  if (memo?.last) return memo.last.inFence;
-  const inFence = inFencedBlock(text, lineStart);
-  if (memo) memo.last = { lineStart, inFence };
-  return inFence;
 }
 
 function matchLine(line: string, lineStart: number): LinkTrigger | null {
@@ -125,7 +159,7 @@ function isEscaped(line: string, at: number): boolean {
 }
 
 /** True when offset `at` of `line` is inside an inline code span. */
-function inInlineCode(line: string, at: number): boolean {
+export function inInlineCode(line: string, at: number): boolean {
   let open = 0;
   let i = 0;
   while (i < at) {
@@ -156,7 +190,7 @@ function isClosingFence(line: string, open: string): boolean {
   return m !== null && m[1][0] === open[0] && m[1].length >= open.length;
 }
 
-function isFenceLine(line: string): boolean {
+export function isFenceLine(line: string): boolean {
   return fenceOf(line) !== null;
 }
 

@@ -23,17 +23,18 @@
 
 ## 3. CodeMirror Write mode
 
-- [ ] 3.1 Add `@codemirror/state`, `view`, `commands`, `language`, `lang-markdown`, `language-data` and `@lezer/markdown`, then regenerate `nix/bun.nix`. Write `MarkdownEditor.svelte`:
+- [x] 3.1 Add `@codemirror/state`, `view`, `commands`, `language`, `lang-markdown`, `language-data` and `@lezer/markdown`, then regenerate `nix/bun.nix`. Write `MarkdownEditor.svelte`:
   - one `EditorView`, an `EditorState` per page with an LRU of 8;
   - history, line wrapping;
-  - a light and a dark `HighlightStyle`.
+  - a light and a dark `HighlightStyle` that cover markdown and the common code tags (keyword, string, number, function, type, property, operator, meta), coloured after material-theme-lighter and palenight (D4);
+  - the state cache is owned by `PageEditor` and passed in, so the Write/Preview toggle (which destroys the view) keeps each page's undo history.
 
-  Verify: vitest mounts it, edits and undoes; `bun run check` is clean.
-- [ ] 3.2 Replace the Carta write input in `PageEditor.svelte` with `MarkdownEditor`: content binding, autosave, the external-change dialog, the hotkeys (`Esc` only without an open picker), `data-testid`. Remove `PlainMarkdownInput.svelte` and the size thresholds in `editor-performance.ts`. Verify: page CRUD, autosave, external-change and keyboard e2e specs pass on desktop and phone.
-- [ ] 3.3 Port the link, emoji and mention pickers to a `ViewPlugin` trigger plus the existing Svelte dropdown at `coordsAtPos`, with insertion as one undo step. Verify: the link-picker, wikilink-autocomplete and mention e2e specs pass, the phone run included.
-- [ ] 3.4 Port attachment drop and paste (`editor-attachments.ts`) to `domEventHandlers` and `dispatch`, with the drop caret at `coordsAtPos`. Verify: editor-attachment-drop e2e and its vitest pass.
-- [ ] 3.5 Port caret and scroll restore and outline jumps to CodeMirror selection and scroll, keeping the `cursor.toml` format. Verify: editor-position-restore and outline e2e specs pass; a `cursor.toml` written before the change restores the same caret.
-- [ ] 3.6 Typing budget: run `typing-latency.e2e.ts` on the 137 KB page without the plain fallback. Verify: no keystroke is lost; p95 is printed, and with `CERBO_LATENCY_BUDGET=1` on the reference machine it is ≤ 16 ms.
+  Verify: vitest mounts it, edits and undoes, remounts with the same cache and still undoes, and highlights a `ts` fence with different keyword and string classes (`markdown-editor-state.test.ts`); `write-mode.e2e.ts` checks undo after Esc / `i` and more than one colour in a `ts` fence; `bun run check` is clean.
+- [x] 3.2 Replace the Carta write input in `PageEditor.svelte` with `MarkdownEditor`: content binding, autosave, the external-change dialog, the hotkeys (`Esc` only without an open picker), the formatting toolbar and `Mod-b` / `Mod-i` (`markdown-format.ts`), `data-testid`. Remove `PlainMarkdownInput.svelte` and the size thresholds in `editor-performance.ts`. Verify: page CRUD, autosave, external-change and keyboard e2e specs pass on desktop and phone.
+- [x] 3.3 Port the link, emoji and mention pickers to a `ViewPlugin` trigger plus the existing Svelte dropdown at `coordsAtPos`, with insertion as one undo step. Verify: the link-picker, wikilink-autocomplete and mention e2e specs pass, the phone run included.
+- [x] 3.4 Port attachment drop and paste (`editor-attachments.ts`) to `domEventHandlers` and `dispatch`, with the drop caret at `coordsAtPos`. Verify: editor-attachment-drop e2e and its vitest pass.
+- [x] 3.5 Port caret and scroll restore and outline jumps to CodeMirror selection and scroll, keeping the `cursor.toml` format. Verify: editor-position-restore and outline e2e specs pass; a `cursor.toml` written before the change restores the same caret.
+- [x] 3.6 Typing budget: run `typing-latency.e2e.ts` on the 137 KB page without the plain fallback. Verify: no keystroke is lost; p95 is printed, and with `CERBO_LATENCY_BUDGET=1` on the reference machine it is ≤ 16 ms.
 
 ## 4. Live preview
 

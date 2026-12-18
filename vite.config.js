@@ -54,6 +54,9 @@ export default defineConfig(async () => ({
     },
   },
 
+  // Svelte components mounted in vitest (jsdom) need the client build of svelte
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
+
   test: {
     // direnv caches flake inputs (including copies of this repo) under .direnv;
     // agent worktrees under .claude/worktrees hold other checkouts of it
