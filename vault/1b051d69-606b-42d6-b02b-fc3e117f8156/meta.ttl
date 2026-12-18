@@ -7,4 +7,4 @@
 	schema:dateCreated "2026-12-18T22:54:51.760612232+00:00"^^xsd:dateTime ;
 	schema:dateModified "2026-12-18T23:09:06.681492002+00:00"^^xsd:dateTime ;
 	cerbo:slug "9-working-with-ai-agents" ;
-	cerbo:virtualPath "Cerbo Tutorial" .
+	cerbo:virtualPath "Cerbo Tutorial/1. Basic" .

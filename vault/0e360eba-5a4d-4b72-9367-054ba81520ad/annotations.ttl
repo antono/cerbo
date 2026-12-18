@@ -5,4 +5,4 @@
 <cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad> schema:mentions _:m0 .
 _:m0 schema:name "Berlin" ;
 	a schema:Place ;
-	cerbo:position "15:91" .
+	cerbo:position "21:91" .

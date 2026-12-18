@@ -2,9 +2,9 @@
 
 Cerbo (Esperanto for "brain") is an **AI-native knowledge base**: a local-first Markdown wiki with a knowledge graph underneath, designed as a **memory layer for AI agents**. You and your agents share one vault. The agent searches, links, writes and remembers, and you read, approve and own everything as plain files on your disk.
 
-Read the topics in order, or jump to the one you need.
+The topics are grouped by level. Start with **Basic**, which is enough for everyday work with an agent.
 
-## Contents
+## 🟢 Basic
 
 | # | Topic | What you learn |
 |---|-------|----------------|
@@ -12,26 +12,38 @@ Read the topics in order, or jump to the one you need.
 | 2 | [Getting Started](cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef) | Talking to an agent in the app: permissions, context, approvals |
 | 3 | [AI Agents and MCP](cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156) | Memories, connecting your own agent, levels, tools, sandbox |
 | 4 | [Links and Backlinks](cerbo:///012a4b34-4545-4f27-ada7-e0756c95dcdf) | Linking pages that never break |
-| 5 | [Annotations](cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7) | Giving words a type: `[Berlin]{schema:Place}` |
-| 6 | [SPARQL Queries](cerbo:///67942c2b-43a1-4b20-9445-4f2dcb658212) | Asking structured questions of your notes |
+| 5 | [Tips and Cheat Sheet](cerbo:///14b834c3-edc6-43b0-b9c5-7870820d4167) | Saving time and a one-page summary |
+
+## 🟡 Medium
+
+| # | Topic | What you learn |
+|---|-------|----------------|
+| 6 | [Annotations](cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7) | Giving words a type: `[Berlin]{schema:Place}` |
 | 7 | [Search by Meaning](cerbo:///af85cd22-73ce-4be2-9cd0-a49d69d26415) | Finding ideas in any language, offline |
 | 8 | [Views and Databases](cerbo:///c4fdafb7-a0ab-4515-8060-e870a2fa2ae3) | Sidebars for tasks; tables of typed rows |
 | 9 | [Git Sync](cerbo:///d8ba3fdd-cfe7-4afe-928a-3a3e0e2c1bdd) | History, sync, and a safety net for agent work |
-| 10 | [Tips and Cheat Sheet](cerbo:///14b834c3-edc6-43b0-b9c5-7870820d4167) | Saving time and a one-page summary |
+
+## 🔴 Advanced
+
+| # | Topic | What you learn |
+|---|-------|----------------|
+| 10 | [SPARQL Queries](cerbo:///67942c2b-43a1-4b20-9445-4f2dcb658212) | Writing structured queries over the knowledge graph |
 
 ## Learning path
 
 ```mermaid
 flowchart LR
-    A[1. Core Concepts] --> B[2. Getting Started]
-    B --> C[3. AI Agents & MCP]
-    C --> D[4. Links]
-    D --> E[5. Annotations]
-    E --> F[6. SPARQL]
-    E --> G[7. Search by Meaning]
-    F --> H[8. Views & Databases]
-    C --> I[9. Git Sync]
-    H --> J[10. Tips]
+    subgraph Basic
+        A[1. Core Concepts] --> B[2. Getting Started] --> C[3. AI Agents & MCP] --> D[4. Links] --> E[5. Tips]
+    end
+    subgraph Medium
+        F[6. Annotations] --> G[7. Search by Meaning] --> H[8. Views & Databases] --> I[9. Git Sync]
+    end
+    subgraph Advanced
+        J[10. SPARQL]
+    end
+    E --> F
+    I --> J
 ```
 
 > **Short on time?** Read 1 and 2, start chatting with the agent, and keep [the cheat sheet](cerbo:///14b834c3-edc6-43b0-b9c5-7870820d4167) open.

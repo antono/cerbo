@@ -1,4 +1,4 @@
-# 10. Tips and Cheat Sheet
+# 5. Tips and Cheat Sheet
 
 ← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad)
 
@@ -38,7 +38,7 @@ Updating an index page by hand takes about 2 minutes per change. If that happens
 | Link a page | `[Title](cerbo:///<uuid>)` |
 | Tag a thing | `[Berlin]{schema:Place}` |
 | See who links here | Right sidebar → backlinks |
-| Ask a structured question | `Ctrl+Shift+E` |
 | Group pages for a task | Create a view |
 | Undo a delete | Restore from trash |
 | Save history | `cerbo git commit -m "…"` |
+| Ask a structured question | Ask the agent, or `Ctrl+Shift+E` (Advanced: SPARQL) |

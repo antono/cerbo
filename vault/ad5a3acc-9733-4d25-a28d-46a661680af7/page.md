@@ -1,4 +1,4 @@
-# 5. Annotations
+# 6. Annotations
 
 ← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad)
 
@@ -28,6 +28,6 @@ An annotation with an unknown prefix, or with no prefix (`[X]{Product}`), is kep
 
 ## What Cerbo stores
 
-Each annotation becomes a fact in the graph: "this page mentions something named Berlin, and that something is a Place". Its position in the text (line and column) is stored too.
+Each annotation becomes a fact in the graph: "this page mentions something named Berlin, and that something is a Place". Its position in the text (line and column) is stored too. To query these facts directly, see [10. SPARQL Queries](cerbo:///67942c2b-43a1-4b20-9445-4f2dcb658212) (Advanced).
 
 > ⚠️ Annotations inside code blocks are extracted as well, so the examples on this page also appear in the graph.

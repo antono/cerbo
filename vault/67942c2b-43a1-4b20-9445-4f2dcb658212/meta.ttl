@@ -3,8 +3,8 @@
 @prefix cerbo: <cerbo://system/ontology/> .
 @prefix schema: <https://schema.org/> .
 <cerbo:///67942c2b-43a1-4b20-9445-4f2dcb658212> a schema:NoteDigitalDocument ;
-	schema:name "6. SPARQL Queries" ;
+	schema:name "10. SPARQL Queries" ;
 	schema:dateCreated "2026-12-18T22:54:33.624234979+00:00"^^xsd:dateTime ;
-	schema:dateModified "2026-12-18T23:01:40.336405107+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:14:41.962027807+00:00"^^xsd:dateTime ;
 	cerbo:slug "5-sparql-queries" ;
-	cerbo:virtualPath "Cerbo Tutorial" .
+	cerbo:virtualPath "Cerbo Tutorial/3. Advanced" .

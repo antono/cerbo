@@ -1,10 +1,10 @@
-# 6. SPARQL Queries
+# 10. SPARQL Queries
 
 ← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad)
 
 SPARQL is a query language for knowledge graphs, a bit like SQL for spreadsheets. Your pages, links and annotations are all in the graph, so you can ask structured questions.
 
-> **You don't have to write SPARQL yourself.** Ask the agent "which pages mention a place?". It writes and runs the query with its `sparql_query` tool.
+> **You don't have to write SPARQL yourself.** Ask the agent "which pages mention a place?". It writes and runs the query with its `sparql_query` tool. This page is for when you want to see or write the queries yourself, for example for view query nodes.
 
 To run queries yourself, use the desktop console (`Ctrl+Shift+E`) or the terminal.
 

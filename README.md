@@ -84,16 +84,22 @@ The pages of this Cerbo vault, by folder. Cerbo keeps this list up to date.
 - [Cerbo Tutorial](vault/0e360eba-5a4d-4b72-9367-054ba81520ad/page.md)
 - [Index](vault/6361b1e9-33c8-45e4-bdc6-7b396ce8f8c8/page.md)
 
-## Cerbo Tutorial
+## Cerbo Tutorial/1. Basic
 
 - [1. Core Concepts](vault/ef0baea4-b6b8-4511-bd35-d4d06666c2d2/page.md)
 - [2. Getting Started](vault/5231411a-0944-43af-ba0b-db0f663ea3ef/page.md)
 - [3. AI Agents and MCP](vault/1b051d69-606b-42d6-b02b-fc3e117f8156/page.md)
 - [4. Links and Backlinks](vault/012a4b34-4545-4f27-ada7-e0756c95dcdf/page.md)
-- [5. Annotations](vault/ad5a3acc-9733-4d25-a28d-46a661680af7/page.md)
-- [6. SPARQL Queries](vault/67942c2b-43a1-4b20-9445-4f2dcb658212/page.md)
+- [5. Tips and Cheat Sheet](vault/14b834c3-edc6-43b0-b9c5-7870820d4167/page.md)
+
+## Cerbo Tutorial/2. Medium
+
+- [6. Annotations](vault/ad5a3acc-9733-4d25-a28d-46a661680af7/page.md)
 - [7. Search by Meaning](vault/af85cd22-73ce-4be2-9cd0-a49d69d26415/page.md)
 - [8. Views and Databases](vault/c4fdafb7-a0ab-4515-8060-e870a2fa2ae3/page.md)
 - [9. Git Sync](vault/d8ba3fdd-cfe7-4afe-928a-3a3e0e2c1bdd/page.md)
-- [10. Tips and Cheat Sheet](vault/14b834c3-edc6-43b0-b9c5-7870820d4167/page.md)
+
+## Cerbo Tutorial/3. Advanced
+
+- [10. SPARQL Queries](vault/67942c2b-43a1-4b20-9445-4f2dcb658212/page.md)
 <!-- cerbo:end -->

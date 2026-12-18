@@ -7,4 +7,4 @@
 	schema:dateCreated "2026-12-18T22:54:18.415393846+00:00"^^xsd:dateTime ;
 	schema:dateModified "2026-12-18T23:08:45.859423272+00:00"^^xsd:dateTime ;
 	cerbo:slug "2-getting-started" ;
-	cerbo:virtualPath "Cerbo Tutorial" .
+	cerbo:virtualPath "Cerbo Tutorial/1. Basic" .
