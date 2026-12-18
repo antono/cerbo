@@ -4,16 +4,12 @@
  * the HTML is sanitized; links never navigate the webview (see `linkAction`).
  */
 
-import { Carta } from 'carta-md';
-import { code } from '@cartamd/plugin-code';
 import DOMPurify from 'dompurify';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { mermaidPlugin } from '../mermaid-plugin';
 import { parseCerboUri } from '../cerbo-uri';
+import { createRenderer, type Renderer } from '../markdown/render';
 
-const THEME = { light: 'material-theme-lighter', dark: 'material-theme-palenight' } as const;
-
-let instance: Carta | null = null;
+let instance: Renderer | null = null;
 
 let purifier: ReturnType<typeof DOMPurify> | null = null;
 
@@ -37,16 +33,15 @@ export function sanitizeAgentHtml(html: string): string {
   });
 }
 
-/** One Carta for every message, made on first use. */
-export function agentCarta(): Carta {
-  instance ??= new Carta({
-    sanitizer: sanitizeAgentHtml,
-    theme: THEME,
-    shikiOptions: { themes: [THEME.light, THEME.dark] },
-    // The language class names the block in its header (see `codeBlocks`).
-    extensions: [mermaidPlugin(), code({ theme: THEME, addLanguageClass: true } as Parameters<typeof code>[0])],
-  });
+/** One renderer for every message, made on first use; no page to resolve Cerbo syntax against. */
+export function agentRenderer(): Renderer {
+  instance ??= createRenderer({ page: false });
   return instance;
+}
+
+/** The sanitized HTML of one agent message. Code is coloured later by `observeCode`. */
+export function renderAgentMarkdown(text: string): string {
+  return sanitizeAgentHtml(agentRenderer().render(text));
 }
 
 export type LinkTarget =

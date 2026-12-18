@@ -7,19 +7,19 @@
 
 ## 2. markdown-it renderer (preview and chat)
 
-- [ ] 2.1 Add `markdown-it`, `markdown-it-emoji`, `markdown-it-anchor` and `shiki` with `bun add`, then regenerate `nix/bun.nix`. Verify: `nix build .#cerbo-desktop` succeeds.
-- [ ] 2.2 Write `src/lib/markdown/render.ts` with `createRenderer({ page })`:
+- [x] 2.1 Add `markdown-it`, `markdown-it-emoji`, `markdown-it-anchor` and `shiki` with `bun add`, then regenerate `nix/bun.nix`. Verify: `nix build .#cerbo-desktop` succeeds.
+- [x] 2.2 Write `src/lib/markdown/render.ts` with `createRenderer({ page })`:
   - GFM, emoji, anchors with the outline's slug;
   - task list with `data-task-index`;
   - `fence` output for mermaid and for `pre[data-lang]`.
 
   Verify: vitest renders the fixture page and checks heading ids, task indexes and fence output.
-- [ ] 2.3 Port the wikilink, cerbo-link and image rules (resolved and broken links, `asset:`, pending and not-downloaded images) and the mention rule from the mdast plugins into markdown-it rules. Move shared image resolution to `cerbo-images.ts`. Verify: the existing `wikilink`, `mention-plugin` and `task-list-plugin` tests run against the new renderer and pass.
-- [ ] 2.4 Write a golden parity test: render the fixture page and every `test-vault` page with Carta's `renderSSR` and with the new renderer, and compare the element structure after normalising whitespace and attribute order. Verify: vitest passes, and any accepted differences are listed in the test with a reason.
-- [ ] 2.5 Lazy shiki (D6): `IntersectionObserver` plus an idle-chunk queue, a cache by language, code and theme, and a theme switch. Verify: vitest with a fake observer; in e2e, the last code block of the fixture page is coloured within 1 s of scrolling to it.
-- [ ] 2.6 Fix the table measuring in `markdown-tables.ts` (D7): all reads, then the changed writes, in one frame. Verify: the existing table e2e (sort, scroll shadows on desktop and phone) passes, and a vitest with 137 tables counts one read pass.
-- [ ] 2.7 Switch the page preview in `PageEditor.svelte` to the new renderer: render once per open or change, no preview DOM in Write mode, and `content-visibility: auto` on top-level blocks except mermaid. Move the click, task-toggle, mermaid, tables and outline hooks onto it, and replace the `.carta-renderer` lookups in `+layout.svelte`. Verify: the preview, task-list, wikilink, outline and scroll-hotkey e2e specs pass on desktop and phone.
-- [ ] 2.8 Switch the agent chat (`agent/markdown.ts`, `AgentMarkdown.svelte`) to `createRenderer({ page: false })` with `sanitizeAgentHtml`. Verify: agent-panel e2e passes; vitest checks that `<script>` and `onerror` are stripped and that a GFM table renders.
+- [x] 2.3 Port the wikilink, cerbo-link and image rules (resolved and broken links, `asset:`, pending and not-downloaded images) and the mention rule from the mdast plugins into markdown-it rules. Move shared image resolution to `cerbo-images.ts`. Verify: the existing `wikilink`, `mention-plugin` and `task-list-plugin` tests run against the new renderer and pass.
+- [x] 2.4 Write a golden parity test: render the fixture page and every `test-vault` page with Carta's `renderSSR` and with the new renderer, and compare the element structure after normalising whitespace and attribute order. Verify: vitest passes, and any accepted differences are listed in the test with a reason.
+- [x] 2.5 Lazy shiki (D6): `IntersectionObserver` plus an idle-chunk queue, a cache by language, code and theme, and a theme switch. Verify: vitest with a fake observer; in e2e, the last code block of the fixture page is coloured within 1 s of scrolling to it.
+- [x] 2.6 Fix the table measuring in `markdown-tables.ts` (D7): all reads, then the changed writes, in one frame. Verify: the existing table e2e (sort, scroll shadows on desktop and phone) passes, and a vitest with 137 tables counts one read pass.
+- [x] 2.7 Switch the page preview in `PageEditor.svelte` to the new renderer: render once per open or change, no preview DOM in Write mode, and `content-visibility: auto` on top-level blocks except mermaid. Move the click, task-toggle, mermaid, tables and outline hooks onto it, and replace the `.carta-renderer` lookups in `+layout.svelte`. Verify: the preview, task-list, wikilink, outline and scroll-hotkey e2e specs pass on desktop and phone. A re-render keeps the block at the top of the view in place (scroll anchor in `PageEditor.svelte`), checked by the tick test in `page-preview.e2e.ts` on the 137 KB page; phone runs: `preview-rendering.e2e.ts` (task tick, wikilink, cerbo link) and `right-panel-tabs.e2e.ts` (outline jump and mark in Preview).
+- [x] 2.8 Switch the agent chat (`agent/markdown.ts`, `AgentMarkdown.svelte`) to `createRenderer({ page: false })` with `sanitizeAgentHtml`. Verify: agent-panel e2e passes; vitest checks that `<script>` and `onerror` are stripped and that a GFM table renders.
 
 ## 3. CodeMirror Write mode
 

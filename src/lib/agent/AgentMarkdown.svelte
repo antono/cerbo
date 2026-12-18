@@ -1,47 +1,18 @@
 <script lang="ts">
   /**
-   * One message of the agent as rendered markdown. While the agent streams,
-   * the text grows on every chunk: renders run one at a time and the newest
-   * text wins, so a fast stream does not queue up stale renders.
+   * One message of the agent as rendered markdown (markdown-it, sanitized).
    */
-  import { untrack } from 'svelte';
   import { app, openCerboObjectIn } from '../stores.svelte';
   import { mermaid } from '../mermaid-plugin';
   import { markdownTables } from '../markdown-tables';
-  import { agentCarta, codeBlocks, linkAction } from './markdown';
+  import { highlightCodeBlocks } from '../markdown/lazy-highlight';
+  import { codeBlocks, linkAction, renderAgentMarkdown } from './markdown';
 
   let { text }: { text: string } = $props();
 
-  const carta = agentCarta();
-  // The synchronous render (no code highlighting) shows at once; the full one follows.
-  let html = $state(untrack(() => carta.renderSSR(text)));
-
-  let running = false;
-  let latest = '';
-
-  async function renderLatest() {
-    if (running) return;
-    running = true;
-    try {
-      while (true) {
-        const source = latest;
-        const out = await carta.render(source);
-        if (source === latest) {
-          html = out;
-          break;
-        }
-      }
-    } catch (e) {
-      console.error('[agent-markdown]', e);
-    } finally {
-      running = false;
-    }
-  }
-
-  $effect(() => {
-    latest = text;
-    void renderLatest();
-  });
+  // markdown-it renders synchronously and fast, so every chunk of a stream is
+  // rendered at once; code is coloured lazily, from the cache for known blocks.
+  let html = $derived(renderAgentMarkdown(text));
 </script>
 
 <div
@@ -50,9 +21,10 @@
   use:mermaid
   use:markdownTables
   use:codeBlocks
+  use:highlightCodeBlocks
   use:linkAction={{ vaultId: () => app.activeVaultId, openObject: openCerboObjectIn }}
 >
-  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in agentCarta -->
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in renderAgentMarkdown -->
   {@html html}
 </div>
 

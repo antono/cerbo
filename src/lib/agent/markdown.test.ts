@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
@@ -36,5 +37,44 @@ describe('linkTarget', () => {
 
   it('scrolls to anchors', () => {
     expect(linkTarget('#top', VAULT)).toEqual({ kind: 'anchor', id: 'top' });
+  });
+});
+
+describe('renderAgentMarkdown', () => {
+  it('leaves no script element and no onerror attribute', async () => {
+    const { renderAgentMarkdown } = await import('./markdown');
+    const html = renderAgentMarkdown('<script>alert(137)</script>\n\n<img src=x onerror="alert(137)">\n\nhi');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelector('script')).toBeNull();
+    expect(doc.querySelector('img')).toBeNull();
+    expect(doc.querySelector('[onerror]')).toBeNull();
+    expect(doc.body.textContent).toContain('hi');
+  });
+
+  it('strips onerror and javascript: links that markdown itself would build', async () => {
+    const { renderAgentMarkdown, sanitizeAgentHtml } = await import('./markdown');
+    const md = renderAgentMarkdown('![a" onerror="alert(137)](x.png) [l](javascript:alert(137))');
+    expect(new DOMParser().parseFromString(md, 'text/html').querySelector('[onerror]')).toBeNull();
+    expect(md).not.toContain('href="javascript:');
+    // The sanitizer on its own, for HTML that did not come through markdown-it.
+    const raw = sanitizeAgentHtml('<p>intro</p><img src="x" onerror="alert(137)"><script>alert(137)</script><a href="javascript:alert(137)">l</a>');
+    expect(raw).not.toContain('onerror');
+    expect(raw).not.toContain('<script');
+    expect(raw).not.toContain('javascript:');
+  });
+
+  it('renders a GFM table', async () => {
+    const { renderAgentMarkdown } = await import('./markdown');
+    const html = renderAgentMarkdown('| a | b |\n|---|---|\n| 1 | 137 |');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect([...doc.querySelectorAll('th')].map((e) => e.textContent)).toEqual(['a', 'b']);
+    expect([...doc.querySelectorAll('td')].map((e) => e.textContent)).toEqual(['1', '137']);
+  });
+
+  it('keeps the language of a code block for the header and the highlighter', async () => {
+    const { renderAgentMarkdown } = await import('./markdown');
+    const html = renderAgentMarkdown('```ts\nconst a = 137;\n```');
+    expect(html).toContain('data-lang="ts"');
+    expect(html).toContain('language-ts');
   });
 });

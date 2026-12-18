@@ -184,13 +184,13 @@
         const k = pressedKey(e);
         if ((k === 'j' && !e.shiftKey) || e.key === 'ArrowDown') {
           e.preventDefault();
-          const renderer = document.querySelector('.carta-renderer') as HTMLElement;
+          const renderer = document.querySelector('[data-testid="page-preview"]') as HTMLElement;
           if (renderer) renderer.scrollBy({ top: 100, behavior: 'smooth' });
           return;
         }
         if ((k === 'k' && !e.shiftKey) || e.key === 'ArrowUp') {
           e.preventDefault();
-          const renderer = document.querySelector('.carta-renderer') as HTMLElement;
+          const renderer = document.querySelector('[data-testid="page-preview"]') as HTMLElement;
           if (renderer) renderer.scrollBy({ top: -100, behavior: 'smooth' });
           return;
         }

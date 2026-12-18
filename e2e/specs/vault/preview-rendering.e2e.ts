@@ -2,6 +2,8 @@ import { $, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionVaultDir } from '../../session.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { createPage } from './new-page-helpers.ts';
 import { editorInput, editorText, preview, selectAllInEditor, typeInEditor } from '../editor-helpers.ts';
 
 // Preview rendering of the fixture "Index" page: HackMD annotations
@@ -24,6 +26,8 @@ const PAGE = [
   '- [ ] Write the spec',
   '- [x] Build the app',
   '- [ ] Run it',
+  '',
+  'Back to [[Phone Target]] or the [index](cerbo:///' + INDEX_UUID + ').',
   '',
 ].join('\n');
 
@@ -147,5 +151,77 @@ describe('preview rendering', () => {
     const value = await editorText();
     expect(value).toContain('- [x] Write the spec');
     expect(value).toContain('- [ ] Build the app');
+  });
+});
+
+// The same preview on a phone: the checkbox and the links it uses lie on
+// screen, a tap on a checkbox saves the page, a tap on a link opens its page.
+// The page list is closed on a phone, so the pages are made on the desktop
+// layout and the taps run on the phone one.
+describe('preview rendering on a phone', () => {
+  const TARGET = 'Phone Target';
+  const openedTitle = async () => ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString();
+
+  before(async () => {
+    await asDesktop();
+    // A second page that links back to Index.
+    await createPage(TARGET);
+    await selectAllInEditor();
+    await typeInEditor(`# ${TARGET}\n\nBack to the [index](cerbo:///${INDEX_UUID}).\n`);
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          () => !!document.querySelector('.page-list .item.page.active[data-uuid]'),
+        ),
+      { timeout: 10_000 },
+    );
+    const uuid = await browser.execute(() => document.querySelector('.page-list .item.page.active')!.getAttribute('data-uuid')!);
+    await browser.waitUntil(() => readFileSync(join(sessionVaultDir(), 'vault', uuid, 'page.md'), 'utf8').includes('Back to the'), {
+      timeout: 15_000,
+      timeoutMsg: 'autosave never wrote the target page',
+    });
+    // Back on Index, in the preview, on a phone.
+    await browser.execute((id) => document.querySelector<HTMLElement>(`.page-list .item.page[data-uuid="${id}"] .page-btn`)?.click(), INDEX_UUID);
+    await browser.waitUntil(async () => (await openedTitle()).includes('Index'), { timeout: 10_000 });
+    await toMode('preview');
+    await asPhone();
+  });
+  after(asDesktop);
+
+  const reveal = (sel: string) => browser.execute((s) => document.querySelector(s)?.scrollIntoView({ block: 'center' }), sel);
+
+  it('ticks and unticks a task by a click on its checkbox', async () => {
+    await browser.waitUntil(async () => (await checkboxes()).length === 3, { timeout: 10_000 });
+    const sel = '[data-testid="page-preview"] li.task-list-item:nth-of-type(3) input[type="checkbox"]';
+    await reveal(sel);
+    await expectOnScreen(sel);
+    await $(sel).click();
+    await browser.waitUntil(() => readPage().includes('- [x] Run it'), { timeout: 10_000, timeoutMsg: 'the checked task was not saved' });
+    await browser.waitUntil(async () => (await checkboxes())[2] === true, { timeout: 10_000 });
+    await reveal(sel);
+    await $(sel).click();
+    await browser.waitUntil(() => readPage().includes('- [ ] Run it'), { timeout: 10_000, timeoutMsg: 'the unchecked task was not saved' });
+  });
+
+  it('opens a page from a wikilink and comes back by a cerbo link', async () => {
+    const wiki = '[data-testid="page-preview"] a.wikilink-resolved';
+    await $(wiki).waitForExist({ timeout: 10_000 });
+    await reveal(wiki);
+    await expectOnScreen(wiki);
+    await $(wiki).click();
+    await browser.waitUntil(async () => (await openedTitle()).includes(TARGET), {
+      timeout: 10_000,
+      timeoutMsg: 'the wikilink did not open its page',
+    });
+    await toMode('preview');
+    const link = '[data-testid="page-preview"] a[data-cerbo-link]';
+    await $(link).waitForExist({ timeout: 10_000 });
+    await reveal(link);
+    await expectOnScreen(link);
+    await $(link).click();
+    await browser.waitUntil(async () => (await openedTitle()).includes('Index'), {
+      timeout: 10_000,
+      timeoutMsg: 'the cerbo link did not open Index',
+    });
   });
 });

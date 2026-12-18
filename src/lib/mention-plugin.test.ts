@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Carta } from 'carta-md';
-import { mentionPlugin, resolveMentionType, type PrefixMap } from './mention-plugin';
-import { wikilinkPlugin } from './wikilink-plugin';
+import { resolveMentionType, type PrefixMap } from './mention-plugin';
+import { createRenderer } from './markdown/render';
 
 const PREFIXES: PrefixMap = {
   schema: 'https://schema.org/',
@@ -9,21 +8,16 @@ const PREFIXES: PrefixMap = {
 };
 
 function render(markdown: string, prefixes: PrefixMap | null = PREFIXES): string {
-  const carta = new Carta({
-    sanitizer: false,
-    extensions: [
-      mentionPlugin({ getPrefixes: () => prefixes }),
-      wikilinkPlugin({
-        getPages: () => ['Berlin'],
-        getVaultObjects: () => [],
-        onNavigate: () => {},
-        onCreate: () => {},
-        getVaultPath: () => null,
-        getSlug: () => null,
-      }),
-    ],
-  });
-  return carta.renderSSR(markdown);
+  return createRenderer({
+    page: true,
+    cerbo: {
+      getPrefixes: () => prefixes,
+      getPages: () => ['Berlin'],
+      getVaultObjects: () => [],
+      getVaultPath: () => null,
+      getSlug: () => null,
+    },
+  }).render(markdown);
 }
 
 /** The text a reader sees, without tags or attribute values. */
@@ -71,7 +65,7 @@ describe('mentionPlugin', () => {
   it('renders an unknown prefix as an unresolved mention with a warning tooltip', () => {
     const html = render('[Thing]{zz:Widget}');
     expect(html).toContain('class="mention unresolved"');
-    expect(html).toContain('Unknown prefix &#x22;zz&#x22;');
+    expect(html).toContain('Unknown prefix &quot;zz&quot;');
     expect(html).not.toContain('data-mention-iri');
     expect(visibleText(html).trim()).toBe('Thing');
   });

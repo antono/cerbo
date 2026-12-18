@@ -2,6 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
 import { createPage } from './new-page-helpers.ts';
 import { caret, caretToEnd, editorInput, editorText, editorTopLeft, preview, setEditorText } from '../editor-helpers.ts';
 
@@ -499,6 +500,76 @@ describe('right panel tabs', () => {
       await sheet.$('[data-testid="right-tab-links"]').click();
       await expectSelected('links');
       expect(await shownPanels()).toEqual(['links']);
+    });
+  });
+  describe('outline in preview on a phone', () => {
+    after(asDesktop);
+
+    const currentSection = () =>
+      browser.execute(
+        () => document.querySelector('[data-testid="outline-item"][aria-current="true"]')?.getAttribute('title') ?? '',
+      );
+
+    it('jumps to a heading from the outline sheet', async () => {
+      await asPhone();
+      await browser.waitUntil(async () => (await openedTitle()).includes(PAGE), { timeout: 10_000 });
+      await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
+      if (!(await preview().isExisting())) await browser.keys(['Control', 'e']);
+      await preview().waitForExist({ timeout: 10_000 });
+      await browser.waitUntil(() => browser.execute(() => document.querySelectorAll('[data-testid="page-preview"] h2').length === 60), {
+        timeout: 10_000,
+        timeoutMsg: 'the preview did not render the headings',
+      });
+      if (!(await byTestId('right-panel-sheet').isDisplayed())) {
+        await byTestId('toolbar-more').click();
+        const entry = $('.row-menu .menu-item[data-action="panel.right"]');
+        await entry.waitForDisplayed({ timeout: 5_000 });
+        await entry.click();
+      }
+      await byTestId('right-panel-sheet').waitForDisplayed({ timeout: 5_000 });
+      await byTestId('right-panel-sheet').$('[data-testid="right-tab-outline"]').click();
+      await browser.waitUntil(async () => (await outlineTitles()).length === 60, { timeout: 10_000 });
+      const items = await $$('[data-testid="outline-item"]');
+      await items[44].scrollIntoView({ block: 'center' });
+      await items[44].click();
+      await browser.waitUntil(
+        () =>
+          browser.execute(() => {
+            const h = Array.from(document.querySelectorAll('[data-testid="page-preview"] h2')).find((e) => e.textContent === 'Section 45')!;
+            const hr = h.getBoundingClientRect();
+            for (let n = h.parentElement; n; n = n.parentElement) {
+              const oy = getComputedStyle(n).overflowY;
+              if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) {
+                const top = hr.top - n.getBoundingClientRect().top;
+                return top >= -2 && top < 60;
+              }
+            }
+            return false;
+          }),
+        { timeout: 5_000, timeoutMsg: 'the preview did not scroll to Section 45 on a phone' },
+      );
+      await browser.waitUntil(async () => (await currentSection()) === 'Section 45', {
+        timeout: 5_000,
+        timeoutMsg: 'Section 45 was not marked in preview mode on a phone',
+      });
+    });
+
+    it('marks the heading scrolled into on a phone', async () => {
+      await browser.execute(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))),
+      );
+      await browser.execute(() => {
+        const h = Array.from(document.querySelectorAll('[data-testid="page-preview"] h2')).find((e) => e.textContent === 'Section 10')!;
+        h.scrollIntoView({ block: 'start' });
+      });
+      await browser.waitUntil(async () => (await currentSection()) === 'Section 10', {
+        timeout: 5_000,
+        timeoutMsg: 'Section 10 was not marked after scrolling the preview on a phone',
+      });
+      // The outline item the person taps lies on screen.
+      const item = '[data-testid="outline-item"][aria-current="true"]';
+      await browser.execute((s) => document.querySelector(s)?.scrollIntoView({ block: 'center' }), item);
+      await expectOnScreen(item);
     });
   });
 });

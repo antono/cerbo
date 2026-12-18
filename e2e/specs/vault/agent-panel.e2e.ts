@@ -225,8 +225,25 @@ async function pageUuid(title: string): Promise<string> {
 async function openRow(title: string) {
   const uuid = await pageUuid(title);
   await $(`.page-list .item.page[data-uuid="${uuid}"] .page-btn`).click();
-  await waitForEditorText((t) => t.startsWith(`# ${title}`), `the editor to show "${title}"`);
+  // Preview has no editor in the DOM: the opened page shows as its heading there.
+  await browser.waitUntil(
+    async () =>
+      (await editorText()).startsWith(`# ${title}`) ||
+      (await browser.execute(
+        (t) => document.querySelector('[data-testid="page-preview"] h1')?.textContent === t,
+        title,
+      )),
+    { timeout: 15_000, timeoutMsg: `timed out waiting for the page "${title}" to open` },
+  );
   return uuid;
+}
+
+/** Write mode shows the editor; preview has none in the DOM. */
+async function showEditor() {
+  const toggle = byTestId('floating-mode');
+  if ((await toggle.getAttribute('data-mode')) !== 'write') await toggle.click();
+  await browser.waitUntil(async () => (await toggle.getAttribute('data-mode')) === 'write', { timeout: 10_000 });
+  await editorInput().waitForExist({ timeout: 10_000 });
 }
 
 async function waitForEditorText(test: (text: string) => boolean, what: string, timeout = 15_000) {
@@ -438,6 +455,7 @@ describe('the Agent tab with a scripted agent', () => {
     const card = await waitForApprovalCard();
     await expect(card).toHaveAttribute('data-outcome', 'pending');
     // Nothing is written while the card waits, on disk or in the editor.
+    await showEditor();
     expect(pageOnDisk(uuid)).toBe(original);
     expect(await editorText()).toBe(original);
     expect(await card.$('[data-testid="agent-approval-diff"]').getProperty('textContent')).toContain('Edited by the agent 137');
@@ -471,6 +489,7 @@ describe('the Agent tab with a scripted agent', () => {
       timeout: 10_000,
     });
     await waitForAgentText('Moving on after the answer');
+    await showEditor();
     expect(pageOnDisk(uuid)).toBe(before);
     expect(await editorText()).toBe(before);
     // The agent heard the refusal.

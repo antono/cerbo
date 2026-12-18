@@ -1,6 +1,6 @@
 import { $, browser, expect } from '@wdio/globals';
 import { asDesktop, asPhone } from '../phone.ts';
-import { editorInput, focusEditor, preview } from '../editor-helpers.ts';
+import { editorInput, focusEditor, preview, selectAllInEditor, typeInEditor } from '../editor-helpers.ts';
 
 // A double click on the rendered page enters write mode, like `i`; a double
 // click on a link does not. Run on the desktop and the phone layout.
@@ -11,13 +11,15 @@ const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
 async function openIndexInPreview(resize: () => Promise<void>) {
   await asDesktop();
   await $(`.page-list .item.page[data-uuid="${INDEX_UUID}"] .page-btn`).click();
-  await preview().waitForExist({ timeout: 10_000 });
+  // Write mode has no preview in the DOM: wait for the editor, not the preview.
+  await $('.page-editor').waitForExist({ timeout: 10_000 });
   if (await $('.page-editor.write-mode').isExisting()) {
     // Esc leaves write mode from the focused textarea.
     await focusEditor();
     await browser.keys('Escape');
     await $('.page-editor.write-mode').waitForExist({ reverse: true, timeout: 10_000 });
   }
+  await preview().waitForExist({ timeout: 10_000 });
   await resize();
 }
 
@@ -42,6 +44,14 @@ for (const [size, resize] of [
   describe(`double click on a page (${size})`, () => {
     before(async () => {
       await $(`.page-list .item.page[data-uuid="${INDEX_UUID}"]`).waitForExist({ timeout: 30_000 });
+      // The preview adds no link of its own to a heading, so the page holds one.
+      await asDesktop();
+      await $(`.page-list .item.page[data-uuid="${INDEX_UUID}"] .page-btn`).click();
+      await $('.page-editor').waitForExist({ timeout: 10_000 });
+      if (!(await $('.page-editor.write-mode').isExisting())) await $('[data-testid="floating-mode"]').click();
+      await editorInput().waitForDisplayed({ timeout: 10_000 });
+      await selectAllInEditor();
+      await typeInEditor('# Index\n\nSee [the site](https://example.com) for more.\n');
     });
     after(asDesktop);
 
@@ -56,7 +66,7 @@ for (const [size, resize] of [
 
     it('leaves a link alone', async () => {
       await openIndexInPreview(resize);
-      expect(await dblclickRendered('h1 a')).toBe(true);
+      expect(await dblclickRendered('p a')).toBe(true);
       await browser.pause(300);
       await expect($('.page-editor.write-mode')).not.toExist();
     });

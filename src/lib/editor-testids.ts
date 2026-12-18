@@ -7,7 +7,6 @@
 const PARTS: { selector: string; testid: string }[] = [
   { selector: '.carta-input textarea', testid: 'page-editor-input' },
   { selector: '.carta-input', testid: 'page-editor-scroller' },
-  { selector: '.carta-renderer', testid: 'page-preview' },
   { selector: '.carta-toolbar button[aria-label="Bold"]', testid: 'page-editor-bold' },
 ];
 

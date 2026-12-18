@@ -1,9 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { unified, type Processor } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkRehype from 'remark-rehype';
-import rehypeStringify from 'rehype-stringify';
-
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
 }));
@@ -11,39 +6,31 @@ const openUrl = vi.fn(() => Promise.resolve());
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl }));
 vi.mock('./WikilinkAutocomplete.svelte', () => ({ default: {} }));
 
-const { wikilinkPlugin, attachPreviewClickHandler, resolvePendingImages, resolveDownloadedAttachments } = await import('./wikilink-plugin');
+const { createRenderer } = await import('./markdown/render');
+const { attachPreviewClickHandler, resolvePendingImages, resolveDownloadedAttachments } = await import('./wikilink-plugin');
 
 const UUID = 'f7e435db-9740-4a2a-8e57-b439c4f8bb18';
 const VAULT = 'b2c3d4e5-0137-4a2a-8e57-b439c4f8c4f8';
 const OTHER = '5a1c0e3f-0137-4627-8b5e-ac75a30c1990';
 
-/** Render `markdown` through the plugin's remark and rehype transformers, as Carta does. */
+/** Render `markdown` through the markdown-it renderer with the vault lookups. */
 async function render(
   markdown: string,
   objects: { uuid: string; title: string; objectType: string; file?: string | null; notDownloaded?: boolean }[],
   onUnknownObject?: (uuid: string) => void,
+  pages: string[] = [],
 ) {
-  const plugin = wikilinkPlugin({
-    onUnknownObject,
-    getPages: () => [],
-    getVaultObjects: () => objects,
-    onNavigate: () => {},
-    onCreate: () => {},
-    getVaultPath: () => '/vault',
-    getSlug: () => 'page',
-    getVaultId: () => VAULT,
-  });
-  const run = (type: 'remark' | 'rehype', processor: Processor<any, any, any, any, any>) => {
-    for (const t of plugin.transformers ?? []) {
-      if (t.type === type) (t.transform as (args: { processor: unknown }) => void)({ processor });
-    }
-  };
-  const processor = unified().use(remarkParse) as unknown as Processor<any, any, any, any, any>;
-  run('remark', processor);
-  processor.use(remarkRehype);
-  run('rehype', processor);
-  processor.use(rehypeStringify);
-  return String(await processor.process(markdown));
+  return createRenderer({
+    page: true,
+    cerbo: {
+      onUnknownObject,
+      getPages: () => pages,
+      getVaultObjects: () => objects,
+      getVaultPath: () => '/vault',
+      getSlug: () => 'page',
+      getVaultId: () => VAULT,
+    },
+  }).render(markdown);
 }
 
 describe('wikilinkPlugin cerbo: images', () => {

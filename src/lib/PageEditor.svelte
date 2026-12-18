@@ -26,9 +26,6 @@
   import { createUnknownObjectRefresher } from './object-refresh';
   import {
     wikilinkPlugin,
-    resolvePendingImages,
-    resolveDownloadedAttachments,
-    NOT_DOWNLOADED_TITLE,
     attachPreviewClickHandler,
     attachTaskListClickHandler,
     previewTaskListPlugin,
@@ -36,6 +33,8 @@
   import { mentionPlugin } from './mention-plugin';
   import { mermaidPlugin, observeMermaid } from './mermaid-plugin';
   import { observeTables } from './markdown-tables';
+  import { createRenderer } from './markdown/render';
+  import { observeCode } from './markdown/lazy-highlight';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import {
     cursorKey,
@@ -92,6 +91,8 @@
   // Saves still running; `saving` stays set until the last one settles.
   let activeSaves = 0;
   let editorContainer = $state<HTMLElement | null>(null);
+  // The page preview; it exists only while Preview is shown.
+  let previewEl = $state<HTMLElement | null>(null);
   let showConflictPrompt = $state(false);
   let previewDiffFile = $state<ReturnType<typeof buildPageDiffFile> | null>(null);
   let lastConflictKey = '';
@@ -228,10 +229,8 @@
   // rendered images their file in place.
   const unknownObjects = createUnknownObjectRefresher({
     reload: () => loadVaultObjects(),
-    onReloaded: () => {
-      const surface = editorContainer?.querySelector('.carta-renderer');
-      if (surface) resolvePendingImages(surface, app.vaultObjects, notDownloadedPlaceholder);
-    },
+    // The preview renders from `app.vaultObjects`, so the reload redraws it.
+    onReloaded: () => {},
   });
 
   // Create a stable Carta instance that doesn't re-create on every uuid change.
@@ -336,8 +335,9 @@
       // The preview starts at the top; the write view's scroll (Carta's input
       // or the plain textarea of large pages) is restored with the caret (see
       // `restoreCursor`).
-      const renderer = editorContainer?.querySelector('.carta-renderer');
-      if (renderer) renderer.scrollTop = 0;
+      void tick().then(() => {
+        if (previewEl) previewEl.scrollTop = 0;
+      });
     });
   });
 
@@ -403,57 +403,84 @@
     });
   });
 
-  /** The preview's placeholder for an attachment that is not downloaded (as the plugin renders it). */
-  function notDownloadedPlaceholder(label: string, alt: string, uuid: string): HTMLElement {
-    const span = document.createElement('span');
-    span.className = 'cerbo-not-downloaded';
-    span.setAttribute('data-cerbo-not-downloaded', uuid);
-    span.setAttribute('data-cerbo-image', 'true');
-    span.setAttribute('data-alt', alt);
-    span.title = NOT_DOWNLOADED_TITLE;
-    span.textContent = label;
-    return span;
-  }
+  // One renderer; the lookups are read at render time, so a change to the
+  // pages, objects or prefixes shows up in the next render.
+  const markdown = createRenderer({
+    page: true,
+    cerbo: {
+      getPages: () => pageTitles(),
+      getVaultObjects: () => app.vaultObjects,
+      getVaultPath: () => activeVault()?.path,
+      getSlug: () => uuid,
+      getVaultId: () => app.activeVaultId,
+      getPrefixes: () => app.prefixMap,
+      onUnknownObject: (objectUuid) => unknownObjects.miss(objectUuid),
+    },
+  });
 
-  // Attachments shown as not downloaded get their image in place once the
-  // object list has their bytes (a sync downloaded them; spec
-  // `vault-git-lfs` "Missing attachment content"): the page text did not
-  // change, so the preview does not re-render by itself.
+  // The preview's HTML: rendered once when it opens and again only when the
+  // text or a lookup changes. In Write mode nothing is rendered.
+  let previewHtml = $derived(app.editorTab === 'preview' ? markdown.render(content) : '');
+
+  // A re-render replaces every block, and the off-screen ones (laid out lazily,
+  // `content-visibility: auto`) fall back to their estimated height, which would
+  // shift what the person is reading (a ticked task, a lookup that changed).
+  // So the block at the top of the view and its offset are kept across it.
+  let previewAnchor: { scroller: HTMLElement; index: number; offset: number } | null = null;
+
+  $effect.pre(() => {
+    void previewHtml;
+    previewAnchor = null;
+    const surface = untrack(() => previewEl);
+    if (!surface?.isConnected) return;
+    const scroller = scrollsItself(surface) ? surface : scrollParent(surface);
+    if (!scroller) return;
+    const top = scroller.getBoundingClientRect().top;
+    const blocks = surface.children;
+    for (let index = 0; index < blocks.length; index++) {
+      const r = blocks[index].getBoundingClientRect();
+      if (r.bottom > top + 1) {
+        previewAnchor = { scroller, index, offset: r.top - top };
+        return;
+      }
+    }
+  });
+
   $effect(() => {
-    const objects = app.vaultObjects;
-    const surface = editorContainer?.querySelector('.carta-renderer');
-    if (!surface) return;
-    resolvePendingImages(surface, objects, notDownloadedPlaceholder);
-    resolveDownloadedAttachments(surface, objects, (src, alt, uuid) => {
-      const img = document.createElement('img');
-      img.src = src;
-      img.alt = alt;
-      img.setAttribute('data-cerbo-uuid', uuid);
-      return img;
-    });
+    void previewHtml;
+    const a = previewAnchor;
+    previewAnchor = null;
+    const surface = untrack(() => previewEl);
+    if (!a || !surface || !a.scroller.isConnected) return;
+    const block = surface.children[a.index];
+    if (!block) return;
+    const now = block.getBoundingClientRect().top - a.scroller.getBoundingClientRect().top;
+    if (Math.abs(now - a.offset) > 0.5) a.scroller.scrollTop += now - a.offset;
   });
 
   // Draw mermaid diagrams in the preview, again as it re-renders.
   $effect(() => {
-    if (app.editorTab !== 'preview' || !editorContainer) return;
-    const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
-    if (!previewSurface) return;
-    return observeMermaid(previewSurface);
+    if (!previewEl) return;
+    return observeMermaid(previewEl);
   });
 
   // Tables scroll sideways when too wide and sort by a header click, again as it re-renders.
   $effect(() => {
-    if (app.editorTab !== 'preview' || !editorContainer) return;
-    const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
-    if (!previewSurface) return;
-    return observeTables(previewSurface);
+    if (!previewEl) return;
+    return observeTables(previewEl);
+  });
+
+  // Code blocks are coloured as they come near the view.
+  $effect(() => {
+    if (!previewEl) return;
+    return observeCode(previewEl);
   });
 
   // Attach link click handlers via event delegation on the container
   $effect(() => {
-    if (app.editorTab !== 'preview' || !editorContainer) return;
+    if (!previewEl) return;
     {
-      const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
+      const previewSurface = previewEl;
       console.debug('[page-editor] attach preview handler', {
         uuid,
         container: editorContainer,
@@ -512,9 +539,9 @@
   });
 
   $effect(() => {
-    if (app.editorTab !== 'preview' || !editorContainer) return;
+    if (!previewEl) return;
     {
-      const previewSurface = editorContainer.querySelector('.carta-renderer') as HTMLElement | null;
+      const previewSurface = previewEl;
       console.debug('[page-editor] attach task-list handler', {
         uuid,
         hasContainer: !!editorContainer,
@@ -703,7 +730,7 @@
 
   /** The rendered headings of the preview, in document order. */
   function previewHeadings(): HTMLElement[] {
-    const surface = editorContainer?.querySelector('.carta-renderer');
+    const surface = previewEl;
     return surface ? Array.from(surface.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) : [];
   }
 
@@ -713,6 +740,11 @@
   }
 
   /** The nearest ancestor of `el` that scrolls, or null. */
+  function scrollsItself(el: HTMLElement): boolean {
+    const overflowY = getComputedStyle(el).overflowY;
+    return (overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight;
+  }
+
   function scrollParent(el: HTMLElement): HTMLElement | null {
     for (let node = el.parentElement; node; node = node.parentElement) {
       const overflowY = getComputedStyle(node).overflowY;
@@ -922,7 +954,7 @@
   function handlePreviewDblClick(e: MouseEvent) {
     if (app.editorTab !== 'preview') return;
     const target = e.target as Element | null;
-    if (!target?.closest('.carta-renderer')) return;
+    if (!target?.closest('[data-testid="page-preview"]')) return;
     if (target.closest('a, button, input, select, textarea, label, [contenteditable="true"], [role="button"], [role="columnheader"]')) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
@@ -1002,8 +1034,11 @@
   use:editorTestIds
 >
 
+  {#if app.editorTab === 'preview'}
+    <div class="page-preview" data-testid="page-preview" bind:this={previewEl}>{@html previewHtml}</div>
+  {:else}
   {#key editorKey}
-    {#if app.editorTab === 'write' && plainInput}
+    {#if plainInput}
       <PlainMarkdownInput
         {carta}
         bind:value={content}
@@ -1020,6 +1055,7 @@
       />
     {/if}
   {/key}
+  {/if}
 
   {#if dropIndicator}
     <div class="drop-target" aria-hidden="true"></div>
@@ -1146,19 +1182,26 @@
     display: none;
   }
 
-  .page-editor :global(.carta-renderer) {
+  .page-editor :global(.page-preview) {
     height: 100%;
     overflow-y: auto;
     background: transparent;
   }
 
-  .page-editor :global(.carta-renderer ul.contains-task-list),
-  .page-editor :global(.carta-renderer ul.task-list-item) {
+  /* WebKit lays out and paints only the top-level blocks near the view
+     (design D5). Mermaid diagrams are left out: SVG text misbehaves in it. */
+  .page-editor :global(.page-preview > :not(.mermaid-diagram)) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 2em;
+  }
+
+  .page-editor :global(.page-preview ul.contains-task-list),
+  .page-editor :global(.page-preview ul.task-list-item) {
     list-style: none;
     padding-left: 1.4em;
   }
 
-  .page-editor :global(.carta-renderer input.task-list-checkbox) {
+  .page-editor :global(.page-preview input.task-list-checkbox) {
     width: 1.1em;
     height: 1.1em;
     margin: 0 0.5em 0 0;
@@ -1167,20 +1210,20 @@
     transform: translateY(0.02em);
   }
 
-  :global(.carta-renderer a.wikilink) {
+  :global(.page-preview a.wikilink) {
     color: var(--primary);
     text-decoration: none;
     border-bottom: 1px dashed var(--primary);
   }
 
-  :global(.carta-renderer a.wikilink-broken) {
+  :global(.page-preview a.wikilink-broken) {
     color: #dc2626;
     border-bottom-color: #dc2626;
   }
 
   /* An attachment whose bytes were never downloaded (LFS): a muted box in
      place of the image, a muted link; never the pointer as content. */
-  :global(.carta-renderer span.cerbo-not-downloaded) {
+  :global(.page-preview span.cerbo-not-downloaded) {
     display: inline-block;
     padding: 0.4em 0.75em;
     border: 1px dashed var(--border);
@@ -1190,13 +1233,13 @@
     cursor: help;
   }
 
-  :global(.carta-renderer a.cerbo-not-downloaded) {
+  :global(.page-preview a.cerbo-not-downloaded) {
     color: var(--muted-foreground);
     text-decoration: underline dotted;
   }
 
   /* Mentions are typed text, not links: a tint and a dotted underline, no link colour. */
-  :global(.carta-renderer span.mention) {
+  :global(.page-preview span.mention) {
     color: var(--fg);
     background: color-mix(in oklab, var(--primary) 12%, transparent);
     border-bottom: 1px dotted var(--primary);
@@ -1205,12 +1248,12 @@
     cursor: help;
   }
 
-  :global(.carta-renderer span.mention:hover) {
+  :global(.page-preview span.mention:hover) {
     background: color-mix(in oklab, var(--primary) 22%, transparent);
   }
 
   /* Unknown prefix: same red as a broken wikilink. */
-  :global(.carta-renderer span.mention.unresolved) {
+  :global(.page-preview span.mention.unresolved) {
     background: color-mix(in oklab, #dc2626 10%, transparent);
     border-bottom: none;
     text-decoration: underline wavy #dc2626;

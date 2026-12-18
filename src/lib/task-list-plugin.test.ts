@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Carta } from 'carta-md';
+import { createRenderer } from './markdown/render';
 
 vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (path: string) => path }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 vi.mock('./WikilinkAutocomplete.svelte', () => ({ default: {} }));
 
-const { previewTaskListPlugin } = await import('./wikilink-plugin');
 const { toggleTaskListItemAtIndex } = await import('./task-list');
 
 function render(markdown: string): string {
-  return new Carta({ sanitizer: false, extensions: [previewTaskListPlugin()] }).renderSSR(markdown);
+  return createRenderer({ page: true }).render(markdown);
 }
 
 /** The `value` of every checkbox, in document order. */
@@ -17,7 +16,7 @@ function checkboxValues(html: string): string[] {
   return Array.from(html.matchAll(/<input[^>]*type="checkbox"[^>]*>/g), ([tag]) => /value="([^"]*)"/.exec(tag)?.[1] ?? '');
 }
 
-describe('previewTaskListPlugin', () => {
+describe('task list rule', () => {
   it('numbers the checkboxes from zero, as toggleTaskListItemAtIndex counts', () => {
     const md = '- [ ] one\n- [x] two\n- [ ] three';
     const html = render(md);

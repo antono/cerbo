@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareCells, parseCellNumber } from './markdown-tables';
+import { compareCells, parseCellNumber, updateEdges } from './markdown-tables';
 
 describe('parseCellNumber', () => {
   it.each([
@@ -38,5 +38,60 @@ describe('compareCells', () => {
 
   it('puts empty cells last', () => {
     expect(sorted(['b', '', 'a'])).toEqual(['a', 'b', '']);
+  });
+});
+
+describe('updateEdges', () => {
+  /** A wrapper that logs every layout read and attribute write into one shared list. */
+  function fakeTable(log: string[], i: number, width: number, visible: number, left = 0) {
+    const attrs = new Set<string>();
+    const box = {
+      hasAttribute: (n: string) => attrs.has(n),
+      toggleAttribute: (n: string, on: boolean) => {
+        log.push(`write ${i}`);
+        if (on) attrs.add(n);
+        else attrs.delete(n);
+      },
+    };
+    const scroll = {
+      parentElement: box,
+      get scrollWidth() {
+        log.push(`read ${i}`);
+        return width;
+      },
+      get clientWidth() {
+        log.push(`read ${i}`);
+        return visible;
+      },
+      get scrollLeft() {
+        log.push(`read ${i}`);
+        return left;
+      },
+    };
+    return { box, scroll: scroll as unknown as HTMLElement, attrs };
+  }
+
+  it('reads every one of 137 tables before it writes any', () => {
+    const log: string[] = [];
+    const tables = Array.from({ length: 137 }, (_, i) => fakeTable(log, i, 1000, 300));
+    updateEdges(tables.map((t) => t.scroll));
+    const firstWrite = log.findIndex((l) => l.startsWith('write'));
+    expect(firstWrite).toBe(137 * 3);
+    expect(log.slice(0, firstWrite).every((l) => l.startsWith('read'))).toBe(true);
+    expect(log.slice(firstWrite).every((l) => l.startsWith('write'))).toBe(true);
+    // Scrolled to the start: only the end edge hides part of the table.
+    expect(tables.every((t) => t.attrs.has('data-overflow-end') && !t.attrs.has('data-overflow-start'))).toBe(true);
+  });
+
+  it('writes only the attributes that change', () => {
+    const log: string[] = [];
+    const fits = fakeTable(log, 0, 300, 300);
+    const wide = fakeTable(log, 1, 1000, 300, 400);
+    updateEdges([fits.scroll, wide.scroll]);
+    expect(log.filter((l) => l.startsWith('write'))).toEqual(['write 1', 'write 1']);
+    log.length = 0;
+    updateEdges([fits.scroll, wide.scroll]);
+    expect(log.filter((l) => l.startsWith('write'))).toEqual([]);
+    expect([...wide.attrs].sort()).toEqual(['data-overflow-end', 'data-overflow-start']);
   });
 });

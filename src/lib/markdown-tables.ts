@@ -59,23 +59,69 @@ export function compareCells(a: string, b: string): number {
 // tablesort's sort functions order descending (it negates them for ascending).
 Tablesort.extend('cerbo', () => true, (a, b) => compareCells(b, a));
 
-/** Shows which edges of a wrapped table hide part of it. */
-function updateEdges(scroll: HTMLElement) {
+/** What a wrapper's edges should show: measured first, applied later. */
+interface Edges {
+  box: HTMLElement;
+  start: boolean;
+  end: boolean;
+}
+
+function measureEdges(scroll: HTMLElement): Edges | null {
   const box = scroll.parentElement;
-  if (!box) return;
+  if (!box) return null;
   const hidden = scroll.scrollWidth - scroll.clientWidth;
   // Right-to-left text scrolls into negative scrollLeft.
   const left = Math.abs(scroll.scrollLeft);
-  box.toggleAttribute('data-overflow-start', hidden > 1 && left > 1);
-  box.toggleAttribute('data-overflow-end', hidden > 1 && left < hidden - 1);
+  return { box, start: hidden > 1 && left > 1, end: hidden > 1 && left < hidden - 1 };
 }
 
-function onScroll(e: Event) {
-  updateEdges(e.currentTarget as HTMLElement);
+/** Sets an attribute only when it differs: no style invalidation for nothing. */
+function setFlag(box: HTMLElement, name: string, on: boolean) {
+  if (box.hasAttribute(name) !== on) box.toggleAttribute(name, on);
+}
+
+/**
+ * Shows which edges of the wrapped tables hide part of them. Every wrapper is
+ * measured first and only then the attributes that changed are written, so a
+ * page with many tables costs one layout, not one per table.
+ */
+export function updateEdges(scrolls: Iterable<HTMLElement>) {
+  const measured: Edges[] = [];
+  for (const scroll of scrolls) {
+    const edges = measureEdges(scroll);
+    if (edges) measured.push(edges);
+  }
+  for (const { box, start, end } of measured) {
+    setFlag(box, 'data-overflow-start', start);
+    setFlag(box, 'data-overflow-end', end);
+  }
+}
+
+/** Collects wrappers to refresh and does it once, in the next frame. */
+function edgeQueue() {
+  const pending = new Set<HTMLElement>();
+  let frame = 0;
+  return {
+    add(scroll: HTMLElement) {
+      pending.add(scroll);
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const batch = [...pending].filter((el) => el.isConnected);
+        pending.clear();
+        updateEdges(batch);
+      });
+    },
+    cancel() {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      pending.clear();
+    },
+  };
 }
 
 /** Wraps and makes sortable every table in `root` not handled yet. Returns whether any was. */
-export function enhanceTables(root: HTMLElement): boolean {
+export function enhanceTables(root: HTMLElement, onScroll?: (e: Event) => void): boolean {
   let changed = false;
   for (const table of root.querySelectorAll('table')) {
     if (table.parentElement?.classList.contains(SCROLL_CLASS)) continue;
@@ -88,7 +134,7 @@ export function enhanceTables(root: HTMLElement): boolean {
     table.replaceWith(box);
     scroll.append(table);
     box.append(scroll);
-    scroll.addEventListener('scroll', onScroll, { passive: true });
+    if (onScroll) scroll.addEventListener('scroll', onScroll, { passive: true });
     if (table.tHead?.rows.length && table.tBodies[0]?.rows.length) {
       try {
         new Tablesort(table);
@@ -106,12 +152,17 @@ export function enhanceTables(root: HTMLElement): boolean {
  * and keeps the edge shadows right as the tables or the page change size.
  */
 export function observeTables(root: HTMLElement): () => void {
+  const queue = edgeQueue();
+  const onScroll = (e: Event) => queue.add(e.currentTarget as HTMLElement);
+  // Already inside the frame's layout step: measure all, then write the changes.
   const sizes = new ResizeObserver((entries) => {
+    const scrolls = new Set<HTMLElement>();
     for (const entry of entries) {
       const el = entry.target as HTMLElement;
       const scroll = el.classList.contains(SCROLL_CLASS) ? el : el.closest<HTMLElement>(`.${SCROLL_CLASS}`);
-      if (scroll) updateEdges(scroll);
+      if (scroll) scrolls.add(scroll);
     }
+    updateEdges(scrolls);
   });
   const watchSizes = () => {
     sizes.disconnect();
@@ -119,11 +170,11 @@ export function observeTables(root: HTMLElement): () => void {
       sizes.observe(scroll);
       const table = scroll.querySelector('table');
       if (table) sizes.observe(table);
-      updateEdges(scroll);
+      // Observing reports every element once, which measures them in a single pass.
     }
   };
   const run = () => {
-    if (enhanceTables(root)) watchSizes();
+    if (enhanceTables(root, onScroll)) watchSizes();
   };
   // At once, not on the next frame: the wrapped table is in place before paint.
   const content = new MutationObserver(run);
@@ -132,6 +183,7 @@ export function observeTables(root: HTMLElement): () => void {
   return () => {
     content.disconnect();
     sizes.disconnect();
+    queue.cancel();
   };
 }
 
