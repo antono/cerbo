@@ -1,0 +1,9 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///4e08fab4-73ee-43a7-8ae7-681e51f879c4> a schema:NoteDigitalDocument ;
+	schema:name "Handoff for Claude" ;
+	schema:dateCreated "2026-12-18T23:48:34.610743909+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:48:34.771852964+00:00"^^xsd:dateTime ;
+	cerbo:slug "handoff-for-claude" .
