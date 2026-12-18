@@ -200,6 +200,7 @@
         >
           <span class="chip-label" title={ref.quote ?? ref.title}>{label}</span>
           {#if source}<span class="chip-source" title={source}>{source}</span>{/if}
+          {#if ref.comment}<span class="chip-comment" title={ref.comment} data-testid="agent-context-comment">{quotePreview(ref.comment, 30)}</span>{/if}
           <button
             class="chip-remove"
             data-testid="agent-context-remove"
@@ -317,6 +318,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     opacity: 0.7;
+  }
+
+  .chip-comment {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-left: 0.35rem;
+    border-left: 1px solid currentColor;
   }
 
   .queued {

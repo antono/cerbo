@@ -357,7 +357,8 @@ pub fn transcript_summary(events: &[SessionEvent]) -> String {
                 lines.push(format!("User: {text}"));
                 for entry in context.iter().filter(|e| e.quote.is_some()) {
                     let source = if entry.path.is_empty() { "the agent chat".to_string() } else { format!("\"{}\"", entry.title) };
-                    lines.push(format!("(quoted from {source}: {})", entry.quote.as_deref().unwrap_or_default()));
+                    let comment = entry.comment.as_deref().map(|c| format!(" — comment: {c}")).unwrap_or_default();
+                    lines.push(format!("(quoted from {source}: {}{comment})", entry.quote.as_deref().unwrap_or_default()));
                 }
                 agent_open = false;
             }
@@ -1577,7 +1578,11 @@ fn quote_block(vault: &str, entry: &PageRef, quote: &str) -> String {
         Err(_) => "the agent chat".to_string(),
     };
     let body: Vec<String> = quote.lines().map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") }).collect();
-    format!("Quoted from {source}:\n{}", body.join("\n"))
+    let mut block = format!("Quoted from {source}:\n{}", body.join("\n"));
+    if let Some(comment) = entry.comment.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        block.push_str(&format!("\n\nComment: {comment}"));
+    }
+    block
 }
 
 #[cfg(test)]
@@ -1667,7 +1672,7 @@ mod tests {
 
     #[test]
     fn pages_are_embedded_only_where_the_agent_takes_them() {
-        let page = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: None };
+        let page = PageRef { path: PAGE.into(), title: "Vendor".into(), ..Default::default() };
         let iri = format!("cerbo://{VAULT}/{PAGE}");
         let read = |uuid: &str| (uuid == PAGE).then(|| "body".to_string());
         let mut caps = AgentCapabilities::default();
@@ -1687,8 +1692,8 @@ mod tests {
     #[test]
     fn a_context_entry_that_is_not_a_page_uuid_is_left_out() {
         let read = |_: &str| None;
-        let upper = PageRef { path: PAGE.to_uppercase(), title: "Vendor".into(), quote: None };
-        let bad = PageRef { path: "p137".into(), title: "Nope".into(), quote: None };
+        let upper = PageRef { path: PAGE.to_uppercase(), title: "Vendor".into(), ..Default::default() };
+        let bad = PageRef { path: "p137".into(), title: "Nope".into(), ..Default::default() };
         let blocks = build_prompt("hi", VAULT, &[bad, upper], &AgentCapabilities::default(), None, &read);
         assert_eq!(blocks.len(), 2, "only the text and the real page");
         assert!(matches!(&blocks[1], ContentBlock::ResourceLink { uri, .. } if *uri == format!("cerbo://{VAULT}/{PAGE}")));
@@ -1699,22 +1704,22 @@ mod tests {
         let read = |_: &str| Some("the whole page".to_string());
         let mut caps = AgentCapabilities::default();
         caps.prompt.embedded_context = true;
-        let from_page = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days\n\npaid".into()) };
-        let from_chat = PageRef { path: String::new(), title: "Chat".into(), quote: Some("as I said".into()) };
+        let from_page = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days\n\npaid".into()), comment: Some("too long".into()) };
+        let from_chat = PageRef { path: String::new(), title: "Chat".into(), quote: Some("as I said".into()), comment: None };
         let blocks = build_prompt("hi", VAULT, &[from_page, from_chat], &caps, None, &read);
         assert_eq!(blocks.len(), 3);
         let text = |b: &ContentBlock| match b {
             ContentBlock::Text { text } => text.clone(),
             other => panic!("not text: {other:?}"),
         };
-        assert_eq!(text(&blocks[1]), format!("Quoted from \"Vendor\" (cerbo://{VAULT}/{PAGE}):\n> net 137 days\n>\n> paid"));
+        assert_eq!(text(&blocks[1]), format!("Quoted from \"Vendor\" (cerbo://{VAULT}/{PAGE}):\n> net 137 days\n>\n> paid\n\nComment: too long"));
         assert_eq!(text(&blocks[2]), "Quoted from the agent chat:\n> as I said");
     }
 
     #[test]
     fn the_transcript_keeps_quotes() {
-        let quote = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days".into()) };
+        let quote = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days".into()), comment: Some("too long".into()) };
         let events = vec![ev(1, SessionEventBody::UserMessage { text: "why?".into(), context: vec![quote] })];
-        assert!(transcript_summary(&events).contains("User: why?\n(quoted from \"Vendor\": net 137 days)"));
+        assert!(transcript_summary(&events).contains("User: why?\n(quoted from \"Vendor\": net 137 days — comment: too long)"));
     }
 }

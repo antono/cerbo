@@ -64,10 +64,19 @@ export function contextKey(ref: PageRef): string {
   return ref.quote === undefined ? ref.path : `${ref.path}\u0000${ref.quote}`;
 }
 
-/** `list` with `ref` added at the end, unless it is already there. */
+/**
+ * `list` with `ref` added at the end; an entry with the same key is replaced
+ * in place (commenting on a quote already there updates its chip).
+ */
 export function addContext(list: readonly PageRef[], ref: PageRef): PageRef[] {
   const key = contextKey(ref);
-  return list.some((r) => contextKey(r) === key) ? [...list] : [...list, ref];
+  return list.some((r) => contextKey(r) === key) ? list.map((r) => (contextKey(r) === key ? ref : r)) : [...list, ref];
+}
+
+/** `quote` with the person's comment; null when the comment is blank. */
+export function commentedQuote(quote: PageRef, comment: string): PageRef | null {
+  const text = comment.trim();
+  return text ? { ...quote, comment: text } : null;
 }
 
 /** A selected passage as a quote entry: trimmed and cut at `QUOTE_LIMIT`; null when blank. */

@@ -60,6 +60,8 @@ export interface PageRef {
   title: string;
   /** The selected passage; the agent gets it and its source, not the whole object. */
   quote?: string;
+  /** The person's comment on the quote; the agent gets it with the quote. */
+  comment?: string;
 }
 
 export interface SessionInfo {

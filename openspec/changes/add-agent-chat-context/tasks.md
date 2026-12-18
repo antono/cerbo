@@ -21,3 +21,13 @@
 
 - [x] 4.1 Desktop: no context by default; add a page from the tree; quote a selection from the preview and from the editor textarea; quote the agent's answer; the sent message carries them
 - [x] 4.2 Phone: same through `asPhone()`, with `expectOnScreen()` for the menu entry, chips and send button
+
+## 5. Comments and the page menu
+
+- [x] 5.1 `PageRef.comment: Option<String>`; `quote_block` adds the comment; transcript keeps it; rpc and cerboid tests
+- [x] 5.2 `comment?` in `types.ts`; a commented quote replaces the same quote in the context; chip and feed show the comment; unit tests
+- [x] 5.3 Right-click in a note's text: Add page to chat context (with or without a selection), Add selection, Comment…
+- [x] 5.4 Selection bubble with Comment over a selection in a note or the chat; comment dialog (shadcn Dialog, Textarea, Button)
+- [x] 5.5 e2e desktop: page from its text; comment from the preview and the editor reaching the agent with the page's IRI (vault id from `cerbo.toml`); cancel adds nothing
+- [x] 5.6 e2e phone: bubble and dialog on screen, `enlarge()` + `expectReachable()` for the dialog's Add button
+

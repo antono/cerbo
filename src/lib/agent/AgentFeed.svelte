@@ -124,7 +124,7 @@
                   <li>{ref.title}</li>
                 {:else}
                   <li class="quote" title={ref.quote} data-testid="agent-message-quote">
-                    “{quotePreview(ref.quote)}” · {ref.path ? ref.title : 'Agent chat'}
+                    “{quotePreview(ref.quote)}” · {ref.path ? ref.title : 'Agent chat'}{#if ref.comment}{' '}<span class="comment" data-testid="agent-message-comment">— {ref.comment}</span>{/if}
                   </li>
                 {/if}
               {/each}

@@ -47,3 +47,36 @@ export function selectedPassage(target: EventTarget | null, selection: Selection
   }
   return text.trim() ? { source: found.source, text } : null;
 }
+
+/** Where a selection bubble points: the middle of the top edge of what is selected. */
+export interface PassageAnchor {
+  x: number;
+  y: number;
+}
+
+/**
+ * The passage selected right now in a note or the agent chat, and where to
+ * point at it, or null. A textarea's selection has no rectangle: the bubble
+ * points at `pointer` (where the mouse was released) when it is inside the
+ * field, else at the field's top.
+ */
+export function livePassage(doc: Document, pointer: PassageAnchor | null): (SelectedPassage & { anchor: PassageAnchor }) | null {
+  const active = doc.activeElement;
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+    const found = quoteSourceOf(active);
+    const text = found ? fieldSelection(active) : '';
+    if (!found || !text.trim()) return null;
+    const r = active.getBoundingClientRect();
+    const inside = pointer && pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom;
+    return { source: found.source, text, anchor: inside ? pointer : { x: r.left + r.width / 2, y: r.top } };
+  }
+  const selection = doc.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  const node = range.commonAncestorContainer;
+  const found = quoteSourceOf(node instanceof Element ? node : node.parentElement);
+  const text = found ? selection.toString() : '';
+  if (!found || !text.trim()) return null;
+  const r = range.getBoundingClientRect();
+  return { source: found.source, text, anchor: { x: r.left + r.width / 2, y: r.top } };
+}

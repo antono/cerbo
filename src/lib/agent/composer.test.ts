@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addContext,
+  commentedQuote,
   applyMention,
   canSend,
   composerKey,
@@ -98,6 +99,13 @@ describe('context entries', () => {
     const long = quoteRef('x'.repeat(QUOTE_LIMIT + 137), page);
     expect(long?.quote?.length).toBe(QUOTE_LIMIT + 1);
     expect(long?.quote?.endsWith('…')).toBe(true);
+  });
+
+  it('comments on a quote: trimmed, none when blank, and it replaces the same quote in place', () => {
+    const commented = commentedQuote(quote, '  too long ');
+    expect(commented).toEqual({ ...quote, comment: 'too long' });
+    expect(commentedQuote(quote, ' \n')).toBeNull();
+    expect(addContext([quote, page], commented!)).toEqual([commented, page]);
   });
 
   it('previews a quote on one line', () => {

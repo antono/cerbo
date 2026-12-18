@@ -19,6 +19,9 @@
   import ImportVaultDialog from '#lib/ImportVaultDialog.svelte';
   import KeyboardHelp from '#lib/KeyboardHelp.svelte';
   import SelectionMenu from '#lib/agent/SelectionMenu.svelte';
+  import SelectionBubble from '#lib/agent/SelectionBubble.svelte';
+  import CommentDialog from '#lib/agent/CommentDialog.svelte';
+  import { AGENT_CONTEXT_AVAILABLE } from '#lib/agent/context.svelte.js';
   import SparqlConsole from '#lib/SparqlConsole.svelte';
   import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
   import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
@@ -456,6 +459,10 @@
 {/if}
 
 <SelectionMenu />
+{#if AGENT_CONTEXT_AVAILABLE}
+  <SelectionBubble />
+  <CommentDialog />
+{/if}
 
 {#if app.showHelp}
   <KeyboardHelp onClose={() => app.showHelp = false} />

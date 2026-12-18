@@ -15,6 +15,13 @@ class AgentContext {
   items = $state<PageRef[]>([]);
   /** Bumped when the composer should take the focus. */
   focusRequest = $state(0);
+  /** The quote the comment dialog is open for, or null. */
+  commenting = $state<PageRef | null>(null);
+
+  /** Open the comment dialog for `quote`. */
+  comment(quote: PageRef): void {
+    this.commenting = quote;
+  }
 
   /** Add `ref` (once), show the Agent tab and focus the composer. */
   add(ref: PageRef): void {

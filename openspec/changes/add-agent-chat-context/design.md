@@ -76,6 +76,27 @@ non-page, so it falls back to a link.
 composer watches). On a phone the right panel is an overlay; opening it is
 what the person expects after choosing the entry.
 
+### D6. Comments
+
+A comment is a field of the quote entry (`PageRef.comment`), not a separate
+entry: the agent reads the passage, its source and what the person said about
+it together. cerboid appends `Comment: <text>` after the Markdown quote. The
+key of a quote stays source + passage, so commenting on a passage already in
+the context replaces that chip instead of adding a second one.
+
+### D7. Bubble and page menu
+
+`SelectionBubble` (in the layout) watches `selectionchange`, `mouseup` and
+`keyup`. Over a DOM selection it sits above the range's rectangle; in the
+editor textarea, whose selection has no rectangle, above the point where the
+mouse was released, or the textarea's top for a keyboard selection. Its
+button keeps the selection on `mousedown` and opens `CommentDialog` with the
+passage read at that moment. The right-click menu now replaces the native
+menu anywhere in a note's text (Add page to chat context is always there);
+in the chat it still does so only over a selection, so copying from the
+native menu stays available there. The note editor loses the native
+Cut/Copy/Paste menu; keyboard shortcuts still work.
+
 ## Risks
 
 - Android long press: WebView fires `contextmenu` on a long press over

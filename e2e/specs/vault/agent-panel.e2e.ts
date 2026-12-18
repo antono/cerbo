@@ -2,7 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
-import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
 
 // Spec `desktop-agent-panel` and `agent-sessions` (change `add-agent-panel`,
 // task 5.1): the Agent tab against the real daemon, which the harness
@@ -653,6 +653,33 @@ describe('adding context to the agent chat', () => {
     await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
   }
 
+  /** The vault's id from its `cerbo.toml`: the authority of its `cerbo://` IRIs. */
+  const vaultId = () => /^id\s*=\s*"([^"]+)"/m.exec(readFileSync(join(sessionVaultDir(), 'cerbo.toml'), 'utf8'))![1];
+
+  /** Select the text of the first `selector` element (a DOM selection, as a drag would make). */
+  async function selectText(selector: string) {
+    await browser.execute((s) => {
+      const el = document.querySelector(s)!;
+      el.scrollIntoView({ block: 'center' });
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }, selector);
+  }
+
+  const bubble = () => byTestId('selection-comment');
+  const dialog = () => byTestId('comment-dialog');
+
+  /** Type `comment` into the open comment dialog and add it. */
+  async function addComment(comment: string) {
+    await dialog().waitForDisplayed({ timeout: 5_000 });
+    await byTestId('comment-input').setValue(comment);
+    await browser.execute(() => (document.querySelector('[data-testid="comment-add"]') as HTMLButtonElement).click());
+    await dialog().waitForExist({ reverse: true, timeout: 5_000 });
+  }
+
   /** Remove every chip, pressed in the page: on a phone the panel may be closed. */
   async function clearChips() {
     await browser.execute(() =>
@@ -712,6 +739,50 @@ describe('adding context to the agent chat', () => {
     await toMode('write');
   });
 
+  it('comments on a selection through its bubble; the agent gets the passage, the page IRI and the comment', async () => {
+    await toMode('preview');
+    await selectText('.carta-renderer h1');
+    await bubble().waitForDisplayed({ timeout: 5_000 });
+    await bubble().click();
+    await dialog().waitForDisplayed({ timeout: 5_000 });
+    expect(await byTestId('comment-quote').getText()).toBe(PAGE);
+    expect(await byTestId('comment-source').getText()).toContain(PAGE);
+    // The bubble gives way to the dialog.
+    expect(await bubble().isExisting()).toBe(false);
+    await addComment('Too long 137');
+    expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
+    expect(await byTestId('agent-context-comment').getProperty('textContent')).toBe('Too long 137');
+
+    await startAndSend('Ctx comment 137');
+    await waitForAgentText(`Quoted from "${PAGE}" (cerbo://${vaultId()}/${uuid}):`);
+    await waitForAgentText('Comment: Too long 137');
+    const sent = (await sentContext()).at(-1)!;
+    expect(sent.length).toBe(1);
+    expect(sent[0].replace(/\s+/g, ' ')).toBe(`“${PAGE}” · ${PAGE} — Too long 137`);
+    await toMode('write');
+  });
+
+  it("comments from the editor's menu; cancelling adds nothing, an empty comment cannot be added", async () => {
+    await toMode('write');
+    await rightClickInTextarea(PAGE);
+    await choose('selection.comment');
+    await dialog().waitForDisplayed({ timeout: 5_000 });
+    expect(await byTestId('comment-quote').getText()).toBe(PAGE);
+    expect(await byTestId('comment-add').isEnabled()).toBe(false);
+    await byTestId('comment-cancel').click();
+    await dialog().waitForExist({ reverse: true, timeout: 5_000 });
+    expect(await chips()).toEqual([]);
+
+    // Commenting on a passage already in the context updates its chip.
+    await rightClickInTextarea(PAGE);
+    await choose('selection.add-to-chat');
+    await rightClickInTextarea(PAGE);
+    await choose('selection.comment');
+    await addComment('Why 137?');
+    expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
+    expect(await byTestId('agent-context-comment').getProperty('textContent')).toBe('Why 137?');
+  });
+
   it('quotes the agent chat', async () => {
     await startAndSend('Ctx chat 137');
     await waitForAgentText('Ctx chat 137');
@@ -722,13 +793,42 @@ describe('adding context to the agent chat', () => {
     await waitForAgentText('Quoted from the agent chat:');
   });
 
-  it('leaves the native menu alone without a selection', async () => {
-    const prevented = await browser.execute(() => {
-      window.getSelection()?.removeAllRanges();
+  it('adds the open page from a right-click in its text, with nothing selected', async () => {
+    await browser.execute(() => window.getSelection()?.removeAllRanges());
+    await browser.execute(() => {
       const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
+      ta.focus();
       ta.setSelectionRange(0, 0);
+      const r = ta.getBoundingClientRect();
+      ta.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 40, clientY: r.top + 20 }));
+    });
+    await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
+    expect(await $('.row-menu .menu-item[data-action="selection.add-to-chat"]').isExisting()).toBe(false);
+    await choose('page.add-to-chat');
+    expect(await chips()).toEqual([{ kind: 'object', page: uuid }]);
+    await startAndSend('Ctx page menu 137');
+    await waitForAgentText('Ctx page menu 137');
+    expect((await sentContext()).at(-1)).toEqual([PAGE]);
+
+    // The preview offers it too.
+    await toMode('preview');
+    await browser.execute(() => {
+      window.getSelection()?.removeAllRanges();
+      const el = document.querySelector('.carta-renderer h1')!;
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 5, clientY: r.top + 5 }));
+    });
+    await choose('page.add-to-chat');
+    expect(await chips()).toEqual([{ kind: 'object', page: uuid }]);
+    await toMode('write');
+  });
+
+  it('leaves the native menu alone in the chat without a selection', async () => {
+    await browser.execute(() => window.getSelection()?.removeAllRanges());
+    const prevented = await browser.execute(() => {
+      const el = document.querySelector('[data-testid="agent-message"][data-role="agent"] p')!;
       const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
-      ta.dispatchEvent(e);
+      el.dispatchEvent(e);
       return e.defaultPrevented;
     });
     expect(prevented).toBe(false);
@@ -760,6 +860,31 @@ describe('adding context to the agent chat', () => {
       await choose('row.add-to-chat');
       await sheet.waitForDisplayed({ timeout: 5_000 });
       await expectOnScreen('[data-testid="agent-context-chip"][data-kind="object"]');
+      await browser.keys('Escape');
+      await sheet.waitForExist({ reverse: true, timeout: 5_000 });
+
+      // The Comment bubble and its dialog, also when the dialog is taller than the screen.
+      await toMode('preview');
+      await selectText('.carta-renderer h1');
+      await bubble().waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="selection-comment"]');
+      await browser.execute(() => (document.querySelector('[data-testid="selection-comment"]') as HTMLButtonElement).click());
+      await dialog().waitForDisplayed({ timeout: 5_000 });
+      await byTestId('comment-input').setValue('Phone 137');
+      await expectOnScreen('[data-testid="comment-add"]');
+      const undo = await enlarge('[data-testid="comment-body"]');
+      try {
+        await expectReachable('[data-testid="comment-add"]');
+      } finally {
+        await undo();
+      }
+      await addComment('Phone 137');
+      await sheet.waitForDisplayed({ timeout: 5_000 });
+      await waitForSettled('[data-testid="right-panel-sheet"]');
+      await expectReachable('[data-testid="agent-context-comment"]');
+      await browser.keys('Escape');
+      await sheet.waitForExist({ reverse: true, timeout: 5_000 });
+      await toMode('write');
     } finally {
       for (const id of ['right-panel-sheet', 'tree-drawer']) {
         if (await byTestId(id).isExisting()) await browser.keys('Escape');

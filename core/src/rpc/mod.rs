@@ -426,6 +426,9 @@ pub struct PageRef {
     /// source, not the whole object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
+    /// The person's comment on the quote; the agent gets it with the quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 /// One agent session, as listed.
@@ -1676,14 +1679,14 @@ mod tests {
                 session: "s".into(),
                 text: "hi".into(),
                 context: vec![
-                    PageRef { path: "a/b".into(), title: "B".into(), quote: None },
-                    PageRef { path: String::new(), title: "Chat".into(), quote: Some("net 137 days".into()) },
+                    PageRef { path: "a/b".into(), title: "B".into(), ..Default::default() },
+                    PageRef { path: String::new(), title: "Chat".into(), quote: Some("net 137 days".into()), comment: Some("why?".into()) },
                 ],
             },
         });
         assert_eq!(
             line,
-            r#"{"id":4,"method":"session_send","params":{"session":"s","text":"hi","context":[{"path":"a/b","title":"B"},{"path":"","title":"Chat","quote":"net 137 days"}]}}"#
+            r#"{"id":4,"method":"session_send","params":{"session":"s","text":"hi","context":[{"path":"a/b","title":"B"},{"path":"","title":"Chat","quote":"net 137 days","comment":"why?"}]}}"#
         );
         round_trip(Request { id: 5, call: Call::SessionCancel { session: "s".into() } });
         round_trip(Request { id: 6, call: Call::SessionEnd { session: "s".into() } });
