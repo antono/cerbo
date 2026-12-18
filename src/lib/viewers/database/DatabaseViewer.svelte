@@ -78,9 +78,11 @@
   const context = $derived(contextOf({ files, classPages }));
   const classKey = $derived(classesOf(data?.tables.flatMap((t) => t.columns) ?? []).join('\n'));
 
-  async function refreshClass(cls: string) {
+  /** A busy index (spec design D2) is asked again a few times, so the list narrows once it is free. */
+  async function refreshClass(cls: string, retries = 5) {
     const info = await loadClassPages(cls);
     classPages = { ...classPages, [cls]: info };
+    if (!info.filtered && retries > 0) setTimeout(() => void refreshClass(cls, retries - 1), 1000);
   }
 
   // Which pages are of which class follows the classes of the columns and the

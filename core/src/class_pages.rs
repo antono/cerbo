@@ -55,7 +55,10 @@ pub fn all_pages(ctx: &CerboContext, note: &str) -> Result<ClassPages, String> {
 /// index cannot say.
 fn uuids_of_class(vault_ctx: &VaultContext, class: &str) -> Result<Vec<String>, String> {
     let prefixes = PrefixMap::load_vault(vault_ctx)?;
-    let iri = crate::database::resolve_semantic_name(&prefixes, class)?;
+    // The index holds every IRI absolute, so a vault-owned class (`cerbo:///…`)
+    // is looked up in its absolute form.
+    let vault_id = crate::vault_identity::read(&vault_ctx.vault_path)?.ok_or("not a vault (no cerbo.toml)")?;
+    let iri = crate::uri::absolutize(&crate::database::resolve_semantic_name(&prefixes, class)?, &vault_id);
     let query = format!(
         "SELECT DISTINCT ?page WHERE {{ ?page <{}>/<http://www.w3.org/2000/01/rdf-schema#subClassOf>* <{iri}> }}",
         oxrdf::vocab::rdf::TYPE.as_str()

@@ -70,7 +70,7 @@
     <span class="truncate" class:text-muted-foreground={value === ''}>{value || placeholder}</span>
     <ChevronsUpDown class="size-3.5 shrink-0 opacity-50" />
   </Popover.Trigger>
-  <Popover.Content class="w-[min(24rem,calc(100vw-16px))] p-0" align="start">
+  <Popover.Content class="z-[6000] w-[min(24rem,calc(100vw-16px))] p-0" align="start">
     <Command.Root shouldFilter={false}>
       <Command.Input
         placeholder={`Find or type a ${label.toLowerCase()}…`}
