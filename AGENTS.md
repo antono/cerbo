@@ -2,7 +2,7 @@
 
 ## Guessing vs Asking
 
-Never guess. Always ask perplexity or user if you cannot decide.
+Never guess. Always ask the user if you cannot decide.
 
 ## OpenSpec Changes
 

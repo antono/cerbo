@@ -15,6 +15,6 @@ rules:
     - Always include a "Non-goals" section
   design:
     - Use mermaid skills to draw diagrams when required. Also keep ascii diagrams for compatability.
-    - Use perplexity to validate technologies compatability and ideas.
-    - For each new technology or approach include link from perplexity sources.
+    - Validate technologies compatability and ideas with web search.
+    - For each new technology or approach include links to its sources.
     - Always include a "Non-goals" section.
