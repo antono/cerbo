@@ -1,0 +1,24 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92> schema:mentions _:m0 .
+_:m0 schema:name "Search by meaning" ;
+	a schema:DefinedTerm ;
+	cerbo:position "5:2" .
+<cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92> schema:mentions _:m1 .
+_:m1 schema:name "Cerbo" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "7:22" .
+<cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92> schema:mentions _:m2 .
+_:m2 schema:name "embedding" ;
+	a schema:DefinedTerm ;
+	cerbo:position "7:136" .
+<cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92> schema:mentions _:m3 .
+_:m3 schema:name "multilingual-e5-small" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "11:11" .
+<cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92> schema:mentions _:m4 .
+_:m4 schema:name "Hugging Face" ;
+	a schema:Organization ;
+	cerbo:position "11:89" .

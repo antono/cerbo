@@ -15,10 +15,18 @@ _:m2 schema:name "Berlin" ;
 	a schema:Place ;
 	cerbo:position "8:66" .
 <cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7> schema:mentions _:m3 .
-_:m3 schema:name "Bob" ;
-	cerbo:unresolvedType "ex:Person" ;
-	cerbo:position "20:90" .
+_:m3 schema:name "Cerbo" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "13:22" .
 <cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7> schema:mentions _:m4 .
-_:m4 schema:name "X" ;
+_:m4 schema:name "schema.org" ;
+	a schema:DefinedTermSet ;
+	cerbo:position "21:26" .
+<cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7> schema:mentions _:m5 .
+_:m5 schema:name "Bob" ;
+	cerbo:unresolvedType "ex:Person" ;
+	cerbo:position "22:90" .
+<cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7> schema:mentions _:m6 .
+_:m6 schema:name "X" ;
 	cerbo:unresolvedType "Product" ;
-	cerbo:position "27:58" .
+	cerbo:position "29:58" .

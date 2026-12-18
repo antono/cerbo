@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92> a schema:NoteDigitalDocument ;
+	schema:name "Search by Meaning" ;
+	schema:dateCreated "2026-12-18T23:27:37.234248180+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:36:08.575495939+00:00"^^xsd:dateTime ;
+	cerbo:slug "search-by-meaning" ;
+	cerbo:virtualPath "Concepts" .

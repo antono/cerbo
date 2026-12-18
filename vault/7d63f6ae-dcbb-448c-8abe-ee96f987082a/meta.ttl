@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///7d63f6ae-dcbb-448c-8abe-ee96f987082a> a schema:NoteDigitalDocument ;
+	schema:name "Knowledge Graph" ;
+	schema:dateCreated "2026-12-18T23:27:33.291632569+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:36:04.381463107+00:00"^^xsd:dateTime ;
+	cerbo:slug "knowledge-graph" ;
+	cerbo:virtualPath "Concepts" .

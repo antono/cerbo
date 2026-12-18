@@ -1,12 +1,12 @@
 # 3. AI Agents and MCP
 
-← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad)
+← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad) · 📖 Concepts: [Agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b), [MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee), [Memory](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a), [Permission Level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f), [Approval](cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8), [Sandbox](cerbo:///50cc0e34-e932-4b2f-bdd0-a7129fb8fbac), [Host Access](cerbo:///5728a52a-ad1d-4501-ab94-03d349e0eac2), [Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)
 
-[2. Getting Started](cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef) shows the Agent tab of the desktop app. This page explains what happens underneath, and how to connect **your own** agent (Claude Code, OpenCode, or any MCP client) to the same vault.
+[2. Getting Started](cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef) shows the Agent tab of the desktop app. This page explains what happens underneath, and how to connect **your own** [agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) ([Claude Code]{schema:SoftwareApplication}, [OpenCode]{schema:SoftwareApplication}, or any MCP client) to the same vault.
 
-Every agent works on the vault through **MCP**, the Model Context Protocol.
+Every agent works on the vault through **[MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee)**, the [Model Context Protocol]{schema:DefinedTerm}.
 
-> **In plain words:** MCP is a standard "plug" between AI assistants and programs. Cerbo provides the socket (`cerbo mcp`), and the agent plugs into it. The agent never touches your files directly. It asks Cerbo, and Cerbo checks every request against the rules you set.
+> **In plain words:** MCP is a standard "plug" between AI assistants and programs. [Cerbo]{schema:SoftwareApplication} provides the socket (`cerbo mcp`), and the agent plugs into it. The agent never touches your files directly. It asks Cerbo, and Cerbo checks every request against the rules you set.
 
 ```mermaid
 flowchart LR
@@ -25,22 +25,22 @@ flowchart LR
 
 An agent connected to Cerbo doesn't start from zero each time:
 
-- **Memories.** The agent saves what it learns as Memory objects in the vault (folder `Agent memory`). There are four kinds: `user` (about you), `feedback` (how you like things done), `project` and `reference`. Every new session starts with the list of memories, so the agent knows them from the first message. You can read, edit or delete memories like any page.
+- **[Memories](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a).** The agent saves what it learns as Memory objects in the vault (folder `Agent memory`). There are four kinds: `user` (about you), `feedback` (how you like things done), `project` and `reference`. Every new session starts with the list of memories, so the agent knows them from the first message. You can read, edit or delete memories like any page.
 - **Guides.** The `guide` tool teaches the agent how to work with the vault, with the topics `usage`, `management`, `ontology` and `memory`.
-- **The whole graph.** Search by meaning, SPARQL, backlinks and typed annotations let the agent find what you wrote exactly, instead of re-reading everything.
-- **Links in replies.** The agent writes every page it names as a `cerbo:///<uuid>` link, so you can click straight from the chat to the note.
+- **The whole graph.** [Search by meaning](cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92), [SPARQL](cerbo:///5f7646e1-2d97-4372-a32f-95524627aea6), [backlinks](cerbo:///1ed27336-6f65-4cd1-b878-4d918f20e998) and typed [annotations](cerbo:///04b567d3-b3ab-4f91-b257-77700c0b4a5d) let the agent find what you wrote exactly, instead of re-reading everything.
+- **Links in replies.** The agent writes every page it names as a `cerbo:///<uuid>` [link](cerbo:///91ec057e-4b8c-4603-8731-672d4e1648d7), so you can click straight from the chat to the note.
 
 ---
 
 ## 2. Connect your own agent
 
-`cerbo mcp` runs an MCP server for **one** vault. A page of any other vault is reported as not found.
+`cerbo mcp` runs an MCP server for **one** [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42). A page of any other vault is reported as not found.
 
 ```bash
 cerbo mcp --vault <NAME|ID|PATH> [--name <agent-name>]
 ```
 
-The vault must be registered (`cerbo vault list`). `--name` sets the name shown in the change log and in approval requests. If the Cerbo daemon is not running, `cerbo mcp` starts it.
+The vault must be registered (`cerbo vault list`). `--name` sets the name shown in the change log and in approval requests. If the Cerbo [daemon]{schema:DefinedTerm} is not running, `cerbo mcp` starts it.
 
 **Claude Code:**
 
@@ -62,7 +62,7 @@ Any other MCP client works the same way: it runs `cerbo mcp --vault <vault>` as 
 
 ## 3. Permission levels
 
-The **level** is set per vault, and only by you: in the Agent tab or with the CLI. An agent has no tool to read or change it, so it can't raise its own access.
+The **[level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f)** is set per vault, and only by you: in the Agent tab or with the CLI. An agent has no tool to read or change it, so it can't raise its own access.
 
 ```bash
 cerbo vault agent Notes          # print the level
@@ -77,13 +77,13 @@ cerbo vault agent Notes auto     # changes apply at once and are logged
 | `approve` | yes | Waits until you answer. |
 | `auto` | yes | Applies at once and is written to the change log. |
 
-At every level, **deleting moves a page to the trash**, so even `auto` can't destroy a page.
+At every level, **deleting moves a page to the [trash](cerbo:///ccf5b563-0b29-4989-8822-a20d87165457)**, so even `auto` can't destroy a page.
 
 ---
 
 ## 4. Approvals
 
-Requests wait in one queue that the desktop app (as cards in the Agent tab) and the CLI both see:
+[Approval](cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8) requests wait in one queue that the desktop app (as cards in the Agent tab) and the CLI both see:
 
 ```bash
 cerbo approvals list                   # pending requests, with a diff for edits
@@ -120,20 +120,20 @@ cerbo approvals log Notes --limit 137  # what agents changed, newest last
 |------|---------|
 | `create_page`, `edit_page`, `rename_page`, `move_page`, `link_pages` | Edit pages |
 | `delete_page`, `restore_page` | Trash and restore |
-| `view_create`, `view_update`, `view_delete` | Views |
-| `database_create`, `database_edit` | Databases |
-| `ontology_create`, `ontology_add_type` | Your own vocabulary and types |
+| `view_create`, `view_update`, `view_delete` | [Views](cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a) |
+| `database_create`, `database_edit` | [Databases](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825) |
+| `ontology_create`, `ontology_add_type` | Your own [vocabulary](cerbo:///ac3bf1f3-0282-4959-9364-898cdc283c8e) and types |
 | `ontology_import` | Fetch an ontology from the web. **Always asks you**, even in `auto` |
 | `index_rebuild` | Rebuild the index |
 | `memory_write`, `memory_delete` | Memories. These never wait for approval. |
 
-**In a Git vault:** `git_status`, `git_log` and `git_show` at every level, plus `git_commit`, `git_sync` and `git_resolve`. ⚠️ In `auto`, `git_sync` **pushes without asking**; in `approve`, the push waits for you. The agent never sees your Git credentials and can't rewrite history.
+**In a Git vault ([Git Sync](cerbo:///1bcef174-7fda-4ab1-a414-fd0c5f6c9674)):** `git_status`, `git_log` and `git_show` at every level, plus `git_commit`, `git_sync` and `git_resolve`. ⚠️ In `auto`, `git_sync` **pushes without asking**; in `approve`, the push waits for you. The agent never sees your [Git]{schema:SoftwareApplication} credentials and can't rewrite history.
 
 ---
 
 ## 6. Files outside the vault
 
-By default an agent can't touch anything outside the vault. Host access is a separate switch:
+By default an agent can't touch anything outside the vault. [Host access](cerbo:///5728a52a-ad1d-4501-ab94-03d349e0eac2) is a separate switch:
 
 ```bash
 cerbo vault agent Notes host on
@@ -158,10 +158,10 @@ cerbo agent stop 4f2c
 ```
 
 - `--agent`: `opencode` (default), `claude` (through `claude-agent-acp`) or `agilo`.
-- Agents run in a **bubblewrap sandbox**. The vault is read-only inside it, so the agent can change the vault only through MCP and your level.
+- Agents run in a **[sandbox](cerbo:///50cc0e34-e932-4b2f-bdd0-a7129fb8fbac)** built with [bubblewrap]{schema:SoftwareApplication}. The vault is read-only inside it, so the agent can change the vault only through MCP and your level.
 - Exit codes: `0` OK, `1` failure, `3` something was rejected, `4` timeout.
 
-**Agilo**, the built-in agent, works with any OpenAI-compatible API, including a local Ollama or llama.cpp server. It reads the vault's `AGENTS.md` into its instructions.
+**[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, the built-in agent, works with any [OpenAI]{schema:Organization}-compatible API, including a local [Ollama]{schema:SoftwareApplication} or [llama.cpp]{schema:SoftwareApplication} server. It reads the vault's `AGENTS.md` into its instructions.
 
 ```bash
 echo "$OPENAI_API_KEY" | cerbo agent agilo --base-url https://api.openai.com/v1 \
@@ -175,7 +175,7 @@ echo "$OPENAI_API_KEY" | cerbo agent agilo --base-url https://api.openai.com/v1 
 - "Remember that I prefer short pages with one topic each."
 - "Find every note that mentions a place and make a view called *Places*."
 - "Read the Index and suggest which pages are missing."
-- "Annotate the people and organizations on this page with schema.org types."
+- "Annotate the people and organizations on this page with [schema.org]{schema:DefinedTermSet} types."
 - "Which notes are similar to this one? Link the three closest."
 
 > **Time saved:** adding annotations by hand takes about 1 minute per page. For a vault of 137 pages that is over 2 hours. An agent in `approve` mode does it while you review the diffs, in about 20–30 minutes.

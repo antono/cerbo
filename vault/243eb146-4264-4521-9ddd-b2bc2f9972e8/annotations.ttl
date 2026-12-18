@@ -1,0 +1,12 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8> schema:mentions _:m0 .
+_:m0 schema:name "approval" ;
+	a schema:DefinedTerm ;
+	cerbo:position "5:5" .
+<cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8> schema:mentions _:m1 .
+_:m1 schema:name "approval card" ;
+	a schema:DefinedTerm ;
+	cerbo:position "11:41" .

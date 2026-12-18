@@ -1,8 +1,10 @@
 # Cerbo Tutorial
 
-Cerbo (Esperanto for "brain") is an **AI-native knowledge base**: a local-first Markdown wiki with a knowledge graph underneath, designed as a **memory layer for AI agents**. You and your agents share one vault. The agent searches, links, writes and remembers, and you read, approve and own everything as plain files on your disk.
+[Cerbo]{schema:SoftwareApplication} ([Esperanto]{schema:Language} for "brain") is an **[AI-native knowledge base]{schema:DefinedTerm}**: a local-first [Markdown]{schema:ComputerLanguage} wiki with a [knowledge graph](cerbo:///7d63f6ae-dcbb-448c-8abe-ee96f987082a) underneath, designed as a **memory layer for AI [agents](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b)**. You and your agents share one [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42). The agent searches, links, writes and [remembers](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a), and you read, [approve](cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8) and own everything as plain files on your disk.
 
 The topics are grouped by level. Start with **Basic**, which is enough for everyday work with an agent.
+
+> 📖 Unfamiliar word? Every key idea has its own page in [Concepts](cerbo:///341a2c9f-a428-4546-8abf-5b0788092ba9).
 
 ## 🟢 Basic
 

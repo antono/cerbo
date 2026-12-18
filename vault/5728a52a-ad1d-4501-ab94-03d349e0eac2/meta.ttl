@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///5728a52a-ad1d-4501-ab94-03d349e0eac2> a schema:NoteDigitalDocument ;
+	schema:name "Host Access" ;
+	schema:dateCreated "2026-12-18T23:28:53.754482895+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:37:28.423791617+00:00"^^xsd:dateTime ;
+	cerbo:slug "host-access" ;
+	cerbo:virtualPath "Concepts" .

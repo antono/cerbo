@@ -3,6 +3,22 @@
 @prefix cerbo: <cerbo://system/ontology/> .
 @prefix schema: <https://schema.org/> .
 <cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad> schema:mentions _:m0 .
-_:m0 schema:name "Berlin" ;
+_:m0 schema:name "Cerbo" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "3:0" .
+<cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad> schema:mentions _:m1 .
+_:m1 schema:name "Esperanto" ;
+	a schema:Language ;
+	cerbo:position "3:37" .
+<cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad> schema:mentions _:m2 .
+_:m2 schema:name "AI-native knowledge base" ;
+	a schema:DefinedTerm ;
+	cerbo:position "3:87" .
+<cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad> schema:mentions _:m3 .
+_:m3 schema:name "Markdown" ;
+	a schema:ComputerLanguage ;
+	cerbo:position "3:151" .
+<cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad> schema:mentions _:m4 .
+_:m4 schema:name "Berlin" ;
 	a schema:Place ;
-	cerbo:position "21:91" .
+	cerbo:position "23:91" .

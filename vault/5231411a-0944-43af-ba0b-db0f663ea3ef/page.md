@@ -1,18 +1,18 @@
 # 2. Getting Started
 
-← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad)
+← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad) · 📖 Concepts: [Agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b), [Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7), [Permission Level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f), [Chat Context](cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176), [Approval](cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8)
 
-The fastest way to use Cerbo is to **talk to an agent about your notes**. It reads, searches, links and writes for you, and you approve what it changes.
+The fastest way to use [Cerbo]{schema:SoftwareApplication} is to **talk to an [agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) about your notes**. It reads, searches, links and writes for you, and you approve what it changes.
 
 ## Step 1. Open your vault
 
-Start `cerbo-desktop` and open a vault: `Ctrl+O` opens the vault selector, and `Ctrl+Shift+O` adds a new vault.
+Start [cerbo-desktop]{schema:SoftwareApplication} and open a [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42): `Ctrl+O` opens the vault selector, and `Ctrl+Shift+O` adds a new vault.
 
 ## Step 2. Open the Agent tab
 
-The **Agent** tab is in the right sidebar. In its header:
+The **[Agent tab]{schema:DefinedTerm}** is in the right sidebar. In its header:
 
-- **Agent picker:** OpenCode, Claude Code or **Agilo**, Cerbo's built-in agent that works with any OpenAI-compatible API, including a local model. Switching the agent starts a new session.
+- **Agent picker:** [OpenCode]{schema:SoftwareApplication}, [Claude Code]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
 - **Connection state** of the agent.
 - **New session** and **Sessions**, a list of earlier conversations.
 
@@ -22,7 +22,7 @@ If no agent is installed, the tab tells you what to install and offers to check 
 
 ## Step 3. Choose how much the agent may do
 
-The tab shows the vault's **permission**:
+The tab shows the vault's **[permission level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f)**:
 
 | Permission | What the agent can do |
 |------------|-----------------------|
@@ -34,9 +34,9 @@ Widening the permission asks you to confirm. **Approve** is a good place to star
 
 ## Step 4. Ask
 
-Type in the composer and press `Enter` (`Shift+Enter` adds a new line). For example:
+Type in the [composer]{schema:DefinedTerm} and press `Enter` (`Shift+Enter` adds a new line). For example:
 
-- "What did I write about Berlin?"
+- "What did I write about [Berlin]{schema:Place}?"
 - "Make a page *Reading list* and link every note that mentions a book."
 - "Annotate the people and places on this page."
 
@@ -44,12 +44,12 @@ The reply streams in. Each tool the agent uses shows as a compact row, for examp
 
 ## Step 5. Give it context
 
-A new message starts with **no context**: the open page is *not* sent on its own. You decide what the agent sees:
+A new message starts with **no [context](cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176)**: the open page is *not* sent on its own. You decide what the agent sees:
 
 | How | What it adds |
 |-----|--------------|
 | Type `@` in the composer | A page, chosen by title |
-| Right-click a page in the tree → **Add to chat context** | That page, or any object such as a database |
+| Right-click a page in the tree → **Add to chat context** | That page, or any object such as a [database](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825) |
 | Right-click the text of a page → **Add page to chat context** | The open page |
 | Select text → **Add selection to chat context** | The passage, as a quote |
 | Select text → **Comment** bubble | The passage together with your remark, such as "this is too long" |
@@ -58,19 +58,19 @@ Each item shows as a chip that you can remove before sending.
 
 ## Step 6. Approve the changes
 
-In **Approve** mode, each change appears in the chat as a **card** showing the page and the diff, with **Approve** and **Reject** buttons. When the tab is closed, its icon shows a waiting mark. A request nobody answers within 10 minutes counts as rejected.
+In **Approve** mode, each change appears in the chat as an **[approval](cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8) card** showing the page and the diff, with **Approve** and **Reject** buttons. When the tab is closed, its icon shows a waiting mark. A request nobody answers within 10 minutes counts as rejected.
 
-Pages the agent changed are **links** in the feed, and so is every page it names in its reply. A click opens the page. A page that is open and has no unsaved edits refreshes by itself.
+Pages the agent changed are **[links](cerbo:///91ec057e-4b8c-4603-8731-672d4e1648d7)** in the feed, and so is every page it names in its reply. A click opens the page. A page that is open and has no unsaved edits refreshes by itself.
 
 ## Step 7. Keep going
 
-Sessions are kept by the Cerbo daemon, so an agent keeps working even when you close the window. Open **Sessions** to return to an earlier conversation.
+Sessions are kept by the Cerbo [daemon]{schema:DefinedTerm}, so an agent keeps working even when you close the window. Open **Sessions** to return to an earlier conversation. To have the agent remember something across sessions, ask it to save a [memory](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a).
 
 ---
 
 ## Writing by hand
 
-You can always edit pages yourself:
+You can always edit [pages](cerbo:///e3e19ec8-b687-48f4-8fba-3e258fd0e7c4) yourself:
 
 | Keys | Action |
 |------|--------|
@@ -82,10 +82,10 @@ You can always edit pages yourself:
 | `r`, `m`, `Del` (preview) | Rename / move / delete the current page |
 | `F1` | All shortcuts |
 
-- **Left sidebar:** the folder tree. Drag rows to reorder or move them. Right-click for more actions.
+- **Left sidebar:** the [folder](cerbo:///f4b2d001-939c-4446-877e-965e7003c504) tree. Drag rows to reorder or move them. Right-click for more actions.
 - **Editor:** a write tab and a preview tab. If another program changed the page on disk, Cerbo shows a diff and asks before overwriting.
-- **Right sidebar:** the Agent tab, backlinks and, after you enable semantic search, similar notes.
+- **Right sidebar:** the Agent tab, [backlinks](cerbo:///1ed27336-6f65-4cd1-b878-4d918f20e998) and, after you enable [search by meaning](cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92), similar notes.
 
 ---
 
-> **Note: your own agent works too.** The same vault is available to any agent through **MCP** (`cerbo mcp --vault <name>`), for example Claude Code or OpenCode in your terminal. It can also run headless with `cerbo agent run`, or use the `cerbo` CLI directly. The same permission rules apply everywhere. See [3. AI Agents and MCP](cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156).
+> **Note: your own agent works too.** The same vault is available to any agent through **[MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee)** (`cerbo mcp --vault <name>`), for example Claude Code or OpenCode in your terminal. It can also run headless with `cerbo agent run`, or use the `cerbo` CLI directly. The same permission rules apply everywhere. See [3. AI Agents and MCP](cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156).

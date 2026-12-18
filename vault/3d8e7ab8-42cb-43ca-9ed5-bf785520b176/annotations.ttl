@@ -1,0 +1,12 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176> schema:mentions _:m0 .
+_:m0 schema:name "Chat context" ;
+	a schema:DefinedTerm ;
+	cerbo:position "5:2" .
+<cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176> schema:mentions _:m1 .
+_:m1 schema:name "chip" ;
+	a schema:DefinedTerm ;
+	cerbo:position "18:23" .
