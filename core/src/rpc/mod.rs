@@ -57,7 +57,10 @@ pub mod launch;
 ///    whose folder is being moved.
 /// 16: [`Call::GitInit`] and [`Call::GitRemote`]; an older daemon would
 ///    answer them with a parse error.
-pub const PROTOCOL_VERSION: u32 = 16;
+/// 17: [`Call::PagesOfClass`] and the column-semantics database edits
+///    (`updateColumn`, `renameOption`, `setTableClass`); an older daemon
+///    would answer them with a parse error.
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
