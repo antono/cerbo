@@ -1,5 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { LARGE_PAGE_BYTES, LARGE_PAGE_UUID } from '../../fixtures/large-page.ts';
+import { caret, editorFocused, editorSlice, editorText, preview, selectInEditor, setCaret, withEditor } from '../editor-helpers.ts';
 
 // Spec `editor-input-performance`: typing 137 characters into the 137 KB
 // fixture page (and into a small page) loses no keystroke, each key updates
@@ -45,16 +46,12 @@ async function enterWriteMode() {
   if (!(await $('.page-editor.write-mode').isExisting())) {
     await $('[data-testid="floating-mode"]').click();
   }
-  await $('.page-editor.write-mode .carta-input textarea').waitForExist({ timeout: 10_000 });
-}
-
-function textareaValue(): Promise<string> {
-  return browser.execute(() => document.querySelector<HTMLTextAreaElement>('.carta-input textarea')?.value ?? '');
+  await $('.page-editor.write-mode [data-testid="page-editor-input"]').waitForExist({ timeout: 10_000 });
 }
 
 /** Focuses the textarea with the caret at `offset` and starts recording frame timings. */
 async function prepareTyping(offset: number) {
-  await browser.execute((at: number) => {
+  await browser.execute(() => {
     const w = window as unknown as { __latency: number[]; __latencyInstalled?: boolean };
     w.__latency = [];
     if (!w.__latencyInstalled) {
@@ -72,10 +69,8 @@ async function prepareTyping(offset: number) {
         true,
       );
     }
-    const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-    textarea.focus();
-    textarea.setSelectionRange(at, at);
-  }, offset);
+  });
+  await setCaret(offset);
 }
 
 /**
@@ -88,16 +83,10 @@ async function typeAndCheck(offset: number, pauseAfter?: number) {
     if (i === pauseAfter) await browser.pause(AUTOSAVE_MS + 50);
     await browser.keys(TYPED[i]);
     const expected = TYPED.slice(0, i + 1);
-    await browser.waitUntil(
-      async () =>
-        (await browser.execute(
-          (at: number, len: number) =>
-            document.querySelector<HTMLTextAreaElement>('.carta-input textarea')?.value.slice(at, at + len) ?? '',
-          offset,
-          i + 1,
-        )) === expected,
-      { timeout: 5_000, timeoutMsg: `key ${i + 1} (${JSON.stringify(TYPED[i])}) did not reach the textarea` },
-    );
+    await browser.waitUntil(async () => (await editorSlice(offset, i + 1)) === expected, {
+      timeout: 5_000,
+      timeoutMsg: `key ${i + 1} (${JSON.stringify(TYPED[i])}) did not reach the textarea`,
+    });
   }
 }
 
@@ -120,20 +109,18 @@ async function reportLatency(label: string) {
 
 async function setPreviewMode() {
   if (await $('.page-editor.write-mode').isExisting()) await $('[data-testid="floating-mode"]').click();
-  await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+  await preview().waitForExist({ timeout: 10_000 });
 }
 
 /** Puts the caret at `offset` in the focused textarea, scrolled into view. */
-async function placeCaret(offset: number) {
-  await browser.execute((at: number) => {
-    const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-    textarea.focus();
-    textarea.setSelectionRange(at, at);
+async function placeCaret(at: number) {
+  await setCaret(at);
+  await withEditor((textarea, at) => {
     // Scroll the caret to about a third of the box (the fixture's lines are
     // uniform, so the offset share of the text is close to the scroll share).
     const share = at / Math.max(1, textarea.value.length);
     textarea.scrollTop = Math.max(0, share * textarea.scrollHeight - textarea.clientHeight / 3);
-  }, offset);
+  }, at);
 }
 
 /** Sends `text` one key at a time (a key array is one chord: `[[` would type one `[`). */
@@ -148,9 +135,8 @@ async function typeKeys(text: string) {
  * instead of the scrolled view lands ~100 000 px away.
  */
 async function insideTextarea(selector: string): Promise<boolean> {
-  const { inside, detail } = await browser.execute((sel: string) => {
+  const { inside, detail } = await withEditor((textarea, sel: string) => {
     const el = document.querySelector(sel);
-    const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea');
     if (!el || !textarea) return { inside: false, detail: 'missing' };
     const a = el.getBoundingClientRect();
     const b = textarea.getBoundingClientRect();
@@ -168,9 +154,9 @@ describe('typing latency', () => {
     await openPage(LARGE_PAGE_UUID);
     await enterWriteMode();
     // Large pages use the plain textarea, without Carta's overlay.
-    await $('.carta-editor[data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
+    await $('[data-testid="page-editor-input"][data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
 
-    const before = await textareaValue();
+    const before = await editorText();
     expect(before.length).toBe(LARGE_PAGE_BYTES);
     const offset = before.indexOf('\n', before.length >> 1) + 1;
 
@@ -181,18 +167,18 @@ describe('typing latency', () => {
     await reportLatency('137 KB page');
 
     const expected = before.slice(0, offset) + TYPED + before.slice(offset);
-    expect(await textareaValue()).toBe(expected);
+    expect(await editorText()).toBe(expected);
     // The second autosave, after typing stopped, keeps the text too.
     await browser.pause(2_000);
-    expect(await textareaValue()).toBe(expected);
+    expect(await editorText()).toBe(expected);
   });
 
   it('keeps pickers, undo and the toolbar in the plain textarea', async () => {
     await openPage(LARGE_PAGE_UUID);
     await enterWriteMode();
-    await $('.carta-editor[data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
+    await $('[data-testid="page-editor-input"][data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
 
-    const before = await textareaValue();
+    const before = await editorText();
     const offset = before.indexOf('\n', before.length >> 1) + 1;
 
     // `[[` opens the link picker next to the caret, deep in the page.
@@ -206,32 +192,27 @@ describe('typing latency', () => {
 
     // `:smi` opens the emoji picker inside the visible box, not below it.
     await typeKeys(' :smi');
-    await $('.carta-emoji').waitForDisplayed({ timeout: 5_000 });
-    expect(await insideTextarea('.carta-emoji')).toBe(true);
+    await $('[data-testid="page-emoji-picker"]').waitForDisplayed({ timeout: 5_000 });
+    expect(await insideTextarea('[data-testid="page-emoji-picker"]')).toBe(true);
     await browser.keys(' ');
 
     // Ctrl+Z goes back through Carta's history: a word typed after a pause
     // is taken out again.
     await browser.pause(1_000);
-    const beforeWord = await textareaValue();
+    const beforeWord = await editorText();
     await typeKeys('undo137');
-    await browser.waitUntil(async () => (await textareaValue()) !== beforeWord, { timeout: 5_000 });
+    await browser.waitUntil(async () => (await editorText()) !== beforeWord, { timeout: 5_000 });
     await browser.pause(1_000);
     await browser.keys(['Control', 'z']);
-    await browser.waitUntil(async () => (await textareaValue()) === beforeWord, {
+    await browser.waitUntil(async () => (await editorText()) === beforeWord, {
       timeout: 5_000,
       timeoutMsg: 'Ctrl+Z did not remove the typed word',
     });
 
     // The Bold icon wraps the selection.
-    await browser.execute((from: number) => {
-      const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-      const at = textarea.value.indexOf('Paragraph', from);
-      textarea.focus();
-      textarea.setSelectionRange(at, at + 'Paragraph'.length);
-    }, offset);
-    await $('.carta-toolbar button[aria-label="Bold"]').click();
-    await browser.waitUntil(async () => (await textareaValue()).includes('**Paragraph**'), {
+    await selectInEditor('Paragraph', offset);
+    await $('[data-testid="page-editor-bold"]').click();
+    await browser.waitUntil(async () => (await editorText()).includes('**Paragraph**'), {
       timeout: 5_000,
       timeoutMsg: 'Bold did not wrap the selection',
     });
@@ -240,25 +221,25 @@ describe('typing latency', () => {
   it('types 137 characters into a small page and keeps the preview unrendered', async () => {
     await openPage(INDEX_UUID);
     await enterWriteMode();
-    await expect($('.carta-editor[data-input-mode="plain"]')).not.toExist();
+    await expect($('[data-testid="page-editor-input"][data-input-mode="plain"]')).not.toExist();
 
     // Type on the line after the H1: typing into the H1 would retitle the page.
-    const before = await textareaValue();
+    const before = await editorText();
     expect(before.endsWith('\n')).toBe(true);
     await prepareTyping(before.length);
     await typeAndCheck(before.length);
     await reportLatency('small page');
-    expect(await textareaValue()).toBe(before + TYPED);
+    expect(await editorText()).toBe(before + TYPED);
 
     // The hidden renderer of the write tab did no markdown work.
-    const hiddenPreview = await browser.execute(() => document.querySelector('.carta-renderer')?.textContent ?? '');
+    const hiddenPreview = await browser.execute(() => document.querySelector('[data-testid="page-preview"]')?.textContent ?? '');
     expect(hiddenPreview.trim()).toBe('');
 
     // Switching to preview renders the typed text.
     await $('[data-testid="floating-mode"]').click();
     await browser.waitUntil(
       async () =>
-        (await browser.execute(() => document.querySelector('.carta-renderer')?.textContent ?? '')).includes(
+        (await browser.execute(() => document.querySelector('[data-testid="page-preview"]')?.textContent ?? '')).includes(
           TYPED.trim(),
         ),
       { timeout: 10_000, timeoutMsg: 'preview did not render the typed text' },
@@ -269,7 +250,7 @@ describe('typing latency', () => {
     await openPage(INDEX_UUID);
     await setPreviewMode();
     await openPage(LARGE_PAGE_UUID);
-    const selector = '.carta-renderer a[href^="cerbo:///ba079793"]';
+    const selector = '[data-testid="page-preview"] a[href^="cerbo:///ba079793"]';
     await $$(selector)[0].waitForExist({ timeout: 10_000 });
     const link = $$(selector)[0];
     await link.scrollIntoView();
@@ -283,22 +264,18 @@ describe('typing latency', () => {
   it('switches a page that grows past the threshold to the plain textarea, keeping the caret', async () => {
     await openPage(INDEX_UUID);
     await enterWriteMode();
-    await expect($('.carta-editor[data-input-mode="plain"]')).not.toExist();
+    await expect($('[data-testid="page-editor-input"][data-input-mode="plain"]')).not.toExist();
 
     // A large paste: set the value as an input event would.
-    const caret = await browser.execute(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
+    const caretAfterPaste = await withEditor((textarea) => {
       const filler = 'pasted line to grow the page past the threshold\n'.repeat(1370);
       textarea.focus();
       textarea.setRangeText(filler, textarea.value.length, textarea.value.length, 'end');
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       return textarea.selectionStart;
     });
-    await $('.carta-editor[data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
-    const after = await browser.execute(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-      return { caret: textarea.selectionStart, focused: document.activeElement === textarea };
-    });
-    expect(after).toEqual({ caret, focused: true });
+    await $('[data-testid="page-editor-input"][data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
+    const after = { caret: (await caret()).from, focused: await editorFocused() };
+    expect(after).toEqual({ caret: caretAfterPaste, focused: true });
   });
 });

@@ -1,5 +1,6 @@
 import { $, browser, expect } from '@wdio/globals';
 import { asDesktop, asPhone } from '../phone.ts';
+import { editorInput, focusEditor, preview } from '../editor-helpers.ts';
 
 // A double click on the rendered page enters write mode, like `i`; a double
 // click on a link does not. Run on the desktop and the phone layout.
@@ -10,10 +11,10 @@ const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
 async function openIndexInPreview(resize: () => Promise<void>) {
   await asDesktop();
   await $(`.page-list .item.page[data-uuid="${INDEX_UUID}"] .page-btn`).click();
-  await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+  await preview().waitForExist({ timeout: 10_000 });
   if (await $('.page-editor.write-mode').isExisting()) {
     // Esc leaves write mode from the focused textarea.
-    await browser.execute(() => (document.querySelector('.carta-input textarea') as HTMLElement | null)?.focus());
+    await focusEditor();
     await browser.keys('Escape');
     await $('.page-editor.write-mode').waitForExist({ reverse: true, timeout: 10_000 });
   }
@@ -27,7 +28,7 @@ async function openIndexInPreview(resize: () => Promise<void>) {
  */
 function dblclickRendered(selector: string) {
   return browser.execute((s) => {
-    const el = document.querySelector(`.carta-renderer ${s}`);
+    const el = document.querySelector(`[data-testid="page-preview"] ${s}`);
     if (!el) return false;
     el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }));
     return true;
@@ -48,7 +49,7 @@ for (const [size, resize] of [
       await openIndexInPreview(resize);
       expect(await dblclickRendered('h1, p')).toBe(true);
       await $('.page-editor.write-mode').waitForExist({ timeout: 10_000 });
-      await expect($('.carta-input textarea')).toBeDisplayed();
+      await expect(editorInput()).toBeDisplayed();
       await browser.keys('Escape');
       await $('.page-editor.write-mode').waitForExist({ reverse: true, timeout: 10_000 });
     });

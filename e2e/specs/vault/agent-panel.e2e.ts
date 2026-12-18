@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
+import { editorInput, editorText, preview, selectInEditor, setCaret, withEditor } from '../editor-helpers.ts';
 
 // Spec `desktop-agent-panel` and `agent-sessions` (change `add-agent-panel`,
 // task 5.1): the Agent tab against the real daemon, which the harness
@@ -226,10 +227,6 @@ async function openRow(title: string) {
   await $(`.page-list .item.page[data-uuid="${uuid}"] .page-btn`).click();
   await waitForEditorText((t) => t.startsWith(`# ${title}`), `the editor to show "${title}"`);
   return uuid;
-}
-
-function editorText(): Promise<string> {
-  return browser.execute(() => (document.querySelector('.carta-input textarea') as HTMLTextAreaElement | null)?.value ?? '');
 }
 
 async function waitForEditorText(test: (text: string) => boolean, what: string, timeout = 15_000) {
@@ -606,14 +603,14 @@ describe('adding context to the agent chat', () => {
         Array.from(m.querySelectorAll('.context li')).map((li) => (li.textContent ?? '').trim()),
       ),
     );
-  const textarea = () => $('.carta-input textarea');
+  const textarea = () => editorInput();
   const modeToggle = () => $('[data-testid="floating-mode"]');
 
   async function toMode(target: 'write' | 'preview') {
     if ((await modeToggle().getAttribute('data-mode')) !== target) await modeToggle().click();
     await browser.waitUntil(async () => (await modeToggle().getAttribute('data-mode')) === target, { timeout: 10_000 });
     if (target === 'write') await textarea().waitForDisplayed({ timeout: 10_000 });
-    else await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+    else await preview().waitForExist({ timeout: 10_000 });
   }
 
   /** Choose an entry of the open menu, pressed in the page (WebDriver's pointer lands off on a phone). */
@@ -626,14 +623,11 @@ describe('adding context to the agent chat', () => {
 
   /** Select `word` in the editor's textarea and right-click it (a cancelable `contextmenu` at its middle). */
   async function rightClickInTextarea(word: string) {
-    await browser.execute((w) => {
-      const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-      const at = ta.value.indexOf(w);
-      ta.focus();
-      ta.setSelectionRange(at, at + w.length);
+    await selectInEditor(word);
+    await withEditor((ta) => {
       const r = ta.getBoundingClientRect();
       ta.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 40, clientY: r.top + 20 }));
-    }, word);
+    });
     await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
   }
 
@@ -732,7 +726,7 @@ describe('adding context to the agent chat', () => {
     expect((await texts('[data-testid="agent-message"][data-role="agent"] blockquote')).at(-1)).toBe(PAGE);
 
     await toMode('preview');
-    await rightClickSelected('.carta-renderer h1');
+    await rightClickSelected('[data-testid="page-preview"] h1');
     await choose('selection.add-to-chat');
     expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
     await clearChips();
@@ -741,7 +735,7 @@ describe('adding context to the agent chat', () => {
 
   it('comments on a selection through its bubble; the agent gets the passage, the page IRI and the comment', async () => {
     await toMode('preview');
-    await selectText('.carta-renderer h1');
+    await selectText('[data-testid="page-preview"] h1');
     await bubble().waitForDisplayed({ timeout: 5_000 });
     await bubble().click();
     await dialog().waitForDisplayed({ timeout: 5_000 });
@@ -795,10 +789,8 @@ describe('adding context to the agent chat', () => {
 
   it('adds the open page from a right-click in its text, with nothing selected', async () => {
     await browser.execute(() => window.getSelection()?.removeAllRanges());
-    await browser.execute(() => {
-      const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-      ta.focus();
-      ta.setSelectionRange(0, 0);
+    await setCaret(0);
+    await withEditor((ta) => {
       const r = ta.getBoundingClientRect();
       ta.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 40, clientY: r.top + 20 }));
     });
@@ -814,7 +806,7 @@ describe('adding context to the agent chat', () => {
     await toMode('preview');
     await browser.execute(() => {
       window.getSelection()?.removeAllRanges();
-      const el = document.querySelector('.carta-renderer h1')!;
+      const el = document.querySelector('[data-testid="page-preview"] h1')!;
       const r = el.getBoundingClientRect();
       el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 5, clientY: r.top + 5 }));
     });
@@ -865,7 +857,7 @@ describe('adding context to the agent chat', () => {
 
       // The Comment bubble and its dialog, also when the dialog is taller than the screen.
       await toMode('preview');
-      await selectText('.carta-renderer h1');
+      await selectText('[data-testid="page-preview"] h1');
       await bubble().waitForDisplayed({ timeout: 5_000 });
       await expectOnScreen('[data-testid="selection-comment"]');
       await browser.execute(() => (document.querySelector('[data-testid="selection-comment"]') as HTMLButtonElement).click());

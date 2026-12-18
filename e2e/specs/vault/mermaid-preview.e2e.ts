@@ -1,5 +1,6 @@
 import { $, browser } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
+import { editorInput, setEditorText } from '../editor-helpers.ts';
 
 // A ```mermaid block in a page is drawn as a diagram in the preview; other
 // markdown (tables) still renders as before.
@@ -28,29 +29,25 @@ describe('mermaid in the preview', () => {
   });
 
   it('draws the diagram and reports a broken one', async () => {
-    const textarea = $('.carta-input textarea');
+    const textarea = editorInput();
     await textarea.waitForExist({ timeout: 10_000 });
     // setValue drops the newlines in WebKitWebDriver: set the text as an input event would.
-    await browser.execute((body) => {
-      const ta = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-      ta.value = body;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-    }, BODY);
+    await setEditorText(BODY);
     await browser.keys('Escape');
 
     await browser.waitUntil(
       () =>
         browser.execute(
-          () => document.querySelector('.carta-renderer .mermaid-diagram svg')?.textContent?.includes('Draft') ?? false,
+          () => document.querySelector('[data-testid="page-preview"] .mermaid-diagram svg')?.textContent?.includes('Draft') ?? false,
         ),
       { timeout: 20_000, timeoutMsg: 'the mermaid block was not drawn with its labels' },
     );
-    await $('.carta-renderer .mermaid-diagram[data-mermaid-error]').waitForExist({
+    await $('[data-testid="page-preview"] .mermaid-diagram[data-mermaid-error]').waitForExist({
       timeout: 10_000,
       timeoutMsg: 'the broken block shows no error',
     });
     const state = await browser.execute(() => {
-      const r = document.querySelector('.carta-renderer')!;
+      const r = document.querySelector('[data-testid="page-preview"]')!;
       return {
         cell: r.querySelector('table td')?.textContent,
         labels: r.querySelector('.mermaid-diagram svg')?.textContent ?? '',

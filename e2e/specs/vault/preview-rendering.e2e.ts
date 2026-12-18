@@ -2,6 +2,7 @@ import { $, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionVaultDir } from '../../session.ts';
+import { editorInput, editorText, preview, selectAllInEditor, typeInEditor } from '../editor-helpers.ts';
 
 // Preview rendering of the fixture "Index" page: HackMD annotations
 // (`[Berlin]{schema:Place}`) as mentions with the type in their tooltip, an
@@ -31,8 +32,8 @@ const modeToggle = () => $('[data-testid="floating-mode"]');
 async function toMode(target: 'write' | 'preview') {
   if ((await modeToggle().getAttribute('data-mode')) !== target) await modeToggle().click();
   await browser.waitUntil(async () => (await modeToggle().getAttribute('data-mode')) === target, { timeout: 10_000 });
-  if (target === 'write') await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
-  else await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+  if (target === 'write') await editorInput().waitForDisplayed({ timeout: 10_000 });
+  else await preview().waitForExist({ timeout: 10_000 });
 }
 
 interface Mention {
@@ -45,7 +46,7 @@ interface Mention {
 
 function mentions(): Promise<Mention[]> {
   return browser.execute(() =>
-    Array.from(document.querySelectorAll('.carta-renderer span.mention'), (el) => ({
+    Array.from(document.querySelectorAll('[data-testid="page-preview"] span.mention'), (el) => ({
       text: el.textContent ?? '',
       type: el.getAttribute('data-mention-type'),
       iri: el.getAttribute('data-mention-iri'),
@@ -57,7 +58,7 @@ function mentions(): Promise<Mention[]> {
 
 function checkboxes(): Promise<boolean[]> {
   return browser.execute(() =>
-    Array.from(document.querySelectorAll<HTMLInputElement>('.carta-renderer input[type="checkbox"]'), (c) => c.checked),
+    Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="page-preview"] input[type="checkbox"]'), (c) => c.checked),
   );
 }
 
@@ -71,12 +72,8 @@ describe('preview rendering', () => {
     await browser.execute(() => document.querySelector<HTMLElement>('.page-list .page-btn')!.click());
     await toMode('write');
     // Replace the page text as typing would, then let autosave write it.
-    await browser.execute((t) => {
-      const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-      ta.focus();
-      ta.select();
-      document.execCommand('insertText', false, t);
-    }, PAGE);
+    await selectAllInEditor();
+    await typeInEditor(PAGE);
     await browser.waitUntil(() => readPage().includes('- [ ] Run it'), {
       timeout: 15_000,
       timeoutMsg: 'autosave never wrote the page',
@@ -98,7 +95,7 @@ describe('preview rendering', () => {
     expect(ada.text).toBe('Ada');
     expect(ada.iri).toMatch(/schema\.org\/Person$/);
     // Mentions are never links.
-    expect(await browser.execute(() => document.querySelectorAll('.carta-renderer a span.mention').length)).toBe(0);
+    expect(await browser.execute(() => document.querySelectorAll('[data-testid="page-preview"] a span.mention').length)).toBe(0);
   });
 
   it('marks a mention with an unknown prefix as unresolved', async () => {
@@ -111,7 +108,7 @@ describe('preview rendering', () => {
 
   it('leaves escaped brackets as text', async () => {
     expect((await mentions()).some((m) => m.text === 'Not')).toBe(false);
-    const text = await browser.execute(() => document.querySelector('.carta-renderer')?.textContent ?? '');
+    const text = await browser.execute(() => document.querySelector('[data-testid="page-preview"]')?.textContent ?? '');
     expect(text).toContain('[Not]{schema:Place}');
   });
 
@@ -122,7 +119,7 @@ describe('preview rendering', () => {
 
   it('checks a task from the preview and saves the page', async () => {
     await browser.execute(() =>
-      document.querySelectorAll<HTMLInputElement>('.carta-renderer input[type="checkbox"]')[0].click(),
+      document.querySelectorAll<HTMLInputElement>('[data-testid="page-preview"] input[type="checkbox"]')[0].click(),
     );
     await browser.waitUntil(() => readPage().includes('- [x] Write the spec'), {
       timeout: 10_000,
@@ -136,7 +133,7 @@ describe('preview rendering', () => {
 
   it('unchecks a task from the preview and saves the page', async () => {
     await browser.execute(() =>
-      document.querySelectorAll<HTMLInputElement>('.carta-renderer input[type="checkbox"]')[1].click(),
+      document.querySelectorAll<HTMLInputElement>('[data-testid="page-preview"] input[type="checkbox"]')[1].click(),
     );
     await browser.waitUntil(() => readPage().includes('- [ ] Build the app'), {
       timeout: 10_000,
@@ -147,9 +144,7 @@ describe('preview rendering', () => {
 
   it('shows the toggled tasks in the editor text', async () => {
     await toMode('write');
-    const value = await browser.execute(
-      () => document.querySelector<HTMLTextAreaElement>('.carta-input textarea')?.value ?? '',
-    );
+    const value = await editorText();
     expect(value).toContain('- [x] Write the spec');
     expect(value).toContain('- [ ] Build the app');
   });

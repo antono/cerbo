@@ -1,6 +1,7 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { DATABASE_PAGE_UUID } from '../../fixtures/database.ts';
 import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { editorInput } from '../editor-helpers.ts';
 
 // The database viewer plugin (`src/lib/viewers/database`): a `cerbo:` link to
 // a Database object opens it in place of the page editor, one tab per table;
@@ -53,7 +54,7 @@ describe('database viewer', () => {
       ['Solaris, a novel', 'Stanisław Lem', '137', 'Reading'],
       ['The Cyberiad', 'Stanisław Lem', '295', ''],
     ]);
-    await expect($('.carta-input textarea')).not.toExist();
+    await expect(editorInput()).not.toExist();
     // The toolbar names what is open, not the page the link was in.
     const toolbar = await browser.execute(() => [
       document.querySelector('[data-testid="toolbar-object-type"]')?.textContent?.trim(),

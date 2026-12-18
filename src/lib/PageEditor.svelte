@@ -11,6 +11,7 @@
   import { listen } from '@tauri-apps/api/event';
   import ExternalChangeDialog from './ExternalChangeDialog.svelte';
   import PlainMarkdownInput from './PlainMarkdownInput.svelte';
+  import { editorTestIds } from './editor-testids.js';
   import {
     caretTopInText,
     INPUT_MODE_RECHECK_MS,
@@ -998,6 +999,7 @@
   data-quote-source="page"
   data-page={uuid}
   bind:this={editorContainer}
+  use:editorTestIds
 >
 
   {#key editorKey}

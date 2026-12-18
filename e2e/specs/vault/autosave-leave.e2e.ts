@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { $, $$, browser } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
+import { editorText, setEditorTextThenClick } from '../editor-helpers.ts';
 
 // Edits are written 800 ms after the last one. Leaving the page sooner must
 // not lose them: another page, or another vault, is opened in the same script
@@ -13,14 +14,10 @@ const VAULT_MARKER = 'left-for-another-vault-137';
 
 /** The write view's text once it starts with `# title`. */
 async function waitForEditorOf(title: string) {
-  await browser.waitUntil(
-    () =>
-      browser.execute(
-        (t) => (document.querySelector('.carta-input textarea') as HTMLTextAreaElement | null)?.value.startsWith(`# ${t}`) ?? false,
-        title,
-      ),
-    { timeout: 10_000, timeoutMsg: `write view did not show "${title}"` },
-  );
+  await browser.waitUntil(async () => (await editorText()).startsWith(`# ${title}`), {
+    timeout: 10_000,
+    timeoutMsg: `write view did not show "${title}"`,
+  });
 }
 
 async function openRow(title: string) {
@@ -35,22 +32,9 @@ async function openRow(title: string) {
   await $(`.page-list .item.page[data-uuid="${uuid}"] .page-btn`).click();
 }
 
-function editorText(): Promise<string> {
-  return browser.execute(() => (document.querySelector('.carta-input textarea') as HTMLTextAreaElement | null)?.value ?? '');
-}
-
 /** Append a line to the write view as an edit, then click `selector`, with no time in between. */
 async function editAndClick(line: string, selector: string) {
-  await browser.execute(
-    (text, target) => {
-      const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-      t.value = `${t.value}\n${text}\n`;
-      t.dispatchEvent(new Event('input', { bubbles: true }));
-      (document.querySelector(target) as HTMLElement).click();
-    },
-    line,
-    selector,
-  );
+  await setEditorTextThenClick(`${await editorText()}\n${line}\n`, selector);
 }
 
 describe('edits survive leaving the page before the autosave delay', () => {

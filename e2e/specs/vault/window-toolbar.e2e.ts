@@ -1,5 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
+import { editorInput, preview } from '../editor-helpers.ts';
 
 // Spec `desktop-window-toolbar` (change `unify-window-toolbar`, tasks 2.3,
 // 2.4, 2.6, 2.7): the page menu, folder segments, the save dot, the ⋯ menu
@@ -109,7 +110,7 @@ describe('window toolbar', () => {
   it('shows the save dot while an edit is unsaved', async () => {
     await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
     if ((await tb('floating-mode').getAttribute('data-mode')) !== 'write') await tb('floating-mode').click();
-    const textarea = $('.carta-input textarea');
+    const textarea = editorInput();
     await textarea.waitForDisplayed({ timeout: 10_000 });
     await textarea.click();
     await browser.keys(['End', ' ', '1', '3', '7']);
@@ -117,7 +118,7 @@ describe('window toolbar', () => {
     await tb('toolbar-save-dot').waitForExist({ reverse: true, timeout: 10_000 });
     expect(await $('.save-indicator').isExisting()).toBe(false);
     await tb('floating-mode').click();
-    await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+    await preview().waitForExist({ timeout: 10_000 });
   });
 
   it('toggles both panels and shows them pressed', async () => {

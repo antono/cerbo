@@ -2,6 +2,7 @@ import { $, browser, expect } from '@wdio/globals';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionVaultDir } from '../../session.ts';
+import { editorInput, editorText, preview, setEditorText } from '../editor-helpers.ts';
 
 // Viewing a page writes nothing: opening it, switching between preview and
 // write mode and waiting past the autosave delay leave `page.md` and
@@ -23,11 +24,11 @@ describe('viewing a page', () => {
     const before = snapshot();
 
     await row.click();
-    await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+    await preview().waitForExist({ timeout: 10_000 });
     // Write mode and back, as a reader who only looks at the source would.
     await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
     await browser.keys('i');
-    await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
+    await editorInput().waitForDisplayed({ timeout: 10_000 });
     await browser.keys('Escape');
     // Well past the editor's 800ms autosave delay.
     await browser.pause(2_500);
@@ -38,13 +39,9 @@ describe('viewing a page', () => {
   it('still saves an edit and stamps dateModified', async () => {
     const before = snapshot();
     await browser.keys('i');
-    const textarea = $('.carta-input textarea');
+    const textarea = editorInput();
     await textarea.waitForDisplayed({ timeout: 10_000 });
-    await browser.execute(() => {
-      const ta = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-      ta.value = `${ta.value.trimEnd()}\n\n137\n`;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await setEditorText(`${(await editorText()).trimEnd()}\n\n137\n`);
     await browser.waitUntil(() => readFileSync(file('page.md'), 'utf8').includes('137'), {
       timeout: 10_000,
       timeoutMsg: 'the edit was never saved',

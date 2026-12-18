@@ -1,5 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
+import { caret, editorFocused, editorText, setCaret, setEditorText, withEditor } from '../editor-helpers.ts';
 
 // Spec `editor-position-restore`: the caret and scroll of the write view come
 // back to where editing a page ended, after opening another page, after
@@ -30,14 +31,10 @@ async function openRow(title: string): Promise<string> {
 
 /** The write view's text once it starts with `# title`. */
 async function waitForEditorOf(title: string) {
-  await browser.waitUntil(
-    () =>
-      browser.execute(
-        (t) => (document.querySelector('.carta-input textarea') as HTMLTextAreaElement | null)?.value.startsWith(`# ${t}`) ?? false,
-        title,
-      ),
-    { timeout: 10_000, timeoutMsg: `write view did not show "${title}"` },
-  );
+  await browser.waitUntil(async () => (await editorText()).startsWith(`# ${title}`), {
+    timeout: 10_000,
+    timeoutMsg: `write view did not show "${title}"`,
+  });
 }
 
 /** Wait until the editor has restored the caret of page `uuid`. */
@@ -49,15 +46,14 @@ async function waitForRestore(uuid: string) {
 }
 
 /** 1-based line of the write view's caret, and whether the textarea has focus. */
-function caret(): Promise<{ line: number; focused: boolean }> {
-  return browser.execute(() => {
-    const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-    return { line: t.value.slice(0, t.selectionStart).split('\n').length, focused: document.activeElement === t };
-  });
+async function caretLine(): Promise<{ line: number; focused: boolean }> {
+  const text = await editorText();
+  const { from } = await caret();
+  return { line: text.slice(0, from).split('\n').length, focused: await editorFocused() };
 }
 
 function scrollTop(): Promise<number> {
-  return browser.execute(() => (document.querySelector('.carta-input') as HTMLElement).scrollTop);
+  return browser.execute(() => (document.querySelector('[data-testid="page-editor-scroller"]') as HTMLElement).scrollTop);
 }
 
 /** Wait for the caret on `line` with the textarea focused. */
@@ -65,7 +61,7 @@ async function waitForCaretOn(line: number) {
   let last = { line: 0, focused: false };
   await browser
     .waitUntil(async () => {
-      last = await caret();
+      last = await caretLine();
       return last.line === line && last.focused;
     }, { timeout: 10_000 })
     .catch(() => {
@@ -87,25 +83,20 @@ describe('caret restore', () => {
     indexUuid = await openRow('Index');
     await waitForEditorOf('Index');
     await waitForRestore(indexUuid);
-    await browser.execute((line) => {
-      const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-      const body = Array.from({ length: 200 }, (_, i) => `line ${i + 2}`);
-      t.value = ['# Index', ...body].join('\n');
-      t.dispatchEvent(new Event('input', { bubbles: true }));
-      const offset = t.value.indexOf(`line ${line}\n`) + 2;
-      t.focus();
-      t.setSelectionRange(offset, offset);
-    }, LINE);
+    const body = Array.from({ length: 200 }, (_, i) => `line ${i + 2}`);
+    const text = ['# Index', ...body].join('\n');
+    await setEditorText(text);
+    const offset = text.indexOf(`line ${LINE}\n`) + 2;
+    await setCaret(offset);
     await browser.keys('X');
-    await browser.waitUntil(async () => (await caret()).line === LINE, { timeout: 5_000 });
+    await browser.waitUntil(async () => (await caretLine()).line === LINE, { timeout: 5_000 });
     // Keep the caret line about 100 px below the top of the view.
-    leftAt = await browser.execute((line) => {
-      const scroller = document.querySelector('.carta-input') as HTMLElement;
-      const t = scroller.querySelector('textarea') as HTMLTextAreaElement;
-      const rowHeight = parseFloat(getComputedStyle(t).lineHeight) || 20;
+    const rowHeight = await withEditor((t) => parseFloat(getComputedStyle(t).lineHeight) || 20);
+    leftAt = await browser.execute((line, rowHeight) => {
+      const scroller = document.querySelector('[data-testid="page-editor-scroller"]') as HTMLElement;
       scroller.scrollTop = Math.max(0, (line - 1) * rowHeight - 100);
       return scroller.scrollTop;
-    }, LINE);
+    }, LINE, rowHeight);
     expect(leftAt).toBeGreaterThan(0);
     // Let the page autosave (800 ms) land: leaving sooner drops the edit.
     await browser.pause(1500);
@@ -123,11 +114,8 @@ describe('caret restore', () => {
   });
 
   it('returns the caret after leaving write mode with Esc', async () => {
-    await browser.execute((line) => {
-      const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-      const offset = t.value.indexOf(`line ${line}\n`);
-      t.setSelectionRange(offset, offset);
-    }, ESC_LINE);
+    const escOffset = (await editorText()).indexOf(`line ${ESC_LINE}\n`);
+    await setCaret(escOffset);
     await browser.keys('Escape');
     await $('.page-editor.write-mode').waitForExist({ reverse: true, timeout: 10_000 });
     await browser.keys('i');

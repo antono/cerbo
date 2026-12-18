@@ -1,6 +1,7 @@
 import { $, browser, expect } from '@wdio/globals';
 import { KITCHEN_NS, PETS_NS, PIE_UUID } from '../../fixtures/ontology.ts';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
+import { editorInput } from '../editor-helpers.ts';
 
 // The ontology viewer (`src/lib/viewers/ontology`, change
 // `add-ontology-viewer`): an Ontology object opens in a viewer with two views,
@@ -95,7 +96,7 @@ describe('ontology viewer', () => {
   it('opens an imported ontology of the old shape from a link, parsed', async () => {
     await browser.execute(() => document.querySelector<HTMLElement>('[data-cerbo-link][href$="0002"]')!.click());
     await viewer().waitForExist({ timeout: 10_000 });
-    await expect($('.carta-input textarea')).not.toExist();
+    await expect(editorInput()).not.toExist();
     await waitForRows(['0|pet:Animal', '1|pet:Cat', '1|pet:Dog']);
     const meta = await browser.execute(() => [
       document.querySelector('[data-testid="ontology-prefix"]')?.textContent?.trim(),

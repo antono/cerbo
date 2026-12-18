@@ -2,6 +2,7 @@ import { $, browser, expect } from '@wdio/globals';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { caretToEnd, editorInput, editorText, editorTopLeft, withEditor } from '../editor-helpers.ts';
 
 // Spec `editor-attachment-drop`: a dropped file, a pasted image and a dropped
 // text fragment become Attachment objects, their references land in page.md,
@@ -16,11 +17,9 @@ import { join } from 'node:path';
 const REFERENCE = /(!?)\[([^\]]+)\]\(cerbo:\/\/\/([0-9a-f-]+)\)/g;
 
 /** References in the editor's textarea. */
-function editorReferences(): Promise<{ image: boolean; name: string; uuid: string }[]> {
-  return browser.execute((source) => {
-    const value = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')?.value ?? '';
-    return Array.from(value.matchAll(new RegExp(source, 'g')), (m) => ({ image: m[1] === '!', name: m[2], uuid: m[3] }));
-  }, REFERENCE.source);
+async function editorReferences(): Promise<{ image: boolean; name: string; uuid: string }[]> {
+  const value = await editorText();
+  return Array.from(value.matchAll(new RegExp(REFERENCE.source, 'g')), (m) => ({ image: m[1] === '!', name: m[2], uuid: m[3] }));
 }
 
 function invoke<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
@@ -57,19 +56,14 @@ async function expectSavedAndListed(page: string, reference: string, uuid: strin
 
 /** Replay an OS file drop of `paths` at the textarea's top-left text. */
 async function dropPaths(paths: string[]) {
-  await browser.execute(async (p) => {
-    const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-    const box = textarea.getBoundingClientRect();
-    // On Linux the drop position is in CSS pixels, as GTK reports it.
-    const position = { x: box.left + 4, y: box.top + 4 };
+  const box = await editorTopLeft();
+  // On Linux the drop position is in CSS pixels, as GTK reports it.
+  const position = { x: box.left + 4, y: box.top + 4 };
+  await browser.execute(async (p, position) => {
     const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } })
       .__TAURI_INTERNALS__;
     await internals.invoke('plugin:event|emit', { event: 'tauri://drag-drop', payload: { paths: p, position } });
-  }, paths);
-}
-
-function editorValue(): Promise<string> {
-  return browser.execute(() => document.querySelector<HTMLTextAreaElement>('.carta-input textarea')?.value ?? '');
+  }, paths, position);
 }
 
 describe('drop and paste into the editor', () => {
@@ -93,7 +87,7 @@ describe('drop and paste into the editor', () => {
     await $('.attachments-panel').waitForDisplayed({ timeout: 10_000 });
     await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
     await browser.keys('i');
-    await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
+    await editorInput().waitForDisplayed({ timeout: 10_000 });
   });
 
   after(() => {
@@ -118,22 +112,20 @@ describe('drop and paste into the editor', () => {
       // Clear an earlier toast so the one below is this drop's.
       document.querySelector<HTMLButtonElement>('.error-toast .toast-close')?.click();
     });
-    const before = await editorValue();
+    const before = await editorText();
     await dropPaths([join(fixtures, 'missing-137.pdf')]);
 
     const toast = $('.error-toast');
     await toast.waitForDisplayed({ timeout: 10_000 });
     expect(await toast.getText()).toContain('missing-137.pdf');
-    expect(await editorValue()).toBe(before);
+    expect(await editorText()).toBe(before);
     expect((await editorReferences()).some((r) => r.name === 'missing-137.pdf')).toBe(false);
     await browser.execute(() => document.querySelector<HTMLButtonElement>('.error-toast .toast-close')?.click());
   });
 
   it('pastes an image as an Attachment at the caret', async () => {
-    await browser.execute(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-      textarea.focus();
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    await caretToEnd();
+    await withEditor((textarea) => {
       // A 1×1 PNG.
       const png = Uint8Array.from(
         atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
@@ -166,12 +158,11 @@ describe('drop and paste into the editor', () => {
       { timeout: 10_000, timeoutMsg: 'the preview did not load the pasted image' },
     );
     await $('[data-testid="floating-mode"]').click();
-    await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
+    await editorInput().waitForDisplayed({ timeout: 10_000 });
   });
 
   it('drops a text fragment as a .txt Attachment', async () => {
-    await browser.execute(() => {
-      const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
+    await withEditor((textarea) => {
       const box = textarea.getBoundingClientRect();
       const event = new Event('drop', { bubbles: true, cancelable: true });
       Object.defineProperties(event, {

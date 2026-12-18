@@ -1,5 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { ATTACHMENTS_PAGE_UUID } from '../../fixtures/attachments.ts';
+import { editorInput } from '../editor-helpers.ts';
 
 // The image and PDF viewer plugins (`src/lib/viewers/image`, `…/pdf`): a
 // `cerbo:` link to an image or PDF attachment opens it in Cerbo, and the
@@ -49,7 +50,7 @@ describe('image and PDF viewers', () => {
     expect(await text('toolbar-object-type')).toBe('Image');
     expect(await text('toolbar-object-title')).toBe('dot.png');
     await expect(byTestId('viewer-open-externally')).toExist();
-    await expect($('.carta-input textarea')).not.toExist();
+    await expect(editorInput()).not.toExist();
   });
 
   it('shows every page of a PDF attachment', async () => {

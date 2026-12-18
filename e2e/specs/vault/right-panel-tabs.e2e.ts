@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPage } from './new-page-helpers.ts';
+import { caret, caretToEnd, editorInput, editorText, editorTopLeft, preview, setEditorText } from '../editor-helpers.ts';
 
 // Spec `desktop-right-panel` and `desktop-outline-panel` (change
 // `add-right-panel-tabs`): the icon tab strip, switching, the remembered tab,
@@ -100,14 +101,6 @@ function commandCount(cmd: string): Promise<number> {
 
 /** The Outline panel's scroller. */
 const OUTLINE_SCROLLER = '[data-testid="outline-panel"] .panel-content';
-
-function setEditorText(text: string) {
-  return browser.execute((t) => {
-    const ta = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-    ta.value = t;
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-  }, text);
-}
 
 /** `## Section 1` ... with enough body lines under each to make the page scroll. */
 function longPage(sections: number): string {
@@ -255,7 +248,7 @@ describe('right panel tabs', () => {
       await browser.waitUntil(async () => (await openedTitle()).includes(PAGE), { timeout: 10_000 });
       await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
       await browser.keys('i');
-      await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
+      await editorInput().waitForDisplayed({ timeout: 10_000 });
     });
 
     after(async () => {
@@ -263,7 +256,7 @@ describe('right panel tabs', () => {
       // Back to preview, so the next block enters edit mode itself.
       await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
       await browser.keys(['Control', 'e']);
-      await $('.carta-input textarea').waitForDisplayed({ reverse: true, timeout: 10_000 });
+      await editorInput().waitForDisplayed({ reverse: true, timeout: 10_000 });
     });
 
     it('has no count badge on a page without attachments', async () => {
@@ -274,16 +267,15 @@ describe('right panel tabs', () => {
     it('shows the attachment count on the tab while Links is selected', async () => {
       await tab('links').click();
       await expectSelected('links');
-      await browser.execute(async (paths) => {
-        const textarea = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-        const box = textarea.getBoundingClientRect();
+      const box = await editorTopLeft();
+      await browser.execute(async (paths, box) => {
         const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } })
           .__TAURI_INTERNALS__;
         await internals.invoke('plugin:event|emit', {
           event: 'tauri://drag-drop',
           payload: { paths, position: { x: box.left + 4, y: box.top + 4 } },
         });
-      }, [join(fixtures, 'tabs-137.pdf')]);
+      }, [join(fixtures, 'tabs-137.pdf')], box);
       await browser.waitUntil(
         async () => ((await byTestId('right-tab-badge-attachments').getProperty('textContent')) ?? '') === '1',
         { timeout: 10_000, timeoutMsg: 'the Attachments tab shows no count of 1' },
@@ -326,15 +318,11 @@ describe('right panel tabs', () => {
       await expectSelected('outline');
       await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
       await browser.keys('i');
-      await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
+      await editorInput().waitForDisplayed({ timeout: 10_000 });
     });
 
     it('lists the headings while typing and skips code blocks', async () => {
-      await browser.execute(() => {
-        const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-        t.value = ['# Plan', '', '## Budget', '', '```', '# not a heading', '```', '', '## Risks', ''].join('\n');
-        t.dispatchEvent(new Event('input', { bubbles: true }));
-      });
+      await setEditorText(['# Plan', '', '## Budget', '', '```', '# not a heading', '```', '', '## Risks', ''].join('\n'));
       await browser.waitUntil(async () => (await outlineTitles()).join('|') === 'Plan|Budget|Risks', {
         timeout: 5_000,
         timeoutMsg: 'outline did not list Plan, Budget and Risks',
@@ -344,11 +332,7 @@ describe('right panel tabs', () => {
     });
 
     it('adds a heading as it is typed', async () => {
-      await browser.execute(() => {
-        const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-        t.focus();
-        t.setSelectionRange(t.value.length, t.value.length);
-      });
+      await caretToEnd();
       await browser.keys(['#', '#', ' ', 'N', 'o', 't', 'e', 's']);
       await browser.waitUntil(async () => (await outlineTitles()).includes('Notes'), { timeout: 5_000 });
     });
@@ -357,14 +341,10 @@ describe('right panel tabs', () => {
       const items = await $$('[data-testid="outline-item"]');
       const risks = (await outlineTitles()).indexOf('Risks');
       await items[risks].click();
-      await browser.waitUntil(
-        () =>
-          browser.execute(() => {
-            const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-            return t.value.slice(t.selectionStart).startsWith('## Risks');
-          }),
-        { timeout: 5_000, timeoutMsg: 'cursor did not move to the Risks heading' },
-      );
+      await browser.waitUntil(async () => (await editorText()).slice((await caret()).from).startsWith('## Risks'), {
+        timeout: 5_000,
+        timeoutMsg: 'cursor did not move to the Risks heading',
+      });
       await browser.waitUntil(
         async () => (await $('[data-testid="outline-item"][aria-current="true"]').getAttribute('title')) === 'Risks',
         { timeout: 5_000, timeoutMsg: 'Risks was not marked as the current heading' },
@@ -372,18 +352,14 @@ describe('right panel tabs', () => {
     });
 
     it('shows an empty state for a page without headings', async () => {
-      await browser.execute(() => {
-        const t = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-        t.value = 'no headings here\n';
-        t.dispatchEvent(new Event('input', { bubbles: true }));
-      });
+      await setEditorText('no headings here\n');
       await $('[data-testid="outline-empty"]').waitForDisplayed({ timeout: 5_000 });
     });
   });
 
   describe('outline on a long page', () => {
     before(async () => {
-      await $('.carta-input textarea').waitForDisplayed({ timeout: 10_000 });
+      await editorInput().waitForDisplayed({ timeout: 10_000 });
       await setEditorText(longPage(60));
       await browser.waitUntil(async () => (await outlineTitles()).length === 60, { timeout: 10_000 });
     });
@@ -411,7 +387,7 @@ describe('right panel tabs', () => {
 
     it('marks the heading the user scrolled into, and follows back to the top', async () => {
       await browser.execute(() => {
-        const s = document.querySelector('.carta-input') as HTMLElement;
+        const s = document.querySelector('[data-testid="page-editor-scroller"]') as HTMLElement;
         s.scrollTop = s.scrollHeight;
         s.dispatchEvent(new Event('scroll'));
       });
@@ -420,7 +396,7 @@ describe('right panel tabs', () => {
         timeoutMsg: 'no late section was marked after scrolling down',
       });
       await browser.execute(() => {
-        const s = document.querySelector('.carta-input') as HTMLElement;
+        const s = document.querySelector('[data-testid="page-editor-scroller"]') as HTMLElement;
         s.scrollTop = 0;
         s.dispatchEvent(new Event('scroll'));
       });
@@ -445,8 +421,8 @@ describe('right panel tabs', () => {
       await browser.waitUntil(async () => (await outlineTitles()).length === 60, { timeout: 10_000 });
       await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
       await browser.keys(['Control', 'e']);
-      await $('.carta-renderer').waitForDisplayed({ timeout: 10_000 });
-      await browser.waitUntil(() => browser.execute(() => document.querySelectorAll('.carta-renderer h2').length === 60), {
+      await preview().waitForDisplayed({ timeout: 10_000 });
+      await browser.waitUntil(() => browser.execute(() => document.querySelectorAll('[data-testid="page-preview"] h2').length === 60), {
         timeout: 10_000,
         timeoutMsg: 'the preview did not render the headings',
       });
@@ -456,7 +432,7 @@ describe('right panel tabs', () => {
       await browser.waitUntil(
         () =>
           browser.execute(() => {
-            const h = Array.from(document.querySelectorAll('.carta-renderer h2')).find((e) => e.textContent === 'Section 45')!;
+            const h = Array.from(document.querySelectorAll('[data-testid="page-preview"] h2')).find((e) => e.textContent === 'Section 45')!;
             const hr = h.getBoundingClientRect();
             for (let n = h.parentElement; n; n = n.parentElement) {
               const oy = getComputedStyle(n).overflowY;
@@ -482,7 +458,7 @@ describe('right panel tabs', () => {
         () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))),
       );
       await browser.execute(() => {
-        const h = Array.from(document.querySelectorAll('.carta-renderer h2')).find((e) => e.textContent === 'Section 10')!;
+        const h = Array.from(document.querySelectorAll('[data-testid="page-preview"] h2')).find((e) => e.textContent === 'Section 10')!;
         h.scrollIntoView({ block: 'start' });
       });
       await browser.waitUntil(async () => (await currentOutlineTitle()) === 'Section 10', {

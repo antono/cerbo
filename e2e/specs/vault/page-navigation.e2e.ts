@@ -1,5 +1,6 @@
 import { $, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
+import { editorInput, editorText, preview } from '../editor-helpers.ts';
 
 // Page navigation: back and forward through the pages opened (`nav.back`
 // Alt+←, `nav.forward` Alt+→), the next and previous page in sidebar order
@@ -70,9 +71,9 @@ describe('page navigation', () => {
     await browser.keys(['Control', 'e']);
     await browser.waitUntil(async () => (await mode()) !== start, { timeout: 10_000, timeoutMsg: 'Ctrl+E did not switch' });
     if ((await mode()) === 'write') {
-      await $('.carta-input textarea').waitForExist({ timeout: 10_000 });
+      await editorInput().waitForExist({ timeout: 10_000 });
     } else {
-      await $('.carta-renderer').waitForExist({ timeout: 10_000 });
+      await preview().waitForExist({ timeout: 10_000 });
     }
     await browser.keys(['Control', 'e']);
     await browser.waitUntil(async () => (await mode()) === start, { timeout: 10_000, timeoutMsg: 'Ctrl+E did not switch back' });
@@ -155,13 +156,13 @@ describe('page navigation', () => {
   it('does not switch pages with Shift+J while typing in the editor', async () => {
     const before = await openedTitle();
     if ((await mode()) !== 'write') await modeToggle().click();
-    const textarea = $('.carta-input textarea');
-    await textarea.waitForDisplayed({ timeout: 10_000 });
-    await textarea.click();
+    const input = editorInput();
+    await input.waitForDisplayed({ timeout: 10_000 });
+    await input.click();
     await browser.keys(['Shift', 'J']);
     await browser.keys(['Alt', 'ArrowLeft']);
     await browser.pause(300);
     expect(await openedTitle()).toBe(before);
-    expect(await textarea.getValue()).toContain('J');
+    expect(await input.getValue()).toContain('J');
   });
 });

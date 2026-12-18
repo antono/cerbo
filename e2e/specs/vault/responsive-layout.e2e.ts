@@ -1,6 +1,7 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
 import { expectOnScreen } from '../phone.ts';
+import { blurActive, caret, editorFocused, editorInput, editorText } from '../editor-helpers.ts';
 
 // Spec `desktop-responsive-layout` (change `unify-window-toolbar`, tasks
 // 4.2–4.4): the medium floating panel and collapsed path, the narrow drawer,
@@ -167,19 +168,13 @@ describe('responsive layout', () => {
       // pointer, the textarea gets no focus and its text and caret stay.
       const mode = await byTestId('floating-mode').getAttribute('data-mode');
       if (mode !== 'write') await byTestId('floating-mode').click();
-      const textarea = $('.carta-input textarea');
+      const textarea = editorInput();
       await textarea.waitForDisplayed({ timeout: 10_000 });
-      await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
-      const editorState = () =>
-        browser.execute(() => {
-          const ta = document.querySelector('.carta-input textarea') as HTMLTextAreaElement | null;
-          return {
-            value: ta?.value ?? null,
-            start: ta?.selectionStart ?? null,
-            end: ta?.selectionEnd ?? null,
-            focused: !!ta && document.activeElement === ta,
-          };
-        });
+      await blurActive();
+      const editorState = async () => {
+        const { from, to } = await caret();
+        return { value: await editorText(), start: from, end: to, focused: await editorFocused() };
+      };
       const before = await editorState();
       await tb('toolbar-left-panel').click();
       await drawer.waitForDisplayed({ timeout: 5_000 });

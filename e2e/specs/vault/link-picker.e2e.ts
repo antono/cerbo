@@ -1,4 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
+import { blurActive, caret, caretToEnd, editorFocused, editorInput, editorText, selectAllInEditor, typeInEditor } from '../editor-helpers.ts';
 
 // Spec `cerbo-link-autocomplete`: the `[` link picker in write mode. Typing
 // goes through real key events so the picker sees the same `input` and
@@ -10,26 +11,19 @@ import { $, browser, expect } from '@wdio/globals';
 const INDEX_UUID = 'ba079793-b2ff-4ca6-ba88-8764ce6668c3';
 const INDEX_LINK = `[Index](cerbo:///${INDEX_UUID})`;
 
-const textarea = () => $('.carta-input textarea');
+const textarea = () => editorInput();
 const picker = () => $('.wikilink-autocomplete');
 
 /** Textarea value and caret offset. */
-function editorState(): Promise<{ value: string; caret: number }> {
-  return browser.execute(() => {
-    const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-    return { value: ta.value, caret: ta.selectionStart };
-  });
+async function editorState(): Promise<{ value: string; caret: number }> {
+  return { value: await editorText(), caret: (await caret()).from };
 }
 
 /** Replace the page text with `text` through the editor and put the caret at the end. */
 async function resetText(text: string) {
-  await browser.execute((t) => {
-    const ta = document.querySelector<HTMLTextAreaElement>('.carta-input textarea')!;
-    ta.focus();
-    ta.select();
-    document.execCommand('insertText', false, t);
-    ta.setSelectionRange(ta.value.length, ta.value.length);
-  }, text);
+  await selectAllInEditor();
+  await typeInEditor(text);
+  await caretToEnd();
 }
 
 async function type(text: string) {
@@ -48,13 +42,10 @@ describe('link picker on [', () => {
     await page.waitForDisplayed({ timeout: 30_000 });
     await browser.execute(() => document.querySelector<HTMLElement>('.page-list .page-btn')!.click());
     // `i` enters write mode when no input has focus.
-    await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
+    await blurActive();
     await browser.keys('i');
     await textarea().waitForExist({ timeout: 10_000 });
-    await browser.waitUntil(
-      () => browser.execute(() => document.activeElement?.matches('.carta-input textarea') ?? false),
-      { timeout: 10_000, timeoutMsg: 'editor textarea never got focus' },
-    );
+    await browser.waitUntil(() => editorFocused(), { timeout: 10_000, timeoutMsg: 'editor textarea never got focus' });
   });
 
   it('opens with a search field mirroring the query and inserts on Enter', async () => {

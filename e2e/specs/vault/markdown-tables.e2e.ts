@@ -1,6 +1,7 @@
 import { $, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
 import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { editorInput, editorText, setEditorText } from '../editor-helpers.ts';
 
 // Tables in the preview: a table that fits shows no scrolling; a wider one
 // scrolls sideways inside its own box, with a shadow on each edge that hides
@@ -22,13 +23,13 @@ const BODY = [
 ].join('\n');
 
 // The small table comes first, the wide one right after it.
-const SORTED = '.carta-renderer .md-table:not(.md-table ~ .md-table)';
-const WIDE = '.carta-renderer .md-table ~ .md-table';
+const SORTED = '[data-testid="page-preview"] .md-table:not(.md-table ~ .md-table)';
+const WIDE = '[data-testid="page-preview"] .md-table ~ .md-table';
 
 /** Scroll state and edge shadows of the n-th table box (1-based). */
 function tableState(n: number) {
   return browser.execute((i) => {
-    const box = document.querySelectorAll<HTMLElement>('.carta-renderer .md-table')[i - 1];
+    const box = document.querySelectorAll<HTMLElement>('[data-testid="page-preview"] .md-table')[i - 1];
     const scroll = box?.querySelector<HTMLElement>('.md-table-scroll');
     if (!box || !scroll) return null;
     return {
@@ -43,20 +44,50 @@ function tableState(n: number) {
 
 function firstColumn(): Promise<string[]> {
   return browser.execute(() =>
-    Array.from(document.querySelectorAll('.carta-renderer .md-table')[0]?.querySelectorAll('tbody tr') ?? []).map(
+    Array.from(document.querySelectorAll('[data-testid="page-preview"] .md-table')[0]?.querySelectorAll('tbody tr') ?? []).map(
       (tr) => (tr as HTMLTableRowElement).cells[0]?.textContent?.trim() ?? '',
     ),
   );
 }
 
+/**
+ * Waits until the preview's DOM has been quiet for 500 ms. Carta renders the
+ * preview a second time a moment after the first, which replaces the tables
+ * (and with them a sort or a scroll position); interacting before that is a
+ * race the new renderer (step 2) removes.
+ */
+async function previewSettled() {
+  // No executeAsync here: the observer keeps the time of the last change on the window.
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const w = window as unknown as { __previewQuietSince?: number; __previewObserved?: Element };
+        const root = document.querySelector('[data-testid="page-preview"]');
+        if (!root) return false;
+        if (w.__previewObserved !== root) {
+          w.__previewObserved = root;
+          w.__previewQuietSince = performance.now();
+          new MutationObserver(() => (w.__previewQuietSince = performance.now())).observe(root, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+          });
+        }
+        return performance.now() - (w.__previewQuietSince ?? 0) >= 500;
+      }),
+    { timeout: 10_000, interval: 100, timeoutMsg: 'the preview kept changing' },
+  );
+}
+
 async function scrollWide(to: 'start' | 'end') {
   await browser.execute((where) => {
-    const scroll = document.querySelectorAll<HTMLElement>('.carta-renderer .md-table-scroll')[1];
+    const scroll = document.querySelectorAll<HTMLElement>('[data-testid="page-preview"] .md-table-scroll')[1];
     scroll.scrollLeft = where === 'end' ? scroll.scrollWidth : 0;
   }, to);
 }
 
 async function expectWideTableScrolls() {
+  await previewSettled();
   await scrollWide('start');
   await browser.waitUntil(async () => (await tableState(2))?.end === true, {
     timeout: 5_000,
@@ -80,14 +111,10 @@ describe('markdown tables in the preview', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
     await createPage(TITLE);
-    const textarea = $('.carta-input textarea');
+    const textarea = editorInput();
     await textarea.waitForExist({ timeout: 10_000 });
     // setValue drops the newlines in WebKitWebDriver: set the text as an input event would.
-    await browser.execute((body) => {
-      const ta = document.querySelector('.carta-input textarea') as HTMLTextAreaElement;
-      ta.value = body;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-    }, BODY);
+    await setEditorText(BODY);
     await browser.keys('Escape');
     await $(WIDE).waitForExist({ timeout: 10_000, timeoutMsg: 'the tables were not wrapped' });
   });
@@ -98,6 +125,7 @@ describe('markdown tables in the preview', () => {
   });
 
   it('sorts by a header click without changing the page text', async () => {
+    await previewSettled();
     expect(await firstColumn()).toEqual(['137', '9', '20']);
     const header = $(`${SORTED} th:first-child`);
     await header.click();
@@ -116,7 +144,7 @@ describe('markdown tables in the preview', () => {
     await expect($('.page-editor.write-mode')).not.toExist();
     await browser.keys(['Control', 'e']);
     await $('.page-editor.write-mode').waitForExist({ timeout: 10_000, timeoutMsg: 'write mode did not open' });
-    const text = await browser.execute(() => (document.querySelector('.carta-input textarea') as HTMLTextAreaElement).value);
+    const text = await editorText();
     expect(text).toContain('| 137 | carrot |\n| 9 | apple |\n| 20 | banana |');
     await browser.keys('Escape');
     await $('.page-editor.write-mode').waitForExist({ reverse: true, timeout: 10_000 });
@@ -129,6 +157,7 @@ describe('markdown tables in the preview', () => {
 
     it('keeps the tables on screen and scrolls the wide one inside its box', async () => {
       await expectOnScreen(`${SORTED} th:first-child`);
+      await previewSettled();
       await expectWideTableScrolls();
       await $(`${SORTED} th:nth-child(2)`).click();
       await browser.waitUntil(async () => (await firstColumn()).join() === '9,20,137', {

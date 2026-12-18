@@ -131,8 +131,8 @@ async function openListedPage(uuid: string): Promise<void> {
   await row.click();
 }
 
-const placeholder = () => $(`.carta-renderer [data-cerbo-not-downloaded="${SCAN}"]`);
-const image = () => $(`.carta-renderer img[data-cerbo-uuid="${SCAN}"]`);
+const placeholder = () => $(`[data-testid="page-preview"] [data-cerbo-not-downloaded="${SCAN}"]`);
+const image = () => $(`[data-testid="page-preview"] img[data-cerbo-uuid="${SCAN}"]`);
 
 describe('an attachment the LFS server could not deliver', () => {
   before(async () => {
