@@ -55,7 +55,8 @@ export default defineConfig(async () => ({
   },
 
   test: {
-    // direnv caches flake inputs (including copies of this repo) under .direnv
-    exclude: [...configDefaults.exclude, ".direnv/**"],
+    // direnv caches flake inputs (including copies of this repo) under .direnv;
+    // agent worktrees under .claude/worktrees hold other checkouts of it
+    exclude: [...configDefaults.exclude, ".direnv/**", ".claude/**"],
   },
 }));
