@@ -301,6 +301,108 @@ pub struct AgentInfo {
     pub logged_in: Option<bool>,
 }
 
+/// What an [`AgentChoice`] chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentChoiceKind {
+    /// ACP config option category `model`.
+    Model,
+    /// ACP config option category `thought_level`.
+    Effort,
+}
+
+/// One value an agent offers for an [`AgentChoice`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoiceValue {
+    pub value: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// A model or effort choice an agent offers (change `add-agent-model-choice`):
+/// an ACP session config option of category `model` or `thought_level`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentChoice {
+    /// The agent's config option id (what [`Call::SessionOptionSet`] names).
+    pub id: String,
+    pub kind: AgentChoiceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    pub values: Vec<ChoiceValue>,
+}
+
+impl AgentChoice {
+    /// The model and effort choices of an ACP `configOptions` array, model
+    /// first; other categories and other option types are left out.
+    pub fn from_config_options(options: &Value) -> Vec<AgentChoice> {
+        let Some(all) = options.as_array() else { return Vec::new() };
+        let mut out: Vec<AgentChoice> = all
+            .iter()
+            .filter_map(|o| {
+                let kind = match o.get("category").and_then(Value::as_str)? {
+                    "model" => AgentChoiceKind::Model,
+                    "thought_level" => AgentChoiceKind::Effort,
+                    _ => return None,
+                };
+                if o.get("type").and_then(Value::as_str).is_some_and(|t| t != "select") {
+                    return None;
+                }
+                let values = flatten_options(o.get("options")?);
+                Some(AgentChoice {
+                    id: o.get("id")?.as_str()?.to_string(),
+                    kind,
+                    current: o.get("currentValue").and_then(Value::as_str).map(str::to_string),
+                    values,
+                })
+            })
+            .collect();
+        out.sort_by_key(|c| c.kind != AgentChoiceKind::Model);
+        // One of each kind: the first the agent lists.
+        out.dedup_by_key(|c| c.kind);
+        out
+    }
+}
+
+/// The values of a select option: a plain list, or groups of them
+/// (`[{group, name, options: [...]}]`).
+fn flatten_options(options: &Value) -> Vec<ChoiceValue> {
+    let mut out = Vec::new();
+    for o in options.as_array().into_iter().flatten() {
+        if let Some(inner) = o.get("options") {
+            out.extend(flatten_options(inner));
+            continue;
+        }
+        let Some(value) = o.get("value").and_then(Value::as_str) else { continue };
+        out.push(ChoiceValue {
+            value: value.to_string(),
+            name: o.get("name").and_then(Value::as_str).unwrap_or(value).to_string(),
+            description: o.get("description").and_then(Value::as_str).map(str::to_string),
+        });
+    }
+    out
+}
+
+/// The defaults a person chose for an agent's new sessions; `None` leaves
+/// the agent's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentDefaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+/// What [`Call::AgentOptions`] answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentOptionsInfo {
+    /// The choices the agent offered last (Volo: asked from its API now).
+    pub choices: Vec<AgentChoice>,
+    pub defaults: AgentDefaults,
+    /// Whether `choices` are known; false before the agent's first session.
+    pub known: bool,
+}
+
 /// The state of an agent session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -345,6 +447,9 @@ pub struct SessionInfo {
     pub sandboxed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// The model and effort choices of a live session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<AgentChoice>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -415,6 +520,8 @@ pub enum SessionEventBody {
         stderr_tail: Option<String>,
     },
     Resumed { how: ResumeHow },
+    /// The session's model and effort choices, as the agent reports them.
+    Options { choices: Vec<AgentChoice> },
     Error { message: String },
 }
 
@@ -965,6 +1072,21 @@ pub enum Call {
         #[serde(default = "default_events_limit")]
         limit: usize,
     },
+    /// Change a model or effort choice (`option`, an [`AgentChoice`] id) of
+    /// a live session: answers the session's new choices.
+    SessionOptionSet { session: String, option: String, value: String },
+    /// An agent's choices and defaults for the settings: an
+    /// [`AgentOptionsInfo`].
+    AgentOptions { agent: AgentKind },
+    /// Store an agent's defaults for new sessions; answers the
+    /// [`AgentOptionsInfo`].
+    AgentDefaultsSet {
+        agent: AgentKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
 }
 
 fn default_limit() -> usize {
@@ -986,6 +1108,9 @@ impl Call {
         matches!(
             self,
             Call::AgentList {}
+                | Call::AgentOptions { .. }
+                | Call::AgentDefaultsSet { .. }
+                | Call::SessionOptionSet { .. }
                 | Call::SessionCreate { .. }
                 | Call::SessionSend { .. }
                 | Call::SessionCancel { .. }
@@ -1110,6 +1235,9 @@ impl Call {
             | Call::ApprovalList { .. }
             | Call::ApprovalAnswer { .. }
             | Call::AgentList {}
+            | Call::AgentOptions { .. }
+            | Call::AgentDefaultsSet { .. }
+            | Call::SessionOptionSet { .. }
             | Call::SessionSend { .. }
             | Call::SessionCancel { .. }
             | Call::SessionEnd { .. }
@@ -1525,6 +1653,7 @@ mod tests {
             resumable: true,
             sandboxed: false,
             warning: None,
+            choices: Vec::new(),
         }
     }
 
@@ -1613,6 +1742,20 @@ mod tests {
         let line = round_trip(sample_session());
         assert!(!line.contains("warning"), "{line}");
         round_trip(SessionInfo { warning: Some("no sandbox".into()), sandboxed: true, ..sample_session() });
+        let choice = AgentChoice {
+            id: "model".into(),
+            kind: AgentChoiceKind::Model,
+            current: Some("m137".into()),
+            values: vec![ChoiceValue { value: "m137".into(), name: "M 137".into(), description: None }],
+        };
+        round_trip(SessionInfo { choices: vec![choice.clone()], ..sample_session() });
+        round_trip(SessionEventBody::Options { choices: vec![choice] });
+        let line = round_trip(Request {
+            id: 2,
+            call: Call::SessionOptionSet { session: "s137".into(), option: "effort".into(), value: "high".into() },
+        });
+        assert_eq!(line, r#"{"id":2,"method":"session_option_set","params":{"session":"s137","option":"effort","value":"high"}}"#);
+        round_trip(Request { id: 3, call: Call::AgentDefaultsSet { agent: AgentKind::Claude, model: Some("sonnet".into()), effort: None } });
         for (state, word) in [
             (SessionState::Starting, "starting"),
             (SessionState::Idle, "idle"),

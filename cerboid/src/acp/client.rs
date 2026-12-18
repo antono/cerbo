@@ -568,6 +568,19 @@ impl AcpClient {
         Ok(())
     }
 
+    /// `session/set_config_option`: answers the session's whole
+    /// `configOptions` as the agent reports them after the change.
+    pub async fn set_config_option(&self, session_id: &str, config_id: &str, value: &str) -> Result<Value, AcpError> {
+        let result = self
+            .request(
+                "session/set_config_option",
+                json!({"sessionId": session_id, "configId": config_id, "value": value}),
+                Some(self.inner.opts.request_timeout),
+            )
+            .await?;
+        Ok(result.get("configOptions").cloned().unwrap_or(Value::Null))
+    }
+
     /// Make `wanted` the session's mode when the agent reports a different one
     /// in `modes` (the `modes` of `session/new` or `session/load`): an agent
     /// can choose its start mode from files of the vault, which the vault's

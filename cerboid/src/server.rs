@@ -891,6 +891,27 @@ impl Shared {
                 Ok(ready(self.sessions.send(&session, text, context, &read_page).map(|()| Value::Null)))
             }
             Call::SessionCancel { session } => Ok(ready(self.sessions.cancel(&session).map(|()| Value::Null))),
+            Call::SessionOptionSet { session, option, value } => {
+                let sessions = Arc::clone(&self.sessions);
+                Ok(Box::pin(async move {
+                    let choices = sessions.set_option(&session, &option, &value).await?;
+                    serde_json::to_value(choices).map_err(|e| RpcError::failed(e.to_string()))
+                }))
+            }
+            Call::AgentOptions { agent } => {
+                let sessions = Arc::clone(&self.sessions);
+                Ok(Box::pin(async move {
+                    let info = sessions.agent_options(agent).await?;
+                    serde_json::to_value(info).map_err(|e| RpcError::failed(e.to_string()))
+                }))
+            }
+            Call::AgentDefaultsSet { agent, model, effort } => {
+                let sessions = Arc::clone(&self.sessions);
+                Ok(Box::pin(async move {
+                    let info = sessions.set_agent_defaults(agent, cerbo_core::rpc::AgentDefaults { model, effort }).await?;
+                    serde_json::to_value(info).map_err(|e| RpcError::failed(e.to_string()))
+                }))
+            }
             Call::SessionEnd { session } => {
                 let sessions = Arc::clone(&self.sessions);
                 Ok(Box::pin(async move { sessions.end(&session).await.map(|()| Value::Null) }))

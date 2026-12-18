@@ -34,6 +34,7 @@
 //! an object with a `do` key:
 //! - `text` {text, chunk_size?}, `thought` {text}: message / thought chunks
 //! - `echo`: the text blocks of the prompt as an agent message, `echo: ...`
+//! - `config`: the current values of `config_options`, `config: model=… effort=…`
 //! - `plan` {entries}
 //! - `tool_call` {id, title?, kind?, status?, raw_input?}
 //! - `tool_update` {id, status?, title?, text?, raw_input?, raw_output?}
@@ -74,6 +75,7 @@ enum Step {
     Text { text: String, chunk_size: Option<usize> },
     Thought { text: String },
     Echo,
+    Config,
     Plan { entries: Value },
     ToolCall { id: String, title: Option<String>, kind: Option<String>, status: Option<String>, raw_input: Option<Value> },
     ToolUpdate { id: String, status: Option<String>, title: Option<String>, text: Option<String>, raw_input: Option<Value>, raw_output: Option<Value> },
@@ -354,6 +356,36 @@ impl Agent {
                 }
                 write_out(&ok(&id, result));
             }
+            "session/set_config_option" => {
+                let config = params.get("configId").and_then(Value::as_str).unwrap_or_default().to_string();
+                let value = params.get("value").and_then(Value::as_str).unwrap_or_default().to_string();
+                let option = self
+                    .script
+                    .config_options
+                    .as_mut()
+                    .and_then(Value::as_array_mut)
+                    .and_then(|all| all.iter_mut().find(|o| o["id"] == config.as_str()));
+                let Some(option) = option else {
+                    write_out(&err(&id, -32602, &format!("no such option {config}")));
+                    return;
+                };
+                let offered = option["options"].as_array().is_some_and(|all| all.iter().any(|v| v["value"] == value.as_str()));
+                if !offered {
+                    write_out(&err(&id, -32602, &format!("{config} has no value {value}")));
+                    return;
+                }
+                option["currentValue"] = json!(value);
+                // Written where the daemon tests (which cannot set FAKE_ACP_LOG) can read it.
+                if let Ok(home) = std::env::var("HOME") {
+                    let _ = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(std::path::Path::new(&home).join("fake-acp-options.log"))
+                        .and_then(|mut f| writeln!(f, "{config}={value}"));
+                }
+                let options = self.script.config_options.clone().unwrap_or(Value::Null);
+                write_out(&ok(&id, json!({"configOptions": options})));
+            }
             "session/set_mode" => {
                 let wanted = params.get("modeId").and_then(Value::as_str).unwrap_or_default().to_string();
                 let offered = self
@@ -484,6 +516,18 @@ impl Agent {
             },
             Step::Thought { text } => {
                 self.update(sid, json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}}));
+            }
+            Step::Config => {
+                let values: Vec<String> = self
+                    .script
+                    .config_options
+                    .as_ref()
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|o| format!("{}={}", o["id"].as_str().unwrap_or("?"), o["currentValue"].as_str().unwrap_or("?")))
+                    .collect();
+                self.text(sid, &format!("config: {}", values.join(" ")));
             }
             Step::Echo => {
                 let text = format!("echo: {}", self.prompt_text);

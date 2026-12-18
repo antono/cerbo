@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 use super::mcp::{CallResult, Connector, McpHost, Spawn};
-use super::openai::{Client, Reply};
+use super::openai::{Client, ModelInfo, Reply};
+use super::choices;
 use super::prompt;
 use cerbo_core::volo::VoloSettings;
 use serde_json::{json, Value};
@@ -38,6 +39,10 @@ struct Session {
     mcp_entries: Vec<Value>,
     mcp: Option<McpHost>,
     messages: Vec<Value>,
+    /// The model of this session (the settings' unless changed).
+    model: String,
+    /// The effort asked for; `None`: the model's default.
+    effort: Option<String>,
 }
 
 /// How a wait during a turn ended.
@@ -60,6 +65,8 @@ pub struct Agent<W: FnMut(&Value)> {
     closed: bool,
     /// How the session's MCP servers are started.
     connector: Arc<dyn Connector>,
+    /// The API's models, asked once, with the first session.
+    models: Option<Vec<ModelInfo>>,
 }
 
 fn ok(id: &Value, result: Value) -> Value {
@@ -73,7 +80,7 @@ fn err(id: &Value, code: i64, message: &str) -> Value {
 impl<W: FnMut(&Value)> Agent<W> {
     /// `settings` is what was read from `volo.toml`, or why it could not be.
     pub fn new(settings: Result<VoloSettings, String>, rx: Receiver<Input>, tx: Sender<Input>, out: W) -> Self {
-        Self { settings, rx, tx, out, sessions: HashMap::new(), created: 0, turn: 0, closed: false, connector: Arc::new(Spawn) }
+        Self { settings, rx, tx, out, sessions: HashMap::new(), created: 0, turn: 0, closed: false, connector: Arc::new(Spawn), models: None }
     }
 
     /// Start the MCP servers with `connector` instead of as children.
@@ -154,12 +161,51 @@ impl<W: FnMut(&Value)> Agent<W> {
                 let sid = format!("volo-{}-{}", std::process::id(), self.created);
                 let cwd = PathBuf::from(params.get("cwd").and_then(Value::as_str).unwrap_or("."));
                 let mcp_entries = params.get("mcpServers").and_then(Value::as_array).cloned().unwrap_or_default();
-                self.sessions.insert(sid.clone(), Session { cwd, mcp_entries, mcp: None, messages: Vec::new() });
-                self.send(&ok(&id, json!({"sessionId": sid})));
+                let settings = self.settings.clone().expect("checked");
+                let models = self.models.get_or_insert_with(|| choices::fetch_models(&settings.base_url, settings.api_key.as_deref()));
+                let options = choices::config_options(models, &settings.model, None);
+                self.sessions.insert(
+                    sid.clone(),
+                    Session { cwd, mcp_entries, mcp: None, messages: Vec::new(), model: settings.model.clone(), effort: None },
+                );
+                self.send(&ok(&id, json!({"sessionId": sid, "configOptions": options})));
             }
+            "session/set_config_option" => self.set_config_option(id, params),
             "session/prompt" => self.prompt(id, params),
             _ => self.send(&err(&id, -32601, "Method not found")),
         }
+    }
+
+    /// `session/set_config_option`: the model or effort of one session.
+    fn set_config_option(&mut self, id: Value, params: Value) {
+        let sid = params.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+        let config = params.get("configId").and_then(Value::as_str).unwrap_or_default();
+        let Some(value) = params.get("value").and_then(Value::as_str).map(str::to_string) else {
+            self.send(&err(&id, -32602, "value must be a string"));
+            return;
+        };
+        let models = self.models.clone().unwrap_or_default();
+        let Some(session) = self.sessions.get_mut(sid) else {
+            self.send(&err(&id, -32602, &format!("unknown session {sid}")));
+            return;
+        };
+        match config {
+            choices::MODEL_ID if !value.trim().is_empty() => {
+                session.model = value;
+                // The effort levels follow the model: one it lacks goes back to the default.
+                if session.effort.as_ref().is_some_and(|e| !choices::effort_levels(&models, &session.model).contains(e)) {
+                    session.effort = None;
+                }
+            }
+            choices::EFFORT_ID if value == choices::DEFAULT_EFFORT => session.effort = None,
+            choices::EFFORT_ID if choices::effort_levels(&models, &session.model).contains(&value) => session.effort = Some(value),
+            _ => {
+                self.send(&err(&id, -32602, &format!("Volo has no value {value} for {config}")));
+                return;
+            }
+        }
+        let options = choices::config_options(&models, &session.model, session.effort.as_deref());
+        self.send(&ok(&id, json!({"configOptions": options})));
     }
 
     /// Wait for the report of `turn` that `pick` accepts; answer what else
@@ -233,7 +279,7 @@ impl<W: FnMut(&Value)> Agent<W> {
         let system = json!({"role": "system", "content": prompt::system_prompt(&session.cwd)});
         session.messages.push(json!({"role": "user", "content": text}));
         let tools = session.mcp.as_ref().map(McpHost::definitions).unwrap_or_default();
-        let client = Client::new(&settings.base_url, &settings.model, settings.api_key.as_deref());
+        let client = Client::new(&settings.base_url, &session.model, settings.api_key.as_deref()).with_effort(session.effort.as_deref());
 
         for _round in 0..MAX_ROUNDS {
             let mut messages = vec![system.clone()];

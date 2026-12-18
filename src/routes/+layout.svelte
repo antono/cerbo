@@ -88,10 +88,10 @@
   $effect(() => {
     function closeOverlayOnEscape(e: KeyboardEvent) {
       if (e.key !== 'Escape' || app.overlay === null || anyDialogOpen()) return;
-      // Esc closes the innermost element first: a tree row menu or a tree
-      // drag inside the drawer handles it (its own capture listener) and the
-      // drawer stays open.
-      if (document.querySelector('.row-menu') || document.body.classList.contains('tree-dragging')) return;
+      // Esc closes the innermost element first: a tree row menu, a popover
+      // or a dropdown (the agent's model list) or a tree drag inside the drawer handles it
+      // and the drawer stays open.
+      if (document.querySelector('.row-menu, [data-slot="popover-content"], [data-slot="select-content"]') || document.body.classList.contains('tree-dragging')) return;
       e.preventDefault();
       e.stopPropagation();
       closeOverlay();

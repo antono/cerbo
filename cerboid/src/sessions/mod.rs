@@ -12,6 +12,7 @@
 //! output into the feed, so the feed has the order the agent spoke in, and a
 //! turn's end always comes after its last chunk.
 
+pub mod choices;
 pub mod permission;
 pub mod store;
 
@@ -25,7 +26,7 @@ use crate::sandbox::{self, Confinement, Launch, RealFs, SessionSpec};
 use cerbo_core::agent;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::{
-    self, AgentKind, ApprovalOutcome, Event, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
+    self, AgentChoice, AgentDefaults, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
 };
 use cerbo_core::CerboContext;
 use serde_json::Value;
@@ -184,7 +185,11 @@ impl Session {
     }
 
     fn info(&self) -> SessionInfo {
-        self.lock().meta.info()
+        let mut info = self.lock().meta.info();
+        if let Some(live) = self.live() {
+            info.choices = live.choices();
+        }
+        info
     }
 
     fn live(&self) -> Option<Arc<Live>> {
@@ -211,6 +216,14 @@ struct Live {
     /// Titles of the running search tool calls of cerbo, by call id, to turn
     /// their result into a count.
     searches: Mutex<HashMap<String, String>>,
+    /// The model and effort choices the agent reports.
+    choices: Mutex<Vec<AgentChoice>>,
+}
+
+impl Live {
+    fn choices(&self) -> Vec<AgentChoice> {
+        self.choices.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 enum PromptDone {
@@ -909,10 +922,12 @@ impl Manager {
         let mut how = ResumeHow::Transcript;
         let mut acp_session = None;
         let mut modes = None;
+        let mut config_options = None;
         if resume && caps.load_session && let Some(old_id) = stored_acp {
             match client.load_session_with_meta(&old_id, vault_root, mcp_servers, meta.as_ref()).await {
                 Ok(loaded) => {
                     modes = loaded.modes;
+                    config_options = loaded.config_options;
                     // The agent replays its history as updates: it is in the
                     // feed already. An exit among them is the end of the start.
                     if let Some(info) = drain_updates(&mut events) {
@@ -939,6 +954,7 @@ impl Manager {
                     context = Some(transcript_summary(&past));
                 }
                 modes = created.modes;
+                config_options = created.config_options;
                 created.session_id
             }
         };
@@ -947,6 +963,7 @@ impl Manager {
         if let Err(e) = client.pin_mode(&acp_session, modes.as_ref(), sandbox::START_MODE).await {
             return Err(StartFailure::of(&e, Some(&client)));
         }
+        let choices = self.apply_defaults(&client, &acp_session, session.agent, config_options.as_ref()).await;
 
         {
             let mut inner = session.lock();
@@ -964,6 +981,7 @@ impl Manager {
             context: Mutex::new(context),
             done: done_tx,
             searches: Mutex::new(HashMap::new()),
+            choices: Mutex::new(choices.clone()),
         });
         // The live part is installed under the lock that `end_session` takes
         // it with, and only if nobody ended the session since: either this sees
@@ -981,8 +999,87 @@ impl Manager {
         if resume {
             self.emit(session, SessionEventBody::Resumed { how });
         }
+        self.report_choices(session, choices);
         self.set_state(session, SessionState::Idle, None, None);
         Ok(())
+    }
+
+    // ── Model and effort ─────────────────────────────────────────────────────
+
+    /// Set a new session to the agent's stored defaults, model first: each
+    /// only when the agent offers it. Answers the choices after that; a
+    /// refused default is skipped.
+    async fn apply_defaults(&self, client: &AcpClient, acp_session: &str, agent: AgentKind, options: Option<&Value>) -> Vec<AgentChoice> {
+        let mut current = options.map(AgentChoice::from_config_options).unwrap_or_default();
+        let defaults = choices::defaults(&self.ctx.config_dir, agent);
+        let mut done = Vec::new();
+        while let Some((id, value)) = choices::next_default(&current, &defaults, &done) {
+            if let Some(kind) = choices::kind_of(&current, &id) {
+                done.push(kind);
+            }
+            if let Ok(options) = client.set_config_option(acp_session, &id, &value).await {
+                let next = AgentChoice::from_config_options(&options);
+                if !next.is_empty() {
+                    current = next;
+                }
+            }
+        }
+        current
+    }
+
+    /// Tell the app a session's choices and remember them for the settings.
+    fn report_choices(&self, session: &Session, choices: Vec<AgentChoice>) {
+        if choices.is_empty() {
+            return;
+        }
+        if let Err(e) = choices::remember(&self.ctx.config_dir, session.agent, &choices) {
+            eprintln!("cerboid: remembering the choices of {}: {e}", agents::name_of(session.agent));
+        }
+        self.emit(session, SessionEventBody::Options { choices });
+    }
+
+    /// Change a model or effort choice of a live session.
+    pub async fn set_option(self: &Arc<Self>, session_id: &str, option: &str, value: &str) -> Result<Vec<AgentChoice>, RpcError> {
+        let session = self.known(session_id).ok_or_else(|| self.missing(session_id))?;
+        let live = session.live().ok_or_else(|| failed("the session has ended"))?;
+        if choices::kind_of(&live.choices(), option).is_none() {
+            return Err(failed(format!("the agent offers no choice {option}")));
+        }
+        let options = live.client.set_config_option(&live.acp_session, option, value).await.map_err(|e| failed(e.to_string()))?;
+        let next = AgentChoice::from_config_options(&options);
+        let next = if next.is_empty() {
+            // An agent that answers nothing: the value it was told.
+            let mut same = live.choices();
+            if let Some(c) = same.iter_mut().find(|c| c.id == option) {
+                c.current = Some(value.to_string());
+            }
+            same
+        } else {
+            next
+        };
+        *live.choices.lock().unwrap_or_else(|e| e.into_inner()) = next.clone();
+        self.report_choices(&session, next.clone());
+        Ok(next)
+    }
+
+    /// An agent's choices and defaults, for the settings. Volo's models are
+    /// asked from its API; the others' are those its last session reported.
+    pub async fn agent_options(self: &Arc<Self>, agent: AgentKind) -> Result<AgentOptionsInfo, RpcError> {
+        let defaults = choices::defaults(&self.ctx.config_dir, agent);
+        let known = if agent == AgentKind::Volo {
+            let config_dir = self.ctx.config_dir.clone();
+            tokio::task::spawn_blocking(move || crate::volo::choices_for_settings(&config_dir)).await.ok().flatten()
+        } else {
+            None
+        };
+        let known = known.or_else(|| choices::remembered(&self.ctx.config_dir, agent));
+        Ok(AgentOptionsInfo { known: known.is_some(), choices: known.unwrap_or_default(), defaults })
+    }
+
+    /// Store an agent's defaults for its new sessions.
+    pub async fn set_agent_defaults(self: &Arc<Self>, agent: AgentKind, defaults: AgentDefaults) -> Result<AgentOptionsInfo, RpcError> {
+        choices::set_defaults(&self.ctx.config_dir, agent, defaults).map_err(failed)?;
+        self.agent_options(agent).await
     }
 
     // ── The driver ───────────────────────────────────────────────────────────
@@ -1091,6 +1188,13 @@ impl Manager {
                 let title = update.title.as_deref().filter(|t| !t.is_empty()).map(|t| truncate(t, SUMMARY_CHARS));
                 let input = input_summary(update.raw_input.as_ref());
                 self.emit(session, SessionEventBody::ToolUpdate { id, status, output_summary: text, title, input_summary: input });
+            }
+            SessionUpdate::Other { kind, raw } if kind == "config_option_update" => {
+                let next = raw.get("configOptions").map(AgentChoice::from_config_options).unwrap_or_default();
+                if !next.is_empty() && next != live.choices() {
+                    *live.choices.lock().unwrap_or_else(|e| e.into_inner()) = next.clone();
+                    self.report_choices(session, next);
+                }
             }
             // History replay, plans, mode and usage updates: not part of the feed.
             SessionUpdate::UserMessageChunk { .. } | SessionUpdate::Plan { .. } | SessionUpdate::Other { .. } => {}

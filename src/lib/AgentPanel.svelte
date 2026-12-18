@@ -17,12 +17,16 @@
   import { PERMISSION_LABELS } from './agent/permission';
   import SessionsList from './agent/SessionsList.svelte';
   import VoloSettings from './agent/VoloSettings.svelte';
+  import AgentDefaultsControl from './agent/AgentDefaultsControl.svelte';
+  import SessionChoices from './agent/SessionChoices.svelte';
 
   let { visible = true }: { visible?: boolean } = $props();
 
   let sessionsOpen = $state(false);
   /** Permission and host paths sit behind the Settings button. */
   let settingsOpen = $state(false);
+  /** Bumped by each save of Volo's settings: its model list may have changed. */
+  let voloSaves = $state(0);
   let settingsHint = $derived(
     `${PERMISSION_LABELS[store.permission]}${store.host.enabled ? `, ${store.host.paths.length} host path${store.host.paths.length === 1 ? '' : 's'}` : ''}`,
   );
@@ -67,7 +71,13 @@
     <div class="settings" data-testid="agent-settings">
       <AgentPicker agents={store.agents} selected={store.agent} onPick={(kind) => store.chooseAgent(kind)} />
       {#if store.agent === 'volo' && store.panelView === 'ready'}
-        <VoloSettings compact onSaved={() => store.refreshAgents()} />
+        <VoloSettings
+          compact
+          onSaved={() => {
+            voloSaves += 1;
+            return store.refreshAgents();
+          }}
+        />
       {/if}
       {#if store.panelView === 'ready'}
         <PermissionControl value={store.permission} onChange={(level) => store.setPermission(level)} />
@@ -79,10 +89,19 @@
           onRemove={(path) => store.removeHostPath(path)}
         />
       {/if}
+      {#if store.agent && store.panelView === 'ready'}
+        <AgentDefaultsControl
+          agent={store.agent}
+          reload={voloSaves}
+          load={(agent) => store.agentOptions(agent)}
+          save={(agent, defaults) => store.setAgentDefaults(agent, defaults)}
+        />
+      {/if}
     </div>
   {/if}
 
   {#if store.panelView === 'ready'}
+    <SessionChoices choices={store.activeChoices} onSet={(option, value) => store.setSessionOption(option, value)} />
     {#if warning}
       <p class="warning" data-testid="agent-sandbox-warning" role="alert">{warning}</p>
     {/if}

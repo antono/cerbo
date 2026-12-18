@@ -1,0 +1,68 @@
+<script lang="ts">
+  /**
+   * The model and effort of the open session (change
+   * `add-agent-model-choice`): shown under the header while the agent runs
+   * and offers them. A change applies to this session only.
+   */
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import ModelChoice from './ModelChoice.svelte';
+  import { choiceOf, sessionOptions } from './choices';
+  import type { AgentChoice } from './types';
+
+  let {
+    choices,
+    onSet,
+  }: {
+    choices: AgentChoice[];
+    onSet: (option: string, value: string) => void;
+  } = $props();
+
+  let model = $derived(choiceOf(choices, 'model'));
+  let effort = $derived(choiceOf(choices, 'effort'));
+</script>
+
+{#if model || effort}
+  <div class="choices" data-testid="session-choices">
+    {#if model}
+      <ModelChoice
+        class="model"
+        label="Model"
+        testid="session-model"
+        value={model.current ?? ''}
+        options={sessionOptions(model)}
+        onChange={(v) => onSet(model.id, v)}
+      />
+    {/if}
+    {#if effort}
+      <OptionSelect
+        class="effort"
+        size="sm"
+        label="Effort"
+        testid="session-effort"
+        value={effort.current ?? null}
+        options={sessionOptions(effort)}
+        onChange={(v) => onSet(effort.id, v)}
+      />
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .choices {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.75rem;
+  }
+
+  .choices :global(.model) {
+    flex: 1 1 auto;
+  }
+
+  .choices :global(.effort) {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 6.5rem;
+  }
+</style>

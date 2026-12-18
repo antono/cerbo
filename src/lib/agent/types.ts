@@ -16,6 +16,38 @@ export interface AgentInfo {
   logged_in?: boolean;
 }
 
+/** What an `AgentChoice` chooses: ACP config option category `model` or `thought_level`. */
+export type AgentChoiceKind = "model" | "effort";
+
+export interface ChoiceValue {
+  value: string;
+  name: string;
+  description?: string;
+}
+
+/** A model or effort choice an agent offers (change `add-agent-model-choice`). */
+export interface AgentChoice {
+  /** The agent's config option id, what `session_option_set` names. */
+  id: string;
+  kind: AgentChoiceKind;
+  current?: string;
+  values: ChoiceValue[];
+}
+
+/** An agent's defaults for new sessions; absent: the agent's own. */
+export interface AgentDefaults {
+  model?: string;
+  effort?: string;
+}
+
+/** What `agent_options` answers. */
+export interface AgentOptionsInfo {
+  choices: AgentChoice[];
+  defaults: AgentDefaults;
+  /** False before the agent's first session: `choices` is empty. */
+  known: boolean;
+}
+
 export type SessionState = "starting" | "idle" | "working" | "ended" | "failed";
 
 /**
@@ -44,6 +76,8 @@ export interface SessionInfo {
   resumable: boolean;
   sandboxed: boolean;
   warning?: string;
+  /** The model and effort choices of a live session. */
+  choices?: AgentChoice[];
 }
 
 export type ApprovalOutcome = "approved" | "rejected" | "timed_out" | "cancelled";
@@ -92,6 +126,7 @@ export type SessionEventBody =
   | { type: "turn_ended"; stop_reason: string }
   | { type: "state"; state: SessionState; reason?: string; stderr_tail?: string }
   | { type: "resumed"; how: ResumeHow }
+  | { type: "options"; choices: AgentChoice[] }
   | { type: "error"; message: string };
 
 export interface SessionEvent {
@@ -126,6 +161,9 @@ export type AgentCall =
   | { method: "session_create"; params: { vault: string; agent: AgentKind; resume_from?: string } }
   | { method: "session_send"; params: { session: string; text: string; context: PageRef[] } } // null
   | { method: "session_cancel"; params: { session: string } } // null
+  | { method: "session_option_set"; params: { session: string; option: string; value: string } } // AgentChoice[]
+  | { method: "agent_options"; params: { agent: AgentKind } } // AgentOptionsInfo
+  | { method: "agent_defaults_set"; params: { agent: AgentKind; model?: string; effort?: string } } // AgentOptionsInfo
   | { method: "session_end"; params: { session: string } } // null
   | { method: "session_list"; params: { vault?: string } } // SessionInfo[]
   | { method: "session_delete"; params: { session: string } } // null

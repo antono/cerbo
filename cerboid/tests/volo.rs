@@ -30,17 +30,30 @@ struct Received {
     body: Value,
 }
 
+/// The models every mock API lists (`GET /models`, not logged).
+const MODELS: &str = r#"{"data":[{"id":"m137","name":"M 137"},{"id":"think-137","name":"Think 137","reasoning":{"supported_efforts":["none","low","high"]}}]}"#;
+
 /// A mock Chat Completions API: the i-th request gets `answers[i]` (the last
-/// one repeats), `(status, content type, body)`.
+/// one repeats), `(status, content type, body)`. `GET /models` answers
+/// [`MODELS`] and is neither counted nor logged.
 fn mock_api(answers: Vec<(u16, &'static str, String)>) -> (String, Arc<Mutex<Vec<Received>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&seen);
     std::thread::spawn(move || {
-        for (n, stream) in listener.incoming().enumerate() {
+        let mut n = 0;
+        for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap_or(0);
+            if request_line.starts_with("GET ") && request_line.contains("/models") {
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", MODELS.len());
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(MODELS.as_bytes());
+                continue;
+            }
             let mut headers = String::new();
             let mut length = 0usize;
             loop {
@@ -58,6 +71,7 @@ fn mock_api(answers: Vec<(u16, &'static str, String)>) -> (String, Arc<Mutex<Vec
             reader.read_exact(&mut body).unwrap();
             log.lock().unwrap().push(Received { headers, body: serde_json::from_slice(&body).unwrap_or(Value::Null) });
             let (status, kind, text) = answers[n.min(answers.len() - 1)].clone();
+            n += 1;
             let head = format!("HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", text.len());
             let _ = stream.write_all(head.as_bytes());
             let _ = stream.write_all(text.as_bytes());
@@ -375,4 +389,46 @@ fn in_process_volo_runs_the_real_vault_tools() {
     }
     let again = session(&mut person, &vault);
     assert_eq!(again.state, SessionState::Idle, "a new session starts after the end: {again:?}");
+}
+
+#[test]
+fn volo_offers_its_models_and_sends_the_chosen_effort() {
+    use cerbo_core::rpc::{AgentChoice, AgentChoiceKind, AgentOptionsInfo};
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let answer = (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#.to_string());
+    let (url, seen) = mock_api(vec![answer]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+
+    // The settings list the API's models before any session.
+    let options: AgentOptionsInfo = serde_json::from_value(person.call(Call::AgentOptions { agent: AgentKind::Volo }).unwrap()).unwrap();
+    assert!(options.known);
+    let ids: Vec<&str> = options.choices[0].values.iter().map(|v| v.value.as_str()).collect();
+    assert_eq!(ids, ["m137", "think-137"]);
+
+    let info = session(&mut person, &vault);
+    let model = info.choices.iter().find(|c| c.kind == AgentChoiceKind::Model).expect("a model choice");
+    assert_eq!(model.current.as_deref(), Some("m137"));
+    let set = |person: &mut Client, option: &str, value: &str| -> Vec<AgentChoice> {
+        serde_json::from_value(person.call(Call::SessionOptionSet { session: info.id.clone(), option: option.into(), value: value.into() }).unwrap()).unwrap()
+    };
+    // The effort levels follow the model: think-137 has its own.
+    let choices = set(&mut person, "model", "think-137");
+    let effort = choices.iter().find(|c| c.kind == AgentChoiceKind::Effort).unwrap();
+    assert_eq!(effort.values.iter().map(|v| v.value.as_str()).collect::<Vec<_>>(), ["default", "low", "high"]);
+    set(&mut person, "effort", "high");
+    turn(&mut viewer, &mut person, &info.id, "think hard");
+    let log = seen.lock().unwrap().clone();
+    let body = &log.last().unwrap().body;
+    assert_eq!(body["model"], "think-137");
+    assert_eq!(body["reasoning_effort"], "high", "not OpenRouter: the OpenAI field");
+
+    // Back to the default effort: none is sent.
+    set(&mut person, "effort", "default");
+    turn(&mut viewer, &mut person, &info.id, "again");
+    let log = seen.lock().unwrap().clone();
+    assert!(log.last().unwrap().body.get("reasoning_effort").is_none());
 }

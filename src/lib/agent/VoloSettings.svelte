@@ -5,9 +5,15 @@
    * Volo is not set up, and in the panel settings to change them.
    */
   import { onMount } from 'svelte';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import {
+    OPENROUTER_KEYS_URL,
     VOLO_DEFAULT_BASE_URL,
+    initialProvider,
+    isOpenRouter,
     keyPlaceholder,
+    openRouterForm,
+    type VoloProvider,
     loadVoloSettings,
     saveVoloSettings,
     voloFormError,
@@ -24,6 +30,7 @@
   } = $props();
 
   let settings = $state<VoloSettingsView | null>(null);
+  let provider = $state<VoloProvider>('openrouter');
   let baseUrl = $state(VOLO_DEFAULT_BASE_URL);
   let model = $state('');
   let apiKey = $state('');
@@ -35,8 +42,9 @@
   onMount(async () => {
     try {
       settings = await loadVoloSettings();
-      baseUrl = settings.base_url;
-      model = settings.model;
+      provider = initialProvider(settings);
+      baseUrl = isOpenRouter(settings.base_url) ? VOLO_DEFAULT_BASE_URL : settings.base_url;
+      model = isOpenRouter(settings.base_url) ? '' : settings.model;
     } catch (e) {
       error = String(e);
     }
@@ -44,8 +52,10 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    const form = { baseUrl, model, apiKey, clearKey };
-    error = voloFormError(form);
+    const form = provider === 'openrouter' ? openRouterForm(settings, apiKey, clearKey) : { baseUrl, model, apiKey, clearKey };
+    // A key stored for another API is not an OpenRouter key.
+    const keyFits = settings?.has_key === true && isOpenRouter(settings.base_url) === (provider === 'openrouter');
+    error = voloFormError(form, keyFits);
     saved = false;
     if (error) return;
     saving = true;
@@ -69,11 +79,27 @@
   {:else}
     <p class="title">Set up Volo</p>
     <p class="intro">
-      Volo is the agent built into Cerbo. It works with any OpenAI-compatible API: OpenAI, OpenRouter, a company gateway or a
-      local server such as Ollama.
+      Volo is the agent built into Cerbo. The quickest start is an OpenRouter key; it also works with any OpenAI-compatible
+      API: OpenAI, a company gateway or a local server such as Ollama.
     </p>
   {/if}
 
+  <div class="providers" role="group" aria-label="Provider">
+    <button type="button" class="provider" aria-pressed={provider === 'openrouter'} data-testid="volo-provider-openrouter" onclick={() => (provider = 'openrouter')}>
+      OpenRouter
+    </button>
+    <button type="button" class="provider" aria-pressed={provider === 'other'} data-testid="volo-provider-other" onclick={() => (provider = 'other')}>
+      Other API
+    </button>
+  </div>
+
+  {#if provider === 'openrouter'}
+    <p class="note">
+      Paste an API key from
+      <a href={OPENROUTER_KEYS_URL} data-testid="volo-openrouter-keys" onclick={(e) => { e.preventDefault(); openUrl(OPENROUTER_KEYS_URL).catch(() => {}); }}>openrouter.ai/keys</a>.
+      Volo starts on OpenRouter's automatic model; pick another under "Model and effort".
+    </p>
+  {:else}
   <label class="field">
     <span>Base URL</span>
     <input
@@ -89,13 +115,14 @@
     <span>Model</span>
     <input type="text" data-testid="volo-model" bind:value={model} placeholder="gpt-4.1-mini" autocomplete="off" spellcheck="false" />
   </label>
+  {/if}
   <label class="field">
     <span>API key</span>
     <input
       type="password"
       data-testid="volo-api-key"
       bind:value={apiKey}
-      placeholder={keyPlaceholder(settings)}
+      placeholder={provider === 'openrouter' && !(settings?.has_key && isOpenRouter(settings.base_url)) ? 'sk-or-…' : keyPlaceholder(settings)}
       autocomplete="off"
       disabled={clearKey}
     />
@@ -178,6 +205,32 @@
   input:focus-visible {
     outline: 2px solid var(--ring, var(--border));
     outline-offset: 1px;
+  }
+
+  .providers {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .provider {
+    flex: 1 1 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .provider[aria-pressed='true'] {
+    background: var(--accent);
+    font-weight: 600;
+  }
+
+  .note a {
+    color: inherit;
+    text-decoration: underline;
   }
 
   .check {

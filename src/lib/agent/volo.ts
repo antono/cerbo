@@ -5,6 +5,39 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const VOLO_DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+/** OpenRouter's router: picks a model per request; a start that needs no choice. */
+export const OPENROUTER_DEFAULT_MODEL = 'openrouter/auto';
+export const OPENROUTER_KEYS_URL = 'https://openrouter.ai/keys';
+
+/** Where Volo's API is: OpenRouter (only the key is asked) or any other. */
+export type VoloProvider = 'openrouter' | 'other';
+
+/** Whether `baseUrl` is OpenRouter's. */
+export function isOpenRouter(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl.trim()).hostname;
+    return host === 'openrouter.ai' || host.endsWith('.openrouter.ai');
+  } catch {
+    return false;
+  }
+}
+
+/** The provider the form opens with: OpenRouter unless another API is set up. */
+export function initialProvider(settings: VoloSettingsView | null): VoloProvider {
+  return settings?.configured && !isOpenRouter(settings.base_url) ? 'other' : 'openrouter';
+}
+
+/** The form for OpenRouter: its base URL, the stored model when Volo was there already. */
+export function openRouterForm(settings: VoloSettingsView | null, apiKey: string, clearKey = false): VoloForm {
+  const keepModel = settings?.configured && isOpenRouter(settings.base_url) && settings.model.trim() !== '';
+  return {
+    baseUrl: OPENROUTER_BASE_URL,
+    model: keepModel ? settings.model : OPENROUTER_DEFAULT_MODEL,
+    apiKey,
+    clearKey,
+  };
+}
 
 /** What `volo_settings_get` / `volo_settings_set` answer. */
 export interface VoloSettingsView {
@@ -24,9 +57,10 @@ export interface VoloForm {
   clearKey: boolean;
 }
 
-/** Why the form cannot be saved, or null. */
-export function voloFormError(form: VoloForm): string | null {
+/** Why the form cannot be saved, or null. `hasKey`: a key is stored already. */
+export function voloFormError(form: VoloForm, hasKey = false): string | null {
   const url = form.baseUrl.trim();
+  if (isOpenRouter(url) && (form.clearKey || (form.apiKey.trim() === '' && !hasKey))) return 'Paste your OpenRouter API key';
   if (!/^https?:\/\/\S+$/.test(url)) return 'The base URL must start with https:// or http://';
   if (form.model.trim() === '') return 'Enter the model name';
   return null;

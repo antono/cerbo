@@ -4,11 +4,13 @@
 //! (`src/bin/cerbo-volo.rs`); the logic is here so it is tested.
 
 pub mod agent;
+pub mod choices;
 pub mod in_process;
 pub mod mcp;
 pub mod openai;
 pub mod prompt;
 
+pub use choices::choices_for_settings;
 use cerbo_core::volo::VoloSettings;
 use std::path::PathBuf;
 

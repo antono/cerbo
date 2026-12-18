@@ -51,6 +51,46 @@ pub struct Client {
     base_url: String,
     model: String,
     api_key: Option<String>,
+    /// The effort level to ask for; `None` sends none (the model's default).
+    effort: Option<String>,
+}
+
+/// One model an API lists (`GET /models`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: Option<String>,
+    /// OpenRouter's `reasoning.supported_efforts`, when the API tells them.
+    pub efforts: Option<Vec<String>>,
+}
+
+/// How long the model list may take.
+const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Whether `base_url` is OpenRouter's, which takes effort as
+/// `reasoning: {effort}` instead of `reasoning_effort`.
+pub fn is_openrouter(base_url: &str) -> bool {
+    let rest = base_url.split_once("://").map_or(base_url, |(_, r)| r);
+    let host = rest.split(['/', ':']).next().unwrap_or_default();
+    host == "openrouter.ai" || host.ends_with(".openrouter.ai")
+}
+
+/// The models of a `GET /models` answer (`{"data": [{"id", "name"?, "reasoning"?}]}`).
+pub fn parse_models(text: &str) -> Result<Vec<ModelInfo>, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("the model list is not JSON: {e}"))?;
+    let data = v.get("data").and_then(Value::as_array).ok_or("the model list has no data")?;
+    Ok(data
+        .iter()
+        .filter_map(|m| {
+            Some(ModelInfo {
+                id: m.get("id")?.as_str()?.to_string(),
+                name: m.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
+                efforts: m.pointer("/reasoning/supported_efforts").and_then(Value::as_array).map(|a| {
+                    a.iter().filter_map(Value::as_str).filter(|e| *e != "none").map(str::to_string).collect()
+                }),
+            })
+        })
+        .collect())
 }
 
 impl Client {
@@ -66,7 +106,35 @@ impl Client {
             base_url: base_url.trim_end_matches('/').to_string(),
             model: model.to_string(),
             api_key: api_key.filter(|k| !k.is_empty()).map(str::to_string),
+            effort: None,
         }
+    }
+
+    /// The same client asking for `effort` (`None`: the model's default).
+    pub fn with_effort(mut self, effort: Option<&str>) -> Self {
+        self.effort = effort.filter(|e| !e.is_empty()).map(str::to_string);
+        self
+    }
+
+    /// The models the API lists (`GET <base>/models`).
+    pub fn models(&self) -> Result<Vec<ModelInfo>, String> {
+        let url = format!("{}/models", self.base_url);
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(MODELS_TIMEOUT))
+            .build()
+            .into();
+        let mut request = agent.get(&url).header("Accept", "application/json");
+        if let Some(key) = &self.api_key {
+            request = request.header("Authorization", &format!("Bearer {key}"));
+        }
+        let response = request.call().map_err(|e| format!("cannot reach {url}: {e}"))?;
+        let status = response.status();
+        let text = response.into_body().with_config().limit(32 * 1024 * 1024).read_to_string().map_err(|e| format!("reading {url}: {e}"))?;
+        if !status.is_success() {
+            return Err(api_error(status.as_u16(), &text));
+        }
+        parse_models(&text)
     }
 
     /// The request body for `messages` and `tools`.
@@ -74,6 +142,13 @@ impl Client {
         let mut body = json!({"model": self.model, "messages": messages, "stream": true});
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools.to_vec());
+        }
+        if let Some(effort) = &self.effort {
+            if is_openrouter(&self.base_url) {
+                body["reasoning"] = json!({"effort": effort});
+            } else {
+                body["reasoning_effort"] = json!(effort);
+            }
         }
         body
     }
@@ -283,6 +358,35 @@ mod tests {
         let mut pieces = Vec::new();
         let reply = read_stream(text.as_bytes(), &mut |t| pieces.push(t.to_string())).unwrap();
         (reply, pieces)
+    }
+
+    #[test]
+    fn effort_goes_as_openrouter_or_openai_wants_it() {
+        let or = Client::new("https://openrouter.ai/api/v1", "openrouter/auto", Some("k")).with_effort(Some("high"));
+        let body = or.body(&[], &[]);
+        assert_eq!(body["reasoning"], json!({"effort": "high"}));
+        assert!(body.get("reasoning_effort").is_none());
+        let other = Client::new("https://api.openai.com/v1", "gpt-137", None).with_effort(Some("low"));
+        assert_eq!(other.body(&[], &[])["reasoning_effort"], json!("low"));
+        let none = Client::new("https://openrouter.ai/api/v1", "m", None).with_effort(None);
+        let body = none.body(&[], &[]);
+        assert!(body.get("reasoning").is_none() && body.get("reasoning_effort").is_none());
+        assert!(!is_openrouter("http://127.0.0.1:137/v1"));
+        assert!(is_openrouter("https://openrouter.ai/api/v1/"));
+    }
+
+    #[test]
+    fn models_are_read_with_their_efforts() {
+        let text = r#"{"data": [
+            {"id": "openrouter/auto", "name": "Auto Router"},
+            {"id": "x/think-137", "name": "Think", "reasoning": {"supported_efforts": ["none", "low", "high"]}},
+            {"name": "no id"}
+        ]}"#;
+        let models = parse_models(text).unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].name.as_deref(), Some("Auto Router"));
+        assert_eq!(models[1].efforts.as_deref(), Some(&["low".to_string(), "high".to_string()][..]));
+        assert!(parse_models("[]").is_err());
     }
 
     #[test]

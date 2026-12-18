@@ -28,7 +28,8 @@ import { dropQueue, enqueue, moveQueue, mustQueue, requeue, unqueue, type Messag
 import { NO_HOST_ACCESS, parseHostAccess, type HostAccess } from './host';
 import { parsePermission, type AgentPermission } from './permission';
 import { deriveAgentStatus, panelView, pickAgent, type Connection } from './status';
-import type { AgentInfo, AgentKind, ApprovalInfo, PageRef, SessionEvent, SessionInfo, SessionState } from './types';
+import { canChoose, toStored } from './choices';
+import type { AgentChoice, AgentDefaults, AgentInfo, AgentKind, AgentOptionsInfo, ApprovalInfo, PageRef, SessionEvent, SessionInfo, SessionState } from './types';
 
 /** Events asked per `session_events` call. */
 const PAGE_SIZE = 500;
@@ -108,6 +109,11 @@ export class AgentStore {
     const listed = this.activeInfo?.state ?? null;
     if (listed === 'ended' || listed === 'failed') return listed;
     return this.view.state ?? listed;
+  });
+  /** The model and effort choices of the shown session, while its agent runs. */
+  activeChoices = $derived.by<AgentChoice[]>(() => {
+    if (!canChoose(this.sessionState)) return [];
+    return this.view.choices ?? this.activeInfo?.choices ?? [];
   });
   /** Ids of approvals still waiting on the daemon: only these may show buttons. */
   pendingIds = $derived(new Set(this.pending.map((a) => a.id)));
@@ -375,6 +381,32 @@ export class AgentStore {
   }
 
   /** The agent picker: the choice is remembered, and a new session starts with it. */
+  /** Change a model or effort choice of the shown session. */
+  async setSessionOption(option: string, value: string): Promise<void> {
+    const id = this.activeId;
+    if (!id) return;
+    this.error = null;
+    try {
+      await call<AgentChoice[]>('session_option_set', { session: id, option, value });
+    } catch (e) {
+      this.error = errorText(e);
+    }
+  }
+
+  /** An agent's choices and defaults, for the settings. */
+  async agentOptions(agent: AgentKind): Promise<AgentOptionsInfo> {
+    return call<AgentOptionsInfo>('agent_options', { agent });
+  }
+
+  /** Store an agent's defaults for its new sessions. */
+  async setAgentDefaults(agent: AgentKind, defaults: AgentDefaults): Promise<AgentOptionsInfo> {
+    return call<AgentOptionsInfo>('agent_defaults_set', {
+      agent,
+      model: toStored(defaults.model) ?? null,
+      effort: toStored(defaults.effort) ?? null,
+    });
+  }
+
   async chooseAgent(agent: AgentKind): Promise<void> {
     this.selected = agent;
     saveAgent(agent);

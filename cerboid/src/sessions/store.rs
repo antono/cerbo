@@ -50,6 +50,7 @@ impl Meta {
             resumable: self.resumable,
             sandboxed: self.sandboxed,
             warning: self.warning.clone(),
+            choices: Vec::new(),
         }
     }
 }

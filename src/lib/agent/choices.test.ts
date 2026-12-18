@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { AGENT_DEFAULT, canChoose, choiceOf, filterOptions, sessionOptions, settingsOptions, storedDefault, toStored } from './choices';
+import { buildSessionView } from './feed';
+import type { AgentChoice, AgentOptionsInfo, SessionEvent } from './types';
+
+const model: AgentChoice = {
+  id: 'model',
+  kind: 'model',
+  current: 'sonnet',
+  values: [
+    { value: 'default', name: 'Default (recommended)', description: 'Opus' },
+    { value: 'sonnet', name: 'Sonnet' },
+    { value: 'x/model-137', name: 'Model 137' },
+  ],
+};
+const effort: AgentChoice = { id: 'effort', kind: 'effort', current: 'high', values: [{ value: 'high', name: 'High' }] };
+
+describe('choices', () => {
+  it('finds a choice by kind', () => {
+    expect(choiceOf([model, effort], 'effort')?.id).toBe('effort');
+    expect(choiceOf([model], 'effort')).toBeNull();
+    expect(choiceOf(null, 'model')).toBeNull();
+  });
+
+  it('lists session options with ids as hints and keeps an unlisted current value', () => {
+    const options = sessionOptions(model);
+    expect(options[2]).toEqual({ value: 'x/model-137', label: 'Model 137', hint: 'x/model-137' });
+    expect(options[0].hint).toBe('Opus');
+    const odd = sessionOptions({ ...model, current: 'gone' });
+    expect(odd[0]).toEqual({ value: 'gone', label: 'gone' });
+  });
+
+  it("starts the settings with the agent's default and keeps a stored value the agent dropped", () => {
+    const info: AgentOptionsInfo = { choices: [model], defaults: { model: 'old-137' }, known: true };
+    const options = settingsOptions(info, 'model');
+    expect(options[0].value).toBe(AGENT_DEFAULT);
+    expect(options.map((o) => o.value)).toEqual([AGENT_DEFAULT, 'default', 'sonnet', 'x/model-137', 'old-137']);
+    expect(storedDefault(info, 'model')).toBe('old-137');
+    expect(storedDefault(info, 'effort')).toBe(AGENT_DEFAULT);
+    expect(settingsOptions(null, 'effort')).toHaveLength(1);
+    expect(toStored(AGENT_DEFAULT)).toBeUndefined();
+    expect(toStored('sonnet')).toBe('sonnet');
+  });
+
+  it('filters by name, id or hint', () => {
+    const options = sessionOptions(model);
+    expect(filterOptions(options, '137').map((o) => o.value)).toEqual(['x/model-137']);
+    expect(filterOptions(options, 'opus').map((o) => o.value)).toEqual(['default']);
+    expect(filterOptions(options, '  ')).toHaveLength(3);
+  });
+
+  it('only lets a running session choose', () => {
+    expect(canChoose('idle')).toBe(true);
+    expect(canChoose('working')).toBe(true);
+    expect(canChoose('ended')).toBe(false);
+    expect(canChoose(null)).toBe(false);
+  });
+
+  it('takes the last options event of the feed, without a feed row', () => {
+    const events: SessionEvent[] = [
+      { seq: 1, at: '', body: { type: 'options', choices: [model] } },
+      { seq: 2, at: '', body: { type: 'agent_text', text: 'hi' } },
+      { seq: 3, at: '', body: { type: 'options', choices: [model, effort] } },
+    ];
+    const view = buildSessionView(events);
+    expect(view.choices).toEqual([model, effort]);
+    expect(view.items).toHaveLength(1);
+    expect(buildSessionView([]).choices).toBeNull();
+  });
+});

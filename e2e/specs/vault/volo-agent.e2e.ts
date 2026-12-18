@@ -30,7 +30,24 @@ function sse(res: ServerResponse, pieces: unknown[]) {
   res.end('data: [DONE]\n\n');
 }
 
+const MODELS = {
+  data: [
+    { id: 'm137', name: 'M 137' },
+    { id: 'm138', name: 'M 138' },
+    { id: 'think-137', name: 'Think 137', reasoning: { supported_efforts: ['none', 'low', 'high'] } },
+  ],
+};
+
+/** `GET /models`: the API's model list (Volo asks it for its model choice). */
+function models(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.method !== 'GET') return false;
+  res.writeHead(req.url?.endsWith('/models') ? 200 : 404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(MODELS));
+  return true;
+}
+
 function answer(req: IncomingMessage, res: ServerResponse) {
+  if (models(req, res)) return;
   let raw = '';
   req.on('data', (c) => (raw += c));
   req.on('end', () => {
@@ -99,6 +116,10 @@ describe('Volo, the built-in agent', () => {
       await sheet.waitForDisplayed({ timeout: 5_000 });
       await sheet.$('[data-testid="right-tab-agent"]').click();
       await byTestId('volo-settings').waitForDisplayed({ timeout: 30_000 });
+      for (const id of ['volo-provider-openrouter', 'volo-provider-other', 'volo-openrouter-keys', 'volo-api-key', 'volo-save']) {
+        await expectReachable(`[data-testid="${id}"]`);
+      }
+      await byTestId('volo-provider-other').click();
       for (const id of ['volo-base-url', 'volo-model', 'volo-api-key', 'volo-save']) {
         await expectReachable(`[data-testid="${id}"]`);
       }
@@ -118,7 +139,7 @@ describe('Volo, the built-in agent', () => {
     }
   });
 
-  it('asks to be set up, with the OpenAI base URL offered', async () => {
+  it('asks to be set up, OpenRouter first with only its key', async () => {
     await byTestId('right-tab-agent').waitForDisplayed({ timeout: 30_000 });
     await byTestId('right-tab-agent').click();
     await byTestId('agent-panel').waitForDisplayed({ timeout: 10_000 });
@@ -127,8 +148,16 @@ describe('Volo, the built-in agent', () => {
       timeoutMsg: `the panel did not ask to set Volo up (view: ${await view()})`,
     });
     await expect(byTestId('agent-empty-volo')).toBeExisting();
-    expect(await byTestId('volo-base-url').getProperty('value')).toBe('https://api.openai.com/v1');
+    expect(await byTestId('volo-provider-openrouter').getAttribute('aria-pressed')).toBe('true');
+    expect(await byTestId('volo-base-url').isExisting()).toBe(false);
+    expect(await byTestId('volo-model').isExisting()).toBe(false);
     expect(await byTestId('agent-composer').isExisting()).toBe(false);
+    // An OpenRouter set-up without a key is refused.
+    await byTestId('volo-save').click();
+    await expect(byTestId('volo-error')).toHaveText(expect.stringContaining('OpenRouter API key'));
+    // Another API: the OpenAI base URL is offered.
+    await byTestId('volo-provider-other').click();
+    expect(await byTestId('volo-base-url').getProperty('value')).toBe('https://api.openai.com/v1');
   });
 
   it('refuses a form without a model', async () => {
@@ -191,5 +220,53 @@ describe('Volo, the built-in agent', () => {
     const last = seen[seen.length - 1];
     expect(last.body.model).toBe('m138');
     expect(last.authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it("offers the API's models and sends the chosen effort", async () => {
+    if (await byTestId('agent-settings').isExisting()) await byTestId('agent-settings-toggle').click();
+    await byTestId('session-choices').waitForDisplayed({ timeout: 10_000 });
+    expect(await byTestId('session-model').getAttribute('data-value')).toBe('m138');
+    await byTestId('session-model').click();
+    await byTestId('session-model-filter').waitForDisplayed({ timeout: 5_000 });
+    await byTestId('session-model-filter').setValue('think');
+    const think = $('[data-testid="session-model-option"][data-value="think-137"]');
+    await think.waitForDisplayed({ timeout: 5_000 });
+    await think.click();
+    await browser.waitUntil(async () => (await byTestId('session-model').getAttribute('data-value')) === 'think-137', {
+      timeout: 10_000,
+      timeoutMsg: 'the model did not change',
+    });
+    // The effort levels are the model's own.
+    await byTestId('session-effort').click();
+    const high = $('[data-testid="session-effort-option"][data-value="high"]');
+    await high.waitForDisplayed({ timeout: 5_000 });
+    expect(await $('[data-testid="session-effort-option"][data-value="medium"]').isExisting()).toBe(false);
+    await high.click();
+    await browser.waitUntil(async () => (await byTestId('session-effort').getAttribute('data-value')) === 'high', {
+      timeout: 10_000,
+      timeoutMsg: 'the effort did not change',
+    });
+    const before = seen.length;
+    const input = byTestId('agent-input');
+    await input.click();
+    await input.setValue('Hi again');
+    await byTestId('agent-send').click();
+    await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
+    const last = seen[seen.length - 1].body as Seen['body'] & { reasoning_effort?: string };
+    expect(last.model).toBe('think-137');
+    expect(last.reasoning_effort).toBe('high');
+  });
+
+  it('lists the API models for the defaults without a session of its own', async () => {
+    if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
+    await byTestId('agent-defaults').waitForDisplayed({ timeout: 10_000 });
+    expect(await byTestId('agent-defaults-unknown').isExisting()).toBe(false);
+    await byTestId('default-model').click();
+    await byTestId('default-model-filter').waitForDisplayed({ timeout: 5_000 });
+    const values = await browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid="default-model-option"]')).map((el) => el.getAttribute('data-value')),
+    );
+    expect(values).toEqual([':agent-default', 'm137', 'm138', 'think-137']);
+    await browser.keys('Escape');
   });
 });

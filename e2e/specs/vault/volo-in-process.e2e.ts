@@ -26,7 +26,24 @@ function sse(res: ServerResponse, pieces: unknown[]) {
   res.end('data: [DONE]\n\n');
 }
 
+const MODELS = {
+  data: [
+    { id: 'm137', name: 'M 137' },
+    { id: 'm138', name: 'M 138' },
+    { id: 'think-137', name: 'Think 137', reasoning: { supported_efforts: ['none', 'low', 'high'] } },
+  ],
+};
+
+/** `GET /models`: the API's model list (Volo asks it for its model choice). */
+function models(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.method !== 'GET') return false;
+  res.writeHead(req.url?.endsWith('/models') ? 200 : 404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(MODELS));
+  return true;
+}
+
 function answer(req: IncomingMessage, res: ServerResponse) {
+  if (models(req, res)) return;
   let raw = '';
   req.on('data', (c) => (raw += c));
   req.on('end', () => {
@@ -87,6 +104,13 @@ describe('Volo inside the app, as on Android', () => {
       timeoutMsg: `the panel did not ask to set Volo up (view: ${await view()})`,
     });
     await expect(byTestId('agent-empty-volo')).toBeExisting();
+    // OpenRouter first: only its key is asked.
+    expect(await byTestId('volo-provider-openrouter').getAttribute('aria-pressed')).toBe('true');
+    expect(await byTestId('volo-base-url').isExisting()).toBe(false);
+    for (const id of ['volo-provider-openrouter', 'volo-provider-other', 'volo-api-key', 'volo-save']) {
+      await expectReachable(`[data-testid="${id}"]`);
+    }
+    await byTestId('volo-provider-other').click();
     for (const id of ['volo-base-url', 'volo-model', 'volo-api-key', 'volo-save']) {
       await expectReachable(`[data-testid="${id}"]`);
     }

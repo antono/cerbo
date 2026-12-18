@@ -409,6 +409,26 @@ pub async fn session_cancel(link: State<'_, DaemonLink>, session: String) -> Res
 }
 
 #[tauri::command]
+pub async fn session_option_set(link: State<'_, DaemonLink>, session: String, option: String, value: String) -> Result<Value, CommandError> {
+    call(link, Call::SessionOptionSet { session, option, value }).await
+}
+
+#[tauri::command]
+pub async fn agent_options(link: State<'_, DaemonLink>, agent: AgentKind) -> Result<Value, CommandError> {
+    call(link, Call::AgentOptions { agent }).await
+}
+
+#[tauri::command]
+pub async fn agent_defaults_set(
+    link: State<'_, DaemonLink>,
+    agent: AgentKind,
+    model: Option<String>,
+    effort: Option<String>,
+) -> Result<Value, CommandError> {
+    call(link, Call::AgentDefaultsSet { agent, model, effort }).await
+}
+
+#[tauri::command]
 pub async fn session_end(link: State<'_, DaemonLink>, session: String) -> Result<Value, CommandError> {
     call(link, Call::SessionEnd { session }).await
 }

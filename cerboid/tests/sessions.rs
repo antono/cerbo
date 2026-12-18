@@ -1360,3 +1360,84 @@ fn a_vault_with_a_running_session_is_not_closed_for_a_move() {
         .unwrap_err();
     assert_eq!(err.code, cerbo_core::rpc::CODE_UNKNOWN_VAULT, "{}", err.message);
 }
+
+fn model_and_effort_script() -> serde_json::Value {
+    json!({
+        "config_options": [
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "default",
+             "options": [{"value": "default", "name": "Default"}, {"value": "sonnet", "name": "Sonnet"}, {"value": "haiku-137", "name": "Haiku 137"}]},
+            {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": "default",
+             "options": [{"value": "default", "name": "Default"}, {"value": "high", "name": "High"}]},
+            {"id": "fast", "name": "Fast", "category": "speed", "type": "select", "currentValue": "off", "options": [{"value": "off", "name": "Off"}]}
+        ],
+        "turns": [[{"do": "config"}]]
+    })
+}
+
+fn current(choices: &[cerbo_core::rpc::AgentChoice], kind: cerbo_core::rpc::AgentChoiceKind) -> Option<String> {
+    choices.iter().find(|c| c.kind == kind).and_then(|c| c.current.clone())
+}
+
+#[test]
+fn defaults_are_applied_and_a_session_can_switch_model() {
+    use cerbo_core::rpc::{AgentChoiceKind, AgentOptionsInfo};
+    let env = env();
+    env.script(model_and_effort_script());
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    // Before any session: nothing known, no defaults.
+    let info: AgentOptionsInfo = serde_json::from_value(person.call(Call::AgentOptions { agent: AgentKind::Opencode }).unwrap()).unwrap();
+    assert!(!info.known && info.choices.is_empty(), "{info:?}");
+
+    // Defaults: a model it offers and an effort; then a session.
+    let set: AgentOptionsInfo = serde_json::from_value(
+        person
+            .call(Call::AgentDefaultsSet { agent: AgentKind::Opencode, model: Some("sonnet".into()), effort: Some("high".into()) })
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(set.defaults.model.as_deref(), Some("sonnet"));
+    let session = create(&mut person, &vault);
+    assert_eq!(session.state, SessionState::Idle);
+    assert_eq!(current(&session.choices, AgentChoiceKind::Model).as_deref(), Some("sonnet"));
+    assert_eq!(current(&session.choices, AgentChoiceKind::Effort).as_deref(), Some("high"));
+    assert_eq!(session.choices.len(), 2, "only model and effort are shown: {:?}", session.choices);
+    let log = std::fs::read_to_string(env.data.join("cerbo/agents/opencode/home/fake-acp-options.log")).unwrap_or_default();
+    assert_eq!(log.lines().collect::<Vec<_>>(), ["model=sonnet", "effort=high"], "model first, then effort");
+    let events: Vec<SessionEventBody> = replay(&mut person, &session.id).into_iter().map(|e| e.body).collect();
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::Options { .. })), "{events:?}");
+
+    // The header changes the model of this session; the next turn uses it.
+    let choices: Vec<cerbo_core::rpc::AgentChoice> = serde_json::from_value(
+        person.call(Call::SessionOptionSet { session: session.id.clone(), option: "model".into(), value: "haiku-137".into() }).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(current(&choices, AgentChoiceKind::Model).as_deref(), Some("haiku-137"));
+    let mut watcher = env.viewer();
+    send(&mut person, &session.id, "which model?");
+    let seen = collect(&mut watcher, &session.id, turn_ended);
+    assert!(texts(&seen).contains("model=haiku-137"), "{}", texts(&seen));
+    // A value the agent does not offer is an error.
+    assert!(person.call(Call::SessionOptionSet { session: session.id.clone(), option: "model".into(), value: "nope".into() }).is_err());
+    assert!(person.call(Call::SessionOptionSet { session: session.id.clone(), option: "fast".into(), value: "off".into() }).is_err());
+
+    // The settings now know the agent's list.
+    let info: AgentOptionsInfo = serde_json::from_value(person.call(Call::AgentOptions { agent: AgentKind::Opencode }).unwrap()).unwrap();
+    assert!(info.known);
+    assert_eq!(info.choices[0].values.len(), 3);
+}
+
+#[test]
+fn a_default_the_agent_no_longer_offers_is_skipped() {
+    let env = env();
+    env.script(model_and_effort_script());
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+    person.call(Call::AgentDefaultsSet { agent: AgentKind::Opencode, model: Some("gone-137".into()), effort: None }).unwrap();
+    let session = create(&mut person, &vault);
+    assert_eq!(session.state, SessionState::Idle);
+    assert_eq!(current(&session.choices, cerbo_core::rpc::AgentChoiceKind::Model).as_deref(), Some("default"));
+}
