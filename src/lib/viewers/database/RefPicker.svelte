@@ -1,17 +1,22 @@
 <script lang="ts">
   /**
-   * Choose the value of a `ref` or `page` cell (spec `database-editing`, "Ref
-   * and page cells"): a search field over the rows of the referenced table or
-   * the pages of the vault, and "None" to clear. Arrow keys move, Enter
-   * chooses, Escape cancels.
+   * Choose the value of a `ref`, `page`, `enum` or `file` cell (spec
+   * `database-editing`, "Ref and page cells"): a search field over the rows,
+   * pages, options or attachments, "None" to clear, and the extra rows the
+   * caller offers for what was typed ("Create «title» as <class>", "Add a
+   * file…"). Arrow keys move, Enter chooses, Escape cancels.
    */
   import { onMount } from 'svelte';
+  import type { PickerExtra } from './pickers';
 
   let {
     value,
     options,
     label,
     autofocus = true,
+    allowNone = true,
+    note,
+    extras,
     onPick,
     onCancel,
   }: {
@@ -20,6 +25,12 @@
     /** Accessible name of the search field. */
     label: string;
     autofocus?: boolean;
+    /** Offer "None" to clear the value. */
+    allowNone?: boolean;
+    /** Said above the list, e.g. why it is not narrowed. */
+    note?: string;
+    /** Extra rows for the text typed so far. */
+    extras?: (query: string) => PickerExtra[];
     onPick: (value: string) => void;
     onCancel: () => void;
   } = $props();
@@ -28,29 +39,34 @@
   let inputEl = $state<HTMLInputElement | null>(null);
   const NONE = { value: '', label: 'None' };
   const shown = $derived([
-    NONE,
+    ...(allowNone ? [NONE] : []),
     ...options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase())),
   ]);
+  const more = $derived(extras?.(query) ?? []);
   // svelte-ignore state_referenced_locally
-  let highlighted = $state(Math.max(0, [NONE, ...options].findIndex((o) => o.value === value)));
+  let highlighted = $state(Math.max(0, [...(allowNone ? [NONE] : []), ...options].findIndex((o) => o.value === value)));
 
   $effect(() => {
     void query;
-    highlighted = Math.min(highlighted, shown.length - 1);
+    highlighted = Math.min(highlighted, shown.length + more.length - 1);
   });
+
+  function choose(i: number) {
+    if (i < shown.length) onPick(shown[i].value);
+    else void more[i - shown.length]?.run();
+  }
 
   function onKeydown(e: KeyboardEvent) {
     e.stopPropagation();
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      highlighted = Math.min(shown.length - 1, highlighted + 1);
+      highlighted = Math.min(shown.length + more.length - 1, highlighted + 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       highlighted = Math.max(0, highlighted - 1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const o = shown[highlighted];
-      if (o) onPick(o.value);
+      choose(highlighted);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onCancel();
@@ -74,6 +90,7 @@
     autocomplete="off"
     spellcheck="false"
   />
+  {#if note}<p class="note" data-testid="ref-picker-note">{note}</p>{/if}
   <ul role="listbox" aria-label={label}>
     {#each shown as o, i (o.value)}
       <li>
@@ -89,6 +106,21 @@
           onclick={() => onPick(o.value)}
         >
           {o.label}
+        </button>
+      </li>
+    {/each}
+    {#each more as x, j (x.key)}
+      <li>
+        <button
+          type="button"
+          class="extra"
+          class:highlighted={shown.length + j === highlighted}
+          data-testid="ref-picker-extra"
+          data-extra={x.key}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => void x.run()}
+        >
+          {x.label}
         </button>
       </li>
     {/each}
@@ -144,5 +176,15 @@
   }
   button.none {
     color: var(--muted-foreground);
+  }
+  button.extra {
+    color: var(--primary);
+  }
+  .note {
+    margin: 0;
+    padding: 0.3rem 0.5rem;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    border-bottom: 1px solid var(--border);
   }
 </style>

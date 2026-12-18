@@ -37,6 +37,7 @@ describe('database grid keys', () => {
     expect(gridKey({ key: 'F2' }, at(0, 1), 2, 3, 'number')).toEqual({ kind: 'edit' });
     expect(gridKey({ key: '7' }, at(0, 1), 2, 3, 'number')).toEqual({ kind: 'edit', initial: '7' });
     expect(gridKey({ key: 'a' }, at(0, 0), 2, 3, 'ref')).toEqual({ kind: 'edit' });
+    for (const type of ['enum', 'file', 'datetime']) expect(gridKey({ key: 'a' }, at(0, 0), 2, 3, type)).toEqual({ kind: 'edit' });
     expect(gridKey({ key: 'n', ctrl: true }, at(0, 0), 2, 3, 'string')).toEqual({ kind: 'none' });
     expect(gridKey({ key: ' ' }, at(0, 2), 2, 3, 'bool')).toEqual({ kind: 'toggle' });
     expect(gridKey({ key: 'Enter' }, at(0, 2), 2, 3, 'bool')).toEqual({ kind: 'toggle' });

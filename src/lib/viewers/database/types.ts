@@ -5,6 +5,7 @@
  * fit. Both sides are tested against `core/tests/fixtures/database-values.json`.
  */
 import { cerboUuid, type DatabaseColumn, type DatabaseData } from './database';
+import { datetimeDisplay, durationWords, linkOf, withUnit } from './cells';
 
 /** The column types, in the order the column dialog offers them. */
 export const COLUMN_TYPES = [
@@ -160,16 +161,30 @@ export interface PageRef {
   title: string;
 }
 
+/** What `cellView` looks up outside the database. */
+export interface CellContext {
+  /** The attachments of the vault; without them a `file` cell is not checked for existence. */
+  files?: readonly PageRef[];
+  /** Whether page `uuid` is of class `cls` or a subclass; null when that is not known. */
+  inClass?: (cls: string, uuid: string) => boolean | null;
+}
+
 /** How a cell is shown in the grid. */
 export interface CellView {
   /** The text shown. */
   text: string;
   /** The value does not fit the column's type. */
   invalid: boolean;
-  /** A `ref` or `page` cell whose row or page no longer exists. */
+  /** A `ref`, `page` or `file` cell whose row, page or attachment no longer exists. */
   missing: boolean;
   /** The object a `page` cell opens. */
   page?: string;
+  /** The link a `url` or `email` cell opens. */
+  href?: string;
+  /** A `page` cell whose page is not of the column's class (it can still be saved). */
+  notOfClass?: boolean;
+  /** The values of a `multiple` cell, each shown as it would alone. */
+  items?: CellView[];
 }
 
 /** The label of row `id` of `table`: its first visible non-empty value. */
@@ -180,27 +195,60 @@ export function rowLabel(data: DatabaseData, table: string, id: string): string 
   return t.rows[r].find((v) => v !== '') ?? '(empty row)';
 }
 
-/** How `value` of `column` shows: its text, or what a `ref` / `page` points to. */
-export function cellView(column: DatabaseColumn, value: string, data: DatabaseData, pages: readonly PageRef[]): CellView {
+/**
+ * How `value` of `column` shows: its text (a number with its unit, a date in
+ * local time, a duration in words), or what a `ref`, `page` or `file` points
+ * to.
+ */
+export function cellView(
+  column: DatabaseColumn,
+  value: string,
+  data: DatabaseData,
+  pages: readonly PageRef[],
+  context: CellContext = {},
+): CellView {
   if (value === '') return { text: '', invalid: false, missing: false };
   if (!columnFits(column, value)) return { text: value, invalid: true, missing: false };
   if (column.multiple) {
-    // Each value shows as it would alone; the cell shows them in a list.
-    const parts = cellValues(column, value).map((v) => cellView({ ...column, multiple: false }, v, data, pages));
-    return { text: parts.map((p) => p.text).join(', '), invalid: false, missing: parts.some((p) => p.missing) };
+    const items = cellValues(column, value).map((v) => cellView({ ...column, multiple: false }, v, data, pages, context));
+    return {
+      text: items.map((p) => p.text).join(', '),
+      invalid: false,
+      missing: items.some((p) => p.missing),
+      notOfClass: items.some((p) => p.notOfClass) || undefined,
+      items,
+    };
   }
-  if (column.type === 'ref') {
-    const label = column.ref ? rowLabel(data, column.ref, value) : null;
-    return label === null ? { text: value, invalid: false, missing: true } : { text: label, invalid: false, missing: false };
+  switch (column.type) {
+    case 'ref': {
+      const label = column.ref ? rowLabel(data, column.ref, value) : null;
+      return label === null ? { text: value, invalid: false, missing: true } : { text: label, invalid: false, missing: false };
+    }
+    case 'page': {
+      const uuid = cerboUuid(value)!;
+      const page = pages.find((p) => p.uuid === uuid);
+      if (!page) return { text: value, invalid: false, missing: true };
+      const notOfClass = column.class ? context.inClass?.(column.class, uuid) === false : false;
+      return { text: page.title, invalid: false, missing: false, page: uuid, notOfClass: notOfClass || undefined };
+    }
+    case 'file': {
+      const uuid = cerboUuid(value)!;
+      const file = context.files?.find((f) => f.uuid === uuid);
+      if (context.files && !file) return { text: value, invalid: false, missing: true };
+      return { text: file?.title ?? value, invalid: false, missing: false };
+    }
+    case 'number':
+      return { text: withUnit(value, column.unit), invalid: false, missing: false };
+    case 'datetime':
+      return { text: datetimeDisplay(value), invalid: false, missing: false };
+    case 'duration':
+      return { text: durationWords(value), invalid: false, missing: false };
+    case 'url':
+    case 'email':
+      return { text: value, invalid: false, missing: false, href: linkOf(column.type, value) ?? undefined };
+    default:
+      return { text: value, invalid: false, missing: false };
   }
-  if (column.type === 'page') {
-    const uuid = cerboUuid(value)!;
-    const page = pages.find((p) => p.uuid === uuid);
-    return page
-      ? { text: page.title, invalid: false, missing: false, page: uuid }
-      : { text: value, invalid: false, missing: true };
-  }
-  return { text: value, invalid: false, missing: false };
 }
 
 /** The accessible name of a cell that is marked. */
@@ -209,6 +257,7 @@ export function cellNote(column: DatabaseColumn, view: CellView): string | null 
   if (view.missing) {
     return column.type === 'page' ? 'page not found' : column.type === 'file' ? 'attachment not found' : 'row not found';
   }
+  if (view.notOfClass) return `not a ${column.class}`;
   return null;
 }
 
@@ -228,8 +277,14 @@ export function pageOptions(pages: readonly PageRef[]): { value: string; label: 
  * Why `value` cannot be saved in `column`, or null when it can: its form, and
  * for `ref` / `page` that the row or the page exists.
  */
-export function refusal(column: DatabaseColumn, value: string, data: DatabaseData, pages: readonly PageRef[]): string | null {
+export function refusal(
+  column: DatabaseColumn,
+  value: string,
+  data: DatabaseData,
+  pages: readonly PageRef[],
+  context: CellContext = {},
+): string | null {
   if (value === '') return null;
-  const view = cellView(column, value, data, pages);
+  const view = cellView(column, value, data, pages, context);
   return view.invalid || view.missing ? `${column.name}: expected ${expectedValue(column.type)}` : null;
 }

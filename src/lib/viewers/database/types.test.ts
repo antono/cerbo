@@ -80,8 +80,51 @@ describe('database column types', () => {
 
   it('show a multiple cell by its values and mark a repeat as invalid', () => {
     const tags: DatabaseColumn = { name: 'Tags', type: 'enum', multiple: true, options: [{ value: 'gpu' }, { value: 'linux' }] };
-    expect(cellView(tags, 'gpu\nlinux', data, pages)).toEqual({ text: 'gpu, linux', invalid: false, missing: false });
+    expect(cellView(tags, 'gpu\nlinux', data, pages)).toMatchObject({ text: 'gpu, linux', invalid: false, missing: false });
     expect(cellView(tags, 'gpu\ngpu', data, pages).invalid).toBe(true);
     expect(refusal(tags, 'windows', data, pages)).toBe("Tags: expected one of the column's options");
+  });
+});
+
+describe('cells of the newer types', () => {
+  const file: DatabaseColumn = { name: 'photo', type: 'file' };
+  const ATTACHMENT = 'b7000137-0000-4000-8000-000000000002';
+  const gpu: DatabaseColumn = { name: 'GPU', type: 'page', class: 'hw:GPU' };
+  const context = {
+    files: [{ uuid: ATTACHMENT, title: 'case.jpg' }],
+    inClass: (cls: string, uuid: string) => (cls === 'hw:GPU' ? uuid !== PAGE : null),
+  };
+
+  it('show a number with its unit, a duration in words and a date in local time', () => {
+    expect(cellView({ name: 'VRAM', type: 'number', unit: 'GiB' }, '24', data, pages).text).toBe('24 GiB');
+    expect(cellView({ name: 'time', type: 'duration' }, 'PT2H30M', data, pages).text).toBe('2 h 30 min');
+    expect(cellView({ name: 'at', type: 'datetime' }, '2026-12-18T09:30', data, pages).text).toBe('2026-12-18 09:30');
+  });
+
+  it('link urls and emails', () => {
+    expect(cellView({ name: 'site', type: 'url' }, 'https://example.org', data, pages).href).toBe('https://example.org');
+    expect(cellView({ name: 'mail', type: 'email' }, 'a@b.org', data, pages).href).toBe('mailto:a@b.org');
+  });
+
+  it('show a file by its file name and a missing attachment as missing', () => {
+    expect(cellView(file, `cerbo:///${ATTACHMENT}`, data, pages, context).text).toBe('case.jpg');
+    const gone = cellView(file, `cerbo:///${PAGE}`, data, pages, context);
+    expect(gone.missing).toBe(true);
+    expect(cellNote(file, gone)).toBe('attachment not found');
+  });
+
+  it('show the values of a multiple cell as items', () => {
+    const tags: DatabaseColumn = { name: 'Tags', type: 'enum', multiple: true, options: [{ value: 'gpu' }, { value: 'linux' }] };
+    const view = cellView(tags, 'gpu\nlinux', data, pages);
+    expect(view.items?.map((i) => i.text)).toEqual(['gpu', 'linux']);
+    expect(view.text).toBe('gpu, linux');
+  });
+
+  it('mark a page that is not of the column class and still let it be saved', () => {
+    const view = cellView(gpu, `cerbo:///${PAGE}`, data, pages, context);
+    expect(view.notOfClass).toBe(true);
+    expect(cellNote(gpu, view)).toBe('not a hw:GPU');
+    expect(refusal(gpu, `cerbo:///${PAGE}`, data, pages, context)).toBeNull();
+    expect(cellView(gpu, `cerbo:///${PAGE}`, data, pages, { inClass: () => null }).notOfClass).toBeUndefined();
   });
 });

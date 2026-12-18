@@ -32,6 +32,9 @@ export function nextCell(at: Cell, rows: number, cols: number, backwards = false
   return { row: Math.floor(index / cols), col: index % cols };
 }
 
+/** The types edited in a picker or a date field: a typed character has no text field to start. */
+const PICKED_TYPES = ['ref', 'page', 'enum', 'file', 'datetime'];
+
 /** What `key` does on cell `at` of a grid of `rows` × `cols` whose column there is of `type`. */
 export function gridKey(k: KeyInfo, at: Cell, rows: number, cols: number, type: string): GridKeyAction {
   const clamp = (row: number, col: number): GridKeyAction => ({
@@ -64,7 +67,7 @@ export function gridKey(k: KeyInfo, at: Cell, rows: number, cols: number, type: 
   }
   // Typing a character starts editing with it, as in a spreadsheet.
   if (k.key.length === 1 && !k.ctrl && !k.meta && !k.alt && type !== 'bool') {
-    return type === 'ref' || type === 'page' ? { kind: 'edit' } : { kind: 'edit', initial: k.key };
+    return PICKED_TYPES.includes(type) ? { kind: 'edit' } : { kind: 'edit', initial: k.key };
   }
   return { kind: 'none' };
 }

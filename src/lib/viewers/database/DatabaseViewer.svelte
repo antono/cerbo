@@ -17,21 +17,30 @@
     Plus,
     Rows3,
     Table2,
+    Tag,
     Trash2,
     Type,
   } from 'lucide-svelte';
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { Badge } from '#lib/components/ui/badge/index.js';
   import { app, openCerboObject } from '../../stores.svelte';
   import RowMenu, { type RowMenuItem } from '../../RowMenu.svelte';
   import ConfirmationDialog from '../../ConfirmationDialog.svelte';
   import RenameObjectDialog from '../../RenameObjectDialog.svelte';
   import type { ViewerProps } from '../registry';
   import ViewerHeader from '../ViewerHeader.svelte';
+  import CellPicker from './CellPicker.svelte';
+  import CellValue from './CellValue.svelte';
   import ColumnDialog from './ColumnDialog.svelte';
-  import RefPicker from './RefPicker.svelte';
   import RowFormDialog from './RowFormDialog.svelte';
-  import type { DatabaseData, DatabaseEdit, EditResult } from './database';
+  import TableClassDialog from './TableClassDialog.svelte';
+  import { editorText, storedValue } from './cells';
+  import { classesOf, loadClassPages, type ClassPagesInfo } from './class-pages';
+  import { addColumnEdits, updateColumnEdit, type ColumnDraft } from './column-draft';
+  import type { DatabaseColumn, DatabaseData, DatabaseEdit, EditResult } from './database';
   import { cellEdit, formEdit, gridKey, needsIds, nextCell, reloadOnObjects, rowIsGone, rowOf, toggled, type Cell } from './grid';
-  import { cellNote, cellView, COLUMN_TYPE_LABELS, pageOptions, refOptions, refusal, type ColumnType } from './types';
+  import { contextOf, PICKER_TYPES, type CellEnv } from './pickers';
+  import { cellNote, cellView, COLUMN_TYPE_LABELS, refusal, type ColumnType } from './types';
 
   let { object }: ViewerProps = $props();
 
@@ -49,7 +58,8 @@
     | { kind: 'renameTable'; table: string }
     | { kind: 'addColumn' }
     | { kind: 'renameColumn'; column: string }
-    | { kind: 'retype'; column: string; type: string; ref?: string }
+    | { kind: 'editColumn'; column: string }
+    | { kind: 'tableClass'; table: string }
     | { kind: 'confirm'; title: string; message: string; confirmLabel: string; run: () => Promise<void> }
     | { kind: 'form'; row: number | null };
   let dialog = $state<Dialog | null>(null);
@@ -58,6 +68,31 @@
   const narrow = $derived(app.widthClass === 'narrow');
   const table = $derived(data?.tables[selected] ?? null);
   const pages = $derived(app.pages.map((p) => ({ uuid: p.uuid, title: p.title })));
+  /** The attachments of the vault: a `file` cell links one, shown by its file name. */
+  const files = $derived(
+    app.vaultObjects.filter((o) => o.objectType === 'Attachment').map((o) => ({ uuid: o.uuid, title: o.title })),
+  );
+  /** Pages of each class a `page` column is narrowed to (spec "Pages of a class"). */
+  let classPages = $state<Record<string, ClassPagesInfo | undefined>>({});
+  const env = $derived<CellEnv | null>(data ? { data, dbUuid: object.uuid, pages, files, classPages } : null);
+  const context = $derived(contextOf({ files, classPages }));
+  const classKey = $derived(classesOf(data?.tables.flatMap((t) => t.columns) ?? []).join('\n'));
+
+  async function refreshClass(cls: string) {
+    const info = await loadClassPages(cls);
+    classPages = { ...classPages, [cls]: info };
+  }
+
+  // Which pages are of which class follows the classes of the columns and the
+  // vault's pages and objects.
+  $effect(() => {
+    const classes = classKey === '' ? [] : classKey.split('\n');
+    void app.pages;
+    void app.vaultObjects;
+    untrack(() => {
+      for (const cls of classes) void refreshClass(cls);
+    });
+  });
 
   async function load(uuid: string) {
     try {
@@ -142,7 +177,8 @@
       return;
     }
     message = null;
-    editing = { row: cell.row, col: cell.col, value: initial ?? table.rows[cell.row][cell.col] };
+    if (c.type === 'page' && c.class) void refreshClass(c.class);
+    editing = { row: cell.row, col: cell.col, value: initial ?? editorText(c, table.rows[cell.row][cell.col]) };
   }
 
   /** Save the edited cell; false (still editing) when it was refused. */
@@ -150,11 +186,14 @@
     const e = editing;
     if (!e || !table || !data) return true;
     const column = table.columns[e.col];
-    if (value === table.rows[e.row]?.[e.col]) {
+    const original = table.rows[e.row]?.[e.col] ?? '';
+    // What was typed is stored in its canonical form: `2:30` as `PT2H30M`, `137 EUR` as `137`.
+    value = storedValue(column, value, original);
+    if (value === original) {
       editing = null;
       return true;
     }
-    const why = refusal(column, value, data, pages);
+    const why = refusal(column, value, data, pages, context);
     if (why) {
       message = why;
       editing = { ...e, value };
@@ -179,6 +218,11 @@
 
   async function onEditorKey(e: KeyboardEvent) {
     const input = e.currentTarget as HTMLInputElement;
+    // Tab walks the parts of a date and time field; leaving the field saves it.
+    if (e.key === 'Tab' && input.type === 'datetime-local') {
+      e.stopPropagation();
+      return;
+    }
     if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
@@ -237,7 +281,12 @@
 
   function focusEditor(node: HTMLInputElement) {
     node.focus();
-    node.setSelectionRange(node.value.length, node.value.length);
+    // A date and time field has no caret to place.
+    if (node.type !== 'datetime-local') node.setSelectionRange(node.value.length, node.value.length);
+  }
+
+  function openLink(href: string) {
+    openUrl(href).catch((e) => (message = String(e)));
   }
 
   // ── Rows ─────────────────────────────────────────────────────────────────
@@ -311,6 +360,7 @@
       label: 'Table',
       items: [
         { id: 'table.rename', label: 'Rename table', icon: Pencil, onSelect: () => (dialog = { kind: 'renameTable', table: name }) },
+        { id: 'table.class', label: 'Set class', icon: Tag, onSelect: () => (dialog = { kind: 'tableClass', table: name }) },
         {
           id: 'table.delete',
           label: 'Delete table',
@@ -342,12 +392,7 @@
       label: 'Column',
       items: [
         { id: 'column.rename', label: 'Rename column', icon: Pencil, onSelect: () => (dialog = { kind: 'renameColumn', column }) },
-        {
-          id: 'column.type',
-          label: 'Change type',
-          icon: Type,
-          onSelect: () => (dialog = { kind: 'retype', column, type: c.type, ref: c.ref }),
-        },
+        { id: 'column.type', label: 'Edit column', icon: Type, onSelect: () => (dialog = { kind: 'editColumn', column }) },
         {
           id: 'column.delete',
           label: 'Delete column',
@@ -378,8 +423,33 @@
     }
   }
 
-  function typeLabel(type: string, ref?: string): string {
-    return type === 'ref' && ref ? `→ ${ref}` : (COLUMN_TYPE_LABELS[type as ColumnType] ?? type);
+  function typeLabel(c: DatabaseColumn): string {
+    const base = c.type === 'ref' && c.ref ? `→ ${c.ref}` : (COLUMN_TYPE_LABELS[c.type as ColumnType] ?? c.type);
+    return c.multiple ? `${base} (several)` : base;
+  }
+
+  /** Save the column dialog of a new column: the column, then its other attributes. */
+  async function addColumn(t: string, d: ColumnDraft) {
+    const [add, ...rest] = addColumnEdits(t, d);
+    await fromDialog(add);
+    for (const edit of rest) {
+      try {
+        await fromDialog(edit);
+      } catch (e) {
+        throw new Error(`The column was added, but its settings were refused: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+  }
+
+  /** Save the column dialog of a column: renamed options first (their cells follow), then the rest. */
+  async function changeColumn(t: string, column: string, d: ColumnDraft) {
+    for (const { from, to } of d.renames) {
+      // A rename an earlier, half-saved attempt already made is not made twice.
+      const now = table?.columns.find((x) => x.name === column)?.options ?? [];
+      if (!now.some((o) => o.value === from) && now.some((o) => o.value === to)) continue;
+      await fromDialog({ kind: 'renameOption', table: t, column, option: from, name: to });
+    }
+    await fromDialog(updateColumnEdit(t, column, d));
   }
 </script>
 
@@ -402,6 +472,7 @@
           >
             {t.name}
             <span class="count">{t.rows.length}</span>
+            {#if t.class}<Badge variant="outline" class="class-tag" title="Each row is a {t.class}" data-testid="table-class-tag">{t.class}</Badge>{/if}
           </button>
           {#if i === selected}
             <button
@@ -442,7 +513,7 @@
                   <div class="th">
                     <span class="col-text">
                       <span class="col-name">{c.name}</span>
-                      <span class="col-type">{typeLabel(c.type, c.ref)}</span>
+                      <span class="col-type">{typeLabel(c)}</span>
                     </span>
                     <button
                       class="icon-btn"
@@ -484,7 +555,7 @@
                   </button>
                 </td>
                 {#each table.columns as c, i (c.name)}
-                  {@const view = cellView(c, row[i] ?? '', data, pages)}
+                  {@const view = cellView(c, row[i] ?? '', data, pages, context)}
                   {@const note = cellNote(c, view)}
                   {@const isSel = sel?.row === r && sel?.col === i}
                   {@const isEdit = editing?.row === r && editing?.col === i}
@@ -494,6 +565,7 @@
                     class:selected={isSel}
                     class:invalid={view.invalid}
                     class:missing={view.missing}
+                    class:not-of-class={view.notOfClass}
                     class:editing={isEdit}
                     aria-selected={isSel}
                     aria-invalid={view.invalid || undefined}
@@ -503,27 +575,29 @@
                     onclick={() => onCellClick({ row: r, col: i })}
                     ondblclick={() => startEditing({ row: r, col: i })}
                   >
-                    {#if isEdit && editing && (c.type === 'ref' || c.type === 'page')}
+                    {#if isEdit && editing && env && PICKER_TYPES.includes(c.type)}
                       <div class="picker-wrap">
-                        <RefPicker
+                        <CellPicker
+                          column={c}
+                          {env}
                           value={editing.value}
-                          options={c.type === 'ref' ? refOptions(data, c.ref) : pageOptions(pages)}
-                          label={c.name}
                           onPick={pick}
                           onCancel={() => {
                             editing = null;
                             focusGrid();
                           }}
+                          onCreated={() => c.class && void refreshClass(c.class)}
                         />
                       </div>
                     {:else if isEdit && editing}
                       <input
                         class="cell-input"
                         data-testid="database-cell-input"
+                        type={c.type === 'datetime' ? 'datetime-local' : 'text'}
                         aria-label={c.name}
                         aria-invalid={message !== null}
                         inputmode={c.type === 'number' ? 'decimal' : undefined}
-                        placeholder={c.type === 'date' ? 'YYYY-MM-DD' : ''}
+                        placeholder={c.type === 'date' ? 'YYYY-MM-DD' : c.type === 'duration' ? 'h:mm or PT2H30M' : ''}
                         value={editing.value}
                         use:focusEditor
                         onkeydown={onEditorKey}
@@ -531,17 +605,8 @@
                       />
                     {:else if c.type === 'bool'}
                       <span class="bool" aria-label={row[i] === 'true' ? 'yes' : 'no'}>{row[i] === 'true' ? '✓' : ''}</span>
-                    {:else if view.page}
-                      {@const target = view.page}
-                      <button
-                        class="link"
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          void openCerboObject(target);
-                        }}>{view.text}</button
-                      >
                     {:else}
-                      {view.text}
+                      <CellValue {view} onOpenPage={(uuid) => void openCerboObject(uuid)} onOpenLink={openLink} />
                     {/if}
                     {#if note && !isEdit}<span class="sr-only">({note})</span>{/if}
                   </td>
@@ -563,6 +628,9 @@
     {/if}
     {#if message}
       <p class="message error" role="alert" data-testid="database-message">{message}</p>
+    {/if}
+    {#if data.warnings?.length}
+      <p class="message" data-testid="database-warnings">{data.warnings.join(' ')}</p>
     {/if}
   {/if}
 </div>
@@ -604,23 +672,31 @@
     name=""
     tables={data.tables.map((x) => x.name)}
     confirmLabel="Add"
-    onSave={async (c) => {
-      await fromDialog({ kind: 'addColumn', table: t, name: c.name, type: c.type, ref: c.ref });
-    }}
+    onSave={(d) => addColumn(t, d)}
     onClose={() => (dialog = null)}
   />
-{:else if dialog?.kind === 'retype' && table && data}
+{:else if dialog?.kind === 'editColumn' && table && data}
   {@const d = dialog}
   {@const t = table.name}
-  <ColumnDialog
-    heading="Change type of {d.column}"
-    testid="retype-column"
-    type={d.type}
-    ref={d.ref}
-    tables={data.tables.map((x) => x.name)}
-    confirmLabel="Change"
-    onSave={async (c) => {
-      await fromDialog({ kind: 'setColumnType', table: t, column: d.column, type: c.type, ref: c.ref });
+  {@const column = table.columns.find((x) => x.name === d.column)}
+  {#if column}
+    <ColumnDialog
+      heading="Edit column {d.column}"
+      testid="retype-column"
+      {column}
+      tables={data.tables.map((x) => x.name)}
+      confirmLabel="Save"
+      onSave={(draft) => changeColumn(t, d.column, draft)}
+      onClose={() => (dialog = null)}
+    />
+  {/if}
+{:else if dialog?.kind === 'tableClass' && data}
+  {@const name = dialog.table}
+  <TableClassDialog
+    table={name}
+    current={data.tables.find((x) => x.name === name)?.class ?? ''}
+    onSave={async (cls) => {
+      await fromDialog({ kind: 'setTableClass', table: name, class: cls });
     }}
     onClose={() => (dialog = null)}
   />
@@ -644,7 +720,8 @@
     {data}
     {table}
     {row}
-    {pages}
+    env={env!}
+    onClassCreated={(cls) => void refreshClass(cls)}
     onSave={(values) => saveForm(row, values)}
     onDelete={() => {
       if (row !== null) confirmDeleteRow(row);
@@ -849,14 +926,13 @@
     text-align: center;
   }
 
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--primary);
-    font: inherit;
-    text-decoration: underline;
-    cursor: pointer;
+  td.not-of-class {
+    background: color-mix(in srgb, #f59e0b 12%, transparent);
+  }
+
+  :global(.class-tag) {
+    font-size: 0.7rem;
+    font-weight: 400;
   }
 
   .add-row {

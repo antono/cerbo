@@ -38,12 +38,12 @@
 
 ## 6. Desktop UI
 
-- [ ] 6.1 Column dialog: new types, Multiple switch, Unit, options editor with reorder and IRI, collapsed Meaning section with class/property pickers over the vault's ontology types (shadcn-svelte, after checking with the CLI which components are missing)
-- [ ] 6.2 Table menu: set the table's class
-- [ ] 6.3 Cells: enum picker, chips for multiple cells, url/email links, datetime picker in local time, duration in words with `h:mm` input, number with unit
-- [ ] 6.4 Page picker narrowed by class with "Create «title» as <class>"; cell marked when its page is not of the class
-- [ ] 6.5 File cells: choose an attachment or add a file as a new attachment, show the file name
-- [ ] 6.6 Phone row form with the same editors
+- [x] 6.1 Column dialog: new types, Multiple switch, Unit, options editor with reorder and IRI, collapsed Meaning section with class/property pickers over the vault's ontology types (shadcn-svelte, after checking with the CLI which components are missing)
+- [x] 6.2 Table menu: set the table's class
+- [x] 6.3 Cells: enum picker, chips for multiple cells, url/email links, datetime picker in local time, duration in words with `h:mm` input, number with unit
+- [x] 6.4 Page picker narrowed by class with "Create «title» as <class>"; cell marked when its page is not of the class
+- [x] 6.5 File cells: choose an attachment or add a file as a new attachment, show the file name
+- [x] 6.6 Phone row form with the same editors
 
 ## 7. Tests and checks
 

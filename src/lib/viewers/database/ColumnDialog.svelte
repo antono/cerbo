@@ -1,52 +1,77 @@
 <script lang="ts">
   /**
-   * Add a column or change a column's type (spec `database-editing`,
-   * "Columns", "Changing a column type"): a name (when adding), a type and,
-   * for a `ref` column, the table it points to. Core checks the rest; its
-   * refusal is shown here and the dialog stays open.
+   * Add a column or change a column (spec `database-editing`, "Columns",
+   * "Changing a column type", "Enum cells and options", "Number units",
+   * "Column meaning in the column dialog"): a name (when adding), a type and,
+   * as the type asks, the table a `ref` column points to, whether a cell holds
+   * several values, a unit, and the options of a choice with their order. A
+   * collapsed "Meaning" section holds the column's property and class, the
+   * unit's IRI and the options' IRIs. Core checks the rest; its refusal is
+   * shown here and the dialog stays open.
    */
   import { onMount } from 'svelte';
-  import { Columns3 } from 'lucide-svelte';
+  import { ArrowDown, ArrowUp, ChevronRight, Columns3, Plus, Trash2 } from 'lucide-svelte';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
-  import { COLUMN_TYPE_LABELS, COLUMN_TYPES } from './types';
+  import { Input } from '#lib/components/ui/input/index.js';
+  import { Switch } from '#lib/components/ui/switch/index.js';
+  import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+  import TermPicker from './TermPicker.svelte';
+  import { draftOf, draftOptions, optionProblem, optionRows, type ColumnDraft, type OptionRow } from './column-draft';
+  import type { DatabaseColumn } from './database';
+  import { CLASS_TYPES, COLUMN_TYPE_LABELS, COLUMN_TYPES, MULTIPLE_TYPES } from './types';
+  import { loadVocabulary, type Vocabulary } from './vocabulary';
 
   let {
     heading,
     testid,
     name: initialName = null,
-    type: initialType = 'string',
-    ref: initialRef,
+    column = undefined,
     tables,
     confirmLabel,
     onSave,
     onClose,
   }: {
     heading: string;
-    /** Prefix of test ids: `<testid>-dialog`, `-name`, `-type`, `-ref`, `-confirm`. */
+    /** Prefix of test ids: `<testid>-dialog`, `-name`, `-type`, `-ref`, `-multiple`, `-unit`, `-confirm`, … */
     testid: string;
-    /** The column name field's start value; null leaves the field out (change type). */
+    /** The column name field's start value; null leaves the field out (change a column). */
     name?: string | null;
-    type?: string;
-    ref?: string;
+    /** The column being changed; absent for a new one. */
+    column?: DatabaseColumn;
     /** Tables a `ref` column can point to. */
     tables: string[];
     confirmLabel: string;
     /** Save; throws to show why it was refused. */
-    onSave: (column: { name: string; type: string; ref?: string }) => Promise<void>;
+    onSave: (draft: ColumnDraft) => Promise<void>;
     onClose: () => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
+  const start = draftOf(column ?? { name: initialName ?? '' });
+  // svelte-ignore state_referenced_locally
   let name = $state(initialName ?? '');
+  let type = $state(start.type);
   // svelte-ignore state_referenced_locally
-  let type = $state(initialType);
+  let ref = $state(start.ref ?? tables[0] ?? '');
+  let multiple = $state(start.multiple);
+  let unit = $state(start.unit);
+  let unitIri = $state(start.unitIri);
+  let property = $state(start.property);
+  let cls = $state(start.class);
   // svelte-ignore state_referenced_locally
-  let ref = $state(initialRef ?? tables[0] ?? '');
+  let rows = $state<OptionRow[]>(optionRows(column?.options));
+  // svelte-ignore state_referenced_locally
+  let nextKey = rows.length;
+  let meaningOpen = $state(false);
+  let vocabulary = $state<Vocabulary | null>(null);
   let saving = $state(false);
   let error = $state('');
   let nameEl = $state<HTMLInputElement | null>(null);
 
   const withName = $derived(initialName !== null);
+  const canMultiple = $derived(MULTIPLE_TYPES.includes(type));
+  const hasClass = $derived(CLASS_TYPES.includes(type));
+  const optionIssue = $derived(type === 'enum' ? optionProblem(rows) : null);
   const validation = $derived(
     withName && name.trim() === ''
       ? 'name must not be empty'
@@ -54,8 +79,27 @@
         ? '"id" is reserved for the row ids'
         : type === 'ref' && !ref
           ? 'choose the table it points to'
-          : null,
+          : optionIssue,
   );
+
+  // The vocabulary is read when Meaning is first opened.
+  $effect(() => {
+    if (meaningOpen && vocabulary === null) void loadVocabulary().then((v) => (vocabulary = v));
+  });
+
+  function addOption() {
+    rows.push({ key: nextKey++, orig: null, value: '', iri: '' });
+    queueMicrotask(() => {
+      const inputs = document.querySelectorAll<HTMLInputElement>(`[data-testid="${testid}-option-value"]`);
+      inputs[inputs.length - 1]?.focus();
+    });
+  }
+
+  function moveOption(i: number, by: number) {
+    const j = i + by;
+    if (j < 0 || j >= rows.length) return;
+    [rows[i], rows[j]] = [rows[j], rows[i]];
+  }
 
   async function save(e?: Event) {
     e?.preventDefault();
@@ -63,7 +107,17 @@
     saving = true;
     error = '';
     try {
-      await onSave({ name: name.trim(), type, ref: type === 'ref' ? ref : undefined });
+      await onSave({
+        name: name.trim(),
+        type,
+        ref: type === 'ref' ? ref : undefined,
+        multiple: canMultiple && multiple,
+        unit: type === 'number' ? unit.trim() : '',
+        unitIri: type === 'number' ? unitIri.trim() : '',
+        property: property.trim(),
+        class: hasClass ? cls.trim() : '',
+        ...(type === 'enum' ? draftOptions(rows) : { options: [], renames: [] }),
+      });
       onClose();
     } catch (err) {
       error = String(err);
@@ -140,6 +194,124 @@
           />
         </div>
       {/if}
+      {#if canMultiple}
+        <div class="field row">
+          <label class="field-label" for="{testid}-multiple">Several values</label>
+          <Switch id="{testid}-multiple" data-testid="{testid}-multiple" bind:checked={multiple} aria-label="Several values" />
+        </div>
+      {/if}
+      {#if type === 'number'}
+        <div class="field">
+          <label class="field-label" for="{testid}-unit">Unit</label>
+          <Input id="{testid}-unit" data-testid="{testid}-unit" bind:value={unit} placeholder="GiB, EUR…" autocomplete="off" spellcheck={false} />
+        </div>
+      {/if}
+      {#if type === 'enum'}
+        <div class="field">
+          <span class="field-label">Options</span>
+          <ul class="options" data-testid="{testid}-options">
+            {#each rows as r, i (r.key)}
+              <li class="option">
+                <div class="option-line">
+                  <Input
+                    data-testid="{testid}-option-value"
+                    aria-label="Option {i + 1}"
+                    bind:value={r.value}
+                    autocomplete="off"
+                    spellcheck={false}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        addOption();
+                      }
+                    }}
+                  />
+                  <button type="button" class="icon" aria-label="Move option {i + 1} up" data-testid="{testid}-option-up" disabled={i === 0} onclick={() => moveOption(i, -1)}>
+                    <ArrowUp size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon"
+                    aria-label="Move option {i + 1} down"
+                    data-testid="{testid}-option-down"
+                    disabled={i === rows.length - 1}
+                    onclick={() => moveOption(i, 1)}
+                  >
+                    <ArrowDown size={14} />
+                  </button>
+                  <button type="button" class="icon" aria-label="Remove option {i + 1}" data-testid="{testid}-option-remove" onclick={() => rows.splice(i, 1)}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                {#if meaningOpen}
+                  <Input
+                    data-testid="{testid}-option-iri"
+                    aria-label="IRI of option {i + 1}"
+                    placeholder="IRI of the individual, e.g. hw:RTX4090"
+                    bind:value={r.iri}
+                    autocomplete="off"
+                    spellcheck={false}
+                  />
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <button type="button" class="add-option" data-testid="{testid}-option-add" onclick={addOption}><Plus size={14} /> Add option</button>
+        </div>
+      {/if}
+
+      <Collapsible.Root bind:open={meaningOpen} class="meaning">
+        <Collapsible.Trigger class="meaning-toggle" data-testid="{testid}-meaning">
+          <ChevronRight size={14} class={meaningOpen ? 'turned' : ''} />
+          <span class="field-label">Meaning</span>
+        </Collapsible.Trigger>
+        <Collapsible.Content>
+          <div class="meaning-body" data-testid="{testid}-meaning-body">
+            <div class="field">
+              <span class="field-label">Property</span>
+              <TermPicker
+                value={property}
+                options={vocabulary?.properties ?? []}
+                loading={vocabulary === null}
+                onChange={(v) => (property = v)}
+                label="Property"
+                testid="{testid}-property"
+              />
+            </div>
+            {#if hasClass}
+              <div class="field">
+                <span class="field-label">Class of the values</span>
+                <TermPicker
+                  value={cls}
+                  options={vocabulary?.classes ?? []}
+                  loading={vocabulary === null}
+                  onChange={(v) => (cls = v)}
+                  label="Class"
+                  testid="{testid}-class"
+                />
+              </div>
+            {/if}
+            {#if type === 'number'}
+              <div class="field">
+                <label class="field-label" for="{testid}-unit-iri">Unit IRI</label>
+                <Input
+                  id="{testid}-unit-iri"
+                  data-testid="{testid}-unit-iri"
+                  bind:value={unitIri}
+                  placeholder="e.g. qudt:GigaBYTE"
+                  autocomplete="off"
+                  spellcheck={false}
+                />
+              </div>
+            {/if}
+            {#if type === 'enum'}
+              <p class="hint">An option's IRI is set in its row above.</p>
+            {/if}
+          </div>
+        </Collapsible.Content>
+      </Collapsible.Root>
+
       {#if validation && (name !== '' || !withName)}
         <div class="error-msg">{validation}</div>
       {/if}
@@ -176,6 +348,12 @@
     z-index: 1000;
     overflow-y: auto;
   }
+  /* On a phone the dialog starts at the top and its footer sticks to the bottom of the screen. */
+  @media (max-width: 640px) {
+    .modal-backdrop {
+      padding-top: 0.75rem;
+    }
+  }
   .dialog-modal {
     width: 100%;
     max-width: 460px;
@@ -185,6 +363,7 @@
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
     display: flex;
     flex-direction: column;
+    margin: auto 0;
   }
   .header {
     display: flex;
@@ -239,6 +418,8 @@
     font-size: 0.85rem;
   }
   .dialog-footer {
+    position: sticky;
+    bottom: 0;
     display: flex;
     justify-content: flex-end;
     gap: 0.5rem;
@@ -268,5 +449,88 @@
     background: none;
     color: var(--fg);
     border: 1px solid var(--border);
+  }
+  .field.row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .option {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .option-line {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .icon:hover:not(:disabled) {
+    background: var(--accent, var(--sidebar-bg));
+    color: var(--fg);
+  }
+  .icon:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .add-option {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 32px;
+    padding: 0.2rem 0.7rem;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted-foreground);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  :global(.meaning-toggle) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+  :global(.meaning-toggle .turned) {
+    transform: rotate(90deg);
+  }
+  .meaning-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding-top: 0.5rem;
+  }
+  .hint {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--muted-foreground);
   }
 </style>

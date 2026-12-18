@@ -1,20 +1,26 @@
 <script lang="ts">
   /**
    * The row form on a phone-sized window (spec `database-editing`, "Row form
-   * on a phone"): one labelled field per visible column, Save, Cancel and,
-   * for an existing row, Delete row. A new row is written only on Save. A
-   * value that does not fit its type marks its field and nothing is saved.
+   * on a phone"): one labelled field per visible column with the editor of its
+   * type (a picker for a choice, row, page or file, chips for several values,
+   * a date and time field, a duration in `h:mm`, a number with its unit), Save,
+   * Cancel and, for an existing row, Delete row. A new row is written only on
+   * Save. A value that does not fit its type marks its field and nothing is
+   * saved.
    */
   import { Rows3 } from 'lucide-svelte';
+  import CellPicker from './CellPicker.svelte';
+  import { durationWords, editorText, storedValue } from './cells';
   import type { DatabaseData, DatabaseTable } from './database';
-  import RefPicker from './RefPicker.svelte';
-  import { cellView, pageOptions, refOptions, refusal, type PageRef } from './types';
+  import { contextOf, PICKER_TYPES, type CellEnv } from './pickers';
+  import { cellView, refusal } from './types';
 
   let {
     data,
     table,
     row,
-    pages,
+    env,
+    onClassCreated,
     onSave,
     onDelete,
     onClose,
@@ -23,25 +29,34 @@
     table: DatabaseTable;
     /** The row's position, or null for a new row. */
     row: number | null;
-    pages: readonly PageRef[];
+    env: CellEnv;
+    /** A page of `class` was made from a page field. */
+    onClassCreated?: (cls: string) => void;
     /** Save the values (in column order); throws to show why it was refused. */
     onSave: (values: string[]) => Promise<void>;
     onDelete: () => void;
     onClose: () => void;
   } = $props();
 
+  // `drafts` holds each field as its editor has it: the typed text for a typed
+  // field, the stored value for a picker or a checkbox (`stored` is what is saved).
   // svelte-ignore state_referenced_locally
-  let values = $state<string[]>(row === null ? table.columns.map(() => '') : [...table.rows[row]]);
+  let drafts = $state<string[]>(row === null ? table.columns.map(() => '') : table.rows[row].map((v, i) => editorText(table.columns[i], v)));
   // svelte-ignore state_referenced_locally
   const stored = row === null ? null : [...table.rows[row]];
   let picking = $state<number | null>(null);
   let saving = $state(false);
   let error = $state('');
 
+  const values = $derived(table.columns.map((c, i) => storedValue(c, drafts[i], stored?.[i] ?? '')));
+  const context = $derived(contextOf(env));
+
   // Only fields the person changed are checked: a stored invalid value left
   // as it is does not block the row (spec "Invalid stored cells").
   const problems = $derived(
-    table.columns.map((c, i) => (stored && values[i] === stored[i] ? null : refusal(c, values[i], data, pages))),
+    table.columns.map((c, i) =>
+      stored && values[i] === stored[i] ? null : refusal(c, values[i], data, env.pages, context),
+    ),
   );
 
   async function save() {
@@ -64,7 +79,7 @@
 
   function label(i: number): string {
     const c = table.columns[i];
-    return cellView(c, values[i], data, pages).text || 'None';
+    return cellView(c, values[i], data, env.pages, context).text || 'None';
   }
 </script>
 
@@ -110,43 +125,52 @@
               data-testid="row-field"
               data-column={c.name}
               checked={values[i] === 'true'}
-              onchange={(e) => (values[i] = (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false')}
+              onchange={(e) => (drafts[i] = (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false')}
             />
-          {:else if c.type === 'ref' || c.type === 'page'}
+          {:else if PICKER_TYPES.includes(c.type)}
             {#if picking === i}
-              <RefPicker
+              <CellPicker
+                column={c}
+                {env}
                 value={values[i]}
-                options={c.type === 'ref' ? refOptions(data, c.ref) : pageOptions(pages)}
-                label={c.name}
                 onPick={(v) => {
-                  values[i] = v;
+                  drafts[i] = v;
                   picking = null;
                 }}
                 onCancel={() => (picking = null)}
+                onCreated={() => c.class && onClassCreated?.(c.class)}
               />
             {:else}
               <button
                 id="row-field-{i}"
                 type="button"
                 class="choice"
+                class:invalid={problems[i] !== null}
                 data-testid="row-field"
                 data-column={c.name}
                 onclick={() => (picking = i)}>{label(i)}</button
               >
             {/if}
           {:else}
-            <input
-              id="row-field-{i}"
-              class="dialog-input"
-              class:invalid={problems[i] !== null}
-              aria-invalid={problems[i] !== null}
-              data-testid="row-field"
-              data-column={c.name}
-              inputmode={c.type === 'number' ? 'decimal' : undefined}
-              placeholder={c.type === 'date' ? 'YYYY-MM-DD' : ''}
-              bind:value={values[i]}
-              autocomplete="off"
-            />
+            <div class="typed">
+              <input
+                id="row-field-{i}"
+                class="dialog-input"
+                class:invalid={problems[i] !== null}
+                aria-invalid={problems[i] !== null}
+                data-testid="row-field"
+                data-column={c.name}
+                type={c.type === 'datetime' ? 'datetime-local' : 'text'}
+                inputmode={c.type === 'number' ? 'decimal' : c.type === 'email' ? 'email' : c.type === 'url' ? 'url' : undefined}
+                placeholder={c.type === 'date' ? 'YYYY-MM-DD' : c.type === 'duration' ? 'h:mm or PT2H30M' : ''}
+                bind:value={drafts[i]}
+                autocomplete="off"
+              />
+              {#if c.type === 'number' && c.unit}<span class="unit" data-testid="row-field-unit">{c.unit}</span>{/if}
+            </div>
+            {#if c.type === 'duration' && values[i] !== '' && problems[i] === null}
+              <div class="words" data-testid="row-field-words">{durationWords(values[i])}</div>
+            {/if}
           {/if}
           {#if problems[i]}
             <div class="error-msg">{problems[i]}</div>
@@ -239,6 +263,23 @@
   }
   .dialog-input.invalid {
     border-color: #ef4444;
+  }
+  .choice.invalid {
+    border-color: #ef4444;
+  }
+  .typed {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .typed .dialog-input {
+    flex: 1;
+    min-width: 0;
+  }
+  .unit,
+  .words {
+    color: var(--muted-foreground);
+    font-size: 0.85rem;
   }
   .check {
     width: 24px;
