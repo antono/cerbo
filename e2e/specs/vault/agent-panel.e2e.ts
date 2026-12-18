@@ -693,6 +693,44 @@ describe('adding context to the agent chat', () => {
     await dialog().waitForExist({ reverse: true, timeout: 5_000 });
   }
 
+  /** The comment field's size: whether it scrolls sideways or down, and its height in lines. */
+  const commentField = () =>
+    browser.execute(() => {
+      const el = document.querySelector('[data-testid="comment-input"]') as HTMLTextAreaElement;
+      const cs = getComputedStyle(el);
+      const line = parseFloat(cs.lineHeight);
+      const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      return {
+        sideways: el.scrollWidth > el.clientWidth,
+        scrolls: cs.overflowY === 'auto' && el.scrollHeight > el.clientHeight,
+        lines: Math.round((el.clientHeight - pad) / line),
+      };
+    });
+
+  /**
+   * Type into the comment field and check it: a long line wraps instead of
+   * scrolling sideways, the field grows line by line up to four lines and
+   * only past them scrolls down.
+   */
+  async function expectCommentFieldGrows() {
+    // Typed as the person's input event would set it: WebDriver drops the line breaks.
+    const type = (text: string) =>
+      browser.execute((t) => {
+        const el = document.querySelector('[data-testid="comment-input"]') as HTMLTextAreaElement;
+        el.value = t;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, text);
+    await type('137 '.repeat(60));
+    const wrapped = await commentField();
+    expect(wrapped.sideways).toBe(false);
+    expect(wrapped.lines).toBeGreaterThan(2);
+    await type('a\nb\nc');
+    expect(await commentField()).toEqual({ sideways: false, scrolls: false, lines: 3 });
+    await type('1\n2\n3\n4\n5\n6\n7');
+    expect(await commentField()).toEqual({ sideways: false, scrolls: true, lines: 4 });
+    await type('');
+  }
+
   /** Remove every chip, pressed in the page: on a phone the panel may be closed. */
   async function clearChips() {
     await browser.execute(() =>
@@ -782,6 +820,7 @@ describe('adding context to the agent chat', () => {
     await dialog().waitForDisplayed({ timeout: 5_000 });
     expect(await byTestId('comment-quote').getText()).toBe(PAGE);
     expect(await byTestId('comment-add').isEnabled()).toBe(false);
+    await expectCommentFieldGrows();
     await byTestId('comment-cancel').click();
     await dialog().waitForExist({ reverse: true, timeout: 5_000 });
     expect(await chips()).toEqual([]);
@@ -881,6 +920,7 @@ describe('adding context to the agent chat', () => {
       await expectOnScreen('[data-testid="selection-comment"]');
       await browser.execute(() => (document.querySelector('[data-testid="selection-comment"]') as HTMLButtonElement).click());
       await dialog().waitForDisplayed({ timeout: 5_000 });
+      await expectCommentFieldGrows();
       await byTestId('comment-input').setValue('Phone 137');
       await expectOnScreen('[data-testid="comment-add"]');
       const undo = await enlarge('[data-testid="comment-body"]');

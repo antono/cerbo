@@ -9,6 +9,7 @@
   import { Textarea } from '#lib/components/ui/textarea/index.js';
   import { commentedQuote } from './composer';
   import { agentContext } from './context.svelte';
+  import { fitToContent } from '../auto-grow';
 
   let comment = $state('');
   let input = $state<HTMLTextAreaElement | null>(null);
@@ -26,6 +27,12 @@
     close();
     agentContext.add(added);
   }
+
+  // Grow with the text, also when it is cleared without an input event.
+  $effect(() => {
+    void comment;
+    if (input) fitToContent(input);
+  });
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -56,8 +63,9 @@
       bind:ref={input}
       bind:value={comment}
       data-testid="comment-input"
+      class="comment-input"
       placeholder="Your comment for the agent"
-      rows={3}
+      rows={2}
       onkeydown={onKeydown}
     />
     <Dialog.Footer>
@@ -77,6 +85,17 @@
   .comment-body {
     display: grid;
     gap: 1rem;
+  }
+
+  /* Wraps, never scrolls sideways; grows to four lines, then scrolls. */
+  :global(.comment-input) {
+    display: block;
+    resize: none;
+    min-height: 0;
+    overflow-x: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: calc(4lh + 1rem + 2px);
   }
 
   .comment-quote {
