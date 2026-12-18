@@ -237,6 +237,10 @@ pub struct IndexState {
     /// Page UUID → hash of the content last embedded (design D6).
     #[serde(default)]
     pub content_hashes: BTreeMap<String, String>,
+    /// Hash of the vault's prefix map when the databases were last indexed:
+    /// their semantic names resolve through it, so a change reindexes them.
+    #[serde(default)]
+    pub prefix_hash: String,
 }
 
 impl IndexState {
@@ -249,6 +253,7 @@ impl IndexState {
             vault_path,
             vault_id,
             content_hashes: BTreeMap::new(),
+            prefix_hash: String::new(),
         }
     }
 

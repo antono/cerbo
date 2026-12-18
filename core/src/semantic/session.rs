@@ -228,7 +228,9 @@ impl SemanticIndex {
         let mut uuids: Vec<String> = current.keys().cloned().collect();
         uuids.sort();
         report(BuildProgress::Started { objects: uuids.len() });
-        let mut objects = read_objects(&self.objects_dir, &self.location.vault_id, &self.prefixes(), &uuids, &|done, total| {
+        let prefixes = self.prefixes();
+        let prefix_hash = prefix_hash(&prefixes);
+        let mut objects = read_objects(&self.objects_dir, &self.location.vault_id, &prefixes, &uuids, &|done, total| {
             report(BuildProgress::Read { done, total })
         });
 
@@ -281,6 +283,7 @@ impl SemanticIndex {
         state.vault_path = self.location.vault_path.clone();
         state.vault_id = self.location.vault_id.clone();
         state.content_hashes = content_hashes;
+        state.prefix_hash = prefix_hash;
         state.save(&self.location.state_path())?;
 
         self.graph = Some(graph);
@@ -301,14 +304,32 @@ impl SemanticIndex {
             return Ok(CatchUp { rebuilt: true, ..CatchUp::default() });
         }
         let current = fingerprints::scan(&self.objects_dir)?;
-        let (changed, removed) = fingerprints::diff(&self.fingerprints, &current);
+        let (mut changed, removed) = fingerprints::diff(&self.fingerprints, &current);
+        // A changed prefix map changes what the databases' semantic names mean.
+        let prefixes = self.prefixes();
+        let hash = prefix_hash(&prefixes);
+        let prefixes_changed = hash != self.state.prefix_hash;
+        if prefixes_changed {
+            let databases = current.iter().filter(|(_, stamp)| stamp[stamp.len() - 1].is_some()).map(|(uuid, _)| uuid);
+            changed.extend(databases.cloned());
+            changed.sort();
+            changed.dedup();
+        }
         if changed.is_empty() && removed.is_empty() {
+            if prefixes_changed {
+                self.state.prefix_hash = hash;
+                self.state.save(&self.location.state_path())?;
+            }
             return Ok(CatchUp::default());
         }
-        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &self.prefixes(), &changed, &|_, _| {});
+        let objects = read_objects(&self.objects_dir, &self.location.vault_id, &prefixes, &changed, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
         self.fingerprints = current;
         self.save_fingerprints()?;
+        if prefixes_changed {
+            self.state.prefix_hash = hash;
+            self.state.save(&self.location.state_path())?;
+        }
         Ok(CatchUp { upserted: changed.len(), removed: removed.len(), rebuilt: false })
     }
 
@@ -543,6 +564,14 @@ pub fn mark_stale(vault_ctx: &VaultContext) {
         Ok(_) => {}
         Err(e) => eprintln!("Warning: could not mark the index stale: {e}"),
     }
+}
+
+/// A hash of the prefix map, to tell when the databases need reindexing.
+fn prefix_hash(map: &PrefixMap) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    map.to_toml().hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 #[cfg(test)]
@@ -1368,10 +1397,15 @@ mod tests {
     /// `hw:GPU`) and a `VRAM` number column, two rows, in a vault that maps
     /// `hw`. Returns the database and the ids of its rows.
     fn hardware(vault: &TestVault) -> (String, Vec<String>) {
+        crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", "https://example.org/hw#", None).unwrap();
+        hardware_unregistered(vault)
+    }
+
+    /// [`hardware`] without registering `hw`: the caller does, or does not.
+    fn hardware_unregistered(vault: &TestVault) -> (String, Vec<String>) {
         use crate::database::EnumOption;
         use crate::database_edit::{database_edit, database_create, DatabaseEdit as E};
         let ctx = vault.cerbo();
-        crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", "https://example.org/hw#", None).unwrap();
         let db = database_create(&ctx, "Hardware", None).unwrap();
         let go = |e: E| database_edit(&ctx, &db, e).unwrap();
         go(E::RenameTable { table: "Table".into(), name: "Hardware".into() });
@@ -1389,8 +1423,8 @@ mod tests {
             property: Some("hw:gpu".into()),
             class: Some("hw:GPU".into()),
             options: Some(vec![
-                EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()) },
-                EnumOption { value: "RX 7900 XTX".into(), iri: None },
+                EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()), ..Default::default() },
+                EnumOption { value: "RX 7900 XTX".into(), iri: None, ..Default::default() },
             ]),
         });
         go(E::SetTableClass { table: "Hardware".into(), class: Some("schema:Product".into()) });
@@ -1462,6 +1496,50 @@ mod tests {
         // The unknown prefix is not a property: the column's default IRI is.
         assert!(ask(&vault, &format!("ASK {{ {} <{base}#column/Hardware/GPU> hw:RTX4090 }}", row(0))));
         assert!(!ask(&vault, "ASK { ?s hw:gpu ?o }"));
+    }
+
+    #[test]
+    fn a_vault_owned_namespace_is_queryable_by_its_prefix() {
+        let vault = TestVault::new();
+        let ontology = "00000000-0000-4000-8000-000000000555";
+        crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", &format!("cerbo:///{ontology}#"), Some(ontology)).unwrap();
+        let (db, rows) = hardware_unregistered(&vault);
+        let row = format!("{}#row/Hardware/{}", vault.iri(&db), rows[0]);
+        assert_eq!(column(&vault.query("SELECT ?pc WHERE { ?pc hw:gpu hw:RTX4090 }")), [row]);
+        assert!(ask(&vault, "ASK { hw:RTX4090 a hw:GPU }"));
+        let sh = "http://www.w3.org/ns/shacl#";
+        assert!(ask(&vault, &format!("ASK {{ ?s <{sh}path> hw:gpu ; <{sh}class> hw:GPU }}")));
+    }
+
+    #[test]
+    fn a_prefix_registered_after_the_database_reindexes_it() {
+        let vault = TestVault::new();
+        let (_, _) = hardware_unregistered(&vault);
+        let gpu = "https://example.org/hw#gpu";
+        assert!(!ask(&vault, &format!("ASK {{ ?s <{gpu}> ?o }}")));
+        crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", "https://example.org/hw#", None).unwrap();
+        assert!(ask(&vault, &format!("ASK {{ ?s <{gpu}> ?o }}")));
+        assert!(ask(&vault, "ASK { hw:RTX4090 a hw:GPU }"));
+        let mut index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
+        assert_eq!(index.catch_up(None).unwrap(), CatchUp::default());
+    }
+
+    #[test]
+    fn rows_without_ids_are_named_by_position_and_shapes_match_values() {
+        let vault = TestVault::new();
+        let (db, _) = hardware(&vault);
+        let path = vault.ctx.object_path(&db).join("tables/Hardware.csv");
+        let mut csv = fs::read_to_string(&path).unwrap();
+        csv.push_str(",Laptop,RTX 4090,8\n");
+        fs::write(&path, csv).unwrap();
+        let row = format!("{}#row/Hardware/~3", vault.iri(&db));
+        assert_eq!(column(&vault.query(&format!("SELECT ?l WHERE {{ <{row}> rdfs:label ?l }}"))), ["Laptop"]);
+
+        let sh = "http://www.w3.org/ns/shacl#";
+        // Number cells may be doubles, enum options may be literals.
+        assert!(!ask(&vault, &format!("ASK {{ ?p <{sh}name> \"VRAM\" ; <{sh}datatype> ?d }}")));
+        assert!(ask(&vault, &format!("ASK {{ ?p <{sh}name> \"VRAM\" ; <{sh}or>/rdf:rest*/rdf:first/<{sh}datatype> xsd:double }}")));
+        assert!(ask(&vault, &format!("ASK {{ ?p <{sh}name> \"GPU\" ; <{sh}nodeKind> <{sh}IRIOrLiteral> }}")));
     }
 
     #[test]

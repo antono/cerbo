@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addColumnEdits, draftOf, draftOptions, optionProblem, optionRows, updateColumnEdit } from './column-draft';
+import { addColumnEdits, draftOf, draftOptions, optionProblem, optionRows, renameSteps, updateColumnEdit, warningsFor } from './column-draft';
 
 const row = (value: string, iri = '', orig: string | null = null, key = 0) => ({ key, orig, value, iri });
 
@@ -59,5 +59,50 @@ describe('column edits', () => {
   it('point a ref column at its table', () => {
     const d = { ...draftOf({ name: 'author', type: 'ref' }), ref: 'authors' };
     expect(addColumnEdits('books', d)[0]).toMatchObject({ type: 'ref', ref: 'authors' });
+  });
+});
+
+describe('option renames', () => {
+  /** Apply the steps to the options the way core does, refusing a name that is taken. */
+  const run = (steps: { from: string; to: string }[], start: string[]) => {
+    const now = [...start];
+    for (const { from, to } of steps) {
+      expect(now).toContain(from);
+      expect(now).not.toContain(to);
+      now[now.indexOf(from)] = to;
+    }
+    return now;
+  };
+
+  it('keep independent renames as they are', () => {
+    expect(renameSteps([{ from: 'a', to: 'x' }], ['a', 'b'])).toEqual([{ from: 'a', to: 'x' }]);
+  });
+
+  it('wait for the name a rename moves onto to be free', () => {
+    const steps = renameSteps([{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }], ['a', 'b']);
+    expect(run(steps, ['a', 'b'])).toEqual(['b', 'c']);
+  });
+
+  it('swap two options through a temporary name', () => {
+    const steps = renameSteps([{ from: 'A', to: 'B' }, { from: 'B', to: 'A' }], ['A', 'B']);
+    expect(steps).toHaveLength(3);
+    expect(run(steps, ['A', 'B'])).toEqual(['B', 'A']);
+  });
+});
+
+describe('warnings of one column', () => {
+  const warnings = [
+    'table "books" column "GPU" property: unknown prefix "zz" in "zz:gpu"',
+    'table "books" column "GPU" option "RTX" iri: unknown prefix "yy" in "yy:rtx"',
+    'table "books" class: unknown prefix "xx" in "xx:Book"',
+    'table "books" column "Other" class: unknown prefix "ww" in "ww:C"',
+  ];
+  it('are picked by table and column', () => {
+    expect(warningsFor(warnings, 'books', 'GPU')).toEqual([
+      'property: unknown prefix "zz" in "zz:gpu"',
+      'option "RTX" iri: unknown prefix "yy" in "yy:rtx"',
+    ]);
+    expect(warningsFor(warnings, 'books')).toEqual(['class: unknown prefix "xx" in "xx:Book"']);
+    expect(warningsFor(undefined, 'books', 'GPU')).toEqual([]);
   });
 });

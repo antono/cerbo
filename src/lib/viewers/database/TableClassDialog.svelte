@@ -12,12 +12,15 @@
   let {
     table,
     current = '',
+    warnings = [],
     onSave,
     onClose,
   }: {
     table: string;
     /** The class now, or ''. */
     current?: string;
+    /** What does not resolve in the table's class (`warningsFor`). */
+    warnings?: string[];
     /** Save; throws to show why it was refused. */
     onSave: (cls: string) => Promise<void>;
     onClose: () => void;
@@ -86,6 +89,13 @@
           testid="table-class"
         />
       </div>
+      {#if warnings.length > 0}
+        <ul class="warnings" data-testid="table-class-warnings">
+          {#each warnings as w (w)}
+            <li class="warning-msg">{w}</li>
+          {/each}
+        </ul>
+      {/if}
       {#if error}
         <div class="error-msg" role="alert">{error}</div>
       {/if}
@@ -162,6 +172,15 @@
   }
   .error-msg {
     color: #ef4444;
+    font-size: 0.85rem;
+  }
+  .warnings {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .warning-msg {
+    color: var(--warning, #b45309);
     font-size: 0.85rem;
   }
   .dialog-footer {

@@ -40,6 +40,8 @@ In the graph, a database `D` of vault `V` SHALL name the row with id `R` of tabl
 ### Requirement: Rows in the graph
 Each row SHALL have `rdf:type` its table's default class and, when set, the table's `class`, an `rdfs:label` with its first visible column's text when that is not empty, and one triple per non-empty value with the column's `property`, or its default property when none is set.
 
+A row without an id SHALL be named by its position (`#row/<table>/~<n>`), which is not stable until the table has ids.
+
 #### Scenario: Typed row
 - **WHEN** table `Hardware` has `class = "schema:Product"` and a row named "Workstation"
 - **THEN** the graph has the row with `rdf:type schema:Product`, `rdf:type` the table's default class and `rdfs:label "Workstation"`

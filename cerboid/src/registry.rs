@@ -42,6 +42,15 @@ impl VaultHandle {
     pub fn index_guard(&self) -> std::sync::MutexGuard<'_, ()> {
         self.index_gate.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    /// The index gate at once, or `None` while other index work holds it.
+    pub fn try_index_guard(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        match self.index_gate.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
 }
 
 /// How the registry watches its vaults.

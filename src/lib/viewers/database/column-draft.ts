@@ -66,6 +66,47 @@ export function draftOptions(rows: readonly OptionRow[]): Pick<ColumnDraft, 'opt
   return { options, renames };
 }
 
+/**
+ * The renames in an order core accepts one by one: a rename onto a name another
+ * option still holds waits for it to move, and a cycle (A→B and B→A) goes
+ * through a temporary name. `existing` are the column's option values now.
+ */
+export function renameSteps(renames: readonly { from: string; to: string }[], existing: readonly string[]): { from: string; to: string }[] {
+  const taken = new Set(existing);
+  const pending = renames.map((r) => ({ ...r }));
+  const steps: { from: string; to: string }[] = [];
+  const apply = (step: { from: string; to: string }) => {
+    taken.delete(step.from);
+    taken.add(step.to);
+    steps.push(step);
+  };
+  while (pending.length > 0) {
+    const i = pending.findIndex((r) => !taken.has(r.to));
+    if (i >= 0) {
+      apply(pending.splice(i, 1)[0]);
+      continue;
+    }
+    // Every target is held by another option that is itself waiting: break the cycle.
+    const [cycle] = pending.splice(0, 1);
+    let temp = `${cycle.from} (renaming)`;
+    for (let n = 2; taken.has(temp) || pending.some((r) => r.to === temp || r.from === temp); n++) temp = `${cycle.from} (renaming ${n})`;
+    apply({ from: cycle.from, to: temp });
+    pending.push({ from: temp, to: cycle.to });
+  }
+  return steps;
+}
+
+/**
+ * The database's warnings about the semantic names of one column (or, without
+ * `column`, of the table's class), as core words them: `table "t" column "c"
+ * property: unknown prefix "zz" in "zz:gpu"`.
+ */
+export function warningsFor(warnings: readonly string[] | undefined, table: string, column?: string): string[] {
+  const head = column === undefined ? `table ${JSON.stringify(table)} ` : `table ${JSON.stringify(table)} column ${JSON.stringify(column)} `;
+  const own = (w: string) => (column === undefined ? w.startsWith(head + 'class:') : w.startsWith(head));
+  return (warnings ?? []).filter(own).map((w) => w.slice(head.length));
+}
+
 /** Whether the draft says anything `addColumn` cannot: the extra attributes need an `updateColumn`. */
 export function needsUpdate(d: ColumnDraft): boolean {
   return d.multiple || d.unit !== '' || d.unitIri !== '' || d.property !== '' || d.class !== '' || d.options.length > 0;

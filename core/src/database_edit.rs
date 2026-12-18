@@ -29,7 +29,7 @@ const MAX_TABLE_NAME: usize = 100;
 static EDIT_LOCK: Mutex<()> = Mutex::new(());
 
 /// One change to a database, as the desktop sends it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DatabaseEdit {
     AddTable,
@@ -505,8 +505,10 @@ fn check_option_value(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The options as given, each checked and none repeated.
-fn checked_options(options: &[EnumOption]) -> Result<Vec<EnumOption>, String> {
+/// The options as given, each checked and none repeated. An option keeps the
+/// attributes this version does not know from the `current` one of its value
+/// (design D5).
+fn checked_options(options: &[EnumOption], current: &[EnumOption]) -> Result<Vec<EnumOption>, String> {
     let mut seen = std::collections::HashSet::new();
     options
         .iter()
@@ -515,7 +517,11 @@ fn checked_options(options: &[EnumOption]) -> Result<Vec<EnumOption>, String> {
             if !seen.insert(o.value.as_str()) {
                 return Err(format!("option {:?} is listed twice", o.value));
             }
-            Ok(EnumOption { value: o.value.clone(), iri: semantic_name(o.iri.as_deref(), None)? })
+            let extra = match current.iter().find(|c| c.value == o.value) {
+                Some(c) if o.extra.is_empty() => c.extra.clone(),
+                _ => o.extra.clone(),
+            };
+            Ok(EnumOption { value: o.value.clone(), iri: semantic_name(o.iri.as_deref(), None)?, extra })
         })
         .collect()
 }
@@ -566,7 +572,7 @@ fn update_column(
     let was_enum = cur.column_type == "enum";
     if column_type == "enum" {
         let given = match &patch.options {
-            Some(o) => checked_options(o)?,
+            Some(o) => checked_options(o, &cur.options)?,
             None if was_enum => cur.options.clone(),
             None => Vec::new(),
         };
@@ -578,9 +584,9 @@ fn update_column(
                 .iter()
                 .flat_map(|row| col.values(&row[c]))
                 .filter(|v| seen.insert(*v))
-                .map(|v| EnumOption { value: v.to_string(), iri: None })
+                .map(|v| EnumOption { value: v.to_string(), iri: None, ..Default::default() })
                 .collect();
-            checked_options(&values)?
+            checked_options(&values, &[])?
         } else {
             given
         };
@@ -938,7 +944,7 @@ mod tests {
     }
 
     fn options(values: &[&str]) -> Vec<EnumOption> {
-        values.iter().map(|v| EnumOption { value: v.to_string(), iri: None }).collect()
+        values.iter().map(|v| EnumOption { value: v.to_string(), iri: None, ..Default::default() }).collect()
     }
 
     fn column<'a>(ctx: &CerboContext, db: &str, table: &str, name: &str) -> Column {
@@ -1178,8 +1184,8 @@ mod tests {
         update(&ctx, &db, "books", "GPU", |p| {
             p.multiple = Some(true);
             p.options = Some(vec![
-                EnumOption { value: "RX".into(), iri: None },
-                EnumOption { value: "RTX4090".into(), iri: Some("hw:RTX4090".into()) },
+                EnumOption { value: "RX".into(), iri: None, ..Default::default() },
+                EnumOption { value: "RTX4090".into(), iri: Some("hw:RTX4090".into()), ..Default::default() },
             ]);
         })
         .unwrap();
@@ -1199,7 +1205,7 @@ mod tests {
         assert_eq!(cells.iter().filter(|c| c.as_str() == "RTX 4090").count(), 2);
         assert!(cells.contains(&"RX\nRTX 4090".to_string()) && cells.contains(&"RX".to_string()), "{cells:?}");
         let c = &read.tables[0].columns[2];
-        assert_eq!(c.options[1], EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()) });
+        assert_eq!(c.options[1], EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()), ..Default::default() });
         assert_eq!(c.options[0].value, "RX");
         let err = edit(
             &ctx,
@@ -1224,6 +1230,23 @@ mod tests {
         // An unused option goes, and the others keep their order.
         update(&ctx, &db, "books", "level", |p| p.options = Some(options(&["low"]))).unwrap();
         assert_eq!(column(&ctx, &db, "books", "level").options, options(&["low"]));
+    }
+
+    #[test]
+    fn unknown_option_and_top_level_keys_survive_an_update_with_options() {
+        let (_tmp, ctx) = vault();
+        let db = library(&ctx);
+        add_column(&ctx, &db, "books", "level", "enum", None).unwrap();
+        update(&ctx, &db, "books", "level", |p| p.options = Some(options(&["low", "high"]))).unwrap();
+        // A newer Cerbo wrote a colour on an option and a key at the top.
+        let path = object_path(&ctx, &db).join(SCHEMA_FILE);
+        let schema = fs::read_to_string(&path).unwrap().replace("value = \"low\"", "value = \"low\"\ncolour = \"red\"");
+        fs::write(&path, format!("future = 137\n{schema}")).unwrap();
+        // The UI sends the whole list again, without the colour.
+        update(&ctx, &db, "books", "level", |p| p.options = Some(options(&["low", "high", "mid"]))).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("colour = \"red\"") && text.contains("future = 137"), "{text}");
+        assert_eq!(column(&ctx, &db, "books", "level").options.len(), 3);
     }
 
     #[test]

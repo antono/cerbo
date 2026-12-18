@@ -325,9 +325,13 @@ pub fn database_read(vault: &VaultHandle, id: &str) -> OpResult {
 }
 
 /// The pages of a class for a page picker; all pages with a note when the
-/// index cannot answer (spec `database-editing`).
+/// index cannot answer or is busy: the picker never waits for it (spec
+/// `database-editing`, design D2).
 pub fn pages_of_class(vault: &VaultHandle, class: &str) -> OpResult {
-    let _gate = vault.index_guard();
+    let Some(_gate) = vault.try_index_guard() else {
+        let all = cerbo_core::class_pages::all_pages(&vault.page_ctx, "the index is busy, so all pages are listed").map_err(failed)?;
+        return serde_json::to_value(all).map_err(failed);
+    };
     let found = cerbo_core::class_pages::pages_of_class(&vault.vault_ctx, &vault.page_ctx, class).map_err(failed)?;
     serde_json::to_value(found).map_err(failed)
 }

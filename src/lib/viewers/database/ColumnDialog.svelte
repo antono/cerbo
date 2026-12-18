@@ -26,6 +26,7 @@
     testid,
     name: initialName = null,
     column = undefined,
+    warnings = [],
     tables,
     confirmLabel,
     onSave,
@@ -38,6 +39,8 @@
     name?: string | null;
     /** The column being changed; absent for a new one. */
     column?: DatabaseColumn;
+    /** What does not resolve in the column's semantic names (`warningsFor`). */
+    warnings?: string[];
     /** Tables a `ref` column can point to. */
     tables: string[];
     confirmLabel: string;
@@ -62,7 +65,9 @@
   let rows = $state<OptionRow[]>(optionRows(column?.options));
   // svelte-ignore state_referenced_locally
   let nextKey = rows.length;
-  let meaningOpen = $state(false);
+  // A name that does not resolve is shown, so the section starts open.
+  // svelte-ignore state_referenced_locally
+  let meaningOpen = $state(warnings.length > 0);
   let vocabulary = $state<Vocabulary | null>(null);
   let saving = $state(false);
   let error = $state('');
@@ -259,6 +264,14 @@
           </ul>
           <button type="button" class="add-option" data-testid="{testid}-option-add" onclick={addOption}><Plus size={14} /> Add option</button>
         </div>
+      {/if}
+
+      {#if warnings.length > 0}
+        <ul class="warnings" data-testid="{testid}-warnings">
+          {#each warnings as w (w)}
+            <li class="warning-msg">{w}</li>
+          {/each}
+        </ul>
       {/if}
 
       <Collapsible.Root bind:open={meaningOpen} class="meaning">
@@ -527,6 +540,18 @@
     flex-direction: column;
     gap: 1rem;
     padding-top: 0.5rem;
+  }
+  .warnings {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .warning-msg {
+    color: var(--warning, #b45309);
+    font-size: 0.85rem;
   }
   .hint {
     margin: 0;

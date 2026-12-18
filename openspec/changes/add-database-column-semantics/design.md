@@ -117,9 +117,17 @@ hw:RTX4090 a hw:GPU .                         # enum column class
 
 <D#shape/Hardware> a sh:NodeShape ; sh:targetClass <D#table/Hardware> ;
   sh:property [ sh:path hw:gpu ; sh:name "GPU" ; sh:order 1 ;
-                sh:nodeKind sh:IRI ; sh:class hw:GPU ;
+                sh:nodeKind sh:IRIOrLiteral ; sh:class hw:GPU ;
                 sh:in ( hw:RTX4090 "RX 7900 XTX" ) ; sh:maxCount 1 ] .
 ```
+
+The shapes agree with the values: a `number` shape says
+`sh:or ( [ sh:datatype xsd:decimal ] [ sh:datatype xsd:double ] )`, and an
+`enum` shape says `sh:nodeKind sh:IRI` only when every option has an `iri`,
+else `sh:IRIOrLiteral`. A row without an id (a CSV not yet given ids by
+`assignIds`) is named by its position, `#row/<table>/~<n>`, which changes when
+rows move; give the rows ids to get stable IRIs. A change to the vault's prefix
+map reindexes every database, since their names resolve through it.
 
 Datatypes: `string` → `xsd:string`, `number` → `xsd:decimal` (`xsd:double`
 with an exponent), `bool` → `xsd:boolean`, `date` → `xsd:date`, `datetime` →

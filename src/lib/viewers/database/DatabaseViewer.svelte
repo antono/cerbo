@@ -36,7 +36,7 @@
   import TableClassDialog from './TableClassDialog.svelte';
   import { editorText, storedValue } from './cells';
   import { classesOf, loadClassPages, type ClassPagesInfo } from './class-pages';
-  import { addColumnEdits, updateColumnEdit, type ColumnDraft } from './column-draft';
+  import { addColumnEdits, renameSteps, updateColumnEdit, warningsFor, type ColumnDraft } from './column-draft';
   import type { DatabaseColumn, DatabaseData, DatabaseEdit, EditResult } from './database';
   import { cellEdit, formEdit, gridKey, needsIds, nextCell, reloadOnObjects, rowIsGone, rowOf, toggled, type Cell } from './grid';
   import { contextOf, PICKER_TYPES, type CellEnv } from './pickers';
@@ -108,8 +108,12 @@
     }
   }
 
+  // Only a different database resets the view: `object` is also made anew when
+  // the vault's objects change (a file added from a cell), which must not
+  // close the cell's picker.
+  const databaseUuid = $derived(object.uuid);
   $effect(() => {
-    const uuid = object.uuid;
+    const uuid = databaseUuid;
     untrack(() => {
       data = null;
       loadError = null;
@@ -445,13 +449,27 @@
 
   /** Save the column dialog of a column: renamed options first (their cells follow), then the rest. */
   async function changeColumn(t: string, column: string, d: ColumnDraft) {
-    for (const { from, to } of d.renames) {
-      // A rename an earlier, half-saved attempt already made is not made twice.
-      const now = table?.columns.find((x) => x.name === column)?.options ?? [];
-      if (!now.some((o) => o.value === from) && now.some((o) => o.value === to)) continue;
-      await fromDialog({ kind: 'renameOption', table: t, column, option: from, name: to });
+    const now = table?.columns.find((x) => x.name === column)?.options?.map((o) => o.value) ?? [];
+    // A rename an earlier, half-saved attempt already made is not made twice.
+    const todo = d.renames.filter(({ from, to }) => now.includes(from) || !now.includes(to));
+    const done: { from: string; to: string }[] = [];
+    try {
+      for (const step of renameSteps(todo, now)) {
+        await fromDialog({ kind: 'renameOption', table: t, column, option: step.from, name: step.to });
+        done.push(step);
+      }
+      await fromDialog(updateColumnEdit(t, column, d));
+    } catch (e) {
+      // Do not leave the column half saved: undo the renames, last first.
+      for (const { from, to } of done.reverse()) {
+        try {
+          await fromDialog({ kind: 'renameOption', table: t, column, option: to, name: from });
+        } catch {
+          break;
+        }
+      }
+      throw e;
     }
-    await fromDialog(updateColumnEdit(t, column, d));
   }
 </script>
 
@@ -686,6 +704,7 @@
       heading="Edit column {d.column}"
       testid="retype-column"
       {column}
+      warnings={warningsFor(data.warnings, t, d.column)}
       tables={data.tables.map((x) => x.name)}
       confirmLabel="Save"
       onSave={(draft) => changeColumn(t, d.column, draft)}
@@ -696,6 +715,7 @@
   {@const name = dialog.table}
   <TableClassDialog
     table={name}
+    warnings={warningsFor(data.warnings, name)}
     current={data.tables.find((x) => x.name === name)?.class ?? ''}
     onSave={async (cls) => {
       await fromDialog({ kind: 'setTableClass', table: name, class: cls });

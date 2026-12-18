@@ -69,7 +69,7 @@ impl Builder<'_> {
 
     fn resolve(&self, name: &Option<String>) -> Option<NamedNode> {
         let iri = crate::database::resolve_semantic_name(self.prefixes, name.as_deref()?).ok()?;
-        NamedNode::new(iri).ok()
+        NamedNode::new(crate::uri::absolutize(&iri, self.vault)).ok()
     }
 
     fn table_iri(&self, table: &str) -> NamedNode {
@@ -93,10 +93,11 @@ impl Builder<'_> {
         for column in &table.columns {
             self.option_classes(column);
         }
-        for (id, cells) in table.ids.iter().zip(&table.rows) {
-            if !id.is_empty() {
-                self.row(table, &class, table_class.as_ref(), id, cells);
-            }
+        for (position, (id, cells)) in table.ids.iter().zip(&table.rows).enumerate() {
+            // A row without an id (a CSV that had no `assignIds` yet) is named by
+            // its position: `~<n>` changes when rows move, so it is unstable.
+            let id = if id.is_empty() { format!("~{}", position + 1) } else { id.clone() };
+            self.row(table, &class, table_class.as_ref(), &id, cells);
         }
         self.shape(table, &class);
     }
@@ -186,14 +187,30 @@ impl Builder<'_> {
         self.add(shape.clone(), sh("name"), Literal::new_simple_literal(column.name.clone()));
         self.add(shape.clone(), sh("order"), Literal::new_typed_literal(order.to_string(), xsd("integer")));
         match column.column_type.as_str() {
-            "string" | "number" | "bool" | "date" | "datetime" | "duration" => {
+            // A number is a decimal, or a double when it has an exponent.
+            "number" => {
+                let alternatives: Vec<Term> = ["decimal", "double"]
+                    .into_iter()
+                    .map(|datatype| {
+                        let alternative = BlankNode::default();
+                        self.add(alternative.clone(), sh("datatype"), xsd(datatype));
+                        Term::from(alternative)
+                    })
+                    .collect();
+                let list = self.list(alternatives);
+                self.add(shape.clone(), sh("or"), list);
+            }
+            "string" | "bool" | "date" | "datetime" | "duration" => {
                 let datatype = match column.column_type.as_str() {
-                    "number" => "decimal",
                     "bool" => "boolean",
                     "datetime" => "dateTime",
                     other => other,
                 };
                 self.add(shape.clone(), sh("datatype"), xsd(datatype));
+            }
+            // An option without an `iri` is a plain literal.
+            "enum" if column.options.iter().any(|o| self.resolve(&o.iri).is_none()) => {
+                self.add(shape.clone(), sh("nodeKind"), sh("IRIOrLiteral"))
             }
             _ => self.add(shape.clone(), sh("nodeKind"), sh("IRI")),
         }

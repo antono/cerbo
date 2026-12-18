@@ -1,4 +1,7 @@
-import { $, browser, expect } from '@wdio/globals';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { $, $$, browser, expect } from '@wdio/globals';
 import { BUILDS_PAGE_UUID, CPU_PAGE_UUID, GPU_PAGE_UUID, HARDWARE_DATABASE_UUID } from '../../fixtures/database-column-semantics.ts';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 
@@ -88,6 +91,64 @@ async function replaceText(selector: string, text: string, index = 0) {
   );
 }
 
+/** Type `text` into the open cell input and press `key`. */
+async function typeInCell(text: string, key = 'Enter') {
+  await tb('database-cell-input').waitForExist({ timeout: 5_000 });
+  await browser.execute((t) => {
+    const el = document.querySelector<HTMLInputElement>('[data-testid="database-cell-input"]')!;
+    el.focus();
+    el.value = t;
+  }, text);
+  await browser.keys(key);
+}
+
+type Stand = { __opened?: string[]; __file?: string; __wrapped?: boolean };
+
+/**
+ * Stand in for the system: a link opened in the browser is recorded instead of
+ * opened, and the file dialog answers with `file`. `__TAURI_INTERNALS__.invoke`
+ * is read-only, so this answers the `ipc://localhost/<command>` fetches it makes;
+ * every other command goes through.
+ */
+async function standInForSystem(file: string) {
+  await browser.execute((f) => {
+    const w = window as unknown as Stand & Window;
+    w.__file = f;
+    if (w.__wrapped) return;
+    w.__wrapped = true;
+    w.__opened = [];
+    const original = window.fetch.bind(window);
+    const answer = (value: unknown) =>
+      new Response(JSON.stringify(value), { status: 200, headers: { 'Tauri-Response': 'ok', 'Content-Type': 'application/json' } });
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = decodeURIComponent(String(input instanceof Request ? input.url : input));
+      if (url.includes('plugin:opener|open_url')) {
+        const body = init?.body;
+        const text = typeof body === 'string' ? body : body ? new TextDecoder().decode(body as ArrayBuffer) : '{}';
+        w.__opened!.push((JSON.parse(text) as { url: string }).url);
+        return Promise.resolve(answer(null));
+      }
+      if (url.includes('plugin:dialog|open')) return Promise.resolve(answer(w.__file));
+      return original(input, init);
+    };
+  }, file);
+}
+
+/** The links opened in the browser so far. */
+function openedLinks(): Promise<string[]> {
+  return browser.execute(() => (window as unknown as Stand).__opened ?? []);
+}
+
+/** The error shown in the open dialog `testid`. */
+const dialogError = (testid: string) => $(`[data-testid="${testid}"] [role="alert"]`);
+
+/** Open the edit dialog of column `name`. */
+async function editColumn(name: string) {
+  await click(`th[data-column="${name}"] [data-testid="database-column-menu"]`);
+  await chooseMenu('column.type');
+  await tb('retype-column-dialog').waitForDisplayed({ timeout: 5_000 });
+}
+
 /** Start editing a cell as a double click does. */
 async function editCell(row: number, column: string) {
   await $(cell(row, column)).waitForExist({ timeout: 10_000 });
@@ -170,6 +231,26 @@ describe('database column semantics', () => {
     expect(await tableClass()).toBe('hw:Computer');
   });
 
+  it('opens a url in the browser', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cerbo-e2e-file-'));
+    const file = join(dir, 'case.jpg');
+    writeFileSync(file, 'not really a picture');
+    await standInForSystem(file);
+    await browser.execute((s) => document.querySelector<HTMLElement>(`${s} a`)!.click(), cell(0, 'homepage'));
+    await browser.waitUntil(async () => (await openedLinks()).includes('https://example.org/ws'), {
+      timeout: 5_000,
+      timeoutMsg: `the url was not handed to the browser: ${JSON.stringify(await openedLinks())}`,
+    });
+  });
+
+  it('stores a number typed with its unit as the number alone', async () => {
+    await editCell(1, 'price');
+    await typeInCell('137 EUR');
+    await waitStored(1, 'price', '137', 'the unit was stored with the number');
+    expect(await shown(1, 'price')).toContain('137 EUR');
+    expect((await readDb()).tables[0].rows[1][1]).toBe('137');
+  });
+
   it('adds a column of each new type, with its options, unit and meaning', async () => {
     await addColumn('released', 'datetime');
     await addColumn('runtime', 'duration');
@@ -212,6 +293,41 @@ describe('database column semantics', () => {
     expect(weight.unit_iri).toContain('KiloGM');
   });
 
+  it('adds a file to a file cell as a new attachment and shows its name', async () => {
+    await editCell(0, 'archive');
+    await click('[data-testid="ref-picker-extra"][data-extra="add-file"]');
+    // The open picker already lists the file name before the value is saved,
+    // so wait for the stored value first and read the name from the saved cell.
+    await browser.waitUntil(async () => /^cerbo:\/\/\/[0-9a-f-]{36}$/.test((await stored(0, 'archive')) ?? ''), {
+      timeout: 15_000,
+      timeoutMsg: 'the file cell never stored the attachment',
+    });
+    await browser.waitUntil(async () => (await shown(0, 'archive')).includes('case.jpg'), {
+      timeout: 15_000,
+      timeoutMsg: 'the file cell never showed the file name',
+    });
+  });
+
+  it('turns a text column into a choice with its distinct values as options', async () => {
+    await addColumn('kind', 'string');
+    await editCell(0, 'kind');
+    await typeInCell('tower');
+    await waitStored(0, 'kind', 'tower', 'the first kind never saved');
+    await editCell(1, 'kind');
+    await typeInCell('laptop');
+    await waitStored(1, 'kind', 'laptop', 'the second kind never saved');
+
+    await editColumn('kind');
+    await choose('retype-column-type', 'enum');
+    await click('[data-testid="retype-column-confirm"]');
+    await tb('retype-column-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    await browser.waitUntil(
+      async () => ((await readDb()).tables[0].columns.find((c) => c.name === 'kind')?.options ?? []).map((o) => o.value).join() === 'tower,laptop',
+      { timeout: 10_000, timeoutMsg: 'the column did not take its distinct values as options' },
+    );
+    expect(await stored(0, 'kind')).toBe('tower');
+  });
+
   it('sets several values of a multiple choice cell', async () => {
     await editCell(0, 'tags');
     await tb('multi-picker').waitForDisplayed({ timeout: 5_000 });
@@ -242,6 +358,55 @@ describe('database column semantics', () => {
     await waitStored(1, 'status', 'shipped', 'the second cell kept the old option');
     const status = (await readDb()).tables[0].columns.find((c) => c.name === 'status')!;
     expect(status.options?.map((o) => o.value)).toEqual(['planned', 'shipped']);
+  });
+
+  it('refuses to delete an option that cells use, naming how many', async () => {
+    await editColumn('status');
+    // The options are planned and shipped; both rows hold "shipped".
+    await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-testid="retype-column-option-remove"]')[1].click());
+    await click('[data-testid="retype-column-confirm"]');
+    await dialogError('retype-column-dialog').waitForDisplayed({ timeout: 5_000 });
+    const why = await dialogError('retype-column-dialog').getText();
+    expect(why).toContain('"shipped"');
+    expect(why).toContain('2 cells');
+    await click('[data-testid="retype-column-cancel"]');
+    await tb('retype-column-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    const status = (await readDb()).tables[0].columns.find((c) => c.name === 'status')!;
+    expect(status.options?.map((o) => o.value)).toEqual(['planned', 'shipped']);
+  });
+
+  it('refuses to turn multiple off while a cell has several values', async () => {
+    await editColumn('tags');
+    await click('[data-testid="retype-column-multiple"]');
+    await click('[data-testid="retype-column-confirm"]');
+    await dialogError('retype-column-dialog').waitForDisplayed({ timeout: 5_000 });
+    expect(await dialogError('retype-column-dialog').getText()).toContain('stays multiple');
+    await click('[data-testid="retype-column-cancel"]');
+    await tb('retype-column-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    expect((await readDb()).tables[0].columns.find((c) => c.name === 'tags')!.multiple).toBe(true);
+  });
+
+  it('keeps a property with an unknown prefix and warns about it in the column dialog', async () => {
+    await editColumn('released');
+    await click('[data-testid="retype-column-meaning"]');
+    await tb('retype-column-meaning-body').waitForDisplayed({ timeout: 5_000 });
+    await tb('retype-column-property').click();
+    await $('[data-testid="retype-column-property-filter"]').waitForDisplayed({ timeout: 5_000 });
+    await replaceText('[data-testid="retype-column-property-filter"]', 'zz:released');
+    await click('[data-testid="retype-column-property-custom"]');
+    await browser.waitUntil(async () => (await tb('retype-column-property').getAttribute('data-value')) === 'zz:released', { timeout: 5_000 });
+    await click('[data-testid="retype-column-confirm"]');
+    await tb('retype-column-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    // Kept as written, and the grid reports it.
+    expect((await readDb()).tables[0].columns.find((c) => c.name === 'released')!.property).toBe('zz:released');
+    await browser.waitUntil(async () => (await tb('database-warnings').getText()).includes('zz'), { timeout: 5_000, timeoutMsg: 'the grid did not report the unknown prefix' });
+
+    // The column dialog names the prefix next to the Meaning section.
+    await editColumn('released');
+    await tb('retype-column-warnings').waitForDisplayed({ timeout: 5_000 });
+    expect(await tb('retype-column-warnings').getText()).toContain('"zz"');
+    await click('[data-testid="retype-column-cancel"]');
+    await tb('retype-column-dialog').waitForExist({ reverse: true, timeout: 5_000 });
   });
 
   it('shows the Meaning section with the stored property and class', async () => {
@@ -341,12 +506,14 @@ describe('database column semantics', () => {
 
       await expectReachable('[data-testid="row-field"][data-column="status"]');
       await click('[data-testid="row-field"][data-column="status"]');
+      await expectOnScreen('[data-testid="ref-picker-option"][data-value="planned"]');
       await click('[data-testid="ref-picker-option"][data-value="planned"]');
 
       await expectReachable('[data-testid="row-field"][data-column="tags"]');
       await click('[data-testid="row-field"][data-column="tags"]');
       await tb('multi-picker').waitForDisplayed({ timeout: 5_000 });
       await click('[data-testid="multi-add"]');
+      await expectOnScreen('[data-testid="ref-picker-option"][data-value="linux"]');
       await click('[data-testid="ref-picker-option"][data-value="linux"]');
       await click('[data-testid="multi-done"]');
 
@@ -381,6 +548,32 @@ describe('database column semantics', () => {
       }
       await click('[data-testid="row-form-cancel"]');
       await tb('row-form-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    });
+
+    it('reaches the table class dialog and its options, also when it is taller than the screen', async () => {
+      await click('[data-testid="database-table-menu"]');
+      await chooseMenu('table.class');
+      await tb('table-class-dialog').waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="table-class-cancel"]');
+      await expectOnScreen('[data-testid="table-class-confirm"]');
+
+      await tb('table-class').click();
+      await $$('[data-testid="table-class-option"]')[0].waitForDisplayed({ timeout: 5_000 });
+      const first = await browser.execute(() => document.querySelector('[data-testid="table-class-option"]')!.getAttribute('data-value'));
+      await expectOnScreen(`[data-testid="table-class-option"][data-value="${first}"]`);
+      // Choosing a class only fills the dialog: nothing is saved before Save.
+      await click(`[data-testid="table-class-option"][data-value="${first}"]`);
+      await browser.waitUntil(async () => (await tb('table-class').getAttribute('data-value')) === first, { timeout: 5_000 });
+
+      const undo = await enlarge('[data-testid="table-class-dialog"]');
+      try {
+        await expectReachable('[data-testid="table-class-confirm"]');
+        await expectReachable('[data-testid="table-class-cancel"]');
+      } finally {
+        await undo();
+      }
+      await click('[data-testid="table-class-cancel"]');
+      await tb('table-class-dialog').waitForExist({ reverse: true, timeout: 5_000 });
     });
 
     it('reaches the buttons of the column dialog with Meaning open, when it is taller than the screen', async () => {

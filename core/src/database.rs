@@ -52,6 +52,9 @@ pub const CLASS_TYPES: [&str; 4] = ["enum", "ref", "page", "file"];
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 struct SchemaFile {
+    /// Top-level keys this version does not know, kept for the next write (design D5).
+    #[serde(flatten, skip_serializing_if = "toml::Table::is_empty")]
+    extra: toml::Table,
     table: Vec<SchemaTable>,
 }
 
@@ -102,12 +105,15 @@ pub struct Column {
 }
 
 /// One option of an `enum` column.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EnumOption {
     pub value: String,
     /// The individual the option stands for, as a prefixed name or `<IRI>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iri: Option<String>,
+    /// Attributes this version does not know, such as a colour (design D5).
+    #[serde(flatten, default, skip_serializing_if = "toml::Table::is_empty")]
+    pub extra: toml::Table,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -434,6 +440,7 @@ pub fn write_table(dir: &Path, table: &Table) -> Result<(), String> {
 /// `tables` with all its columns, `id` first, atomically.
 pub fn write_schema(dir: &Path, tables: &[Table]) -> Result<(), String> {
     let schema = SchemaFile {
+        extra: read_schema(dir).map(|s| s.extra).unwrap_or_default(),
         table: tables
             .iter()
             .map(|t| SchemaTable {
@@ -1011,7 +1018,7 @@ name = "name"
             let column = Column {
                 column_type: case.column_type.clone(),
                 multiple: case.multiple,
-                options: case.options.iter().map(|o| EnumOption { value: o.clone(), iri: None }).collect(),
+                options: case.options.iter().map(|o| EnumOption { value: o.clone(), iri: None, ..Default::default() }).collect(),
                 ..Column::plain("c")
             };
             assert_eq!(column.fits(&case.value), case.fits, "{} {:?}", case.column_type, case.value);
@@ -1081,8 +1088,8 @@ unit_iri = "<http://qudt.org/vocab/unit/GigaBYTE>"
         assert_eq!(
             gpu.options,
             vec![
-                EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()) },
-                EnumOption { value: "RX 7900 XTX".into(), iri: None }
+                EnumOption { value: "RTX 4090".into(), iri: Some("hw:RTX4090".into()), ..Default::default() },
+                EnumOption { value: "RX 7900 XTX".into(), iri: None, ..Default::default() }
             ]
         );
         let vram = &t.columns[1];
@@ -1146,7 +1153,7 @@ unit_iri = "<http://qudt.org/vocab/unit/GigaBYTE>"
         let tags = Column {
             column_type: "enum".into(),
             multiple: true,
-            options: ["gpu", "linux"].map(|v| EnumOption { value: v.into(), iri: None }).to_vec(),
+            options: ["gpu", "linux"].map(|v| EnumOption { value: v.into(), iri: None, ..Default::default() }).to_vec(),
             ..Column::plain("Tags")
         };
         assert!(tags.fits("gpu\nlinux"));

@@ -50,4 +50,4 @@
 - [x] 7.1 e2e on desktop in `e2e/specs/vault/database-viewer-editing.e2e.ts`: each new type, multiple values, option rename, Meaning section, class picker with page creation
 - [x] 7.2 e2e on a phone (`asPhone()`): row form with enum, multiple and duration fields; column dialog with Meaning open made taller than the screen (`enlarge()`, `expectReachable()`)
 - [ ] 7.3 `cargo test`, `bun run check`, `nix build .#cerbo .#cerbo-desktop`, full e2e run
-- [ ] 7.4 `openspec validate add-database-column-semantics --strict`
+- [x] 7.4 `openspec validate add-database-column-semantics --strict`
