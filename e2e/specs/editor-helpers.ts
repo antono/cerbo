@@ -179,3 +179,47 @@ export function editorTopLeft(): Promise<{ left: number; top: number }> {
     return { left: box.left, top: box.top };
   });
 }
+
+/**
+ * What the editor draws, line by line: the text actually shown (hidden syntax
+ * marks are not in it) and the live-preview kind of the line (`h2`, `quote`,
+ * `fence`, `code`, or '').
+ */
+export function shownLines(): Promise<{ text: string; kind: string }[]> {
+  return browser.execute((sel) => {
+    const lines = document.querySelectorAll(`${sel} .cm-line`);
+    return Array.from(lines, (l) => ({ text: l.textContent ?? '', kind: l.getAttribute('data-lp') ?? '' }));
+  }, EDITOR_INPUT);
+}
+
+/**
+ * Clicks the right edge of the `charIndex`-th character (0-based) of the
+ * shown text of the `lineIndex`-th editor line, i.e. between that character
+ * and the next one, the way a person clicks on styled text.
+ */
+export async function clickShownChar(lineIndex: number, charIndex: number): Promise<void> {
+  const point = (await browser.execute(
+    (sel, li, ci) => {
+      const line = document.querySelectorAll(`${sel} .cm-line`)[li];
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      let left = ci + 1;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const len = (n.textContent ?? '').length;
+        if (left <= len) {
+          const r = document.createRange();
+          r.setStart(n, left - 1);
+          r.setEnd(n, left);
+          const b = r.getBoundingClientRect();
+          return { x: Math.round(b.right) - 1, y: Math.round((b.top + b.bottom) / 2) };
+        }
+        left -= len;
+      }
+      return null;
+    },
+    EDITOR_INPUT,
+    lineIndex,
+    charIndex,
+  )) as { x: number; y: number } | null;
+  if (!point) throw new Error(`no shown character ${charIndex} on line ${lineIndex}`);
+  await browser.action('pointer').move({ x: point.x, y: point.y }).down().up().perform();
+}

@@ -38,18 +38,18 @@
 
 ## 4. Live preview
 
-- [ ] 4.1 Live-preview `ViewPlugin` (D2):
+- [x] 4.1 Live-preview `ViewPlugin` (D2):
   - replace and mark decorations over the visible ranges for headings, emphasis, strike, inline code, links, quotes, lists and code fences;
   - inline elements revealed on touch, block elements revealed by block.
 
   Verify: vitest over `EditorState` checks which ranges are hidden for a set of caret positions; e2e checks `## Section 137` shows without `## ` away from the caret and with it on the line.
-- [ ] 4.2 Caret movement across hidden marks: arrows, Home/End, click on styled text. Verify: e2e arrow walk into a link and a click on a heading land where the spec says.
-- [ ] 4.3 Cerbo links and wikilinks: a Lezer inline extension for `[[…]]`, resolved and broken styling from the object list (redrawn via `StateEffect`), Ctrl/Cmd-click opening with autosave first. Verify: e2e for a resolved link, a broken link and opening a link.
-- [ ] 4.4 Mention extension and styling. Verify: e2e shows `Berlin` styled for `[Berlin]{schema:Place}` away from the caret.
-- [ ] 4.5 Image block widget (attachment, `https`, not downloaded) with a shared resolver. Verify: e2e shows the attachment image below its line, with the caret on and off the line.
-- [ ] 4.6 Task-box widget toggling `[ ]` and `[x]` without moving the caret. Verify: e2e ticks a task and the saved `page.md` changes by one character.
-- [ ] 4.7 Table block widget rendered by the D5 renderer while the caret is outside it. Verify: e2e shows a grid without `|`, and markdown once the caret enters.
-- [ ] 4.8 Markdown is the edited text. Verify: e2e opens the fixture page in Write mode, walks the caret through it and leaves, and `page.md` is unchanged and not saved; editing one word changes only that word.
+- [x] 4.2 Caret movement across hidden marks: arrows, Home/End, click on styled text. Verify: e2e arrow walk into a link and a click on a heading land where the spec says.
+- [x] 4.3 Cerbo links and wikilinks: a Lezer inline extension for `[[…]]`, resolved and broken styling from the object list (redrawn via `StateEffect`), Ctrl/Cmd-click opening with autosave first. Verify: e2e for a resolved link, a broken link and opening a link.
+- [x] 4.4 Mention extension and styling. Verify: e2e shows `Berlin` styled for `[Berlin]{schema:Place}` away from the caret.
+- [x] 4.5 Image block widget (attachment, `https`, not downloaded) with a shared resolver. Verify: e2e shows the attachment image below its line, with the caret on and off the line.
+- [x] 4.6 Task-box widget toggling `[ ]` and `[x]` without moving the caret. Verify: e2e ticks a task and the saved `page.md` changes by one character.
+- [x] 4.7 Table block widget rendered by the D5 renderer while the caret is outside it. Verify: e2e shows a grid without `|`, and markdown once the caret enters.
+- [x] 4.8 Markdown is the edited text. Verify: e2e opens the fixture page in Write mode, walks the caret through it and leaves, and `page.md` is unchanged and not saved; editing one word changes only that word.
 
 ## 5. Phone and Android
 

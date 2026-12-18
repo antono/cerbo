@@ -44,6 +44,7 @@
     pageTitles,
     openPage,
     openCerboObject,
+    canOpenObject,
     createPage,
     savePage,
     updatePageTitle,
@@ -55,6 +56,9 @@
   } from './stores.svelte';
   import { toggleTaskListItemAtIndex } from './task-list';
   import { createAutosave } from './autosave';
+  import { cerboLinks, linksChanged } from './cerbo-links';
+  import { editorImages } from './editor-images';
+  import { mentions } from './mentions';
 
   // Edits are written this long after the last one.
   const AUTOSAVE_DELAY_MS = 800;
@@ -443,7 +447,33 @@
       },
     });
 
-  const editorExtensions = [pickers.extension, attachments.extension];
+  // Cerbo links in the editor (design D3): styled from the object list, Ctrl/Cmd-click opens.
+  // The page is saved before it is left.
+  const links = cerboLinks({
+    vaultId: () => app.activeVaultId,
+    hasObject: (objectUuid) => canOpenObject(objectUuid),
+    pageUuid: (title) => app.pages.find((p) => p.title === title)?.uuid,
+    open: async (objectUuid) => {
+      await autosave.flush();
+      await openCerboObject(objectUuid);
+    },
+  });
+  const images = editorImages({
+    lookups: () => ({ vaultId: app.activeVaultId, objects: app.vaultObjects, vaultPath: activeVault()?.path, slug: uuid }),
+    onUnknownObject: (objectUuid) => unknownObjects.miss(objectUuid),
+  });
+  const editorExtensions = [pickers.extension, attachments.extension, links, images, mentions(() => app.prefixMap)];
+
+  // A change to the pages or objects redraws the link styling.
+  $effect(() => {
+    const view = editorView;
+    // Read here so the effect reruns when a title or an object changes.
+    void app.pages.map((p) => `${p.uuid}:${p.title}`).join('\n');
+    void app.vaultObjects.map((o) => o.uuid).join('\n');
+    void app.views.length;
+    void app.prefixMap;
+    if (view) view.dispatch({ effects: linksChanged.of(null) });
+  });
 
   // Start the native drop listener (the handlers themselves are an extension of the view).
   $effect(() => attachments.start());

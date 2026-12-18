@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { writeLargePage } from './fixtures/large-page.ts';
 import { DATABASE_VIEWER_SPEC, writeDatabaseFixture } from './fixtures/database.ts';
-import { ATTACHMENT_VIEWERS_SPEC, writeAttachmentsFixture } from './fixtures/attachments.ts';
+import { ATTACHMENT_VIEWERS_SPEC, EDITOR_IMAGES_SPEC, writeAttachmentsFixture } from './fixtures/attachments.ts';
 import { OBJECT_TREE_SPEC, writeObjectTreeFixture } from './fixtures/object-tree.ts';
 import { ONTOLOGY_VIEWER_SPEC, writeOntologyFixture } from './fixtures/ontology.ts';
 import { DATABASE_COLUMN_SEMANTICS_SPEC, writeColumnSemanticsFixture } from './fixtures/database-column-semantics.ts';
@@ -314,7 +314,7 @@ export function createSession(specs: string[]): Session {
       writeFileSync(join(vaultDir, 'tree.toml'), LEFTOVER_TREE_TOML);
     }
     if (specs.some((s) => basename(s).includes(DATABASE_VIEWER_SPEC))) writeDatabaseFixture(vaultDir);
-    if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC))) writeAttachmentsFixture(vaultDir);
+    if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC) || basename(s).includes(EDITOR_IMAGES_SPEC))) writeAttachmentsFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(OBJECT_TREE_SPEC))) writeObjectTreeFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(ONTOLOGY_VIEWER_SPEC))) writeOntologyFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(DATABASE_COLUMN_SEMANTICS_SPEC))) writeColumnSemanticsFixture(vaultDir);

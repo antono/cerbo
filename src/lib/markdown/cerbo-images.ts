@@ -6,6 +6,7 @@
  * here knows a rendering library.
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { objectUuidInVault } from '../cerbo-uri';
 
 export interface VaultObject {
   uuid: string;
@@ -126,4 +127,41 @@ export function assetSrc(vaultPath: string | null | undefined, slug: string | nu
 /** The file URL of an object's file, for an `<img src>`. */
 export function objectFileSrc(file: string): string {
   return convertFileSrc(file);
+}
+
+/** What [`resolveImageSource`] reads. */
+export interface ImageLookups {
+  vaultId?: string | null;
+  objects: VaultObject[];
+  vaultPath?: string | null;
+  slug?: string | null;
+}
+
+/** What an image's `src` shows, for the preview and the editor's image widgets. */
+export type ImageSource =
+  /** Show this file. `uuid` is set for an Attachment object. */
+  | { kind: 'image'; src: string; uuid?: string }
+  /** An Attachment whose bytes were never downloaded: a placeholder. */
+  | { kind: 'not-downloaded'; uuid: string; label: string }
+  /** An object the list does not know yet, or knows without a file. */
+  | { kind: 'pending'; uuid: string }
+  /** Anything else (`https`, unresolved `assets/`): the `src` as written. */
+  | { kind: 'plain' };
+
+/** Resolve the `src` of `![alt](src)`: a `cerbo:` object, an `assets/` file, or neither. */
+export function resolveImageSource(src: string, alt: string, look: ImageLookups): ImageSource {
+  const uuid = objectUuidInVault(src, look.vaultId);
+  if (uuid) {
+    const object = look.objects.find((o) => o.uuid === uuid);
+    // Its file holds only the LFS pointer: never shown as the image.
+    if (object?.notDownloaded) return { kind: 'not-downloaded', uuid, label: notDownloadedLabel(alt || object.title) };
+    if (object?.file) return { kind: 'image', src: objectFileSrc(object.file), uuid };
+    return { kind: 'pending', uuid };
+  }
+  const filename = assetFilename(src);
+  if (filename !== null) {
+    const file = assetSrc(look.vaultPath, look.slug, filename);
+    if (file) return { kind: 'image', src: file };
+  }
+  return { kind: 'plain' };
 }

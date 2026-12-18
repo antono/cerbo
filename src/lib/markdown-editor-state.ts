@@ -9,6 +9,9 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, drawSelection, keymap } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
+import { cerboMarkdownExtensions } from './markdown-extensions.js';
+import { editorTables } from './editor-tables.js';
+import { livePreview } from './live-preview.js';
 import { toggleBold, toggleItalic } from './markdown-format.js';
 
 export type EditorTheme = 'light' | 'dark';
@@ -96,13 +99,15 @@ export function makeState(doc: string, options: StateOptions): EditorState {
       EditorView.lineWrapping,
       // The e2e helpers and the page editor find the input by this test id (design D9).
       EditorView.contentAttributes.of({ 'data-testid': 'page-editor-input' }),
-      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      markdown({ base: markdownLanguage, codeLanguages: languages, extensions: cerboMarkdownExtensions }),
       // Before the default keymap: its Mod-i would select the parent syntax node.
       keymap.of([
         { key: 'Mod-b', run: toggleBold },
         { key: 'Mod-i', run: toggleItalic },
       ]),
       keymap.of([...markdownKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
+      livePreview(),
+      editorTables(),
       themeCompartment.of(themeExtension(options.theme)),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) changeHandlers.get(update.view)?.(update.state.doc.toString());
