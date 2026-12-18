@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///d8ba3fdd-cfe7-4afe-928a-3a3e0e2c1bdd> a schema:NoteDigitalDocument ;
+	schema:name "9. Git Sync" ;
+	schema:dateCreated "2026-12-18T22:54:46.956709279+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:01:55.038786051+00:00"^^xsd:dateTime ;
+	cerbo:slug "8-git-sync" ;
+	cerbo:virtualPath "Cerbo Tutorial" .

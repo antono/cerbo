@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///c4fdafb7-a0ab-4515-8060-e870a2fa2ae3> a schema:NoteDigitalDocument ;
+	schema:name "8. Views and Databases" ;
+	schema:dateCreated "2026-12-18T22:54:42.873414721+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-18T23:01:49.941204040+00:00"^^xsd:dateTime ;
+	cerbo:slug "7-views-and-databases" ;
+	cerbo:virtualPath "Cerbo Tutorial" .

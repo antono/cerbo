@@ -1,0 +1,12 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///ef0baea4-b6b8-4511-bd35-d4d06666c2d2> schema:mentions _:m0 .
+_:m0 schema:name "\"Annotations [Text" ;
+	cerbo:unresolvedType "prefix:Type" ;
+	cerbo:position "30:11" .
+<cerbo:///ef0baea4-b6b8-4511-bd35-d4d06666c2d2> schema:mentions _:m1 .
+_:m1 schema:name "Text" ;
+	cerbo:unresolvedType "prefix:Type" ;
+	cerbo:position "50:20" .
