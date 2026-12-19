@@ -2,6 +2,7 @@ import { $, browser, expect } from '@wdio/globals';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
+import { editorInput, preview, selectInEditor } from '../editor-helpers.ts';
 
 // Spec `agilo-agent` (change `add-agilo-agent`): Agilo, the built-in agent,
 // against the real daemon and the real `cerbo mcp`, talking to a mock
@@ -197,6 +198,76 @@ describe('Agilo, the built-in agent', () => {
     const second = seen[1].body.messages;
     expect(second[second.length - 1].role).toBe('tool');
     expect(second[second.length - 1].content).toContain('Index');
+  });
+
+  it('gets a commented selection: the passage, its page and the comment', async () => {
+    // A page passage selected in the opened page, commented through its bubble.
+    await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.page-list .page-btn'))
+        .find((b) => b.textContent?.trim() === 'Index')!
+        .click(),
+    );
+    await preview().waitForDisplayed({ timeout: 10_000 });
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const h1 = document.querySelector('[data-testid="page-preview"] h1');
+          if (h1?.textContent !== 'Index') return false;
+          const range = document.createRange();
+          range.selectNodeContents(h1);
+          const sel = window.getSelection()!;
+          sel.removeAllRanges();
+          sel.addRange(range);
+          return true;
+        }),
+      { timeout: 10_000, timeoutMsg: 'the Index page did not open' },
+    );
+    await byTestId('selection-comment').waitForDisplayed({ timeout: 5_000 });
+    await byTestId('selection-comment').click();
+    await byTestId('comment-dialog').waitForDisplayed({ timeout: 5_000 });
+    await byTestId('comment-input').setValue('Why 137?');
+    await byTestId('comment-add').click();
+    await byTestId('comment-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    expect(await byTestId('agent-context-comment').getProperty('textContent')).toBe('Why 137?');
+
+    const before = seen.length;
+    const input = byTestId('agent-input');
+    await input.click();
+    await input.setValue('What do you think?');
+    await byTestId('agent-send').click();
+    await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
+    const messages = seen[before].body.messages;
+    const user = messages[messages.length - 1];
+    expect(user.role).toBe('user');
+    expect(user.content).toContain('What do you think?');
+    expect(user.content).toMatch(/Quoted from "Index" \(cerbo:\/\/[^/]+\/[0-9a-f-]{36}\):\n> Index/);
+    expect(user.content).toContain('Comment: Why 137?');
+  });
+
+  it('gets a comment on a selection made in Write mode', async () => {
+    const toggle = $('[data-testid="floating-mode"]');
+    if ((await toggle.getAttribute('data-mode')) !== 'write') await toggle.click();
+    await editorInput().waitForDisplayed({ timeout: 10_000 });
+    await browser.waitUntil(async () => (await selectInEditor('Index')) >= 0, { timeout: 10_000 });
+    await byTestId('selection-comment').waitForDisplayed({ timeout: 5_000 });
+    await byTestId('selection-comment').click();
+    await byTestId('comment-dialog').waitForDisplayed({ timeout: 5_000 });
+    const quoted = await byTestId('comment-quote').getText();
+    await byTestId('comment-input').setValue('Write 137');
+    await byTestId('comment-add').click();
+    await byTestId('comment-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+
+    const before = seen.length;
+    const input = byTestId('agent-input');
+    await input.click();
+    await input.setValue('And this?');
+    await byTestId('agent-send').click();
+    await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
+    const messages = seen[before].body.messages;
+    const user = messages[messages.length - 1];
+    expect(quoted).toBe('Index');
+    expect(user.content).toContain('> Index');
+    expect(user.content).toContain('Comment: Write 137');
   });
 
   it('changes its settings from the panel settings and keeps the key', async () => {

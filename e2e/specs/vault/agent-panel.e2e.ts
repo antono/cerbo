@@ -809,7 +809,19 @@ describe('adding context to the agent chat', () => {
     await waitForAgentText('Comment: Too long 137');
     const sent = (await sentContext()).at(-1)!;
     expect(sent.length).toBe(1);
-    expect(sent[0].replace(/\s+/g, ' ')).toBe(`“${PAGE}” · ${PAGE} — Too long 137`);
+    // The quote is a card: the passage, its page and the comment, each on a line of its own.
+    const card = await browser.execute(() => {
+      const li = Array.from(document.querySelectorAll('[data-testid="agent-message-quote"]')).at(-1)!;
+      const part = (id: string) => li.querySelector(`[data-testid="${id}"], .${id}`)!;
+      const top = (el: Element) => el.getBoundingClientRect().top;
+      const [text, source, comment] = [part('quote-text'), part('agent-message-quote-source'), part('agent-message-comment')];
+      return {
+        texts: [text, source, comment].map((el) => (el.textContent ?? '').trim()),
+        stacked: top(text) < top(source) && top(source) < top(comment),
+        fullWidth: Math.abs(li.getBoundingClientRect().width - li.parentElement!.getBoundingClientRect().width) < 2,
+      };
+    });
+    expect(card).toEqual({ texts: [PAGE, PAGE, 'Too long 137'], stacked: true, fullWidth: true });
     await toMode('write');
   });
 
@@ -899,6 +911,15 @@ describe('adding context to the agent chat', () => {
       await expectOnScreen('[data-testid="agent-send"]');
       await send('Ctx phone 137');
       await waitForAgentText(`Quoted from "${PAGE}"`);
+      // The quote card of the sent message fits the phone's width.
+      await expectReachable('[data-testid="agent-message-quote"]');
+      expect(
+        await browser.execute(() => {
+          const card = Array.from(document.querySelectorAll('[data-testid="agent-message-quote"]')).at(-1)!;
+          const msg = card.closest('[data-testid="agent-message"]')!;
+          return card.getBoundingClientRect().right <= msg.getBoundingClientRect().right + 1 && msg.getBoundingClientRect().right <= window.innerWidth;
+        }),
+      ).toBe(true);
       await browser.keys('Escape');
       await sheet.waitForExist({ reverse: true, timeout: 5_000 });
 
