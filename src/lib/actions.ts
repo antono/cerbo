@@ -578,7 +578,7 @@ export const ACTIONS: readonly Action[] = [
   },
 ];
 
-/** Entries of the toolbar's page menu, Delete last (spec "Page path and page menu"). */
+/** The page entries at the top of the ⋯ menu, Delete last (spec "Page path and page menu"). */
 export const PAGE_MENU: readonly string[] = ['page.rename', 'page.move', 'page.copyLink', 'page.reveal', 'page.delete'];
 
 /** Entries of the toolbar's ⋯ menu (spec "Overflow menu"). */
@@ -592,7 +592,7 @@ export const OVERFLOW_MENU: readonly string[] = [
   'sparql.console',
   'folder.new',
   'vault.info',
-  'git.sync',
+  // Sync is the git indicator's dialog (spec `vault-git`, "Git indicator opens Commit & sync").
   'git.credentials',
   'help.shortcuts',
   'app.about',

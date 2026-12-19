@@ -27,6 +27,16 @@ pub struct DiskUsage {
     pub git: u64,
     /// Files counted in `total`.
     pub files: u64,
+    /// Of `objects`: page text (`page.md`).
+    pub pages: u64,
+    /// Of `objects`: `meta.ttl`, `annotations.ttl` and the folders themselves.
+    pub metadata: u64,
+    /// Of `objects`: view trees, database schemas and table CSVs.
+    pub structured: u64,
+    /// Of `objects`: every other file of an object folder (attachments).
+    pub attachments: u64,
+    /// Of `git`: Git LFS objects (`<git dir>/lfs`).
+    pub lfs: u64,
 }
 
 /// Objects of the vault by type (`Product`, `Attachment`, …).
@@ -89,14 +99,20 @@ pub struct VaultStats {
 /// Gather the Vault info of the vault at `root`.
 pub fn vault_stats(ctx: &crate::CerboContext, root: &Path) -> Result<VaultStats, String> {
     let git = if crate::git::is_git_backed(root) { Some(git_summary(root)?) } else { None };
-    let mut disk = DiskUsage { total: 0, objects: 0, trash: 0, git: 0, files: 0 };
+    let mut disk = DiskUsage::default();
     let (total, files) = dir_usage(root);
     disk.total = total;
     disk.files = files;
-    disk.objects = dir_usage(&layout::objects_dir(root)).0;
+    let objects = objects_usage(&layout::objects_dir(root));
+    disk.objects = objects.total();
+    disk.pages = objects.pages;
+    disk.metadata = objects.metadata;
+    disk.structured = objects.structured;
+    disk.attachments = objects.attachments;
     disk.trash = dir_usage(&layout::trash_dir(root)).0;
     if let Some(g) = &git {
         disk.git = dir_usage(Path::new(&g.git_dir)).0;
+        disk.lfs = dir_usage(&Path::new(&g.git_dir).join("lfs")).0;
     }
     Ok(VaultStats { path: root.to_string_lossy().into_owned(), disk, objects: object_counts(ctx, root)?, git })
 }
@@ -120,6 +136,50 @@ pub fn dir_usage(dir: &Path) -> (u64, u64) {
         }
     }
     (bytes, files)
+}
+
+/// The objects folder by kind of file (design D4).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ObjectsUsage {
+    pages: u64,
+    metadata: u64,
+    structured: u64,
+    attachments: u64,
+}
+
+impl ObjectsUsage {
+    fn total(&self) -> u64 {
+        self.pages + self.metadata + self.structured + self.attachments
+    }
+}
+
+/// Bytes under the objects folder `dir`, sorted by what each file is from
+/// its path inside the object folder. Folders count as metadata; symbolic
+/// links are never followed.
+fn objects_usage(dir: &Path) -> ObjectsUsage {
+    let mut usage = ObjectsUsage::default();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let bytes = on_disk(&meta);
+        if meta.is_dir() {
+            usage.metadata += bytes;
+            if let Ok(entries) = std::fs::read_dir(&path) {
+                stack.extend(entries.flatten().map(|e| e.path()));
+            }
+            continue;
+        }
+        let rel = path.strip_prefix(dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let parts: Vec<&str> = rel.split('/').collect();
+        match parts.as_slice() {
+            [_, f] if *f == layout::PAGE_FILE => usage.pages += bytes,
+            [_, f] if *f == layout::META_FILE || *f == layout::ANNOTATIONS_FILE => usage.metadata += bytes,
+            [_, f] if *f == layout::VIEW_FILE || *f == crate::database::SCHEMA_FILE => usage.structured += bytes,
+            [_, d, f] if *d == crate::database::TABLES_DIR && f.ends_with(".csv") => usage.structured += bytes,
+            _ => usage.attachments += bytes,
+        }
+    }
+    usage
 }
 
 #[cfg(unix)]
@@ -245,6 +305,23 @@ mod tests {
         assert_eq!(files, 2);
         assert!(bytes > 0);
         assert_eq!(dir_usage(&tmp.path().join("missing")), (0, 0));
+    }
+
+    #[test]
+    fn objects_usage_sorts_files_by_kind() {
+        let tmp = TempDir::new().unwrap();
+        let obj = tmp.path().join("u1");
+        std::fs::create_dir_all(obj.join(crate::database::TABLES_DIR)).unwrap();
+        std::fs::write(obj.join(layout::PAGE_FILE), vec![b'p'; 137]).unwrap();
+        std::fs::write(obj.join(layout::META_FILE), b"m").unwrap();
+        std::fs::write(obj.join(crate::database::SCHEMA_FILE), b"s").unwrap();
+        std::fs::write(obj.join(crate::database::TABLES_DIR).join("t.csv"), b"c").unwrap();
+        std::fs::write(obj.join("photo.png"), vec![0u8; 137 * 1024]).unwrap();
+        let usage = objects_usage(tmp.path());
+        assert!(usage.pages > 0 && usage.metadata > 0 && usage.structured > 0);
+        assert!(usage.attachments >= 137 * 1024, "the png is an attachment");
+        assert!(usage.attachments > usage.pages);
+        assert_eq!(usage.total(), dir_usage(tmp.path()).0);
     }
 
     #[test]

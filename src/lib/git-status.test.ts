@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeCount, changesText, errorText, fetchedAgo, indicatorView, syncButtonView, type GitStatus } from './git-status';
+import { changeCount, changesText, errorText, fetchedAgo, gitDialogMode, gitStatusLine, indicatorView, type GitStatus } from './git-status';
 
 // Change `add-vault-git`, task 9.1: the git status indicator shows the
 // changes to commit, ahead/behind against `origin` as last fetched, and the
@@ -51,13 +51,14 @@ describe('git status indicator', () => {
     expect(view.count).toBe(1);
     expect(view.ahead).toBe('↑2');
     expect(view.behind).toBe('↓3');
-    expect(view.fetched).toBe('fetched 5 min ago');
+    expect(view.pending).toBe(true);
     expect(view.title).toBe('Git: 1 change to commit, on main, 2 to push, 3 to pull, last fetch 5 min ago');
   });
 
   it('an offline vault keeps the time of its last successful fetch', () => {
     const view = indicatorView(status({ last_fetch: '2026-12-06T09:00:00Z' }), NOW);
-    expect(view.fetched).toBe('fetched 3 h ago');
+    expect(view.pending).toBe(false);
+    expect(view.title).toContain('last fetch 3 h ago');
     expect(view.title).toContain('up to date with the remote');
   });
 
@@ -65,14 +66,14 @@ describe('git status indicator', () => {
     const view = indicatorView(status({ has_remote: false, ahead: null, behind: null, last_fetch: null }), NOW);
     expect(view.ahead).toBeNull();
     expect(view.behind).toBeNull();
-    expect(view.fetched).toBeNull();
+    expect(view.pending).toBe(false);
     expect(view.title).toBe('Git: no changes to commit, on main, no remote');
   });
 
   it('a branch not pushed yet says so', () => {
     const view = indicatorView(status({ ahead: null, behind: null, last_fetch: null }), NOW);
     expect(view.title).toContain('not on the remote yet');
-    expect(view.fetched).toBe('fetched never');
+    expect(view.pending).toBe(true);
   });
 
   it('reads the message of a failed command', () => {
@@ -81,23 +82,22 @@ describe('git status indicator', () => {
   });
 });
 
-describe('Sync button', () => {
-  it('is not shown without a remote', () => {
-    expect(syncButtonView(status({ has_remote: false, ahead: null, behind: null }))).toBeNull();
+describe('Commit & sync dialog', () => {
+  it('commits then syncs with changes and a remote', () => {
+    expect(gitDialogMode(status(), true)).toBe('commit-sync');
   });
 
-  it('is quiet when up to date', () => {
-    expect(syncButtonView(status())).toEqual({ pending: false, title: 'Sync with remote: pull and push' });
+  it('only commits without a remote, only syncs without changes', () => {
+    expect(gitDialogMode(status({ has_remote: false }), true)).toBe('commit');
+    expect(gitDialogMode(status({ behind: 3 }), false)).toBe('sync');
+    expect(gitDialogMode(status({ has_remote: false }), false)).toBe('none');
+    expect(gitDialogMode(null, false)).toBe('none');
   });
 
-  it('stands out with commits to push or pull, and names them', () => {
-    expect(syncButtonView(status({ ahead: 2, behind: 137 }))).toEqual({
-      pending: true,
-      title: 'Sync with remote: pull and push (2 to push, 137 to pull)',
-    });
-    expect(syncButtonView(status({ ahead: null, behind: null }))).toEqual({
-      pending: true,
-      title: 'Sync with remote: pull and push (branch not on the remote yet)',
-    });
+  it('says where the branch stands', () => {
+    expect(gitStatusLine(status({ ahead: 2, behind: 3 }), NOW)).toBe('main · ↑2 ↓3 · fetched 5 min ago');
+    expect(gitStatusLine(status({ behind: 3 }), NOW)).toBe('main · ↓3 · fetched 5 min ago');
+    expect(gitStatusLine(status(), NOW)).toBe('main · up to date · fetched 5 min ago');
+    expect(gitStatusLine(status({ has_remote: false }), NOW)).toBe('main · no remote');
   });
 });

@@ -9,8 +9,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { app, closeAllDialogs, loadAttachments, loadPages, loadVaultObjects } from './stores.svelte';
-import { refreshGitStatus } from './git.svelte';
-import { errorText } from './git-status';
+import { gitState, refreshGitStatus } from './git.svelte';
+import { changeCount, errorText } from './git-status';
 import { AGENT_EVENT } from './agent/events';
 import { changesNotDownloadedAttachment } from './object-refresh';
 import { credentialArgs, withCredentials } from './git-auth';
@@ -147,12 +147,32 @@ async function originUrl(vaultId: string): Promise<string | null> {
 }
 
 /**
- * Sync `vaultId` (the Sync button): fetch, merge, push. Uncommitted changes
- * are refused and the notice offers to commit first; conflicts open the
- * conflict list.
+ * Open the Commit & sync dialog for the open vault (change
+ * `slim-window-toolbar`, design D3): sync needs the changes committed first,
+ * and the dialog says so and does both.
+ */
+function openCommitAndSync(vaultId: string): void {
+  dismissNotice(vaultId);
+  closeAllDialogs();
+  app.showCommitDialog = true;
+}
+
+/** Whether the open vault `vaultId` has uncommitted changes, as last read. */
+function hasChanges(vaultId: string): boolean {
+  return vaultId === app.activeVaultId && gitState.vaultId === vaultId && !!gitState.status && changeCount(gitState.status) > 0;
+}
+
+/**
+ * Sync `vaultId`: fetch, merge, push. With uncommitted changes in the open
+ * vault the Commit & sync dialog opens instead; another vault's refusal
+ * shows in its notice. Conflicts open the conflict list.
  */
 export async function runSync(vaultId: string): Promise<void> {
   if (syncState.running) return;
+  if (hasChanges(vaultId)) {
+    openCommitAndSync(vaultId);
+    return;
+  }
   // A merge commit needs an author.
   if (!(await ensureGitIdentity('sync'))) return;
   if (syncState.running) return;
@@ -163,7 +183,12 @@ export async function runSync(vaultId: string): Promise<void> {
     await afterSync(vaultId, report);
   } catch (e) {
     const text = errorText(e);
-    setOutcome(vaultId, isUncommittedError(text) ? { kind: 'uncommitted', text } : { kind: 'error', text });
+    if (isUncommittedError(text) && vaultId === app.activeVaultId) {
+      // Changes came in after the status was read: the same dialog.
+      openCommitAndSync(vaultId);
+    } else {
+      setOutcome(vaultId, isUncommittedError(text) ? { kind: 'uncommitted', text } : { kind: 'error', text });
+    }
   } finally {
     syncState.running = null;
     void refreshGitStatus(app.activeVaultId);

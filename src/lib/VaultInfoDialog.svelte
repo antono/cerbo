@@ -15,7 +15,7 @@
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { Copy, Database, FolderOpen } from 'lucide-svelte';
+  import { Copy, FolderOpen } from 'lucide-svelte';
   import { app, askRemoveVaults } from './stores.svelte';
   import { ensureGitIdentity } from './git-identity.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
@@ -30,7 +30,9 @@
     plural,
     remoteInput,
     setupConfirmText,
+    shareText,
     shortDate,
+    sizeSegments,
     syncAfterSetup,
     typeRows,
     type GitInitAnswer,
@@ -149,43 +151,57 @@
 <div class="modal-backdrop" onclick={onClose} role="presentation">
   <div class="dialog-modal" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Vault info" tabindex="-1" data-testid="vault-info-dialog">
     <div class="header">
-      <Database size={18} />
-      <span class="title">Vault info</span>
-      {#if vault}<span class="vault-name">{vault.name}</span>{/if}
+      <div class="heading">
+        <h3 class="vault-name" data-testid="vault-info-name">{vault?.name ?? 'Vault'}</h3>
+        {#if stats}
+          <div class="path-row">
+            <code class="path" data-testid="vault-info-path" title={vault ? `ID ${vault.id}` : undefined}>{stats.path}</code>
+            <button type="button" class="icon-btn" title="Copy path" aria-label="Copy path" onclick={() => copy(stats!.path)}><Copy size={14} /></button>
+            <button type="button" class="icon-btn" title="Show in file manager" aria-label="Show in file manager" onclick={() => reveal(stats!.path)}><FolderOpen size={14} /></button>
+          </div>
+        {/if}
+      </div>
     </div>
 
     <div class="body">
       {#if stats}
+        {@const segments = sizeSegments(stats.disk, stats.git)}
+        {@const whole = segments.reduce((sum, seg) => sum + seg.bytes, 0)}
         <section>
-          <h4>Location</h4>
-          <div class="path-row">
-            <code class="path" data-testid="vault-info-path">{stats.path}</code>
-            <button type="button" class="icon-btn" title="Copy path" aria-label="Copy path" onclick={() => copy(stats!.path)}><Copy size={14} /></button>
-            <button type="button" class="icon-btn" title="Show in file manager" aria-label="Show in file manager" onclick={() => reveal(stats!.path)}><FolderOpen size={14} /></button>
+          <div class="section-head">
+            <h4>Size on disk</h4>
+            <span class="total" data-testid="vault-info-size">{formatBytes(whole)} · {plural(stats.disk.files, 'file')}</span>
           </div>
-          {#if vault}<div class="sub">ID {vault.id}</div>{/if}
-        </section>
-
-        <section>
-          <h4>Size on disk</h4>
-          <dl class="rows">
-            <dt>Total</dt><dd data-testid="vault-info-size">{formatBytes(stats.disk.total)} · {plural(stats.disk.files, 'file')}</dd>
-            <dt>Objects</dt><dd>{formatBytes(stats.disk.objects)}</dd>
-            {#if stats.disk.trash > 0}<dt>Trash</dt><dd>{formatBytes(stats.disk.trash)}</dd>{/if}
-            {#if stats.git}<dt>Git history</dt><dd>{formatBytes(stats.disk.git)}{stats.git.submodule ? ' (outside the vault)' : ''}</dd>{/if}
-          </dl>
-        </section>
-
-        <section>
-          <h4>Objects</h4>
-          <dl class="rows" data-testid="vault-info-objects">
-            {#each typeRows(stats.objects.byType) as [label, count] (label)}
-              <dt>{label}</dt><dd>{count}</dd>
+          <div class="size-bar" role="img" aria-label="Size on disk: {segments.map((seg) => `${seg.label} ${formatBytes(seg.bytes)}`).join(', ')}" data-testid="vault-info-size-bar">
+            {#each segments as seg (seg.id)}
+              <span class="seg seg-{seg.id}" style:flex-grow={seg.share} title="{seg.label}: {formatBytes(seg.bytes)} ({shareText(seg.share)})"></span>
             {/each}
-            <dt class="strong">Total</dt><dd class="strong">{stats.objects.total}</dd>
-            {#if stats.objects.trashed > 0}<dt>In trash</dt><dd>{stats.objects.trashed}</dd>{/if}
-            {#if stats.objects.notDownloaded > 0}<dt>Not downloaded</dt><dd>{plural(stats.objects.notDownloaded, 'attachment')}</dd>{/if}
-          </dl>
+          </div>
+          <ul class="legend" data-testid="vault-info-size-legend">
+            {#each segments as seg (seg.id)}
+              <li data-part={seg.id}>
+                <span class="swatch seg-{seg.id}" aria-hidden="true"></span>
+                <span class="legend-label">{seg.label}</span>
+                <span class="legend-size">{formatBytes(seg.bytes)}</span>
+                <span class="legend-share">{shareText(seg.share)}</span>
+              </li>
+            {/each}
+          </ul>
+          {#if stats.git?.submodule}<p class="sub">Git history lives outside the vault, in the code project's repository.</p>{/if}
+        </section>
+
+        <section>
+          <div class="section-head">
+            <h4>Objects</h4>
+            <span class="total">{stats.objects.total}</span>
+          </div>
+          <ul class="chips" data-testid="vault-info-objects">
+            {#each typeRows(stats.objects.byType) as [label, count] (label)}
+              <li class="chip"><span class="chip-count">{count}</span> {label}</li>
+            {/each}
+            {#if stats.objects.trashed > 0}<li class="chip muted"><span class="chip-count">{stats.objects.trashed}</span> in trash</li>{/if}
+            {#if stats.objects.notDownloaded > 0}<li class="chip muted"><span class="chip-count">{stats.objects.notDownloaded}</span> not downloaded</li>{/if}
+          </ul>
         </section>
 
         <section>
@@ -321,23 +337,15 @@
     min-height: 0;
   }
   .header {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
+    padding: 1rem 1.5rem 0.75rem;
     border-bottom: 1px solid var(--border);
-    background: var(--sidebar-bg);
-    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
-    color: var(--muted-foreground);
   }
-  .title {
-    font-size: 0.9rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .heading {
+    min-width: 0;
   }
   .vault-name {
-    margin-left: auto;
+    margin: 0 0 0.2rem;
+    font-size: 1.15rem;
     font-weight: 600;
     color: var(--fg);
     overflow: hidden;
@@ -348,18 +356,112 @@
     padding: 1rem 1.5rem;
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
+    gap: 1.25rem;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
   }
   h4 {
-    margin: 0 0 0.4rem;
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .section-head .total {
+    font-size: 0.8rem;
     color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  section > h4 {
+    margin-bottom: 0.5rem;
+  }
+  .size-bar {
+    display: flex;
+    gap: 2px;
+    height: 12px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--border);
+  }
+  .seg {
+    flex: 0 1 0;
+    min-width: 3px;
+  }
+  .legend {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+    gap: 0.3rem 1rem;
+    font-size: 0.8rem;
+  }
+  .legend li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .swatch {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+  .legend-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .legend-size {
+    font-variant-numeric: tabular-nums;
+  }
+  .legend-share {
+    width: 2.5rem;
+    text-align: right;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  /* One hue per part; the same in both themes, readable on either. */
+  .seg-pages { background: #3b82f6; }
+  .seg-metadata { background: #8b5cf6; }
+  .seg-structured { background: #14b8a6; }
+  .seg-attachments { background: #f59e0b; }
+  .seg-trash { background: #ef4444; }
+  .seg-git { background: #64748b; }
+  .seg-lfs { background: #94a3b8; }
+  .seg-other { background: #d4d4d8; }
+  .chips {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .chip {
+    padding: 0.15rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.8rem;
+    color: var(--muted-foreground);
+  }
+  .chip-count {
+    color: var(--fg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .chip.muted {
+    border-style: dashed;
   }
   .path-row {
     display: flex;

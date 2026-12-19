@@ -41,9 +41,10 @@ describe('git status indicator and Commit dialog', () => {
     await waitForChanges(0);
     await expect(indicator()).toHaveAttribute('data-ahead', '0');
     await expect(indicator()).toHaveAttribute('data-behind', '0');
-    // Never fetched yet: the indicator says so instead of a time.
-    await expect(byTestId('git-status-fetched')).toHaveText('fetched never');
+    // Never fetched yet: the tooltip says so; the toolbar shows no time.
+    await expect(byTestId('git-status-fetched')).not.toExist();
     expect(await indicator().getAttribute('title')).toContain('up to date with the remote');
+    expect(await indicator().getAttribute('title')).toContain('last fetch never');
 
     editIndex('day two 137');
     await waitForChanges(1);
@@ -100,7 +101,11 @@ describe('git status indicator and Commit dialog', () => {
     });
     expect(await bodyText()).toBe('');
     expect(await byTestId('commit-draft-note').getText()).toContain('30 seconds');
-    await expect(byTestId('commit-confirm')).toHaveText('Commit without description');
+    // The vault has a remote: Commit & sync is the main action, Commit only
+    // commits without syncing (change `slim-window-toolbar`).
+    await expect(dialog()).toHaveAttribute('data-mode', 'commit-sync');
+    await expect(byTestId('commit-sync')).toExist();
+    expect(((await byTestId('commit-confirm').getProperty('textContent')) ?? '').toString().trim()).toBe('Commit only');
     await byTestId('commit-confirm').click();
     await dialog().waitForExist({ reverse: true, timeout: 15_000 });
 
@@ -114,6 +119,8 @@ describe('git status indicator and Commit dialog', () => {
     await openDialog();
     await byTestId('commit-nothing').waitForDisplayed({ timeout: 10_000 });
     await expect(byTestId('commit-confirm')).not.toBeExisting();
+    // Nothing to commit, but a remote: the dialog offers Sync.
+    await expect(dialog()).toHaveAttribute('data-mode', 'sync');
     await browser.keys('Escape');
     await dialog().waitForExist({ reverse: true, timeout: 5_000 });
   });

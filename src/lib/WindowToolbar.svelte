@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { objectTypeLabel } from './object-label';
   /**
    * The one bar at the top of the window (change `unify-window-toolbar`, spec
    * `desktop-window-toolbar`, design D2). Every control runs a registry action
    * (`actions.ts`) through `appActions`, so a click does what its hotkey does.
+   *
+   * Change `slim-window-toolbar`: no page path or title (the tree and the
+   * window title say which page is open), search is an icon, the page menu
+   * is the top of ⋯, and the git indicator alone stands for commit and sync.
    *
    * The window has no native frame. `data-tauri-drag-region="deep"` on the bar
    * makes every non-clickable child drag the window and toggle maximize on
@@ -25,12 +28,11 @@
     type Action,
   } from './actions';
   import { appActions } from './action-host';
-  import { activeVault, app, closeAllDialogs, revealFolder, setError } from './stores.svelte';
+  import { activeVault, app, closeAllDialogs, setError } from './stores.svelte';
   import { newMenuItems } from './object-kinds/menu';
-  import { controlTitle, overflowMenuIds, pathSegments, shouldOpenMenu } from './toolbar';
+  import { controlTitle, overflowMenuIds, shouldOpenMenu, windowTitle } from './toolbar';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import GitStatusIndicator from './GitStatusIndicator.svelte';
-  import GitSyncButton from './GitSyncButton.svelte';
 
   const vaultSwitch = actionById('vault.switch');
   const vaultAdd = actionById('vault.add');
@@ -46,18 +48,15 @@
   let page = $derived(app.pages.find((p) => p.uuid === app.currentUuid));
   // The object a viewer plugin shows in place of the page (a database, a PDF).
   let viewed = $derived(app.viewer ? app.vaultObjects.find((o) => o.uuid === app.viewer!.uuid) ?? null : null);
-  // The title always names the type of what is open: "Note", "Database", "PDF"…
-  let pageType = $derived.by(() => {
-    const o = page && app.vaultObjects.find((v) => v.uuid === page.uuid);
-    return o ? objectTypeLabel(o) : 'Note';
-  });
-  let segments = $derived(pathSegments(page?.virtualPath));
 
-  // Layout for the window width (spec `desktop-responsive-layout`). Wide shows
-  // every control; medium collapses search and the folder path; narrow keeps
-  // ☰, back, the title, search, ⋯ and close.
+  // The toolbar does not name the open page; the window title does (design D2).
+  $effect(() => {
+    document.title = windowTitle(viewed?.title ?? page?.title ?? null, vault?.name ?? null);
+  });
+
+  // Layout for the window width (spec `desktop-responsive-layout`). Narrow
+  // keeps ☰, back, search, git, ⋯ and close.
   let narrow = $derived(app.widthClass === 'narrow');
-  let medium = $derived(app.widthClass === 'medium');
   // Pressed state follows what is on screen: docked panel or open overlay.
   let leftShown = $derived(appActions.showLeftSidebar);
   let rightShown = $derived(appActions.showRightSidebar);
@@ -87,7 +86,7 @@
   // Which menu is open lives in `app.toolbarMenu`, so `closeAllDialogs()` closes
   // it and global hotkeys count it as the one transient element; the position
   // and entries stay here.
-  type MenuKind = 'page' | 'more' | 'path' | 'new';
+  type MenuKind = 'more' | 'new';
   let menu = $state<{ kind: MenuKind; x: number; y: number; items: RowMenuItem[] } | null>(null);
   let openMenuKind = $derived(menu && app.toolbarMenu === menu.kind ? menu.kind : null);
   let lastClosed: { kind: string; at: number } | null = null;
@@ -106,24 +105,12 @@
       }));
   }
 
-  /** The collapsed path's "…" menu: one entry per folder segment. */
-  function segmentItems(): RowMenuItem[] {
-    return segments.map((seg) => ({
-      id: `segment:${seg.path}`,
-      label: seg.path,
-      onSelect: () => revealFolder(seg.path),
-    }));
-  }
-
   function itemsFor(kind: MenuKind): RowMenuItem[] {
     const items =
-      kind === 'path'
-        ? segmentItems()
-        : kind === 'page'
-          ? menuItems(PAGE_MENU)
-          : kind === 'new'
-            ? newMenuItems(undefined, { onError: setError })
-            : menuItems(overflowMenuIds(OVERFLOW_MENU, app.widthClass));
+      kind === 'new'
+        ? newMenuItems(undefined, { onError: setError })
+        : // The page entries lead ⋯ while a page is open (design D1).
+          menuItems([...PAGE_MENU, ...overflowMenuIds(OVERFLOW_MENU, app.widthClass)]);
     // RowMenu closes before it runs the entry. A menu closed by picking an
     // entry was not closed by a press on its own button, so it may reopen at
     // once (`shouldOpenMenu` only guards that press).
@@ -143,7 +130,7 @@
     closeAllDialogs();
     menu = {
       kind,
-      x: kind === 'more' || kind === 'new' ? rect.right : rect.left,
+      x: kind === 'more' ? rect.right : rect.left,
       y: rect.bottom + 4,
       items: itemsFor(kind),
     };
@@ -181,7 +168,7 @@
   });
 </script>
 
-<header class="window-toolbar" class:narrow class:medium data-tauri-drag-region="deep" data-testid="window-toolbar" data-width-class={app.widthClass}>
+<header class="window-toolbar" class:narrow data-tauri-drag-region="deep" data-testid="window-toolbar" data-width-class={app.widthClass}>
   <!-- Vault menu: opens the selector, or adds the first vault. In the narrow
        layout it moves into the tree drawer. -->
   {#if narrow}
@@ -205,95 +192,9 @@
     {#if narrow}<Menu size={16} />{:else}<panelLeft.icon size={16} />{/if}
   </button>
 
-  <button class="tb-btn icon" data-testid="toolbar-back" title={b.title} aria-label={b.label} disabled={!canBack} onclick={() => run(back)}>
-    <back.icon size={16} />
-  </button>
+  <!-- New menu, next to the tree it adds to: one entry per object kind (spec
+       `object-creation`); Ctrl+N still makes a page at once. Narrow: in the drawer. -->
   {#if !narrow}
-    <button class="tb-btn icon" data-testid="toolbar-forward" title={f.title} aria-label={f.label} disabled={!canForward} onclick={() => run(forward)}>
-      <forward.icon size={16} />
-    </button>
-  {/if}
-
-  <!-- An object a viewer shows: its type and title. -->
-  {#if app.viewer && viewed}
-    <nav class="page-path" aria-label="Open object" data-testid="toolbar-path">
-      <span class="object-type" data-testid="toolbar-object-type">{objectTypeLabel(viewed)}</span>
-      <span class="tb-title" data-testid="toolbar-object-title" title={viewed.title}>
-        <span class="title-text">{viewed.title}</span>
-      </span>
-    </nav>
-  <!-- Path of the open page: folder segments reveal their folder, the title
-       opens the page menu. -->
-  {:else if page}
-    <nav class="page-path" aria-label="Page path" data-testid="toolbar-path">
-      <span class="object-type" data-testid="toolbar-object-type">{pageType}</span>
-      {#if narrow}
-        <!-- narrow: the title alone -->
-      {:else if medium}
-        {#if segments.length}
-          <!-- Folder segments collapse to "…", which lists them. -->
-          <button
-            class="tb-btn segment collapsed"
-            data-testid="toolbar-path-collapsed"
-            title="Folders: {segments.map((seg) => seg.name).join(' / ')}"
-            aria-label="Show folders"
-            aria-haspopup="menu"
-            aria-expanded={openMenuKind === 'path'}
-            onclick={(e) => openMenu('path', e)}
-          >…</button>
-          <span class="path-sep" aria-hidden="true">/</span>
-        {/if}
-      {:else}
-        {#each segments as seg (seg.path)}
-          <button class="tb-btn segment" data-testid="toolbar-segment" data-path={seg.path} title="Reveal {seg.path} in the tree" onclick={() => revealFolder(seg.path)}>{seg.name}</button>
-          <span class="path-sep" aria-hidden="true">/</span>
-        {/each}
-      {/if}
-      <button
-        class="tb-btn page-title"
-        data-testid="toolbar-page-menu"
-        title="Page menu"
-        aria-label="Page menu: {page.title}"
-        aria-haspopup="menu"
-        aria-expanded={openMenuKind === 'page'}
-        onclick={(e) => openMenu('page', e)}
-      >
-        <span class="title-text">{page.title}</span>
-        <ChevronDown size={12} />
-      </button>
-      {#if app.pageUnsaved}
-        <span class="save-dot" data-testid="toolbar-save-dot" role="status" title="Unsaved changes" aria-label="Unsaved changes"></span>
-      {/if}
-    </nav>
-  {/if}
-
-  <div class="spacer"></div>
-
-  {#if narrow || medium}
-    <!-- Search shrinks to an icon below the wide layout. -->
-    <button class="tb-btn icon" data-testid="toolbar-search" title={s.title} aria-label={s.label} onclick={() => appActions.openSearch('')}>
-      <search.icon size={16} />
-    </button>
-  {:else}
-    <button class="tb-btn search-field" data-testid="toolbar-search" title={s.title} aria-label={s.label} onclick={() => appActions.openSearch('')}>
-      <search.icon size={14} />
-      <span class="search-placeholder">Search pages or &gt; command</span>
-      {#if search.hotkey}<kbd class="search-kbd">{hotkeyText(search.hotkey)}</kbd>{/if}
-    </button>
-  {/if}
-
-  <!-- Git status of a git-backed vault (add-vault-git 9.1); opens Commit.
-       Sync (fetch, merge, push) when the vault has a remote. -->
-  {#if vault}
-    <GitStatusIndicator compact={narrow || medium} />
-    <GitSyncButton compact={narrow || medium} />
-  {/if}
-
-  <!-- Narrow: new page is in the drawer and the right panel toggle is in ⋯.
-       The edit/preview toggle floats over the editor (routes/+page.svelte). -->
-  {#if !narrow}
-    <!-- New menu: one entry per object kind (spec `object-creation`);
-         Ctrl+N still makes a page at once. -->
     <button
       class="tb-btn icon"
       data-testid="toolbar-new"
@@ -306,22 +207,50 @@
     >
       <Plus size={16} />
     </button>
+  {/if}
 
+  <button class="tb-btn icon" data-testid="toolbar-back" title={b.title} aria-label={b.label} disabled={!canBack} onclick={() => run(back)}>
+    <back.icon size={16} />
+  </button>
+  {#if !narrow}
+    <button class="tb-btn icon" data-testid="toolbar-forward" title={f.title} aria-label={f.label} disabled={!canForward} onclick={() => run(forward)}>
+      <forward.icon size={16} />
+    </button>
+  {/if}
+
+  <div class="spacer"></div>
+
+  <!-- Search is a dialog: an icon opens it (spec "Search field"). -->
+  <button class="tb-btn icon" data-testid="toolbar-search" title={s.title} aria-label={s.label} onclick={() => appActions.openSearch('')}>
+    <search.icon size={16} />
+  </button>
+
+  <!-- Git status of a git-backed vault; opens Commit & sync. -->
+  {#if vault}
+    <GitStatusIndicator />
+  {/if}
+
+  <!-- Narrow: the right panel toggle is in ⋯. The edit/preview toggle floats
+       over the editor (routes/+page.svelte). -->
+  {#if !narrow}
     <button class="tb-btn icon" data-testid="toolbar-right-panel" title={r.title} aria-label="Right panel" aria-pressed={rightShown} onclick={() => run(panelRight)}>
       <panelRight.icon size={16} />
     </button>
   {/if}
 
   <button
-    class="tb-btn icon"
+    class="tb-btn icon more-btn"
     data-testid="toolbar-more"
-    title="More actions"
+    title={app.pageUnsaved ? 'More actions (unsaved changes)' : 'More actions'}
     aria-label="More actions"
     aria-haspopup="menu"
     aria-expanded={openMenuKind === 'more'}
     onclick={(e) => openMenu('more', e)}
   >
     <Ellipsis size={16} />
+    {#if app.pageUnsaved}
+      <span class="save-dot" data-testid="toolbar-save-dot" role="status" aria-label="Unsaved changes"></span>
+    {/if}
   </button>
 
   <!-- Quit: a mobile build has none, Android and iOS apps do not quit themselves. -->
@@ -335,7 +264,7 @@
 </header>
 
 {#if menu && openMenuKind}
-  <RowMenu x={menu.x} y={menu.y} items={menu.items} label={menu.kind === 'page' ? 'Page menu' : menu.kind === 'path' ? 'Folders' : menu.kind === 'new' ? 'New' : 'More actions'} onClose={closeMenu} />
+  <RowMenu x={menu.x} y={menu.y} items={menu.items} label={menu.kind === 'new' ? 'New' : 'More actions'} onClose={closeMenu} />
 {/if}
 
 <style>
@@ -411,70 +340,17 @@
     white-space: nowrap;
   }
 
-  .page-path {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    flex: 0 1 auto;
-    margin-left: 0.25rem;
-    white-space: nowrap;
+  .more-btn {
+    position: relative;
   }
 
-  .segment {
-    flex-shrink: 1;
-    min-width: 2rem;
-    max-width: 10rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: block;
-    line-height: 28px;
-  }
-
-  .path-sep {
-    flex-shrink: 0;
-    padding: 0 0.1rem;
-    opacity: 0.6;
-  }
-
-  /* The type of what is open ("Note", "Database", "PDF"), before its path. */
-  .object-type {
-    flex-shrink: 0;
-    margin-right: 0.35rem;
-    padding: 0.1rem 0.4rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    color: var(--muted-foreground);
-    font-size: 0.7rem;
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-
-  .tb-title {
-    display: inline-flex;
-    min-width: 0;
-    color: var(--fg);
-    font-weight: 500;
-    padding: 0 0.25rem;
-  }
-
-  .page-title {
-    min-width: 3rem;
-    flex-shrink: 1;
-    color: var(--fg);
-    font-weight: 500;
-  }
-
-  .title-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
+  /* Unsaved changes of the open page (spec "Save state in the toolbar"). */
   .save-dot {
-    flex-shrink: 0;
+    position: absolute;
+    top: 4px;
+    right: 4px;
     width: 6px;
     height: 6px;
-    margin-left: 0.25rem;
     border-radius: 50%;
     background: var(--primary);
   }
@@ -485,33 +361,6 @@
     align-self: stretch;
   }
 
-  /* The search field shrinks first when the bar gets crowded (design risks). */
-  .search-field {
-    flex: 0 1 18rem;
-    min-width: 8rem;
-    height: 24px;
-    padding: 0 0.5rem;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    overflow: hidden;
-  }
-
-  .search-placeholder {
-    flex: 1;
-    min-width: 0;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .search-kbd {
-    flex-shrink: 0;
-    font-family: inherit;
-    font-size: 0.7rem;
-    opacity: 0.8;
-  }
-
   /* Narrow layout: touch-sized targets (spec "Narrow layout": at least 32px). */
   .window-toolbar.narrow .tb-btn {
     height: 32px;
@@ -519,10 +368,6 @@
 
   .window-toolbar.narrow .tb-btn.icon {
     width: 32px;
-  }
-
-  .window-toolbar.narrow .page-title {
-    min-width: 0;
   }
 
   .window-toolbar.narrow .tb-close {
@@ -545,12 +390,6 @@
     .window-toolbar.narrow .tb-btn.icon {
       width: var(--tap-target);
       padding: 0;
-    }
-    .segment {
-      line-height: var(--tap-target);
-    }
-    .search-field {
-      height: 40px;
     }
     .window-toolbar.narrow .tb-close,
     .tb-close {

@@ -195,8 +195,10 @@ describe('remote changes and sync conflicts', () => {
     await dismissNotices();
   });
 
-  it('pushes local commits with the toolbar Sync button, on the desktop and on a phone', async () => {
-    const syncButton = byTestId('git-sync');
+  it('pushes local commits from the git indicator, on the desktop and on a phone', async () => {
+    const gitIcon = byTestId('git-status');
+    // No separate Sync button (change `slim-window-toolbar`).
+    await expect(byTestId('git-sync')).not.toExist();
     for (const [size, setSize] of [
       ['desktop', asDesktop],
       ['phone', asPhone],
@@ -205,26 +207,34 @@ describe('remote changes and sync conflicts', () => {
       commitLeftovers();
       commitIndexLocally(`toolbar ${size} line`, `Toolbar sync from ${size}`);
       await waitForChanges(0);
-      await browser.waitUntil(async () => (await syncButton.getAttribute('data-pending')) === '1', {
+      await browser.waitUntil(async () => (await gitIcon.getAttribute('data-ahead')) === '1', {
         timeout: 20_000,
-        timeoutMsg: `the ${size} Sync button never showed a commit to push`,
+        timeoutMsg: `the ${size} git indicator never showed a commit to push`,
       });
-      expect(await syncButton.getAttribute('title')).toContain('1 to push');
-      await expectOnScreen('[data-testid="git-sync"]');
+      expect(await gitIcon.getAttribute('title')).toContain('1 to push');
+      await expectOnScreen('[data-testid="git-status"]');
 
-      await syncButton.click();
+      await gitIcon.click();
+      const dialog = byTestId('commit-dialog');
+      await dialog.waitForDisplayed({ timeout: 10_000 });
+      await expect(dialog).toHaveAttribute('data-mode', 'sync');
+      // WebKitWebDriver reports no rendered text here: read the DOM.
+      expect(((await byTestId('commit-status').getProperty('textContent')) ?? '').toString()).toContain('↑1');
+      await expectOnScreen('[data-testid="commit-sync"]');
+      await byTestId('commit-sync').click();
+      await dialog.waitForExist({ reverse: true, timeout: 10_000 });
       expect(await waitForOutcome('done')).toBe('Synced: local commits pushed.');
       expect(remoteHead()).toBe(head());
-      await browser.waitUntil(async () => (await syncButton.getAttribute('data-pending')) === '0', {
+      await browser.waitUntil(async () => (await gitIcon.getAttribute('data-ahead')) === '0', {
         timeout: 20_000,
-        timeoutMsg: `the ${size} Sync button still shows something to push`,
+        timeoutMsg: `the ${size} git indicator still shows something to push`,
       });
       await dismissNotices();
     }
     await asDesktop();
   });
 
-  it('refuses to sync uncommitted changes and offers to commit first, then merges and pushes', async () => {
+  it('sync with uncommitted changes opens Commit & sync, which commits, merges and pushes', async () => {
     writeAgentScript({ turns: [[{ do: 'text', text: 'Added the desktop line.' }]] });
     pushFromLaptop('README.md', 'Laptop note 137', 'Add laptop note');
     await waitForNotice(1);
@@ -233,20 +243,20 @@ describe('remote changes and sync conflicts', () => {
     await waitForChanges(1);
     const before = head();
 
+    // Sync from the notice: no "Commit first" detour, the dialog opens at once.
     await byTestId('remote-sync').click();
-    expect(await waitForOutcome('uncommitted')).toContain('uncommitted');
-    expect(head()).toBe(before);
-
-    await byTestId('sync-commit-first').click();
     const dialog = byTestId('commit-dialog');
     await dialog.waitForDisplayed({ timeout: 10_000 });
+    expect(head()).toBe(before);
+    await expect(byTestId('sync-commit-first')).not.toExist();
+    await expect(dialog).toHaveAttribute('data-mode', 'commit-sync');
+    await expect(byTestId('commit-sync-why')).toBeDisplayed();
     await expect(byTestId('commit-subject')).toHaveText('Edit Index');
-    await byTestId('commit-confirm').click();
+    await byTestId('commit-sync').click();
     await dialog.waitForExist({ reverse: true, timeout: 15_000 });
-    await waitForChanges(0);
 
-    await syncFromCommandMode();
     expect(await waitForOutcome('done')).toBe('Synced: 1 new commit merged and pushed.');
+    await waitForChanges(0);
     expect(remoteHead()).toBe(head());
     expect(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')).toHaveLength(3);
     expect(readFileSync(join(sessionVaultDir(), 'README.md'), 'utf8')).toContain('Laptop note 137');

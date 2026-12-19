@@ -55,12 +55,8 @@ describe('database viewer', () => {
       ['The Cyberiad', 'Stanisław Lem', '295', ''],
     ]);
     await expect(editorInput()).not.toExist();
-    // The toolbar names what is open, not the page the link was in.
-    const toolbar = await browser.execute(() => [
-      document.querySelector('[data-testid="toolbar-object-type"]')?.textContent?.trim(),
-      document.querySelector('[data-testid="toolbar-object-title"]')?.textContent?.trim(),
-    ]);
-    expect(toolbar).toEqual(['Database', 'Library']);
+    // The window title names what is open, not the page the link was in.
+    expect(await browser.execute(() => document.title.split(' — ')[0])).toBe('Library');
   });
 
   it('switches tables', async () => {

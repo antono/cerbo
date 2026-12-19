@@ -384,6 +384,12 @@ describe('interface zoom', () => {
   });
 });
 
+describe('overflow menu', () => {
+  it('does not repeat Sync, which the git indicator opens', () => {
+    expect(OVERFLOW_MENU).not.toContain('git.sync');
+  });
+});
+
 describe('shortcuts help', () => {
   it('lists the panel, mode and command mode hotkeys (spec `hotkeys-help`)', () => {
     const listed = [...HELP_ACTIONS, ...HELP_NAVIGATION].map((id) => hotkeyText(actionById(id).hotkey!, false));

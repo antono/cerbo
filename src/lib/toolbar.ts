@@ -7,25 +7,6 @@ import { hotkeyText, type Hotkey } from './actions';
 import { isMac } from './hotkeys';
 import { IS_MOBILE } from './platform';
 
-/** One folder segment of the open page's path; `path` is the folder it reveals. */
-export interface PathSegment {
-  name: string;
-  path: string;
-}
-
-/** Folder segments of a page's virtual path: `a/b` -> `a` (a), `b` (a/b). */
-export function pathSegments(virtualPath: string | null | undefined): PathSegment[] {
-  if (!virtualPath) return [];
-  const out: PathSegment[] = [];
-  let prefix = '';
-  for (const name of virtualPath.split('/')) {
-    if (!name) continue;
-    prefix = prefix ? `${prefix}/${name}` : name;
-    out.push({ name, path: prefix });
-  }
-  return out;
-}
-
 /** The folder holding `path`, or null at the root: `a/b` -> `a`, `a` -> null. */
 export function parentFolder(path: string): string | null {
   const i = path.lastIndexOf('/');
@@ -69,4 +50,13 @@ export function revealedAfterFocus(revealed: string | null, rowKey: string | nul
  */
 export function overflowMenuIds(base: readonly string[], widthClass: 'wide' | 'medium' | 'narrow'): string[] {
   return widthClass === 'narrow' ? ['nav.forward', 'panel.right', ...base] : [...base];
+}
+
+/**
+ * The window title (change `slim-window-toolbar`, design D2): `Index — Notes`
+ * with a page open, the vault name alone without one, "Cerbo" with neither.
+ */
+export function windowTitle(page: string | null, vault: string | null): string {
+  if (page && vault) return `${page} — ${vault}`;
+  return page ?? vault ?? 'Cerbo';
 }

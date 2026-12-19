@@ -72,7 +72,7 @@ async function openIndex() {
     document.querySelector<HTMLElement>(`.page-list .item.page[data-uuid="${u}"] .page-btn`)!.click();
   }, INDEX_UUID);
   await browser.waitUntil(
-    async () => ((await tb('toolbar-page-menu').getProperty('textContent')) ?? '').toString().trim() === 'Index',
+    async () => (await browser.execute(() => document.title.split(' — ')[0])) === 'Index',
     { timeout: 10_000 },
   );
   const mode = tb('floating-mode');

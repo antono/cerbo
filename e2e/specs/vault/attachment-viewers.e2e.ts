@@ -36,8 +36,8 @@ async function clickLink(i: number) {
 describe('image and PDF viewers', () => {
   before(openFiles);
 
-  it('names a page in the toolbar as a Note', async () => {
-    expect(await text('toolbar-object-type')).toBe('Note');
+  it('names the open page in the window title', async () => {
+    expect(await browser.execute(() => document.title.split(' — ')[0])).toBe('Files');
   });
 
   it('shows an image attachment', async () => {
@@ -47,8 +47,7 @@ describe('image and PDF viewers', () => {
       timeout: 10_000,
       timeoutMsg: 'the image never loaded',
     });
-    expect(await text('toolbar-object-type')).toBe('Image');
-    expect(await text('toolbar-object-title')).toBe('dot.png');
+    expect(await browser.execute(() => document.title.split(' — ')[0])).toBe('dot.png');
     await expect(byTestId('viewer-open-externally')).toExist();
     await expect(editorInput()).not.toExist();
   });
@@ -61,8 +60,7 @@ describe('image and PDF viewers', () => {
       timeout: 20_000,
       timeoutMsg: 'the PDF never loaded',
     });
-    expect(await text('toolbar-object-type')).toBe('PDF');
-    expect(await text('toolbar-object-title')).toBe('paper.pdf');
+    expect(await browser.execute(() => document.title.split(' — ')[0])).toBe('paper.pdf');
     // The first page is drawn, with ink on it.
     await browser.waitUntil(
       () =>

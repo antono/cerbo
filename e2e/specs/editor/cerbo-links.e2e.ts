@@ -16,7 +16,7 @@ const TARGET = 'Link Target 137';
 const indexFile = () => join(sessionVaultDir(), 'vault', INDEX_UUID, 'page.md');
 
 const modeToggle = () => $('[data-testid="floating-mode"]');
-const openedTitle = async () => ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString();
+const openedTitle = async () => (await browser.execute(() => document.title.split(' — ')[0]));
 const lineWith = async (part: string) => (await shownLines()).find((l) => l.text.includes(part))?.text;
 
 /** The styled link pieces: shown text and resolved state. */

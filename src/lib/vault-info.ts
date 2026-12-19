@@ -88,7 +88,20 @@ export interface CommitBrief {
 /** What `vault_info` answers. */
 export interface VaultStats {
   path: string;
-  disk: { total: number; objects: number; trash: number; git: number; files: number };
+  disk: {
+    total: number;
+    objects: number;
+    trash: number;
+    git: number;
+    files: number;
+    /** Parts of `objects` (missing from an older daemon-less build: treated as 0). */
+    pages?: number;
+    metadata?: number;
+    structured?: number;
+    attachments?: number;
+    /** Part of `git`. */
+    lfs?: number;
+  };
   objects: { byType: Record<string, number>; total: number; trashed: number; notDownloaded: number };
   git: {
     branch: string | null;
@@ -132,6 +145,55 @@ export function formatBytes(bytes: number): string {
     unit++;
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+/** One part of the size bar (spec `vault-info`, "Size breakdown"). */
+export interface SizeSegment {
+  id: 'pages' | 'metadata' | 'structured' | 'attachments' | 'trash' | 'git' | 'lfs' | 'other';
+  label: string;
+  bytes: number;
+  /** Share of the whole bar, 0..1. */
+  share: number;
+}
+
+/**
+ * The size bar's parts, empty ones left out, in a fixed order. The whole is
+ * every part added up: a submodule's git directory lies outside the vault,
+ * so it is not in `total`, but it still takes disk.
+ */
+export function sizeSegments(disk: VaultStats['disk'], git: { submodule: boolean } | null): SizeSegment[] {
+  const hasGit = git !== null;
+  const pages = disk.pages ?? 0;
+  const metadata = disk.metadata ?? 0;
+  const structured = disk.structured ?? 0;
+  // An older answer without the split: the whole objects folder.
+  const split = pages + metadata + structured + (disk.attachments ?? 0) > 0;
+  const attachments = split ? (disk.attachments ?? 0) : disk.objects;
+  const lfs = hasGit ? Math.min(disk.lfs ?? 0, disk.git) : 0;
+  const history = hasGit ? disk.git - lfs : 0;
+  // `total` holds the git directory only when it lies inside the vault.
+  const insideGit = hasGit && !git.submodule ? disk.git : 0;
+  const other = Math.max(0, disk.total - disk.objects - disk.trash - insideGit);
+  const parts: [SizeSegment['id'], string, number][] = [
+    ['pages', 'Page text', pages],
+    ['metadata', 'Metadata', metadata],
+    ['structured', 'Databases & views', structured],
+    ['attachments', 'Attachments', attachments],
+    ['trash', 'Trash', disk.trash],
+    ['git', 'Git history', history],
+    ['lfs', 'Git LFS', lfs],
+    ['other', 'Other', other],
+  ];
+  const whole = parts.reduce((sum, [, , b]) => sum + b, 0);
+  return parts
+    .filter(([, , b]) => b > 0)
+    .map(([id, label, bytes]) => ({ id, label, bytes, share: whole > 0 ? bytes / whole : 0 }));
+}
+
+/** "64%", "<1%". */
+export function shareText(share: number): string {
+  const pct = share * 100;
+  return pct > 0 && pct < 1 ? '<1%' : `${Math.round(pct)}%`;
 }
 
 /** "137 commits", "1 commit". */

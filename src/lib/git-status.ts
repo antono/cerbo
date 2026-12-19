@@ -71,8 +71,8 @@ export interface IndicatorView {
   ahead: string | null;
   /** `↓3`, or null when nothing is behind. */
   behind: string | null;
-  /** "fetched 5 min ago"; null without a remote. */
-  fetched: string | null;
+  /** Commits to push or pull, or the branch is not on the remote yet. */
+  pending: boolean;
   /** The tooltip and accessible name: every part in words. */
   title: string;
 }
@@ -81,7 +81,7 @@ export function indicatorView(status: GitStatus, now: number): IndicatorView {
   const count = changeCount(status);
   const ahead = status.ahead ? `↑${status.ahead}` : null;
   const behind = status.behind ? `↓${status.behind}` : null;
-  const fetched = status.has_remote ? `fetched ${fetchedAgo(status.last_fetch, now)}` : null;
+  const pending = status.has_remote && (!!status.ahead || !!status.behind || (status.ahead === null && status.behind === null));
   const parts = [`Git: ${changesText(count).toLowerCase()} to commit`];
   if (status.branch) parts.push(`on ${status.branch}`);
   if (status.has_remote) {
@@ -96,33 +96,34 @@ export function indicatorView(status: GitStatus, now: number): IndicatorView {
   } else {
     parts.push('no remote');
   }
-  return { count, ahead, behind, fetched, title: parts.join(', ') };
-}
-
-/** What the toolbar's Sync button shows. */
-export interface SyncButtonView {
-  /** Commits to push or to pull, or the branch is not on the remote yet. */
-  pending: boolean;
-  /** The tooltip and accessible name. */
-  title: string;
+  return { count, ahead, behind, pending, title: parts.join(', ') };
 }
 
 /**
- * The Sync button of a vault with a remote; null without one (nothing to
- * sync with).
+ * What the Commit & sync dialog offers (change `slim-window-toolbar`,
+ * design D3): commit then sync, commit alone (no remote), sync alone
+ * (nothing to commit), or nothing (neither).
  */
-export function syncButtonView(status: GitStatus): SyncButtonView | null {
-  if (!status.has_remote) return null;
-  const parts: string[] = [];
-  if (status.ahead === null && status.behind === null) {
-    parts.push('branch not on the remote yet');
+export type GitDialogMode = 'commit-sync' | 'commit' | 'sync' | 'none';
+
+export function gitDialogMode(status: Pick<GitStatus, 'has_remote'> | null, changes: boolean): GitDialogMode {
+  const remote = !!status?.has_remote;
+  if (changes) return remote ? 'commit-sync' : 'commit';
+  return remote ? 'sync' : 'none';
+}
+
+/** The dialog's status line: "main · ↑2 ↓3 · fetched 5 min ago", "main · no remote". */
+export function gitStatusLine(status: GitStatus, now: number): string {
+  const parts = [status.branch ?? 'detached HEAD'];
+  if (!status.has_remote) {
+    parts.push('no remote');
   } else {
-    if (status.ahead) parts.push(`${status.ahead} to push`);
-    if (status.behind) parts.push(`${status.behind} to pull`);
+    if (status.ahead === null && status.behind === null) parts.push('not on the remote yet');
+    else if (!status.ahead && !status.behind) parts.push('up to date');
+    else parts.push([status.ahead ? `↑${status.ahead}` : '', status.behind ? `↓${status.behind}` : ''].filter(Boolean).join(' '));
+    parts.push(`fetched ${fetchedAgo(status.last_fetch, now)}`);
   }
-  const pending = parts.length > 0;
-  const title = `Sync with remote: pull and push${pending ? ` (${parts.join(', ')})` : ''}`;
-  return { pending, title };
+  return parts.join(' · ');
 }
 
 /** The text of a failed Tauri command: its `message`, or the value itself. */

@@ -36,7 +36,7 @@ async function clickPageRow(title: string) {
 }
 
 async function openedTitle(): Promise<string> {
-  return ((await byTestId('toolbar-page-menu').getProperty('textContent')) ?? '').toString();
+  return (await browser.execute(() => document.title.split(' — ')[0]));
 }
 
 /** The ids of the tabs marked selected: exactly one is expected. */

@@ -160,7 +160,7 @@ describe('preview rendering', () => {
 // layout and the taps run on the phone one.
 describe('preview rendering on a phone', () => {
   const TARGET = 'Phone Target';
-  const openedTitle = async () => ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString();
+  const openedTitle = async () => (await browser.execute(() => document.title.split(' — ')[0]));
 
   before(async () => {
     await asDesktop();

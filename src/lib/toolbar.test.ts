@@ -1,23 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { actionById } from './actions';
-import { controlTitle, parentFolder, pathSegments, revealedAfterFocus, shouldOpenMenu } from './toolbar';
+import { controlTitle, parentFolder, revealedAfterFocus, shouldOpenMenu, windowTitle } from './toolbar';
+
+describe('window title', () => {
+  it('names the open page and the vault (the toolbar does not)', () => {
+    expect(windowTitle('Index', 'Notes')).toBe('Index — Notes');
+    expect(windowTitle(null, 'Notes')).toBe('Notes');
+    expect(windowTitle(null, null)).toBe('Cerbo');
+  });
+});
 
 describe('toolbar path', () => {
-  it('splits a virtual path into folder segments that reveal their folder', () => {
-    expect(pathSegments('Projects')).toEqual([{ name: 'Projects', path: 'Projects' }]);
-    expect(pathSegments('Projects/2026/Q4')).toEqual([
-      { name: 'Projects', path: 'Projects' },
-      { name: '2026', path: 'Projects/2026' },
-      { name: 'Q4', path: 'Projects/2026/Q4' },
-    ]);
-  });
-
-  it('has no segments at the root', () => {
-    expect(pathSegments(null)).toEqual([]);
-    expect(pathSegments(undefined)).toEqual([]);
-    expect(pathSegments('')).toEqual([]);
-  });
-
   it('finds the parent folder', () => {
     expect(parentFolder('Projects')).toBeNull();
     expect(parentFolder('Projects/2026')).toBe('Projects');

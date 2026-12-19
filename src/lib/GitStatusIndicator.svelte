@@ -4,15 +4,17 @@
    * 9.1): uncommitted changes, commits ahead of and behind `origin` as last
    * fetched, and when that fetch was (spec `vault-git` "Background fetch",
    * scenario "Offline": a failed fetch shows no dialog, only an older time
-   * here). Shown for git-backed vaults only. A click opens the Commit dialog.
+   * here). Shown for git-backed vaults only.
+   *
+   * Change `slim-window-toolbar`: the icon, the change count and ↑/↓, nothing
+   * more; the fetch time is in the tooltip. It is the one git control: a
+   * click opens the Commit & sync dialog.
    */
   import { onMount } from 'svelte';
   import { GitBranch } from 'lucide-svelte';
   import { app, closeAllDialogs } from './stores.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { indicatorView } from './git-status';
-
-  let { compact = false }: { compact?: boolean } = $props();
 
   /** How often the status is read again while nothing else asks for it. */
   const REFRESH_MS = 15_000;
@@ -62,8 +64,8 @@
 {#if view}
   <button
     class="git-indicator"
-    class:compact
     class:dirty={view.count > 0}
+    class:pending={view.pending}
     data-testid="git-status"
     data-changes={view.count}
     data-ahead={gitState.status?.ahead ?? ''}
@@ -78,7 +80,6 @@
     {#if view.count > 0}<span class="count" data-testid="git-status-count">{view.count}</span>{/if}
     {#if view.ahead}<span class="sync">{view.ahead}</span>{/if}
     {#if view.behind}<span class="sync">{view.behind}</span>{/if}
-    {#if view.fetched && !compact}<span class="fetched" data-testid="git-status-fetched">{view.fetched}</span>{/if}
   </button>
 {/if}
 
@@ -123,8 +124,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .fetched {
-    opacity: 0.8;
+  /* Commits to push or pull: the same accent Sync used to carry. */
+  .git-indicator.pending {
+    color: var(--primary);
   }
 
   @media (pointer: coarse), (any-pointer: coarse) and (max-width: 768px) {

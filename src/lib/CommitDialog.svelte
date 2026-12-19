@@ -6,15 +6,20 @@
    * the Agent tab) and stays editable. Without an agent, or when the draft
    * takes more than 30 seconds, the person commits with their own body or
    * none: a commit never waits on the agent.
+   *
+   * Change `slim-window-toolbar` (design D3): this is the Commit & sync
+   * dialog the git indicator opens. With a remote it also syncs: after the
+   * commit ("Commit & sync"), or alone when there is nothing to commit.
    */
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { GitCommitHorizontal } from 'lucide-svelte';
-  import { app, runEditorLeaveHooks } from './stores.svelte';
+  import { GitBranch } from 'lucide-svelte';
+  import { app, closeAllDialogs, runEditorLeaveHooks } from './stores.svelte';
   import { agentStore } from './agent/store.svelte';
-  import { refreshGitStatus } from './git.svelte';
+  import { gitState, refreshGitStatus } from './git.svelte';
+  import { runSync, syncState } from './git-sync.svelte';
   import { ensureGitIdentity } from './git-identity.svelte';
-  import { errorText } from './git-status';
+  import { errorText, gitDialogMode, gitStatusLine } from './git-status';
   import {
     changedNote,
     commitChanges,
@@ -45,7 +50,12 @@
   let closed = false;
 
   const note = $derived(request ? draftNote(draft) : null);
+  const status = $derived(gitState.vaultId === vaultId ? gitState.status : null);
+  const mode = $derived(loading ? 'none' : gitDialogMode(status, request !== null));
+  const statusLine = $derived(status ? gitStatusLine(status, Date.now()) : '');
+  const title = $derived(mode === 'commit-sync' ? 'Commit & sync' : mode === 'sync' ? 'Sync' : 'Commit');
   const commitLabel = $derived(body.trim() ? 'Commit' : 'Commit without description');
+  const syncing = $derived(syncState.running !== null);
 
   async function load() {
     if (!vaultId) {
@@ -84,7 +94,8 @@
     edited = false;
   }
 
-  async function commit() {
+  /** Commit; with `thenSync`, sync once the commit is made. */
+  async function commit(thenSync = false) {
     if (!vaultId || !request || committing) return;
     committing = true;
     error = '';
@@ -93,8 +104,10 @@
       if (!(await ensureGitIdentity('commit'))) return;
       await runEditorLeaveHooks();
       await commitChanges(invoke, vaultId, body, request.fingerprint);
-      void refreshGitStatus(vaultId);
+      await refreshGitStatus(vaultId);
       close();
+      // What the sync did shows in the sync notice.
+      if (thenSync) void runSync(vaultId);
     } catch (e) {
       if (isConflict(e)) {
         // Changes came in while the dialog was open: show them instead of
@@ -120,6 +133,25 @@
     void refreshGitStatus(vaultId);
   }
 
+  function sync() {
+    if (!vaultId || syncing) return;
+    close();
+    void runSync(vaultId);
+  }
+
+  /** The main action: what Ctrl+Enter does. */
+  function primary() {
+    if (mode === 'commit-sync') void commit(true);
+    else if (mode === 'commit') void commit();
+    else if (mode === 'sync') sync();
+  }
+
+  function openVaultInfo() {
+    closed = true;
+    closeAllDialogs();
+    app.showVaultInfo = true;
+  }
+
   function close() {
     closed = true;
     onClose();
@@ -137,7 +169,7 @@
       } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         e.stopPropagation();
-        void commit();
+        primary();
       }
     }
     window.addEventListener('keydown', handleWindowKeydown, true);
@@ -155,15 +187,17 @@
     class="dialog-modal commit-dialog"
     data-testid="commit-dialog"
     data-draft={draft.status}
+    data-mode={mode}
     onclick={(e) => e.stopPropagation()}
     role="dialog"
     aria-modal="true"
-    aria-label="Commit changes"
+    aria-label={title}
     tabindex="-1"
   >
     <div class="header">
-      <GitCommitHorizontal size={18} class="icon" />
-      <span class="title">Commit changes</span>
+      <GitBranch size={18} class="icon" />
+      <span class="title">{title}</span>
+      {#if statusLine}<span class="status-line" data-testid="commit-status">{statusLine}</span>{/if}
     </div>
 
     <div class="body">
@@ -171,9 +205,21 @@
         <div class="hint">Loading…</div>
       {:else if !request}
         {#if !error}
-          <div class="hint" data-testid="commit-nothing">Nothing to commit: the vault has no uncommitted changes.</div>
+          <div class="hint" data-testid="commit-nothing">
+            Nothing to commit.
+            {#if mode === 'sync'}
+              Sync pulls new commits from the remote and pushes yours.
+            {:else}
+              To sync with another device, <button type="button" class="link-btn" data-testid="commit-vault-info" onclick={openVaultInfo}>add a remote in Vault info</button>.
+            {/if}
+          </div>
         {/if}
       {:else}
+        {#if mode === 'commit-sync'}
+          <div class="why" data-testid="commit-sync-why">
+            Sync moves commits, not loose edits: these changes are committed first, then Cerbo pulls new commits from the remote and pushes yours.
+          </div>
+        {/if}
         <div class="field">
           <span class="field-label">Subject</span>
           <div class="subject" data-testid="commit-subject">{request.subject}</div>
@@ -217,12 +263,23 @@
     </div>
 
     <div class="dialog-footer">
-      <div class="shortcuts"><span><kbd>ctrl</kbd>+<kbd>enter</kbd> to commit</span> <span><kbd>esc</kbd> to close</span></div>
+      <div class="shortcuts">{#if mode !== 'none'}<span><kbd>ctrl</kbd>+<kbd>enter</kbd> {title.toLowerCase()}</span>{/if} <span><kbd>esc</kbd> to close</span></div>
       <div class="actions">
         <button type="button" class="secondary-btn" data-testid="commit-cancel" onclick={close}>Cancel</button>
-        {#if request}
-          <button type="button" class="primary-btn" data-testid="commit-confirm" onclick={commit} disabled={committing}>
+        {#if mode === 'commit-sync'}
+          <button type="button" class="secondary-btn" data-testid="commit-confirm" onclick={() => commit()} disabled={committing}>
+            {committing ? 'Committing…' : 'Commit only'}
+          </button>
+          <button type="button" class="primary-btn" data-testid="commit-sync" onclick={() => commit(true)} disabled={committing || syncing}>
+            {committing ? 'Committing…' : 'Commit & sync'}
+          </button>
+        {:else if mode === 'commit'}
+          <button type="button" class="primary-btn" data-testid="commit-confirm" onclick={() => commit()} disabled={committing}>
             {committing ? 'Committing…' : commitLabel}
+          </button>
+        {:else if mode === 'sync'}
+          <button type="button" class="primary-btn" data-testid="commit-sync" onclick={sync} disabled={syncing}>
+            {syncing ? 'Syncing…' : 'Sync'}
           </button>
         {/if}
       </div>
@@ -263,11 +320,37 @@
     border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
   }
   .header .title {
-    font-size: 0.9rem;
+    font-size: 0.95rem;
     font-weight: 600;
+    color: var(--fg);
+  }
+  .status-line {
+    margin-left: auto;
+    font-size: 0.8rem;
     color: var(--muted-foreground);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .why {
+    font-size: 0.85rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--primary);
+    background: var(--sidebar-bg);
+    border-radius: 0 var(--radius, 8px) var(--radius, 8px) 0;
+  }
+  .link-btn {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--primary);
+    cursor: pointer;
+    font: inherit;
+  }
+  .link-btn:hover {
+    text-decoration: underline;
   }
   .body {
     padding: 1.25rem 1.5rem;

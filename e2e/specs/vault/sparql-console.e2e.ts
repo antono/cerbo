@@ -160,7 +160,7 @@ describe('SPARQL console', () => {
     await link.click();
     await consoleModal().waitForExist({ reverse: true, timeout: 10_000 });
     await browser.waitUntil(
-      async () => ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString().trim() === 'Index',
+      async () => (await browser.execute(() => document.title.split(' — ')[0])) === 'Index',
       { timeout: 10_000, timeoutMsg: 'Index did not open' },
     );
   });

@@ -43,7 +43,7 @@ async function clickPageRow(title: string) {
 }
 
 async function openedTitle(): Promise<string> {
-  return ((await tb('toolbar-page-menu').getProperty('textContent')) ?? '').toString();
+  return browser.execute(() => document.title.split(' — ')[0]);
 }
 
 const width = (selector: string) =>
@@ -72,20 +72,12 @@ describe('responsive layout', () => {
       await resizeTo(800, 600, 'medium');
     });
 
-    it('docks no right panel and collapses search and the path', async () => {
+    it('docks no right panel; search is an icon and no path shows', async () => {
       expect(await $('.right-panels').isExisting()).toBe(false);
       await expect(tb('toolbar-right-panel')).toHaveAttribute('aria-pressed', 'false');
       expect(await $('.search-field').isExisting()).toBe(false);
-      expect(await $$('[data-testid="toolbar-segment"]').length).toBe(0);
-      await expect(tb('toolbar-path-collapsed')).toHaveElementProperty('textContent', '…');
-    });
-
-    it('lists the folder segments from "…"', async () => {
-      await tb('toolbar-path-collapsed').click();
-      const items = await $$('.row-menu .menu-item').map((i) => i.getAttribute('data-action'));
-      expect(items).toEqual(['segment:Projects', 'segment:Projects/Layout']);
-      await browser.keys('Escape');
-      await $('.row-menu').waitForExist({ reverse: true, timeout: 5_000 });
+      await expect(tb('toolbar-search')).toBeDisplayed();
+      expect(await tb('toolbar-path').isExisting()).toBe(false);
     });
 
     it('floats the right panel over the editor without changing its width', async () => {
@@ -113,7 +105,7 @@ describe('responsive layout', () => {
       for (const gone of ['toolbar-vault', 'toolbar-forward', 'toolbar-new', 'toolbar-mode', 'toolbar-right-panel']) {
         expect(await tb(gone).isExisting()).toBe(false);
       }
-      for (const kept of ['toolbar-left-panel', 'toolbar-back', 'toolbar-page-menu', 'toolbar-search', 'toolbar-more', 'toolbar-close']) {
+      for (const kept of ['toolbar-left-panel', 'toolbar-back', 'toolbar-search', 'toolbar-more', 'toolbar-close']) {
         await expect(tb(kept)).toBeDisplayed();
       }
       await expect(byTestId('floating-mode')).toBeDisplayed();
@@ -199,9 +191,9 @@ describe('responsive layout', () => {
       if (mode !== 'write') await byTestId('floating-mode').click();
     });
 
-    it('asks before deleting from the page menu, with no tree mounted', async () => {
+    it('asks before deleting from the ⋯ menu, with no tree mounted', async () => {
       expect(await $('.page-list').isExisting()).toBe(false);
-      await tb('toolbar-page-menu').click();
+      await tb('toolbar-more').click();
       const entry = $('.row-menu .menu-item[data-action="page.delete"]');
       await entry.waitForDisplayed({ timeout: 5_000 });
       // Menu targets are at least 32px tall in the narrow layout.

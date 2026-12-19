@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  sizeSegments,
+  shareText,
   aboutText,
   canConfirmSetup,
   daemonText,
@@ -165,5 +167,56 @@ describe('git setup in Vault info', () => {
     expect(syncAfterSetup('enable', { branch: 'main', commit: 'abc', remote: true })).toBe(true);
     expect(syncAfterSetup('add', { remote: ORIGIN.url, changed: true })).toBe(true);
     expect(syncAfterSetup('change', { remote: ORIGIN.url, changed: false })).toBe(false);
+  });
+});
+
+describe('sizeSegments', () => {
+  const KB = 1024;
+  const disk = {
+    total: 20_000 * KB,
+    objects: 10_237 * KB,
+    trash: 0,
+    git: 9_000 * KB,
+    files: 137,
+    pages: 137 * KB,
+    metadata: 50 * KB,
+    structured: 50 * KB,
+    attachments: 10_000 * KB,
+    lfs: 6_000 * KB,
+  };
+
+  it('splits the vault by kind, empty parts left out', () => {
+    const segs = sizeSegments(disk, { submodule: false });
+    expect(segs.map((s) => s.id)).toEqual(['pages', 'metadata', 'structured', 'attachments', 'git', 'lfs', 'other']);
+    expect(segs.find((s) => s.id === 'lfs')!.bytes).toBe(6_000 * KB);
+    expect(segs.find((s) => s.id === 'git')!.bytes).toBe(3_000 * KB);
+    expect(segs.find((s) => s.id === 'other')!.bytes).toBe(763 * KB);
+    expect(segs.reduce((a, s) => a + s.share, 0)).toBeCloseTo(1);
+    // Attachments dominate (spec scenario "Attachments dominate").
+    expect(Math.max(...segs.map((s) => s.share))).toBe(segs.find((s) => s.id === 'attachments')!.share);
+  });
+
+  it("counts a submodule's git directory outside the total", () => {
+    const segs = sizeSegments({ ...disk, total: 11_000 * KB }, { submodule: true });
+    expect(segs.find((s) => s.id === 'other')!.bytes).toBe(763 * KB);
+    expect(segs.find((s) => s.id === 'git')!.bytes).toBe(3_000 * KB);
+  });
+
+  it('without git, shows no git parts', () => {
+    const segs = sizeSegments({ ...disk, git: 0, lfs: 0, total: 11_000 * KB }, null);
+    expect(segs.some((s) => s.id === 'git' || s.id === 'lfs')).toBe(false);
+  });
+
+  it('an answer without the split shows the objects folder as one part', () => {
+    const segs = sizeSegments({ total: 2048, objects: 1024, trash: 0, git: 0, files: 2 }, null);
+    expect(segs.map((s) => [s.id, s.bytes])).toEqual([
+      ['attachments', 1024],
+      ['other', 1024],
+    ]);
+  });
+
+  it('shareText', () => {
+    expect(shareText(0.004)).toBe('<1%');
+    expect(shareText(0.637)).toBe('64%');
   });
 });

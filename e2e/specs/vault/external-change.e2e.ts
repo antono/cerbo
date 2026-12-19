@@ -54,7 +54,7 @@ describe('external page changes', () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
     await browser.execute(() => document.querySelector<HTMLElement>('.page-list .page-btn')!.click());
     await browser.waitUntil(
-      async () => ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString().trim() === 'Index',
+      async () => (await browser.execute(() => document.title.split(' — ')[0])) === 'Index',
       { timeout: 10_000 },
     );
     await toMode('write');

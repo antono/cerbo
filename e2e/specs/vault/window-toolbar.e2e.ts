@@ -2,9 +2,9 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
 import { editorInput, preview } from '../editor-helpers.ts';
 
-// Spec `desktop-window-toolbar` (change `unify-window-toolbar`, tasks 2.3,
-// 2.4, 2.6, 2.7): the page menu, folder segments, the save dot, the ⋯ menu
-// and accessible names of every toolbar control.
+// Spec `desktop-window-toolbar` (changes `unify-window-toolbar` and
+// `slim-window-toolbar`): no page path in the toolbar, the page entries and
+// save dot on ⋯, the control order and accessible names of every control.
 //
 // WebKitWebDriver reports no rendered text for these elements, so the
 // assertions read the DOM (`textContent`, attributes) instead of `getText()`.
@@ -26,7 +26,7 @@ async function openPageRow(title: string) {
         return !!li;
       }, title);
       if (!clicked) return false;
-      return (await tb('toolbar-page-menu').getProperty('textContent'))?.toString().includes(title) ?? false;
+      return (await browser.execute(() => document.title.split(' — ')[0])) === title;
     },
     { timeout: 10_000, timeoutMsg: `page "${title}" did not open` },
   );
@@ -35,7 +35,7 @@ async function openPageRow(title: string) {
 describe('window toolbar', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
-    // A page inside a nested folder, for the path segments.
+    // A page inside a nested folder: its path must not reach the toolbar.
     await createPage(FOLDER_PAGE, FOLDER);
     await openPageRow(FOLDER_PAGE);
   });
@@ -53,34 +53,33 @@ describe('window toolbar', () => {
     await expect(tb('toolbar-new')).toHaveAttribute('aria-haspopup', 'menu');
   });
 
-  it('shows the path with muted folder segments', async () => {
-    const segments = await $$('[data-testid="toolbar-segment"]').map((s) => s.getAttribute('data-path'));
-    expect(segments).toEqual(['Projects', 'Projects/Toolbar']);
-  });
-
-  it('reveals a folder from its segment', async () => {
-    // Collapse the parent first, so the reveal has to expand it.
-    if (await $('.page-list .item.folder[data-path="Projects/Toolbar"]').isExisting()) {
-      await browser.execute(() =>
-        (document.querySelector('.page-list .item.folder[data-path="Projects"] .row-btn') as HTMLButtonElement)?.click(),
-      );
+  it('shows no page path or title, and keeps the controls in order', async () => {
+    for (const gone of ['toolbar-path', 'toolbar-page-menu', 'toolbar-segment', 'toolbar-object-type']) {
+      await expect(tb(gone)).not.toExist();
     }
-    await $('.page-list .item.folder[data-path="Projects/Toolbar"]').waitForExist({ reverse: true, timeout: 5_000 });
-
-    await $('[data-testid="toolbar-segment"][data-path="Projects/Toolbar"]').click();
-    const row = $('.page-list .item.folder[data-path="Projects/Toolbar"]');
-    await row.waitForExist({ timeout: 5_000 });
-    await expect(row).toHaveAttribute('aria-selected', 'true');
-    await browser.waitUntil(
-      () => browser.execute(() => document.activeElement?.closest('.item')?.getAttribute('data-path') === 'Projects/Toolbar'),
-      { timeout: 5_000, timeoutMsg: 'the revealed folder row has no focus' },
+    expect(await browser.execute(() => document.querySelector('[data-testid="window-toolbar"]')!.textContent)).not.toContain(FOLDER_PAGE);
+    expect(await browser.execute(() => document.title)).toMatch(new RegExp(`^${FOLDER_PAGE} — `));
+    const order = await browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid="window-toolbar"] [data-testid]')).map((e) => e.getAttribute('data-testid')),
     );
+    const want = ['toolbar-vault', 'toolbar-left-panel', 'toolbar-new', 'toolbar-back', 'toolbar-forward', 'toolbar-search', 'toolbar-right-panel', 'toolbar-more', 'toolbar-close'];
+    expect(order.filter((id) => want.includes(id!))).toEqual(want);
   });
 
-  it('renames the page from the page menu', async () => {
-    await tb('toolbar-page-menu').click();
+  it('search is an icon button', async () => {
+    const box = await tb('toolbar-search').getSize();
+    expect(box.width).toBeLessThanOrEqual(48);
+    await tb('toolbar-search').click();
+    await $('.search-input').waitForDisplayed({ timeout: 5_000 });
+    await browser.keys('Escape');
+  });
+
+  it('renames the page from the ⋯ menu, whose page entries come first', async () => {
+    await tb('toolbar-more').click();
+    await menuItem('page.rename').waitForDisplayed({ timeout: 5_000 });
     const items = await $$('.row-menu .menu-item').map((i) => i.getAttribute('data-action'));
-    expect(items).toEqual(['page.rename', 'page.move', 'page.copyLink', 'page.reveal', 'page.delete']);
+    expect(items.slice(0, 5)).toEqual(['page.rename', 'page.move', 'page.copyLink', 'page.reveal', 'page.delete']);
+    expect(items).not.toContain('git.sync');
     await menuItem('page.rename').click();
     const input = $('#rename-title');
     await input.waitForDisplayed({ timeout: 10_000 });

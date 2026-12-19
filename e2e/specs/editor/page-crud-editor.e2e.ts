@@ -69,8 +69,8 @@ for (const [size, resize] of [
       await browser.waitUntil(async () => (await editorText()).includes('*body-137*'), { timeout: 5_000 });
     });
 
-    it('deletes the page from the page menu', async () => {
-      await $('[data-testid="toolbar-page-menu"]').click();
+    it('deletes the page from the ⋯ menu', async () => {
+      await $('[data-testid="toolbar-more"]').click();
       const entry = $('.row-menu .menu-item[data-action="page.delete"]');
       await entry.waitForDisplayed({ timeout: 5_000 });
       await entry.click();

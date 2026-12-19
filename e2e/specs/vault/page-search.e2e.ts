@@ -24,7 +24,7 @@ function selectedTitle(): Promise<string | null> {
 }
 
 async function openedTitle(): Promise<string> {
-  return ((await $('[data-testid="toolbar-page-menu"]').getProperty('textContent')) ?? '').toString().trim();
+  return (await browser.execute(() => document.title.split(' — ')[0]));
 }
 
 async function expectOpened(title: string) {

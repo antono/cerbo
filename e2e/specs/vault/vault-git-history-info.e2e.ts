@@ -53,6 +53,14 @@ describe('History, Vault info and About', () => {
     expect(await text('vault-info-path')).toBe(sessionVaultDir());
     expect(await text('vault-info-commits')).toBe(git('rev-list', '--count', 'HEAD').trim());
     expect(await text('vault-info-objects')).toContain('Pages');
+    // Size on disk as one bar with a legend (change `slim-window-toolbar`).
+    await expect(byTestId('vault-info-size-bar')).toBeDisplayed();
+    const parts = await browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-testid="vault-info-size-legend"] li')).map((li) => li.getAttribute('data-part')),
+    );
+    expect(parts).toEqual(expect.arrayContaining(['pages', 'metadata', 'git']));
+    expect(await text('vault-info-size-bar')).toBe('');
+    expect(await byTestId('vault-info-size-bar').getAttribute('aria-label')).toContain('Page text');
     await browser.keys('Escape');
     await byTestId('vault-info-dialog').waitForExist({ reverse: true, timeout: 5_000 });
   });
@@ -82,6 +90,7 @@ describe('History, Vault info and About', () => {
         // Wait for the content that makes it tall.
         await byTestId(id === 'about-dialog' ? 'about-commit' : 'vault-info-commits').waitForExist({ timeout: 15_000 });
         await expectOnScreen(`[data-testid="${id}"]`);
+        if (id === 'vault-info-dialog') await expectOnScreen('[data-testid="vault-info-size-bar"]');
         await expectScrollsToEnd(`[data-testid="${id}"] .body`);
         await expectOnScreen(`[data-testid="${id}"] .dialog-footer .primary-btn`);
         await byTestId(id).$('.dialog-footer .primary-btn').click();
