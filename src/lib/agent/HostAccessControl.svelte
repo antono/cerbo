@@ -2,12 +2,16 @@
   /**
    * Host access of the vault (spec `agent-host-access`): may the agent work
    * with files outside the vault. Turning it on, and allowing writing, ask
-   * first. While it is on, the panel says so and lists the allowed paths.
+   * first. While it is on, the panel says so and lists the allowed paths:
+   * each a row with a Write switch and a trash button (change
+   * `host-paths-list`).
    */
+  import { Trash2 } from 'lucide-svelte';
   import { open } from '@tauri-apps/plugin-dialog';
+  import { Switch } from '#lib/components/ui/switch/index.js';
   import { homeDir } from '@tauri-apps/api/path';
   import ConfirmationDialog from '../ConfirmationDialog.svelte';
-  import { HOST_ON_WARNING, hostSummary, modeLabel, writeWarning, type HostAccess } from './host';
+  import { HOST_ON_WARNING, hostSummary, modeLabel, writeWarning, type HostAccess, type HostPath } from './host';
 
   let {
     host,
@@ -27,7 +31,9 @@
   let expanded = $state(false);
   let path = $state('');
   let write = $state(false);
-  let confirm = $state<'on' | 'write' | null>(null);
+  let confirm = $state<'on' | 'write' | 'raise' | null>(null);
+  /** The listed path whose Write switch was turned on, until confirmed. */
+  let raising = $state<string | null>(null);
 
   let summary = $derived(hostSummary(host));
 
@@ -54,11 +60,28 @@
     write = false;
   }
 
+  /** The Write switch of a listed path: raising asks first, lowering does not. */
+  function setWrite(p: HostPath, write: boolean) {
+    if (write === p.write) return;
+    if (write) {
+      raising = p.path;
+      confirm = 'raise';
+    } else void onAdd(p.path, false);
+  }
+
+  function cancel() {
+    confirm = null;
+    raising = null;
+  }
+
   async function confirmed() {
     const what = confirm;
+    const path = raising;
     confirm = null;
+    raising = null;
     if (what === 'on') await onEnable(true);
     else if (what === 'write') await commitAdd();
+    else if (what === 'raise' && path) await onAdd(path, true);
   }
 </script>
 
@@ -98,10 +121,19 @@
         {:else}
           <ul class="paths" data-testid="agent-host-paths">
             {#each host.paths as p (p.path)}
-              <li data-testid="agent-host-path" data-write={p.write}>
+              <li data-testid="agent-host-path" data-path={p.path} data-write={p.write}>
                 <span class="path" title={p.path}>{p.path}</span>
-                <span class="mode">{modeLabel(p)}</span>
-                <button class="remove" aria-label="Stop allowing {p.path}" data-testid="agent-host-remove" onclick={() => onRemove(p.path)}>×</button>
+                <!-- Drawn from the stored mode: until a raise is confirmed it stays off. -->
+                <Switch
+                  size="sm"
+                  bind:checked={() => p.write, (v) => setWrite(p, v)}
+                  aria-label="Allow writing to {p.path}"
+                  data-testid="agent-host-path-write"
+                />
+                <span class="mode" data-testid="agent-host-path-mode">{modeLabel(p)}</span>
+                <button class="remove" title="Stop allowing {p.path}" aria-label="Stop allowing {p.path}" data-testid="agent-host-remove" onclick={() => onRemove(p.path)}>
+                  <Trash2 size={14} />
+                </button>
               </li>
             {/each}
           </ul>
@@ -115,7 +147,7 @@
             bind:value={path}
           />
           <button type="button" class="browse" data-testid="agent-host-browse" onclick={browse}>Browse…</button>
-          <label class="write"><input type="checkbox" data-testid="agent-host-write" bind:checked={write} /> Allow writing</label>
+          <label class="write"><Switch size="sm" bind:checked={write} data-testid="agent-host-write" /> Allow writing</label>
           <button type="submit" class="submit" data-testid="agent-host-add" disabled={path.trim() === ''}>Allow</button>
         </form>
         {#if warning}
@@ -132,10 +164,10 @@
   <div data-testid="agent-host-confirm">
     <ConfirmationDialog
       title={confirm === 'on' ? 'Let the agent use files outside the vault?' : 'Let the agent write files?'}
-      message={confirm === 'on' ? HOST_ON_WARNING : writeWarning(path.trim())}
+      message={confirm === 'on' ? HOST_ON_WARNING : writeWarning(confirm === 'raise' ? (raising ?? '') : path.trim())}
       confirmLabel="Allow"
       onConfirm={confirmed}
-      onClose={() => (confirm = null)}
+      onClose={cancel}
     />
   </div>
 {/if}
@@ -231,13 +263,20 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
 
   .paths li {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.15rem 0.15rem 0.15rem 0.5rem;
+  }
+
+  .paths li + li {
+    border-top: 1px solid var(--border);
   }
 
   .path {
@@ -249,8 +288,10 @@
     font-family: var(--font-mono, monospace);
   }
 
+  /* Fixed width, so the switches of all rows line up. */
   .mode {
     flex-shrink: 0;
+    width: 6.5rem;
     color: var(--muted-foreground);
   }
 
@@ -260,17 +301,22 @@
 
   .remove {
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
     border: none;
+    border-radius: var(--radius);
     background: none;
     color: var(--muted-foreground);
     cursor: pointer;
-    font-size: 1rem;
-    line-height: 1;
   }
 
   .remove:hover,
   .remove:focus-visible {
-    color: var(--fg);
+    background: var(--accent-hover);
+    color: var(--destructive, #dc2626);
     outline: none;
   }
 
