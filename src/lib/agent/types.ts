@@ -5,7 +5,7 @@
  * skipped when none) are optional here. Change both files together.
  */
 
-export type AgentKind = "opencode" | "claude" | "volo";
+export type AgentKind = "opencode" | "claude" | "agilo";
 
 export interface AgentInfo {
   agent: AgentKind;

@@ -62,7 +62,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 function savedAgent(): AgentKind | null {
   try {
     const v = localStorage.getItem(AGENT_KEY);
-    return v === 'opencode' || v === 'claude' || v === 'volo' ? v : null;
+    return v === 'opencode' || v === 'claude' || v === 'agilo' ? v : null;
   } catch {
     return null;
   }
@@ -75,6 +75,9 @@ function saveAgent(kind: AgentKind): void {
     // A private window or blocked storage: the choice just is not remembered.
   }
 }
+
+/** The daemon's answer to a session of a signed-out agent (`<Agent> is not signed in: …`). */
+const SIGN_IN_ERROR = /\bis not signed in\b/;
 
 export class AgentStore {
   connection = $state.raw<Connection>({ state: 'connecting' });
@@ -237,6 +240,9 @@ export class AgentStore {
       this.agents = agents;
       const pick = pickAgent(agents, this.selected);
       if (pick !== this.selected) this.selected = pick;
+      // Signed in now: an earlier "not signed in" no longer holds.
+      const chosen = agents.find((a) => a.agent === pick);
+      if (chosen && chosen.logged_in !== false && this.error && SIGN_IN_ERROR.test(this.error)) this.error = null;
     } catch (e) {
       this.error = errorText(e);
     }
@@ -411,6 +417,12 @@ export class AgentStore {
     this.selected = agent;
     saveAgent(agent);
     if (this.activeInfo && this.activeInfo.agent === agent && isLive(this.activeInfo.state)) return;
+    // A signed-out agent shows its set-up instead; a session would only fail
+    // with "not signed in" (change `improve-agilo-setup`, D5).
+    if (this.agents?.find((a) => a.agent === agent)?.logged_in === false) {
+      if (this.error && SIGN_IN_ERROR.test(this.error)) this.error = null;
+      return;
+    }
     await this.newSession(agent);
   }
 

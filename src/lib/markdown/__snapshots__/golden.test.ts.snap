@@ -1,0 +1,178 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`markdown-it renderer, plain markdown > keeps the element structure of the feature page 1`] = `
+"<h1 id="heading-one">
+Heading
+<em>
+one
+</em>
+</h1>
+<h2 id="heading-two">
+Heading two
+</h2>
+<h2 id="heading-two-1">
+Heading two
+</h2>
+<h3 id="code-heading">
+<code>
+code
+</code>
+heading
+</h3>
+<p>
+Paragraph with
+<strong>
+bold
+</strong>
+,
+<em>
+italic
+</em>
+,
+<del>
+strike
+</del>
+,
+<code>
+code
+</code>
+, a
+<a href="https://example.com" title="title">
+link
+</a>
+, an autolink
+<a href="https://example.org">
+https://example.org
+</a>
+and an image
+<img alt="alt" src="assets/a.png" title="t">
+.
+</p>
+<p>
+Line one
+<br>
+line two after a hard break.
+</p>
+<blockquote>
+<p>
+quote
+</p>
+<blockquote>
+<p>
+nested quote
+</p>
+</blockquote>
+</blockquote>
+<ul class="contains-task-list">
+<li>
+item
+<ul>
+<li>
+nested item
+</li>
+</ul>
+</li>
+<li class="task-list-item">
+<input type="checkbox">
+open task
+</li>
+<li class="task-list-item">
+<input checked="" type="checkbox">
+done task
+<ol>
+<li>
+ordered in task
+</li>
+</ol>
+</li>
+</ul>
+<ol>
+<li>
+one
+</li>
+<li>
+two
+</li>
+<li>
+three
+</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th align="left">
+a
+</th>
+<th align="center">
+b
+</th>
+<th align="right">
+c
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td align="left">
+1
+</td>
+<td align="center">
+2
+</td>
+<td align="right">
+3
+</td>
+</tr>
+<tr>
+<td align="left">
+<code>
+x
+</code>
+</td>
+<td align="center">
+<strong>
+y
+</strong>
+</td>
+<td align="right">
+<a href="u">
+z
+</a>
+</td>
+</tr>
+</tbody>
+</table>
+<pre>
+<code class="language-ts">
+const a = 1 < 2;
+</code>
+</pre>
+<pre>
+<code>
+no language
+</code>
+</pre>
+<pre>
+<code>
+indented code
+</code>
+</pre>
+<hr>
+<p>
+A bare
+<a href="http://www.example.com/a_b">
+www.example.com/a_b
+</a>
+, a single
+<del>
+one
+</del>
+and a README.md or main.rs that stay text.
+</p>
+<p>
+Raw HTML and abreak, dropped as remark did.
+</p>
+<p>
+An emoji 🎉 and escaped *stars*.
+</p>"
+`;

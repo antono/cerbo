@@ -207,8 +207,8 @@ pub fn host_shares(kind: AgentKind, host: &HostEnv, fs: &dyn HostFs) -> HostShar
         AgentKind::Opencode => {
             shares.opencode_mcp = mcp_table(host.config_home().map(|c| c.join("opencode/opencode.json")), "mcp");
         }
-        // Volo has no setup of its own on the host: only the session's MCP servers.
-        AgentKind::Volo => {}
+        // Agilo has no setup of its own on the host: only the session's MCP servers.
+        AgentKind::Agilo => {}
     }
     shares.ssh_dir = host.home.as_ref().map(|h| h.join(".ssh")).filter(|d| fs.exists(d));
     let runtime = host.xdg_runtime_dir.clone().filter(|d| d.is_absolute() && fs.exists(d));
@@ -355,9 +355,9 @@ pub fn bwrap_args(spec: &SessionSpec, fs: &dyn HostFs) -> Result<Vec<String>, St
     push(&["--bind", &spec.agent_home.to_string_lossy(), SANDBOX_HOME]);
     if let Some(login) = &spec.login_file {
         let inside = login_inside(spec.kind, SANDBOX_HOME);
-        // Volo's settings hold the API key and are the person's to change:
+        // Agilo's settings hold the API key and are the person's to change:
         // read-only. The other agents refresh their own logins.
-        let bind = if spec.kind == AgentKind::Volo { "--ro-bind" } else { "--bind" };
+        let bind = if spec.kind == AgentKind::Agilo { "--ro-bind" } else { "--bind" };
         push(&[bind, &login.to_string_lossy(), &inside.to_string_lossy()]);
     }
     // The user's own setup the agent gets.
@@ -409,12 +409,12 @@ pub fn login_inside(kind: AgentKind, home: &str) -> PathBuf {
     match kind {
         AgentKind::Opencode => Path::new(home).join(".local/share/opencode/auth.json"),
         AgentKind::Claude => Path::new(home).join(".claude/.credentials.json"),
-        AgentKind::Volo => Path::new(home).join(VOLO_CONFIG_INSIDE),
+        AgentKind::Agilo => Path::new(home).join(AGILO_CONFIG_INSIDE),
     }
 }
 
-/// Where Volo finds its settings in its home (`VOLO_CONFIG` says so too).
-pub const VOLO_CONFIG_INSIDE: &str = ".config/cerbo-volo/volo.toml";
+/// Where Agilo finds its settings in its home (`AGILO_CONFIG` says so too).
+pub const AGILO_CONFIG_INSIDE: &str = ".config/cerbo-agilo/agilo.toml";
 
 /// `ln -s` the real login file into the agent home, for the unsandboxed mode
 /// (there is no bind to do it).
@@ -561,8 +561,8 @@ fn agent_env(spec: &SessionSpec, home: &Path, socket: &Path, host_path: Option<&
             // Memory objects (spec `agent-memory`): not in the agent home.
             vars.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
         }
-        AgentKind::Volo => {
-            vars.push(("VOLO_CONFIG".into(), h(VOLO_CONFIG_INSIDE)));
+        AgentKind::Agilo => {
+            vars.push(("AGILO_CONFIG".into(), h(AGILO_CONFIG_INSIDE)));
         }
     }
     vars
@@ -934,8 +934,8 @@ pub fn prepare_home(root: &Path, kind: AgentKind) -> Result<PathBuf, String> {
             let text = serde_json::to_string_pretty(&claude_settings()).map_err(|e| e.to_string())?;
             cerbo_core::fsio::write_atomic_str(&file, &text).map_err(|e| err(&file, e))?;
         }
-        AgentKind::Volo => {
-            let dir = home.join(".config/cerbo-volo");
+        AgentKind::Agilo => {
+            let dir = home.join(".config/cerbo-agilo");
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| err(&dir, e))?;
         }
     }
@@ -1105,16 +1105,16 @@ mod tests {
     }
 
     #[test]
-    fn volo_sees_its_settings_read_only() {
+    fn agilo_sees_its_settings_read_only() {
         let mut s = spec();
-        s.kind = AgentKind::Volo;
-        s.agent_binary = "/nix/store/vvv-cerboid/bin/cerbo-volo".into();
-        s.login_file = Some("/real/.config/cerbo/volo.toml".into());
+        s.kind = AgentKind::Agilo;
+        s.agent_binary = "/nix/store/vvv-cerboid/bin/cerbo-agilo".into();
+        s.login_file = Some("/real/.config/cerbo/agilo.toml".into());
         let args = bwrap_args(&s, &nixos()).unwrap();
-        assert!(pair_present(&args, "--ro-bind", "/real/.config/cerbo/volo.toml", "/home/agent/.config/cerbo-volo/volo.toml"));
-        assert!(!pair_present(&args, "--bind", "/real/.config/cerbo/volo.toml", "/home/agent/.config/cerbo-volo/volo.toml"));
-        assert!(pair_present(&args, "--setenv", "VOLO_CONFIG", "/home/agent/.config/cerbo-volo/volo.toml"));
-        assert_eq!(args.last().unwrap(), "/nix/store/vvv-cerboid/bin/cerbo-volo");
+        assert!(pair_present(&args, "--ro-bind", "/real/.config/cerbo/agilo.toml", "/home/agent/.config/cerbo-agilo/agilo.toml"));
+        assert!(!pair_present(&args, "--bind", "/real/.config/cerbo/agilo.toml", "/home/agent/.config/cerbo-agilo/agilo.toml"));
+        assert!(pair_present(&args, "--setenv", "AGILO_CONFIG", "/home/agent/.config/cerbo-agilo/agilo.toml"));
+        assert_eq!(args.last().unwrap(), "/nix/store/vvv-cerboid/bin/cerbo-agilo");
     }
 
     #[test]

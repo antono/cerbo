@@ -175,7 +175,7 @@ the count.
 core/        cerbo-core: vault store, RDF metadata, semantic index, search
 cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
 src-tauri/   cerbo-desktop: Tauri commands, window, icons
-src/         Svelte 5 frontend (Carta editor, panels, hotkeys)
+src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
 test-vault/  fixture vault (flat layout) copied by the e2e suite
 nix/         packages, dev shell, bun manifest

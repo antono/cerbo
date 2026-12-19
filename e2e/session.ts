@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { writeLargePage } from './fixtures/large-page.ts';
 import { DATABASE_VIEWER_SPEC, writeDatabaseFixture } from './fixtures/database.ts';
-import { ATTACHMENT_VIEWERS_SPEC, writeAttachmentsFixture } from './fixtures/attachments.ts';
+import { ATTACHMENT_VIEWERS_SPEC, EDITOR_IMAGES_SPEC, writeAttachmentsFixture } from './fixtures/attachments.ts';
 import { OBJECT_TREE_SPEC, writeObjectTreeFixture } from './fixtures/object-tree.ts';
 import { ONTOLOGY_VIEWER_SPEC, writeOntologyFixture } from './fixtures/ontology.ts';
 import { DATABASE_COLUMN_SEMANTICS_SPEC, writeColumnSemanticsFixture } from './fixtures/database-column-semantics.ts';
@@ -76,26 +76,26 @@ export function fakeAgentBinary(): string {
   return found;
 }
 
-/** Spec files whose name holds this get Volo as their only agent. */
-const VOLO_SPEC = 'volo';
-/** Spec files whose name holds this get the daemon as on Android: Volo its
+/** Spec files whose name holds this get Agilo as their only agent. */
+const AGILO_SPEC = 'agilo';
+/** Spec files whose name holds this get the daemon as on Android: Agilo its
  * only agent, running in the daemon's own process. */
-const VOLO_IN_PROCESS_SPEC = 'volo-in-process';
+const AGILO_IN_PROCESS_SPEC = 'agilo-in-process';
 
 /**
- * Volo, the built-in agent (`cerbo-volo`): `$CERBO_E2E_VOLO`, else beside the
+ * Agilo, the built-in agent (`cerbo-agilo`): `$CERBO_E2E_AGILO`, else beside the
  * daemon (the Nix package of `cerboid` installs it there), else a cargo build
  * (`cargo build -p cerboid --bins`).
  */
-export function voloBinary(daemonBin: string): string {
+export function agiloBinary(daemonBin: string): string {
   const found = firstExisting([
-    process.env.CERBO_E2E_VOLO ? resolve(repoRoot, process.env.CERBO_E2E_VOLO) : undefined,
-    join(dirname(realpathSync(daemonBin)), 'cerbo-volo'),
-    join(dirname(daemonBin), 'cerbo-volo'),
-    ...cargoDirs().map((d) => join(d, 'cerbo-volo')),
+    process.env.CERBO_E2E_AGILO ? resolve(repoRoot, process.env.CERBO_E2E_AGILO) : undefined,
+    join(dirname(realpathSync(daemonBin)), 'cerbo-agilo'),
+    join(dirname(daemonBin), 'cerbo-agilo'),
+    ...cargoDirs().map((d) => join(d, 'cerbo-agilo')),
   ]);
   if (!found) {
-    throw new Error('cerbo-volo not found; run `nix build .#cerboid -o result-cerboid` or set CERBO_E2E_VOLO');
+    throw new Error('cerbo-agilo not found; run `nix build .#cerboid -o result-cerboid` or set CERBO_E2E_AGILO');
   }
   return found;
 }
@@ -314,7 +314,7 @@ export function createSession(specs: string[]): Session {
       writeFileSync(join(vaultDir, 'tree.toml'), LEFTOVER_TREE_TOML);
     }
     if (specs.some((s) => basename(s).includes(DATABASE_VIEWER_SPEC))) writeDatabaseFixture(vaultDir);
-    if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC))) writeAttachmentsFixture(vaultDir);
+    if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC) || basename(s).includes(EDITOR_IMAGES_SPEC))) writeAttachmentsFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(OBJECT_TREE_SPEC))) writeObjectTreeFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(ONTOLOGY_VIEWER_SPEC))) writeOntologyFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(DATABASE_COLUMN_SEMANTICS_SPEC))) writeColumnSemanticsFixture(vaultDir);
@@ -354,12 +354,12 @@ export function createSession(specs: string[]): Session {
   // wherever the machine running the tests keeps them.
   agentLines.push(`claude = "${unavailable}/claude-agent-acp"`);
   if (!sandboxed) agentLines.push('sandbox = "none"');
-  // Volo, the built-in agent: only `*volo*` specs get it (and then only it,
+  // Agilo, the built-in agent: only `*agilo*` specs get it (and then only it,
   // so the panel picks it and asks to set it up); elsewhere it is not found,
   // so the other specs see the agents they always did.
-  const withVolo = specs.some((s) => basename(s).includes(VOLO_SPEC));
-  agentLines.push(`volo = "${withVolo ? voloBinary(daemonBin) : `${unavailable}/cerbo-volo`}"`);
-  if (withAgent && !withVolo) {
+  const withAgilo = specs.some((s) => basename(s).includes(AGILO_SPEC));
+  agentLines.push(`agilo = "${withAgilo ? agiloBinary(daemonBin) : `${unavailable}/cerbo-agilo`}"`);
+  if (withAgent && !withAgilo) {
     agentLines.push(`opencode = "${fakeAgentBinary()}"`);
     // "Signed in": the login file the daemon checks for.
     mkdirSync(join(root, 'data', 'opencode'), { recursive: true });
@@ -383,7 +383,7 @@ export function createSession(specs: string[]): Session {
         ? [`export HOME='${join(root, 'home')}'`, 'export GIT_CONFIG_NOSYSTEM=1', 'export CERBO_TEST_FETCH_INTERVAL_MS=1000']
         : []),
       ...(bwrap ? [`export CERBO_BWRAP='${bwrap}'`] : []),
-      ...(specs.some((s) => basename(s).includes(VOLO_IN_PROCESS_SPEC)) ? ['export CERBO_VOLO_IN_PROCESS=1'] : []),
+      ...(specs.some((s) => basename(s).includes(AGILO_IN_PROCESS_SPEC)) ? ['export CERBO_AGILO_IN_PROCESS=1'] : []),
       // A `cerbo` beside a cargo-built daemon is the agents' MCP shim; the
       // Nix package of the daemon knows its own.
       ...(existsSync(join(dirname(daemonBin), 'cerbo')) ? [`export CERBO_BIN='${join(dirname(daemonBin), 'cerbo')}'`] : []),

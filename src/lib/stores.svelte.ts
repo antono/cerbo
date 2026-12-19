@@ -6,6 +6,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { homeDir } from '@tauri-apps/api/path';
 import { backlinksFailure, type BacklinksStatus } from './backlinks';
@@ -1061,6 +1062,22 @@ export async function loadVaultObjects(): Promise<void> {
   } catch (e) {
     setError(String(e));
   }
+}
+
+/** Emitted by the vault's file watcher; see `VAULT_OBJECTS_CHANGED_EVENT` in `src-tauri/src/index.rs`. */
+export const VAULT_OBJECTS_CHANGED_EVENT = 'vault-objects-changed';
+
+/**
+ * Reload the open vault's lists when its objects changed on disk, also from
+ * outside the app (spec `vault-outside-changes`): an import, the CLI or an
+ * outside agent adds, removes or renames an object, and links, the tree,
+ * search and views follow without the vault being reopened.
+ */
+export function initVaultObjectEvents(): Promise<UnlistenFn> {
+  return listen<{ vaultId: string }>(VAULT_OBJECTS_CHANGED_EVENT, (event) => {
+    if (!app.activeVaultId || event.payload.vaultId !== app.activeVaultId) return;
+    void Promise.all([loadPages(), loadVaultObjects(), loadViews(), loadPrefixMap()]);
+  });
 }
 
 export interface OpenPageOptions {

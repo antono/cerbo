@@ -2,7 +2,8 @@ import { $, browser, expect } from '@wdio/globals';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionVaultDir } from '../../session.ts';
-import { editorInput, editorText, preview } from '../editor-helpers.ts';
+import { caretToEnd, editorInput, editorText, preview, typeInEditor } from '../editor-helpers.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 
 // A page changed on disk while it is open (by an agent, the CLI, a sync):
 // with unsaved edits the editor asks (Preview diff, Load changes, Overwrite;
@@ -144,5 +145,60 @@ describe('external page changes', () => {
     // Back in write mode the editor holds the reloaded text.
     await toMode('write');
     expect(await editorText()).toContain('External four 137');
+  });
+});
+
+// The same dialog on a phone-sized window: its buttons are reachable, also
+// when the dialog is taller than the screen, and Load / Overwrite still work.
+describe('external page changes (phone)', () => {
+  before(async () => {
+    await asDesktop();
+    await toMode('write');
+    await browser.pause(1_500);
+    await asPhone();
+  });
+  after(asDesktop);
+
+  it('keeps the dialog buttons on screen', async () => {
+    await caretToEnd();
+    await typeInEditor('\nPhone local 137');
+    writeFileSync(pageFile(), '# Index\n\nPhone external 137\n');
+    await dialog().waitForDisplayed({ timeout: 15_000 });
+    for (const label of ['Preview diff', 'Load changes', 'Overwrite']) {
+      await expectOnScreen(`.confirm-modal .modal-actions button:nth-of-type(${['Preview diff', 'Load changes', 'Overwrite'].indexOf(label) + 1})`);
+    }
+  });
+
+  it('reaches the buttons when the dialog is taller than the screen', async () => {
+    const undo = await enlarge('.confirm-modal');
+    try {
+      await expectReachable('.confirm-modal .modal-actions button:last-of-type');
+      await expectReachable('.confirm-modal .modal-actions button:first-of-type');
+    } finally {
+      await undo();
+    }
+  });
+
+  it('loads the changes into the editor, and Undo does not bring the draft back', async () => {
+    await button('Load changes').click();
+    await dialog().waitForExist({ reverse: true, timeout: 10_000 });
+    await browser.waitUntil(async () => (await editorText()).includes('Phone external 137'), { timeout: 10_000 });
+    await textarea().click();
+    await browser.keys(['Control', 'z']);
+    expect(await editorText()).toContain('Phone external 137');
+    // Nothing of the draft reached the file.
+    await browser.pause(1_500);
+    expect(readPage()).toBe('# Index\n\nPhone external 137\n');
+  });
+
+  it('overwrites the file with the draft', async () => {
+    // browser.keys drops spaces and repeated characters here; insert as typing does.
+    await caretToEnd();
+    await typeInEditor('\nPhone draft 137');
+    writeFileSync(pageFile(), '# Index\n\nPhone external two\n');
+    await dialog().waitForDisplayed({ timeout: 15_000 });
+    await button('Overwrite').click();
+    await dialog().waitForExist({ reverse: true, timeout: 10_000 });
+    await waitForDisk((c) => !c.includes('Phone external two') && c.includes('Phone draft 137'), 'the draft did not overwrite the file');
   });
 });

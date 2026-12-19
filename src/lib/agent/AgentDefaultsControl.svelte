@@ -2,7 +2,7 @@
   /**
    * The default model and effort of an agent's new sessions, in the panel
    * settings (change `add-agent-model-choice`). The choices are those the
-   * agent offered in its last session (Volo's come from its API); before a
+   * agent offered in its last session (Agilo's come from its API); before a
    * first session only the agent's own default is offered.
    */
   import OptionSelect from '#lib/components/OptionSelect.svelte';
@@ -17,7 +17,7 @@
     save,
   }: {
     agent: AgentKind;
-    /** Bumped when the agent's set-up changed (Volo's API), to list again. */
+    /** Bumped when the agent's set-up changed (Agilo's API), to list again. */
     reload?: number;
     load: (agent: AgentKind) => Promise<AgentOptionsInfo>;
     save: (agent: AgentKind, defaults: AgentDefaults) => Promise<AgentOptionsInfo>;

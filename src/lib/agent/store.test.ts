@@ -211,6 +211,33 @@ describe('AgentStore', () => {
     expect(calls.some((c) => c.command === 'session_end' && c.args.session === 's1')).toBe(true);
   });
 
+  it('picking a signed-out agent starts no session and leaves no sign-in error', async () => {
+    commands.agent_list = () => [...AGENTS, { agent: 'agilo', available: true, logged_in: false }];
+    await store.refreshAgents();
+    commands.session_create = () => new Error('Agilo is not signed in: set up Agilo in the agent panel');
+    await store.chooseAgent('agilo');
+    expect(calls.some((c) => c.command === 'session_create')).toBe(false);
+    expect(store.error).toBeNull();
+    expect(store.panelView).toBe('not_logged_in');
+  });
+
+  it('clears a sign-in error once the agent list says the agent is signed in', async () => {
+    commands.agent_list = () => [...AGENTS, { agent: 'agilo', available: true, logged_in: false }];
+    await store.refreshAgents();
+    await store.chooseAgent('agilo');
+    store.error = 'Agilo is not signed in: set up Agilo in the agent panel';
+    commands.agent_list = () => [...AGENTS, { agent: 'agilo', available: true, logged_in: true }];
+    await store.refreshAgents();
+    expect(store.error).toBeNull();
+    expect(store.panelView).toBe('ready');
+  });
+
+  it('keeps other errors when the agent list is refreshed', async () => {
+    store.error = 'the vault is locked';
+    await store.refreshAgents();
+    expect(store.error).toBe('the vault is locked');
+  });
+
   it('queues messages while the agent works and sends one per turn when it is free', async () => {
     commands.session_send = () => null;
     const sends = () => calls.filter((c) => c.command === 'session_send').map((c) => c.args.text);

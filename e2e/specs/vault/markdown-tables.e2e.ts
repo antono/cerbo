@@ -51,10 +51,10 @@ function firstColumn(): Promise<string[]> {
 }
 
 /**
- * Waits until the preview's DOM has been quiet for 500 ms. Carta renders the
- * preview a second time a moment after the first, which replaces the tables
- * (and with them a sort or a scroll position); interacting before that is a
- * race the new renderer (step 2) removes.
+ * Waits until the preview's DOM has been quiet for 500 ms. The old renderer
+ * drew the preview a second time a moment after the first, which replaced the
+ * tables (and with them a sort or a scroll position); the current one renders
+ * once, so this only guards against a late re-render.
  */
 async function previewSettled() {
   // No executeAsync here: the observer keeps the time of the last change on the window.

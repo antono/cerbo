@@ -358,8 +358,8 @@ impl AcpClient {
         Ok((Self { inner }, events_rx))
     }
 
-    /// An agent that runs in this process (Volo on Android, design D1 of
-    /// `add-volo-android`): the client writes to `writer` and reads from
+    /// An agent that runs in this process (Agilo on Android, design D1 of
+    /// `add-agilo-android`): the client writes to `writer` and reads from
     /// `reader`, as it would a child's stdin and stdout. `done` resolves when
     /// the agent has ended, with why when it failed. Dropping the client, or
     /// ending it, closes `writer`: the agent sees the end of its input.

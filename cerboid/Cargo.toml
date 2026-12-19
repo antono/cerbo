@@ -1,6 +1,6 @@
 [package]
 name = "cerboid"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "The Cerbo daemon: one owner of every vault per user"
 
@@ -21,7 +21,7 @@ notify = "8"
 uuid = "1"
 similar = "2"
 chrono = "0.4"
-# Volo's API client (the same ureq as core: no new crate).
+# Agilo's API client (the same ureq as core: no new crate).
 # The vault's MCP server (moved from the CLI), served by `cerbo mcp` and in-process.
 rmcp = { version = "3.11", default-features = false, features = ["server", "macros", "transport-io"] }
 schemars = "1"

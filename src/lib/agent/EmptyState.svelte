@@ -2,7 +2,7 @@
   /** The Agent tab when there is no chat to show: daemon, agent or login missing. */
   import { AGENT_COMMANDS, AGENT_LABELS, AGENT_LOGIN_HINTS, type PanelView } from './status';
   import type { AgentInfo, AgentKind } from './types';
-  import VoloSettings from './VoloSettings.svelte';
+  import AgiloSettings from './AgiloSettings.svelte';
 
   let {
     view,
@@ -21,7 +21,9 @@
     onRecheck: () => void | Promise<void>;
   } = $props();
 
-  const KINDS: AgentKind[] = ['opencode', 'claude', 'volo'];
+  const KINDS: AgentKind[] = ['opencode', 'claude', 'agilo'];
+  /** The agents this daemon knows: all three, or only Agilo on Android. */
+  let kinds = $derived(agents.length ? KINDS.filter((k) => agents.some((a) => a.agent === k)) : KINDS);
   let signedOut = $derived(agents.find((a) => a.available && a.agent === (selected ?? a.agent) && a.logged_in === false));
 </script>
 
@@ -41,7 +43,7 @@
     <p class="title">No agent installed</p>
     <p>Install one of these, then check again. Cerbo looks for the command on your <code>PATH</code>.</p>
     <ul class="agents">
-      {#each KINDS as kind (kind)}
+      {#each kinds as kind (kind)}
         {@const info = agents.find((a) => a.agent === kind)}
         <li data-agent={kind}>
           <span class="name">{AGENT_LABELS[kind]}</span>
@@ -52,9 +54,9 @@
     </ul>
     <button class="btn" data-testid="agent-recheck" onclick={() => onRecheck()}>Check again</button>
   </div>
-{:else if view === 'not_logged_in' && signedOut?.agent === 'volo'}
-  <div class="empty" data-testid="agent-empty-volo">
-    <VoloSettings onSaved={() => onRecheck()} />
+{:else if view === 'not_logged_in' && signedOut?.agent === 'agilo'}
+  <div class="empty" data-testid="agent-empty-agilo">
+    <AgiloSettings onSaved={() => onRecheck()} />
   </div>
 {:else if view === 'not_logged_in'}
   <div class="empty" data-testid="agent-empty-login">

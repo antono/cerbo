@@ -1,8 +1,10 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { $, $$, browser } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
-import { editorText, setEditorTextThenClick } from '../editor-helpers.ts';
+import { editorText, setEditorText, setEditorTextThenClick } from '../editor-helpers.ts';
+import { sessionVaultDir } from '../../session.ts';
+import { asDesktop, asPhone } from '../phone.ts';
 
 // Edits are written 800 ms after the last one. Leaving the page sooner must
 // not lose them: another page, or another vault, is opened in the same script
@@ -94,6 +96,21 @@ describe('edits survive leaving the page before the autosave delay', () => {
     await browser.waitUntil(async () => (await editorText()).includes(VAULT_MARKER), {
       timeout: 30_000,
       timeoutMsg: 'the edit made just before opening another vault was not saved',
+    });
+  });
+});
+
+describe('autosave on a phone', () => {
+  after(asDesktop);
+
+  it('writes an edit to page.md after the delay', async () => {
+    await asPhone();
+    const uuid = await browser.execute(() => document.querySelector('.page-editor')?.getAttribute('data-page') ?? '');
+    const file = join(sessionVaultDir(), 'vault', uuid, 'page.md');
+    await setEditorText(`${await editorText()}\nphone-autosave-137\n`);
+    await browser.waitUntil(() => readFileSync(file, 'utf8').includes('phone-autosave-137'), {
+      timeout: 15_000,
+      timeoutMsg: 'the autosave did not reach page.md on the phone layout',
     });
   });
 });

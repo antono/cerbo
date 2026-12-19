@@ -91,7 +91,7 @@ impl Env {
             current_exe: None,
             sockets_dir: self.paths.dir.join("sessions"),
             feed_cap: cerboid::sessions::store::FEED_CAP_BYTES,
-            volo_in_process: false,
+            agilo_in_process: false,
         };
         cerboid::spawn(config).unwrap().expect("no other daemon runs")
     }

@@ -1,6 +1,6 @@
 # Desktop app
 
-`cerbo-desktop` is a Tauri 2 app with a Svelte 5 frontend and the Carta
+`cerbo-desktop` is a Tauri 2 app with a Svelte 5 frontend and the CodeMirror
 Markdown editor. It opens the vaults registered with `cerbo vault add` (or from
 its own vault selector) and edits the same vault files the CLI uses. A vault
 still in the old `.cerbo/` layout opens a migration dialog first. For a vault in

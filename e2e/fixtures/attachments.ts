@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 /** `*attachment-viewers*` specs: an image, a PDF and a page linking to both. */
 export const ATTACHMENT_VIEWERS_SPEC = 'attachment-viewers';
+/** `*editor-images*` specs use the same attachments (the Write mode's image widgets). */
+export const EDITOR_IMAGES_SPEC = 'editor-images';
 export const IMAGE_UUID = 'a7000137-0000-4000-8000-000000000001';
 export const PDF_UUID = 'a7000137-0000-4000-8000-000000000002';
 export const ATTACHMENTS_PAGE_UUID = 'a7000137-0000-4000-8000-000000000003';

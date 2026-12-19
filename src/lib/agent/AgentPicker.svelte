@@ -14,8 +14,8 @@
     onPick: (agent: AgentKind) => void;
   } = $props();
 
-  const KINDS: AgentKind[] = ['opencode', 'claude', 'volo'];
-  /** The agents this daemon knows: all three, or only Volo on Android. */
+  const KINDS: AgentKind[] = ['opencode', 'claude', 'agilo'];
+  /** The agents this daemon knows: all three, or only Agilo on Android. */
   let kinds = $derived(agents ? KINDS.filter((k) => agents.some((a) => a.agent === k)) : KINDS);
 
   function available(kind: AgentKind): boolean {

@@ -43,6 +43,23 @@ frame gap on open, 100 ms on leave):
 | small → 137 KB, Write (plain textarea) | 127 ms | 127 ms |
 | 137 KB → small, Write | 27 ms | 45 ms |
 
+**After the replacement** (2026-12-19, same Xvfb setup, `CERBO_SWITCH_BUDGET=1`;
+Xvfb stands in for the reference machine, whose numbers are still to be recorded):
+
+| Switch | Text visible | Longest frame gap |
+|---|---|---|
+| small → 137 KB, preview | 77 to 78 ms | 74 to 76 ms |
+| 137 KB → small, preview | 65 to 72 ms | 65 to 72 ms |
+| small → 137 KB, Write | 52 to 56 ms | 53 to 61 ms |
+| 137 KB → small, Write | 14 to 15 ms | 17 ms |
+
+All budgets hold in 3 of 3 runs. A first version set the 137 KB HTML in one
+go: one block of 200 to 211 ms, over the 200 ms gap budget. The preview now
+renders the page in pieces of about 12 000 source characters
+(`renderChunks`, cut at top-level block boundaries) and puts them into the DOM
+one per animation frame when a page opens; a re-render of the open page
+replaces the DOM at once, and unchanged HTML leaves the DOM alone.
+
 The first frame gap is the first of several blocks (the temporary profile above
 saw about 2 s of blocking in total); the spec records the longest gap only.
 
@@ -304,8 +321,10 @@ pass, and no spec selects `.cm-*` or `.carta-*` classes.
 
 Typing in e2e goes through WebDriver keys into `.cm-content`. The
 `setValue` shortcuts that wrote to the textarea become a helper that
-dispatches through a test-only `window.__cerboEditor` hook, present only in
-e2e builds.
+dispatches through a test-only `window.__cerboEditor` hook. The hook is
+present in every build: the e2e runs the normal nix-built app and the project
+has no separate e2e build flag, and the view gives no access beyond what the
+page's own DOM (and so any script in the window) already has.
 
 ### D10. Order of work
 
@@ -329,6 +348,36 @@ which number.
     pickers are ours, not `@codemirror/autocomplete`; manual checks on the
     user's Pixel 6 and 7 with Gboard are in tasks.
   - Sources: [CodeMirror view changelog](https://cdn.jsdelivr.net/npm/@codemirror/view@6.43.0/CHANGELOG.md), [Backspace next to a widget on Android](https://discuss.codemirror.net/t/cant-backspace-on-empty-line-with-widget-on-android-in-cm6/3557), [Autocomplete stuck on Android](https://discuss.codemirror.net/t/autocomplete-gets-stuck-and-permanently-breaks-enter-key-when-quickly-backspacing-on-android/9514).
+  - **Manual check on the Pixel 6 and 7 (task 5.2, still open).** Build the APK
+    (`nix develop .#android`, then
+    `bun tauri android build --apk --target aarch64 --debug`; the plain build
+    gives an unsigned release APK that a phone will not install) and install
+    it on both phones with
+    Gboard as the keyboard. Open a page in Write mode and note pass/fail per
+    phone:
+    1. Typing a sentence with suggestions on: tapping a suggestion replaces
+       the word once, no doubled or lost letters, caret stays after it.
+    2. Swipe typing: a swiped word lands whole, with the space, in the
+       middle of a line and at the end of the page.
+    3. Backspace right after a `[link](url)` and right after an image: it
+       deletes one character or the whole syntax, never freezes, never skips
+       to the line above. Repeat on an empty line below an image, and with
+       fast repeated backspace.
+    4. Enter in a list and in a task list continues the list; Enter on an
+       empty item ends it.
+    5. The pickers (slash menu, wiki-link, emoji or whatever the editor
+       offers): they open, every option is reachable and tappable above the
+       keyboard, choosing one inserts it, and typing after it still works.
+    6. Task ticking: tapping a checkbox in Write mode toggles `[ ]` and
+       `[x]` once per tap, without opening the keyboard or moving the caret.
+    7. Syntax hiding: moving the caret by tap onto a heading, bold text and
+       a link reveals its syntax and moving off hides it again, with no
+       jump of the line under the finger.
+    8. The caret stays above the keyboard while typing at the bottom of a
+       long page; the page scrolls to its last line.
+    9. Font scale at the largest system size: the toolbar and pickers still
+       fit; select, copy and paste with the long-press handles work.
+    Any failure becomes a new task in section 5 of `tasks.md`.
 - **[Code colours]** Code in Write mode (Lezer) and in Preview (shiki) is
   close in colour, not identical. Accepted (D4).
 - **[Rendering parity]** The ported plugins may render edge cases differently

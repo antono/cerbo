@@ -1,37 +1,18 @@
 <script lang="ts">
-  import { Carta, MarkdownEditor } from 'carta-md';
-  import 'carta-md/default.css';
-  import { code } from '@cartamd/plugin-code';
-  import '@cartamd/plugin-code/default.css';
-  import { emoji } from '@cartamd/plugin-emoji';
-  import { anchor } from '@cartamd/plugin-anchor';
   import { invoke } from '@tauri-apps/api/core';
   import { mode } from 'mode-watcher';
   import { onMount, tick, untrack } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import ExternalChangeDialog from './ExternalChangeDialog.svelte';
-  import PlainMarkdownInput from './PlainMarkdownInput.svelte';
-  import { editorTestIds } from './editor-testids.js';
-  import {
-    caretTopInText,
-    INPUT_MODE_RECHECK_MS,
-    OVERLAY_HIGHLIGHT_DELAY_MS,
-    captureInputView,
-    gatePreviewRendering,
-    nextPlainInput,
-    restoreInputView,
-    textTopAtOffset,
-    usePlainInput,
-  } from './editor-performance';
+  import MarkdownEditor from './MarkdownEditor.svelte';
+  import { StateCache } from './markdown-editor-state.js';
+  import EditorPickers from './EditorPickers.svelte';
+  import { createPickerBridge } from './editor-pickers';
+  import { EditorSelection } from '@codemirror/state';
+  import type { EditorView } from '@codemirror/view';
   import { createUnknownObjectRefresher } from './object-refresh';
-  import {
-    wikilinkPlugin,
-    attachPreviewClickHandler,
-    attachTaskListClickHandler,
-    previewTaskListPlugin,
-  } from './wikilink-plugin';
-  import { mentionPlugin } from './mention-plugin';
-  import { mermaidPlugin, observeMermaid } from './mermaid-plugin';
+  import { attachPreviewClickHandler, attachTaskListClickHandler } from './wikilink-plugin';
+  import { observeMermaid } from './mermaid-plugin';
   import { observeTables } from './markdown-tables';
   import { createRenderer } from './markdown/render';
   import { observeCode } from './markdown/lazy-highlight';
@@ -43,17 +24,27 @@
     scrollTopShowingCaret,
     type SavedCursorPosition,
   } from './cursor-position';
-  import { focusTextareaAtOffset, h1TitleRange } from './textarea-focus';
+  import { h1TitleRange } from './h1-title';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import Bold from '@lucide/svelte/icons/bold';
+  import Italic from '@lucide/svelte/icons/italic';
+  import Strikethrough from '@lucide/svelte/icons/strikethrough';
+  import Code from '@lucide/svelte/icons/code';
+  import Link from '@lucide/svelte/icons/link';
+  import List from '@lucide/svelte/icons/list';
+  import Quote from '@lucide/svelte/icons/quote';
+  import { toggleBold, toggleItalic, toggleStrike, toggleCode, insertLink, toggleBullet, toggleQuote } from './markdown-format.js';
   import { createJumpHold, currentHeadingIndex, headingsFor, pairRenderedHeadings, type RenderedHeading } from './outline';
   import { setOutlineBridge } from './outline-bridge';
-  import { attachEditorAttachments, type DropIndicator } from './editor-attachments';
-  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, pageChangeKey, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange, type OwnPageWrite } from './page-sync';
+  import { createEditorAttachments, type DropIndicator } from './editor-attachments';
+  import { buildPageDiffFile, decideExternalPageChange, loadPageDiffFile, logPageContentDiff, ownPageWrites, pageChangeKey, shouldIgnoreUnchangedPageChange, shouldSkipExternalPageChange } from './page-sync';
   import {
     app,
     activeVault,
     pageTitles,
     openPage,
     openCerboObject,
+    canOpenObject,
     createPage,
     savePage,
     updatePageTitle,
@@ -65,11 +56,16 @@
   } from './stores.svelte';
   import { toggleTaskListItemAtIndex } from './task-list';
   import { createAutosave } from './autosave';
+  import { cerboLinks, linksChanged } from './cerbo-links';
+  import { editorImages } from './editor-images';
+  import { mentions } from './mentions';
 
   // Edits are written this long after the last one.
   const AUTOSAVE_DELAY_MS = 800;
   // How long a window close waits for the last save before the window goes.
   const CLOSE_SAVE_TIMEOUT_MS = 3000;
+  // Outlives the Write/Preview toggle, which destroys the editor view: keeps the undo history.
+  const stateCache = new StateCache();
 
   // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -98,7 +94,6 @@
   let lastConflictKey = '';
   // What the editor last wrote to the open page, so the change events of its
   // own saves do not ask.
-  let ownWrite: OwnPageWrite | null = null;
   // Set while something is dragged over the editor: where the reference would go.
   let dropIndicator = $state<DropIndicator | null>(null);
   // A reference to a new Attachment was inserted; reload the panel after the next save.
@@ -194,7 +189,7 @@
           baselineContent = nextContent;
           return;
         }
-        if (shouldSkipExternalPageChange(conflictKey, nextContent, ownWrite)) {
+        if (shouldSkipExternalPageChange(conflictKey, nextContent, ownPageWrites.get(conflictKey) ?? null)) {
           resumeSave();
           return;
         }
@@ -222,7 +217,7 @@
     };
   });
 
-  // ── Carta instance ──────────────────────────────────────────────────────────
+  // ── Editor ──────────────────────────────────────────────────────────
 
   // An Attachment the object list does not know yet (added by the CLI, an MCP
   // agent or an import while the app is open): reload the list, then give the
@@ -233,92 +228,24 @@
     onReloaded: () => {},
   });
 
-  // Create a stable Carta instance that doesn't re-create on every uuid change.
-  // The plugins use getters so they stay up to date with the latest props.
-  const carta = new Carta({
-    sanitizer: false,
-    theme: {
-      light: 'material-theme-lighter',
-      dark: 'material-theme-palenight',
-    },
-    shikiOptions: {
-      themes: ['material-theme-lighter', 'material-theme-palenight'],
-    },
-    extensions: [
-      // ```mermaid blocks become diagrams, not highlighted code.
-      mermaidPlugin(),
-      // First, so `[Berlin]{schema:Place}` becomes a mention before link handling.
-      mentionPlugin({ getPrefixes: () => app.prefixMap }),
-      wikilinkPlugin({
-        getPages: () => pageTitles(),
-        getVaultObjects: () => app.vaultObjects,
-        getPagePaths: () => app.pages,
-        onNavigate: (title) => {
-          const page = app.pages.find(p => p.title === title);
-          if (page) openPage(page.uuid);
-        },
-        onCreate: (title) => {
-          createPage(title).then((newUuid) => {
-            openPage(newUuid);
-          }).catch((e) => {
-            app.error = String(e);
-          });
-        },
-        getVaultPath: () => activeVault()?.path,
-        getVaultId: () => app.activeVaultId,
-        getSlug: () => uuid,
-        onUnknownObject: (objectUuid) => unknownObjects.miss(objectUuid),
-        onOpenAsset: (filename) => {
-          invoke('attachment_open', {
-            vaultId: app.activeVaultId,
-            uuid,
-            filename
-          });
-        }
-      }),
-      previewTaskListPlugin(),
-      code({
-        theme: {
-          light: 'material-theme-lighter',
-          dark: 'material-theme-palenight'
-        }
-      }),
-      emoji(),
-      anchor(),
-      // Drop and paste are handled by `editor-attachments.ts`, not Carta's
-      // attachment plugin, so both share one pipeline.
-    ],
-  });
+  // The write-mode editor (CodeMirror). Not `$state`: a proxied view breaks
+  // CodeMirror's identity checks.
+  let editorView: EditorView | undefined;
+  // The link, emoji and mention pickers: the extension feeds `EditorPickers`.
+  const pickers = createPickerBridge();
+  // The Escape key of an open link picker belongs to the picker.
+  const pickerOpen = () => editorView?.contentDOM.dataset.linkPicker === 'open';
 
-  // The write tab still mounts Carta's hidden Renderer; keep it from parsing
-  // the page on every keystroke. Switching to preview remounts the editor
-  // ({#key} below) and renders the current text once.
-  gatePreviewRendering(carta, () => app.editorTab === 'preview');
-
-  // Large pages are written in a plain textarea (no shiki overlay). Decided
-  // when a page is loaded or the tab switches, and re-checked once typing
-  // pauses (see the effect below), never on the keystroke path.
-  let plainInput = $derived.by(() => {
-    app.editorTab;
-    loadedUuid;
-    return untrack(() => usePlainInput(content.length));
-  });
-  // Preview always uses MarkdownEditor: the input mode must not remount it,
-  // or the preview click handlers stay attached to the old renderer.
-  let editorKey = $derived(app.editorTab === 'write' ? `write:${plainInput}` : 'preview');
-
-  /** Swaps the write-mode input, keeping caret, selection, focus and scroll. */
-  async function switchInputMode(next: boolean) {
-    const textarea = carta.input?.textarea;
-    const view = textarea ? captureInputView(textarea) : null;
-    plainInput = next;
-    await tick();
-    const nextTextarea = carta.input?.textarea;
-    if (!view || !nextTextarea || nextTextarea === textarea) return;
-    restoreInputView(nextTextarea, view);
-    // Carta sizes its textarea after mount; scroll again once it has.
-    requestAnimationFrame(() => restoreInputView(nextTextarea, view));
-  }
+  // The formatting buttons of Write mode; Mod-b and Mod-i are bound in the editor state.
+  const formatButtons = [
+    { id: 'bold', label: 'Bold', icon: Bold, run: toggleBold },
+    { id: 'italic', label: 'Italic', icon: Italic, run: toggleItalic },
+    { id: 'strike', label: 'Strikethrough', icon: Strikethrough, run: toggleStrike },
+    { id: 'code', label: 'Inline code', icon: Code, run: toggleCode },
+    { id: 'link', label: 'Link', icon: Link, run: insertLink },
+    { id: 'bullet', label: 'Bulleted list', icon: List, run: toggleBullet },
+    { id: 'quote', label: 'Quote', icon: Quote, run: toggleQuote },
+  ];
 
   // ── Effects ──────────────────────────────────────────────────────────────────
 
@@ -332,25 +259,12 @@
         content = app.currentContent ?? '';
       }
 
-      // The preview starts at the top; the write view's scroll (Carta's input
-      // or the plain textarea of large pages) is restored with the caret (see
-      // `restoreCursor`).
+      // The preview starts at the top; the write view's scroll is restored with
+      // the caret (see `restoreCursor`).
       void tick().then(() => {
         if (previewEl) previewEl.scrollTop = 0;
       });
     });
-  });
-
-  // A page that crosses the size threshold while open (paste, typing, an
-  // external reload) switches input mode once changes pause for a second.
-  $effect(() => {
-    const length = content.length;
-    if (app.editorTab !== 'write') return;
-    const timer = setTimeout(() => {
-      const next = nextPlainInput(plainInput, length);
-      if (next !== plainInput) void switchInputMode(next);
-    }, INPUT_MODE_RECHECK_MS);
-    return () => clearTimeout(timer);
   });
 
   // Auto-save
@@ -360,8 +274,7 @@
     activeSaves += 1;
     saving = true;
     try {
-      // Not for a page being left: the editor already shows another one.
-      if (target === app.currentUuid) noteOwnWrite(target, value);
+      noteOwnWrite(target, value);
       const finalContent = await savePage(target, value);
       // The save failed and the error is shown: the edits stay unsaved.
       if (finalContent === undefined) return;
@@ -420,7 +333,10 @@
 
   // The preview's HTML: rendered once when it opens and again only when the
   // text or a lookup changes. In Write mode nothing is rendered.
-  let previewHtml = $derived(app.editorTab === 'preview' ? markdown.render(content) : '');
+  // It comes in pieces: a page of 137 KB set at once blocks the window for
+  // about 200 ms, so a page that opens is put into the DOM a piece per frame.
+  const PREVIEW_CHUNK_CHARS = 12_000;
+  let previewChunks = $derived(app.editorTab === 'preview' ? markdown.renderChunks(content, PREVIEW_CHUNK_CHARS) : []);
 
   // A re-render replaces every block, and the off-screen ones (laid out lazily,
   // `content-visibility: auto`) fall back to their estimated height, which would
@@ -429,7 +345,7 @@
   let previewAnchor: { scroller: HTMLElement; index: number; offset: number } | null = null;
 
   $effect.pre(() => {
-    void previewHtml;
+    void previewChunks;
     previewAnchor = null;
     const surface = untrack(() => previewEl);
     if (!surface?.isConnected) return;
@@ -446,8 +362,47 @@
     }
   });
 
+  // Puts the pieces into the preview. A page that opens (the surface is empty
+  // or shows another page) gets them a frame apart, so no frame is blocked for
+  // long; a re-render of the open page replaces them at once, as the anchor
+  // above expects.
+  let previewShownFor: string | null | undefined = null;
+  let previewShownHtml = '';
+  let previewFrame = 0;
+  $effect.pre(() => {
+    const chunks = previewChunks;
+    const surface = previewEl;
+    const forPage = loadedUuid;
+    untrack(() => {
+      // The same HTML again (a lookup that changed nothing visible) leaves the
+      // DOM alone, as an unchanged `{@html}` did.
+      const html = chunks.join('');
+      if (surface && surface.childElementCount > 0 && html === previewShownHtml && previewShownFor === forPage) return;
+      cancelAnimationFrame(previewFrame);
+      previewShownHtml = html;
+      if (!surface) {
+        previewShownFor = null;
+        return;
+      }
+      const opening = previewShownFor !== forPage || surface.childElementCount === 0;
+      previewShownFor = chunks.length ? forPage : null;
+      if (!opening || chunks.length < 2) {
+        surface.innerHTML = html;
+        return;
+      }
+      surface.innerHTML = chunks[0];
+      let next = 1;
+      const step = () => {
+        if (!surface.isConnected) return;
+        surface.insertAdjacentHTML('beforeend', chunks[next++]);
+        if (next < chunks.length) previewFrame = requestAnimationFrame(step);
+      };
+      previewFrame = requestAnimationFrame(step);
+    });
+  });
+
   $effect(() => {
-    void previewHtml;
+    void previewChunks;
     const a = previewAnchor;
     previewAnchor = null;
     const surface = untrack(() => previewEl);
@@ -509,12 +464,9 @@
   });
 
   // Drop and paste files or fragments into the editor (spec `editor-attachment-drop`).
-  $effect(() => {
-    const container = editorContainer;
-    if (!container) return;
-    return attachEditorAttachments({
-      container,
-      getTextarea: () => carta.input?.textarea,
+  const attachments = createEditorAttachments({
+      getContainer: () => editorContainer,
+      getView: () => editorView,
       getPageKey: () => (app.activeVaultId && app.currentUuid ? `${app.activeVaultId}/${app.currentUuid}` : null),
       isActive: () => app.editorTab === 'write' && !!app.currentUuid,
       addPath: (srcPath) => invoke<string>('attachment_add', { uuid, srcPath }),
@@ -536,7 +488,37 @@
         dropIndicator = indicator;
       },
     });
+
+  // Cerbo links in the editor (design D3): styled from the object list, Ctrl/Cmd-click opens.
+  // The page is saved before it is left.
+  const links = cerboLinks({
+    vaultId: () => app.activeVaultId,
+    hasObject: (objectUuid) => canOpenObject(objectUuid),
+    pageUuid: (title) => app.pages.find((p) => p.title === title)?.uuid,
+    open: async (objectUuid) => {
+      await autosave.flush();
+      await openCerboObject(objectUuid);
+    },
   });
+  const images = editorImages({
+    lookups: () => ({ vaultId: app.activeVaultId, objects: app.vaultObjects, vaultPath: activeVault()?.path, slug: uuid }),
+    onUnknownObject: (objectUuid) => unknownObjects.miss(objectUuid),
+  });
+  const editorExtensions = [pickers.extension, attachments.extension, links, images, mentions(() => app.prefixMap)];
+
+  // A change to the pages or objects redraws the link styling.
+  $effect(() => {
+    const view = editorView;
+    // Read here so the effect reruns when a title or an object changes.
+    void app.pages.map((p) => `${p.uuid}:${p.title}`).join('\n');
+    void app.vaultObjects.map((o) => o.uuid).join('\n');
+    void app.views.length;
+    void app.prefixMap;
+    if (view) view.dispatch({ effects: linksChanged.of(null) });
+  });
+
+  // Start the native drop listener (the handlers themselves are an extension of the view).
+  $effect(() => attachments.start());
 
   $effect(() => {
     if (!previewEl) return;
@@ -608,22 +590,22 @@
   let cursorSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   function editorScroller(): HTMLElement | null {
-    // Large pages are written in a plain textarea that scrolls itself.
-    return (
-      editorContainer?.querySelector<HTMLElement>('.carta-plain-input') ??
-      editorContainer?.querySelector<HTMLElement>('.carta-input') ??
-      null
-    );
+    return editorView?.scrollDOM ?? null;
+  }
+
+  /** Scroll offset that puts the line holding `offset` at the top of the editor. */
+  function scrollTopOfOffset(view: EditorView, offset: number): number {
+    return view.lineBlockAt(offset).top + view.documentPadding.top;
   }
 
   /** Where editing the loaded page stands now; null outside a write session. */
   function captureCursor(): CursorSnapshot | null {
-    const textarea = carta.input?.textarea;
-    if (app.editorTab !== 'write' || !textarea || !loadedVaultId || !loadedUuid || restoredUuid !== loadedUuid) {
+    const view = editorView;
+    if (app.editorTab !== 'write' || !view || !loadedVaultId || !loadedUuid || restoredUuid !== loadedUuid) {
       return null;
     }
-    const { line, column } = getCursorPositionFromOffset(textarea.value, textarea.selectionStart ?? 0);
-    const scrollTop = editorScroller()?.scrollTop ?? 0;
+    const { line, column } = getCursorPositionFromOffset(view.state.doc.toString(), view.state.selection.main.head);
+    const scrollTop = view.scrollDOM.scrollTop;
     return { vaultId: loadedVaultId, uuid: loadedUuid, position: { line, column, scrollTop } };
   }
 
@@ -660,31 +642,40 @@
     const saved = vaultId ? await loadCursor(vaultId, pageUuid) : null;
 
     await tick();
-    // Carta sizes the textarea to its content in an animation frame after the
-    // value lands; wait two frames so the scroll height is final.
+    // CodeMirror measures its lines in an animation frame after the text lands;
+    // wait two frames so the scroll height is final.
     for (let i = 0; i < 2; i += 1) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     if (token !== restoreToken) return;
-    const textarea = carta.input?.textarea;
-    if (!textarea) return;
+    const view = editorView;
+    if (!view) return;
+    const text = view.state.doc.toString();
 
     // A page `newPage` just made: select its title, so typing names it.
-    const title = app.selectTitleUuid === pageUuid ? h1TitleRange(textarea.value) : null;
+    const title = app.selectTitleUuid === pageUuid ? h1TitleRange(text) : null;
     if (app.selectTitleUuid === pageUuid) app.selectTitleUuid = null;
+    view.focus();
     if (title) {
-      focusTextareaAtOffset(textarea, title[0], title[1]);
+      view.dispatch({ selection: EditorSelection.range(title[0], title[1]) });
     } else {
-      const target = resolveCursorPosition(textarea.value, saved);
-      focusTextareaAtOffset(textarea, target.offset);
-      const scroller = editorScroller();
-      if (scroller) {
-        scroller.scrollTop = target.scrollTop === 'end' ? scroller.scrollHeight : target.scrollTop;
-        // The caret was placed without scrolling; the stored offset may no longer
-        // show its line (window or font size changed, lines added above it).
-        const input = carta.input;
-        if (input) {
-          const caretTop = caretTopInText(input);
-          scroller.scrollTop = scrollTopShowingCaret(scroller.scrollTop, scroller.clientHeight, caretTop, input.getRowHeight());
-        }
+      const target = resolveCursorPosition(text, saved);
+      view.dispatch({ selection: EditorSelection.cursor(target.offset) });
+      const scroller = view.scrollDOM;
+      scroller.scrollTop = target.scrollTop === 'end' ? scroller.scrollHeight : target.scrollTop;
+      // The caret was placed without scrolling; the stored offset may no longer
+      // show its line (window or font size changed, lines added above it).
+      scroller.scrollTop = scrollTopShowingCaret(
+        scroller.scrollTop,
+        scroller.clientHeight,
+        scrollTopOfOffset(view, target.offset),
+        view.defaultLineHeight,
+      );
+      // CodeMirror measures the lines it has just drawn and may move the scroll
+      // to keep what it shows in place; the restored offset wins for two frames.
+      const wanted = scroller.scrollTop;
+      for (let i = 0; i < 2; i += 1) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (token !== restoreToken) return;
+        if (Math.abs(scroller.scrollTop - wanted) > 1) scroller.scrollTop = wanted;
       }
     }
     // Loading the page is not an edit: drop a save it armed.
@@ -791,13 +782,12 @@
       }
       return;
     }
-    const input = carta.input;
-    const textarea = input?.textarea;
-    if (!input || !textarea) return;
-    focusTextareaAtOffset(textarea, heading.offset);
-    const scroller = editorScroller();
-    if (scroller) scroller.scrollTop = textTopAtOffset(input, heading.offset);
-    settleJump(() => scroller ?? null);
+    const view = editorView;
+    if (!view) return;
+    view.focus();
+    view.dispatch({ selection: EditorSelection.cursor(heading.offset) });
+    view.scrollDOM.scrollTop = scrollTopOfOffset(view, heading.offset);
+    settleJump(() => view.scrollDOM);
   }
 
   /** The heading whose section holds the top of the visible editor area. */
@@ -817,10 +807,9 @@
       );
       return found < 0 ? -1 : pairs[found].heading;
     }
-    const input = carta.input;
-    const scroller = editorScroller();
-    if (!input || !scroller) return -1;
-    return currentHeadingIndex(headings.length, (i) => textTopAtOffset(input, headings[i].offset), scroller.scrollTop + 4);
+    const view = editorView;
+    if (!view) return -1;
+    return currentHeadingIndex(headings.length, (i) => view.lineBlockAt(headings[i].offset).top, view.scrollDOM.scrollTop + 4);
   }
 
   // Measuring a long page is not free: while the Outline is selected, one
@@ -918,12 +907,12 @@
         // If in editor, only handle Escape to switch to preview
         if (e.key === 'Escape' && app.editorTab === 'write') {
           // An open link picker takes Escape for itself.
-          if (carta.input?.textarea?.dataset.linkPicker === 'open') return;
+          if (pickerOpen()) return;
           e.preventDefault();
           e.stopPropagation();
           void saveCursorPosition();
           app.editorTab = 'preview';
-          carta.input?.textarea?.blur();
+          editorView?.contentDOM.blur();
         }
         return;
       }
@@ -935,7 +924,7 @@
       }
     }
 
-    // Use capture phase to ensure we get the event before Carta or others consume it
+    // Use capture phase to ensure we get the event before the editor or others consume it
     window.addEventListener('keydown', handleKeydown, true);
     return () => window.removeEventListener('keydown', handleKeydown, true);
   });
@@ -1012,7 +1001,8 @@
   function noteOwnWrite(target: string, value: string) {
     const vault = activeVault();
     if (!vault) return;
-    ownWrite = { key: pageChangeKey(vault.id, target), content: value };
+    const key = pageChangeKey(vault.id, target);
+    ownPageWrites.set(key, { key, content: value });
   }
 
   async function overwriteCurrentPage() {
@@ -1031,30 +1021,45 @@
   data-quote-source="page"
   data-page={uuid}
   bind:this={editorContainer}
-  use:editorTestIds
 >
 
   {#if app.editorTab === 'preview'}
-    <div class="page-preview" data-testid="page-preview" bind:this={previewEl}>{@html previewHtml}</div>
+    <div class="page-preview" data-testid="page-preview" bind:this={previewEl}></div>
   {:else}
-  {#key editorKey}
-    {#if plainInput}
-      <PlainMarkdownInput
-        {carta}
-        bind:value={content}
-        theme={mode.current === 'dark' ? 'dark' : 'light'}
-      />
-    {:else}
-      <MarkdownEditor
-        {carta}
-        bind:value={content}
-        selectedTab={app.editorTab}
-        mode="tabs"
-        theme={mode.current === 'dark' ? 'dark' : 'light'}
-        highlightDelay={OVERLAY_HIGHLIGHT_DELAY_MS}
-      />
-    {/if}
-  {/key}
+    <div class="format-toolbar" role="toolbar" aria-label="Formatting" data-testid="page-format-toolbar">
+      {#each formatButtons as b (b.id)}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={b.label}
+          title={b.label}
+          data-testid={`page-editor-${b.id}`}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => {
+            if (editorView) {
+              b.run(editorView);
+              editorView.focus();
+            }
+          }}
+        >
+          <b.icon />
+        </Button>
+      {/each}
+    </div>
+    <MarkdownEditor
+      cache={stateCache}
+      pageKey={loadedUuid ?? uuid}
+      bind:value={content}
+      theme={mode.current === 'dark' ? 'dark' : 'light'}
+      extensions={editorExtensions}
+      onready={(view) => (editorView = view)}
+    />
+    <EditorPickers
+      bridge={pickers}
+      getVaultObjects={() => app.vaultObjects}
+      getPagePaths={() => app.pages}
+      getPrefixes={() => app.prefixMap ?? {}}
+    />
   {/if}
 
   {#if dropIndicator}
@@ -1094,14 +1099,6 @@
 
   .page-editor.write-mode {
     background: var(--bg);
-  }
-
-  /* No bar of the editor's own above the page (spec `desktop-window-toolbar`,
-     "No stacked bars"): in preview Carta's toolbar would be an empty strip, so
-     it is hidden. In write mode it holds only the formatting buttons (Bold,
-     Italic, ...), which stay; see design.md D2. */
-  .page-editor:not(.write-mode) :global(.carta-toolbar) {
-    display: none !important;
   }
 
   .page-editor.write-mode::before {
@@ -1146,40 +1143,17 @@
 
 
 
-  .page-editor :global(.carta-editor) {
-    height: 100%;
+  .format-toolbar {
     display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    border: none;
-    border-radius: 0;
-    background: transparent;
+    gap: 0.125rem;
+    padding: 0.25rem 0.75rem;
+    overflow-x: auto;
+    flex: 0 0 auto;
   }
 
-  .page-editor :global(.carta-wrapper) {
+  .page-editor :global(.markdown-editor) {
     flex: 1;
     min-height: 0;
-    overflow: hidden;
-    background: transparent;
-  }
-
-  .page-editor :global(.carta-container) {
-    height: 100%;
-    background: transparent;
-  }
-
-  .page-editor :global(.carta-input) {
-    height: 100%;
-    overflow-y: auto;
-    background: transparent;
-    /* The textarea re-measures its height on every keystroke, which made the
-       scrollbar flicker while typing. Scrolling (wheel, keys, touch) still
-       works; only the bar is hidden. */
-    scrollbar-width: none;
-  }
-
-  .page-editor :global(.carta-input::-webkit-scrollbar) {
-    display: none;
   }
 
   .page-editor :global(.page-preview) {

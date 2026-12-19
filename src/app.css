@@ -173,95 +173,15 @@ html.mobile body {
   }
 }
 
-/* ── Carta editor styling ─────────────────────────────────────────────────── */
+/* ── Page preview ─────────────────────────────────────────────────────────── */
 
-.carta-editor {
-  background-color: var(--editor-bg);
-  color: var(--fg);
-  border: none !important;
-  border-radius: 0 !important;
-  font-family: var(--font-sans);
-}
-
-.carta-toolbar {
-  background-color: var(--sidebar-bg) !important;
-  border-bottom: 1px solid var(--border) !important;
-  padding: 0 !important;
-  display: flex !important;
-  align-items: stretch !important;
-}
-
-.carta-toolbar-right {
-  display: flex !important;
-  align-items: center !important;
-  padding: 0 0.75rem !important;
-  gap: 0.25rem !important;
-}
-
-.carta-toolbar-right button {
-  height: 32px !important;
-  width: 32px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border-radius: var(--radius) !important;
-  color: var(--muted-foreground) !important;
-  transition: all 0.15s !important;
-  background: transparent !important;
-  border: none !important;
-}
-
-.carta-toolbar-right button:hover {
-  background-color: var(--accent-hover) !important;
-  color: var(--fg) !important;
-}
-
-.carta-toolbar svg {
-  width: 16px !important;
-  height: 16px !important;
-  stroke: currentColor !important;
-  fill: none !important;
-}
-
-.carta-input, .page-preview {
+.page-preview {
   background-color: var(--editor-bg);
   color: var(--fg);
   /* The bottom padding keeps the last line clear of the floating edit/preview
      button (44px at 1rem from the bottom). */
   padding: 2.5rem 3rem 5rem;
   min-height: 100%;
-}
-
-.carta-input textarea {
-  color: var(--fg) !important;
-  caret-color: var(--primary) !important;
-  -webkit-text-fill-color: transparent !important; /* Hide textarea text to show highlighting */
-  overflow-y: hidden !important;
-  resize: none !important;
-}
-
-/* Carta's Write/Preview tabs: hidden, the editor has its own mode toggle */
-.carta-toolbar-left {
-  display: none !important;
-}
-
-/* Fix for Carta's default theme classes in Dark Mode */
-.carta-theme__default, .carta-theme__light {
-  --border-color: var(--border) !important;
-  --selection-color: rgba(59, 130, 246, 0.2) !important;
-  --hover-color: var(--accent-hover) !important;
-  --caret-color: var(--fg) !important;
-  --text-color: var(--fg) !important;
-}
-
-:global(.dark) .carta-theme__default,
-.dark .carta-theme__default,
-.carta-theme__dark {
-  --border-color: var(--border) !important;
-  --selection-color: rgba(59, 130, 246, 0.3) !important;
-  --hover-color: var(--accent-hover) !important;
-  --caret-color: var(--fg) !important;
-  --text-color: var(--fg) !important;
 }
 
 /* Dual-theme tokens (the agent chat) switch based on app dark mode class */

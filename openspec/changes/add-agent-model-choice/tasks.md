@@ -5,7 +5,7 @@
 - [x] 1.3 `agent-defaults.toml` and `agent-choices.toml`; defaults applied at start
 - [x] 1.4 The calls served; fake ACP agent answers `session/set_config_option`; Rust tests
 
-## 2. Volo
+## 2. Agilo
 
 - [x] 2.1 `Client::models()`, effort in the request body (OpenRouter and others)
 - [x] 2.2 `configOptions` in `session/new`, `session/set_config_option`; tests
@@ -15,7 +15,7 @@
 - [x] 3.1 Tauri commands for the new calls
 - [x] 3.2 `ModelChoice` combobox (shadcn-svelte popover + command)
 - [x] 3.3 Session header choices; settings defaults section; store and vitest
-- [x] 3.4 Volo form: OpenRouter (key only) and Other API
+- [x] 3.4 Agilo form: OpenRouter (key only) and Other API
 
 ## 4. Checks
 

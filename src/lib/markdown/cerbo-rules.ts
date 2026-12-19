@@ -1,5 +1,5 @@
 /**
- * The Cerbo syntax of the markdown-it renderer (change `replace-carta-editor`,
+ * The Cerbo syntax of the markdown-it renderer (editor-replacement change,
  * design D5), ported from the mdast and rehype transformers of
  * `wikilink-plugin.ts` and `mention-plugin.ts`:
  *
@@ -15,6 +15,7 @@ import type { MarkdownIt, StateInline } from 'markdown-it';
 import { isForeignObjectUri, objectUuidInVault } from '../cerbo-uri';
 import { resolveMentionType, type PrefixMap } from '../mention-plugin';
 import {
+  resolveImageSource,
   assetFilename,
   assetSrc,
   NOT_DOWNLOADED_TITLE,
@@ -214,30 +215,19 @@ export function cerboRules(md: MarkdownIt, ctx: CerboContext): void {
     const alt = self.renderInlineAsText(token.children ?? [], options, env);
     const src = String(token.attrGet('src') ?? '');
     const look = lookups(env);
-    const uuid = objectUuidInVault(src, look.vaultId);
-    if (uuid) {
-      // `![name](cerbo:///<uuid>)`: an Attachment's file at the path the
-      // backend lists for it; the vault layout lives in the backend only.
-      const object = look.objects.find((o) => o.uuid === uuid);
-      if (object?.notDownloaded) {
-        // Its file holds only the LFS pointer: never shown as the image.
-        return (
-          `<span class="cerbo-not-downloaded" data-cerbo-not-downloaded="${escape(uuid)}" data-cerbo-image="true" ` +
-          `data-alt="${escape(alt)}" title="${escape(NOT_DOWNLOADED_TITLE)}">${escape(notDownloadedLabel(alt || object.title))}</span>`
-        );
-      }
-      if (object?.file) {
-        token.attrSet('src', objectFileSrc(object.file));
-        token.attrSet('data-cerbo-uuid', uuid);
-      } else {
-        token.attrSet('data-cerbo-pending', uuid);
-        look.unknownObject(uuid);
-      }
+    const source = resolveImageSource(src, alt, look);
+    if (source.kind === 'not-downloaded') {
+      return (
+        `<span class="cerbo-not-downloaded" data-cerbo-not-downloaded="${escape(source.uuid)}" data-cerbo-image="true" ` +
+        `data-alt="${escape(alt)}" title="${escape(NOT_DOWNLOADED_TITLE)}">${escape(source.label)}</span>`
+      );
     }
-    const filename = assetFilename(src);
-    if (filename !== null) {
-      const file = assetSrc(look.vaultPath, look.slug, filename);
-      if (file) token.attrSet('src', file);
+    if (source.kind === 'image') {
+      token.attrSet('src', source.src);
+      if (source.uuid) token.attrSet('data-cerbo-uuid', source.uuid);
+    } else if (source.kind === 'pending') {
+      token.attrSet('data-cerbo-pending', source.uuid);
+      look.unknownObject(source.uuid);
     }
     token.attrSet('alt', alt);
     return self.renderToken(tokens, idx, options);

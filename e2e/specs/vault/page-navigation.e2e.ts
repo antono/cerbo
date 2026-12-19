@@ -163,6 +163,6 @@ describe('page navigation', () => {
     await browser.keys(['Alt', 'ArrowLeft']);
     await browser.pause(300);
     expect(await openedTitle()).toBe(before);
-    expect(await input.getValue()).toContain('J');
+    expect(await editorText()).toContain('J');
   });
 });

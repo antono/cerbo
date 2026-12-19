@@ -491,29 +491,46 @@ pub fn vault_agent_permission_set(
     Ok(agent_registry::get_permission(&ctx, &vault_id).as_str().to_string())
 }
 
-/// The settings of Volo, the built-in agent: `{base_url, model, has_key,
-/// configured}`. Never the key itself (spec `volo-agent`).
+/// The settings of Agilo, the built-in agent: `{base_url, model, has_key,
+/// configured}`. Never the key itself (spec `agilo-agent`).
 #[tauri::command]
-pub fn volo_settings_get(app: AppHandle) -> Result<cerbo_core::volo::VoloSettingsView, CommandError> {
+pub fn agilo_settings_get(app: AppHandle) -> Result<cerbo_core::agilo::AgiloSettingsView, CommandError> {
     let ctx = get_context(&app)?;
-    Ok(cerbo_core::volo::view(&ctx.config_dir)?)
+    Ok(cerbo_core::agilo::view(&ctx.config_dir)?)
 }
 
-/// Save Volo's settings. An empty `api_key` keeps the stored one;
-/// `clear_key` removes it. Answers the settings now in force. The daemon
-/// reads the file at each session start, so nothing else is needed.
+/// Save Agilo's settings. An empty `api_key` keeps the stored one;
+/// `clear_key` removes it. A new key is checked against the API first, with a
+/// request that runs no model (change `improve-agilo-setup`, D2); a refused
+/// key is not saved. Answers the settings now in force. The daemon reads the
+/// file at each session start, so nothing else is needed. Async: the check
+/// waits on the network, off the main thread.
 #[tauri::command]
-pub fn volo_settings_set(
+pub async fn agilo_settings_set(
     app: AppHandle,
     base_url: String,
     model: String,
     api_key: Option<String>,
     clear_key: Option<bool>,
-) -> Result<cerbo_core::volo::VoloSettingsView, CommandError> {
+) -> Result<cerbo_core::agilo::AgiloSettingsView, CommandError> {
     let ctx = get_context(&app)?;
-    cerbo_core::volo::save(&ctx.config_dir, &base_url, &model, api_key.as_deref(), clear_key.unwrap_or(false))?;
-    Ok(cerbo_core::volo::view(&ctx.config_dir)?)
+    let clear_key = clear_key.unwrap_or(false);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        let new_key = api_key.as_deref().map(str::trim).filter(|k| !k.is_empty() && !clear_key);
+        if let Some(key) = new_key {
+            cerbo_core::agilo::normalize(&base_url, &model)?;
+            cerbo_core::agilo::check_key(&base_url, key, AGILO_KEY_CHECK_TIMEOUT)?;
+        }
+        cerbo_core::agilo::save(&ctx.config_dir, &base_url, &model, api_key.as_deref(), clear_key)?;
+        cerbo_core::agilo::view(&ctx.config_dir)
+    })
+    .await
+    .map_err(|e| CommandError::from(format!("saving Agilo's settings crashed: {e}")))?;
+    Ok(saved?)
 }
+
+/// How long the key check of `agilo_settings_set` waits for the API.
+const AGILO_KEY_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The host access of a vault, as the app shows it: `{enabled, paths: [{path,
 /// write}]}`. Read from the registry file; the daemon looks at it on every

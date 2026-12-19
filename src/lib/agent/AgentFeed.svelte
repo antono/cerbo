@@ -8,7 +8,7 @@
   import { ArrowDown } from 'lucide-svelte';
   import { app, openPage } from '../stores.svelte';
   import { FEED_WINDOW, clipText, TEXT_LIMIT, windowItems, type FeedItem } from './feed';
-  import { contextKey, quotePreview } from './composer';
+  import { contextKey } from './composer';
   import ApprovalCard from './ApprovalCard.svelte';
   import ToolRow from './ToolRow.svelte';
   import AgentMarkdown from './AgentMarkdown.svelte';
@@ -123,8 +123,10 @@
                 {#if ref.quote === undefined}
                   <li>{ref.title}</li>
                 {:else}
-                  <li class="quote" title={ref.quote} data-testid="agent-message-quote">
-                    “{quotePreview(ref.quote)}” · {ref.path ? ref.title : 'Agent chat'}{#if ref.comment}{' '}<span class="comment" data-testid="agent-message-comment">— {ref.comment}</span>{/if}
+                  <li class="quote" data-testid="agent-message-quote">
+                    <blockquote class="quote-text" title={ref.quote}>{ref.quote}</blockquote>
+                    <span class="quote-source" data-testid="agent-message-quote-source">{ref.path ? ref.title : 'Agent chat'}</span>
+                    {#if ref.comment}<p class="comment" data-testid="agent-message-comment">{ref.comment}</p>{/if}
                   </li>
                 {/if}
               {/each}
@@ -251,6 +253,44 @@
     padding: 0 0.4rem;
     border: 1px solid currentColor;
     border-radius: 999px;
+  }
+  /* A quote is a card of its own line: the passage, where it is from, the comment. */
+  .context li.quote {
+    flex-basis: 100%;
+    display: grid;
+    gap: 0.15rem;
+    padding: 0.3rem 0.5rem;
+    border: none;
+    border-radius: calc(var(--radius) - 2px);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-size: 0.75rem;
+  }
+  .quote-text {
+    margin: 0;
+    padding-left: 0.45rem;
+    border-left: 2px solid currentColor;
+    font-style: italic;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
+  .quote-source {
+    font-size: 0.7rem;
+    opacity: 0.75;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .context .comment {
+    margin: 0.1rem 0 0;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    opacity: 1;
   }
 
   .thought {

@@ -16,7 +16,7 @@
   import PermissionControl from './agent/PermissionControl.svelte';
   import { PERMISSION_LABELS } from './agent/permission';
   import SessionsList from './agent/SessionsList.svelte';
-  import VoloSettings from './agent/VoloSettings.svelte';
+  import AgiloSettings from './agent/AgiloSettings.svelte';
   import AgentDefaultsControl from './agent/AgentDefaultsControl.svelte';
   import SessionChoices from './agent/SessionChoices.svelte';
 
@@ -25,8 +25,8 @@
   let sessionsOpen = $state(false);
   /** Permission and host paths sit behind the Settings button. */
   let settingsOpen = $state(false);
-  /** Bumped by each save of Volo's settings: its model list may have changed. */
-  let voloSaves = $state(0);
+  /** Bumped by each save of Agilo's settings: its model list may have changed. */
+  let agiloSaves = $state(0);
   let settingsHint = $derived(
     `${PERMISSION_LABELS[store.permission]}${store.host.enabled ? `, ${store.host.paths.length} host path${store.host.paths.length === 1 ? '' : 's'}` : ''}`,
   );
@@ -70,11 +70,11 @@
   {#if settingsOpen}
     <div class="settings" data-testid="agent-settings">
       <AgentPicker agents={store.agents} selected={store.agent} onPick={(kind) => store.chooseAgent(kind)} />
-      {#if store.agent === 'volo' && store.panelView === 'ready'}
-        <VoloSettings
+      {#if store.agent === 'agilo' && store.panelView === 'ready'}
+        <AgiloSettings
           compact
           onSaved={() => {
-            voloSaves += 1;
+            agiloSaves += 1;
             return store.refreshAgents();
           }}
         />
@@ -92,7 +92,7 @@
       {#if store.agent && store.panelView === 'ready'}
         <AgentDefaultsControl
           agent={store.agent}
-          reload={voloSaves}
+          reload={agiloSaves}
           load={(agent) => store.agentOptions(agent)}
           save={(agent, defaults) => store.setAgentDefaults(agent, defaults)}
         />

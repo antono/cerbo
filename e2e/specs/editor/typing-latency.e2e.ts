@@ -1,10 +1,12 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { LARGE_PAGE_BYTES, LARGE_PAGE_UUID } from '../../fixtures/large-page.ts';
-import { caret, editorFocused, editorSlice, editorText, preview, selectInEditor, setCaret, withEditor } from '../editor-helpers.ts';
+import { asDesktop, asPhone } from '../phone.ts';
+import { editorSlice, editorText, preview, setCaret } from '../editor-helpers.ts';
 
 // Spec `editor-input-performance`: typing 137 characters into the 137 KB
 // fixture page (and into a small page) loses no keystroke, each key updates
-// the textarea, and the hidden preview stays unrendered while writing.
+// the editor, and the hidden preview stays unrendered while writing. The large
+// page gets the same CodeMirror editor as a small one (no plain fallback).
 //
 // Keys are sent one by one so each is checked before the next. The page also
 // records keydown → next frame (rAF + a posted message, about when the frame
@@ -49,7 +51,7 @@ async function enterWriteMode() {
   await $('.page-editor.write-mode [data-testid="page-editor-input"]').waitForExist({ timeout: 10_000 });
 }
 
-/** Focuses the textarea with the caret at `offset` and starts recording frame timings. */
+/** Focuses the editor with the caret at `offset` and starts recording frame timings. */
 async function prepareTyping(offset: number) {
   await browser.execute(() => {
     const w = window as unknown as { __latency: number[]; __latencyInstalled?: boolean };
@@ -74,7 +76,7 @@ async function prepareTyping(offset: number) {
 }
 
 /**
- * Types TYPED key by key at `offset`, checking the textarea after every key.
+ * Types TYPED key by key at `offset`, checking the editor text after every key.
  * With `pauseAfter`, waits past the autosave debounce after that many keys and
  * types the rest while the save runs.
  */
@@ -85,7 +87,7 @@ async function typeAndCheck(offset: number, pauseAfter?: number) {
     const expected = TYPED.slice(0, i + 1);
     await browser.waitUntil(async () => (await editorSlice(offset, i + 1)) === expected, {
       timeout: 5_000,
-      timeoutMsg: `key ${i + 1} (${JSON.stringify(TYPED[i])}) did not reach the textarea`,
+      timeoutMsg: `key ${i + 1} (${JSON.stringify(TYPED[i])}) did not reach the editor`,
     });
   }
 }
@@ -112,15 +114,13 @@ async function setPreviewMode() {
   await preview().waitForExist({ timeout: 10_000 });
 }
 
-/** Puts the caret at `offset` in the focused textarea, scrolled into view. */
+/** Puts the caret at `offset` in the editor, scrolled into view. */
 async function placeCaret(at: number) {
-  await setCaret(at);
-  await withEditor((textarea, at) => {
-    // Scroll the caret to about a third of the box (the fixture's lines are
-    // uniform, so the offset share of the text is close to the scroll share).
-    const share = at / Math.max(1, textarea.value.length);
-    textarea.scrollTop = Math.max(0, share * textarea.scrollHeight - textarea.clientHeight / 3);
+  await browser.execute((offset: number) => {
+    const v = (window as unknown as { __cerboEditor: { dispatch(spec: unknown): void } }).__cerboEditor;
+    v.dispatch({ selection: { anchor: offset }, scrollIntoView: true });
   }, at);
+  await setCaret(at);
 }
 
 /** Sends `text` one key at a time (a key array is one chord: `[[` would type one `[`). */
@@ -128,33 +128,29 @@ async function typeKeys(text: string) {
   for (const key of text) await browser.keys(key);
 }
 
-/**
- * Whether the popup is next to the visible textarea, with 200 px of slack for
- * Carta's own placement (it flips above the caret near the window bottom and
- * counts the textarea offset twice). A popup placed from the top of the text
- * instead of the scrolled view lands ~100 000 px away.
- */
-async function insideTextarea(selector: string): Promise<boolean> {
-  const { inside, detail } = await withEditor((textarea, sel: string) => {
+/** Whether the popup is next to the visible editor, with 200 px of slack for the flip above the caret. */
+async function insideEditor(selector: string): Promise<boolean> {
+  const { inside, detail } = await browser.execute((sel: string, box: string) => {
     const el = document.querySelector(sel);
-    if (!el || !textarea) return { inside: false, detail: 'missing' };
+    const ed = document.querySelector(box);
+    if (!el || !ed) return { inside: false, detail: 'missing' };
     const a = el.getBoundingClientRect();
-    const b = textarea.getBoundingClientRect();
+    const b = ed.getBoundingClientRect();
     return {
       inside: a.height > 0 && a.bottom >= b.top - 200 && a.top <= b.bottom + 200,
-      detail: `popup ${a.top}–${a.bottom}, textarea ${b.top}–${b.bottom}, window ${window.innerHeight}, scrollTop ${textarea.scrollTop}`,
+      detail: `popup ${a.top}-${a.bottom}, editor ${b.top}-${b.bottom}, window ${window.innerHeight}`,
     };
-  }, selector);
-  if (!inside) console.log(`[typing-latency] ${selector} outside the textarea: ${detail}`);
+  }, selector, '[data-testid="page-editor-scroller"]');
+  if (!inside) console.log(`[typing-latency] ${selector} outside the editor: ${detail}`);
   return inside;
 }
 
 describe('typing latency', () => {
+  after(asDesktop);
+
   it('types 137 characters into the 137 KB page without losing any', async () => {
     await openPage(LARGE_PAGE_UUID);
     await enterWriteMode();
-    // Large pages use the plain textarea, without Carta's overlay.
-    await $('[data-testid="page-editor-input"][data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
 
     const before = await editorText();
     expect(before.length).toBe(LARGE_PAGE_BYTES);
@@ -173,10 +169,9 @@ describe('typing latency', () => {
     expect(await editorText()).toBe(expected);
   });
 
-  it('keeps pickers, undo and the toolbar in the plain textarea', async () => {
+  it('keeps pickers and undo on the large page', async () => {
     await openPage(LARGE_PAGE_UUID);
     await enterWriteMode();
-    await $('[data-testid="page-editor-input"][data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
 
     const before = await editorText();
     const offset = before.indexOf('\n', before.length >> 1) + 1;
@@ -185,7 +180,7 @@ describe('typing latency', () => {
     await placeCaret(offset);
     await typeKeys('[[');
     await $('.wikilink-autocomplete').waitForDisplayed({ timeout: 5_000 });
-    expect(await insideTextarea('.wikilink-autocomplete')).toBe(true);
+    expect(await insideEditor('.wikilink-autocomplete')).toBe(true);
     // `]` dismisses it (Escape would leave write mode).
     await typeKeys(']]');
     await $('.wikilink-autocomplete').waitForExist({ reverse: true, timeout: 5_000 });
@@ -193,10 +188,10 @@ describe('typing latency', () => {
     // `:smi` opens the emoji picker inside the visible box, not below it.
     await typeKeys(' :smi');
     await $('[data-testid="page-emoji-picker"]').waitForDisplayed({ timeout: 5_000 });
-    expect(await insideTextarea('[data-testid="page-emoji-picker"]')).toBe(true);
+    expect(await insideEditor('[data-testid="page-emoji-picker"]')).toBe(true);
     await browser.keys(' ');
 
-    // Ctrl+Z goes back through Carta's history: a word typed after a pause
+    // Ctrl+Z goes back through the editor's history: a word typed after a pause
     // is taken out again.
     await browser.pause(1_000);
     const beforeWord = await editorText();
@@ -208,20 +203,11 @@ describe('typing latency', () => {
       timeout: 5_000,
       timeoutMsg: 'Ctrl+Z did not remove the typed word',
     });
-
-    // The Bold icon wraps the selection.
-    await selectInEditor('Paragraph', offset);
-    await $('[data-testid="page-editor-bold"]').click();
-    await browser.waitUntil(async () => (await editorText()).includes('**Paragraph**'), {
-      timeout: 5_000,
-      timeoutMsg: 'Bold did not wrap the selection',
-    });
   });
 
   it('types 137 characters into a small page and keeps the preview unrendered', async () => {
     await openPage(INDEX_UUID);
     await enterWriteMode();
-    await expect($('[data-testid="page-editor-input"][data-input-mode="plain"]')).not.toExist();
 
     // Type on the line after the H1: typing into the H1 would retitle the page.
     const before = await editorText();
@@ -260,22 +246,24 @@ describe('typing latency', () => {
       { timeout: 10_000, timeoutMsg: 'cerbo link in the large page preview did not open the index page' },
     );
   });
+});
 
-  it('switches a page that grows past the threshold to the plain textarea, keeping the caret', async () => {
-    await openPage(INDEX_UUID);
+describe('typing latency on a phone', () => {
+  after(asDesktop);
+
+  it('types 137 characters into the 137 KB page without losing any', async () => {
+    // The page list is a drawer on the phone: open the page on the desktop layout first.
+    await asDesktop();
+    await openPage(LARGE_PAGE_UUID);
     await enterWriteMode();
-    await expect($('[data-testid="page-editor-input"][data-input-mode="plain"]')).not.toExist();
+    await asPhone();
 
-    // A large paste: set the value as an input event would.
-    const caretAfterPaste = await withEditor((textarea) => {
-      const filler = 'pasted line to grow the page past the threshold\n'.repeat(1370);
-      textarea.focus();
-      textarea.setRangeText(filler, textarea.value.length, textarea.value.length, 'end');
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      return textarea.selectionStart;
-    });
-    await $('[data-testid="page-editor-input"][data-input-mode="plain"]').waitForExist({ timeout: 10_000 });
-    const after = { caret: (await caret()).from, focused: await editorFocused() };
-    expect(after).toEqual({ caret: caretAfterPaste, focused: true });
+    const before = await editorText();
+    expect(before.length).toBeGreaterThanOrEqual(LARGE_PAGE_BYTES);
+    const offset = before.indexOf('\n', before.length >> 1) + 1;
+    await prepareTyping(offset);
+    await typeAndCheck(offset);
+    await reportLatency('137 KB page, phone');
+    expect(await editorText()).toBe(before.slice(0, offset) + TYPED + before.slice(offset));
   });
 });

@@ -14,11 +14,16 @@
  *   (`clipboard_file_paths`) in case the webview hid the file types.
  *
  * Each stored Attachment gets a `![name](cerbo:///<uuid>)` (images) or
- * `[name](cerbo:///<uuid>)` reference at the drop point or caret. A
+ * `[name](cerbo:///<uuid>)` reference at the drop point or caret, inserted with
+ * one `dispatch` on the CodeMirror view (one undo step; design D8). Fragment
+ * drops and pastes reach the pipeline through `EditorView.domEventHandlers`;
+ * the drop point is `view.posAtCoords`, the drop caret `view.coordsAtPos`. A
  * failed copy is reported and inserts nothing. The pure parts live in
  * `attachment-drop.ts`.
  */
 
+import { EditorSelection, type Extension } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import {
   attachmentReference,
@@ -43,10 +48,10 @@ export interface DropIndicator {
 }
 
 export interface EditorAttachmentOptions {
-  /** The editor's root element; listeners are attached here. */
-  container: HTMLElement;
-  /** Carta's textarea, when mounted. */
-  getTextarea: () => HTMLTextAreaElement | null | undefined;
+  /** The element the drop indicator is positioned in. */
+  getContainer: () => HTMLElement | null;
+  /** The CodeMirror view, when mounted. */
+  getView: () => EditorView | null | undefined;
   /** Identifies the open page; a reference is only inserted into the page it was dropped on. */
   getPageKey: () => string | null;
   /** True while the editor is in write mode with a page open. */
@@ -82,121 +87,25 @@ export interface PendingAttachment {
   store: () => Promise<StoredAttachment>;
 }
 
-/** Where references go: a range of the textarea's value as it was when taken. */
+/** Where references go: a range of the document as it was when taken. */
 export interface InsertionPoint {
   start: number;
   end: number;
-  /** The textarea's value when the range was taken. */
+  /** The document text when the range was taken. */
   value: string;
-}
-
-// ── Point → textarea offset ──────────────────────────────────────────────────
-
-const MIRROR_STYLES = [
-  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'fontFeatureSettings',
-  'textTransform', 'textIndent', 'wordSpacing', 'letterSpacing', 'lineHeight', 'tabSize',
-  'paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom',
-  'borderLeftWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth',
-  'borderStyle', 'boxSizing', 'wordBreak', 'overflowWrap',
-] as const;
-
-/**
- * Text offset and caret rectangle under a client point in `textarea`, found
- * with an invisible mirror laid exactly over it and the browser's own
- * caret-from-point hit test. Null when the point is outside or the browser
- * cannot tell; callers fall back to the caret.
- */
-export function textareaHitTest(
-  textarea: HTMLTextAreaElement,
-  x: number,
-  y: number,
-): { offset: number; rect: { left: number; top: number; height: number } } | null {
-  const box = textarea.getBoundingClientRect();
-  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
-
-  const style = window.getComputedStyle(textarea);
-  const mirror = document.createElement('div');
-  for (const prop of MIRROR_STYLES) {
-    mirror.style[prop] = style[prop];
-  }
-  Object.assign(mirror.style, {
-    position: 'fixed',
-    left: `${box.left}px`,
-    top: `${box.top}px`,
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-    margin: '0',
-    whiteSpace: 'pre-wrap',
-    overflow: 'hidden',
-    opacity: '0',
-    zIndex: '2147483647',
-    pointerEvents: 'auto',
-  });
-  // The trailing space gives a final empty line a box to hit.
-  const text = document.createTextNode(`${textarea.value} `);
-  mirror.appendChild(text);
-  document.body.appendChild(mirror);
-  mirror.scrollTop = textarea.scrollTop;
-
-  try {
-    const doc = document as Document & {
-      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-    };
-    let node: Node | null = null;
-    let offset = 0;
-    if (typeof doc.caretRangeFromPoint === 'function') {
-      const range = doc.caretRangeFromPoint(x, y);
-      if (range) ({ startContainer: node, startOffset: offset } = range);
-    } else if (typeof doc.caretPositionFromPoint === 'function') {
-      const position = doc.caretPositionFromPoint(x, y);
-      if (position) ({ offsetNode: node, offset } = position);
-    }
-    if (node !== text) return null;
-
-    offset = Math.min(offset, textarea.value.length);
-    const caret = document.createRange();
-    caret.setStart(text, offset);
-    caret.collapse(true);
-    const rects = caret.getClientRects();
-    const r = rects.length ? rects[0] : caret.getBoundingClientRect();
-    const lineHeight = parseFloat(style.lineHeight);
-    return {
-      offset,
-      rect: { left: r.left, top: r.top, height: r.height || (Number.isNaN(lineHeight) ? 20 : lineHeight) },
-    };
-  } finally {
-    mirror.remove();
-  }
 }
 
 // ── Insertion ────────────────────────────────────────────────────────────────
 
-/**
- * Replace `start..end` of the textarea with `text` as if typed: through
- * `insertText`, so Carta sees an `input` event and undo works, with a
- * `setRangeText` fallback.
- */
-function insertIntoTextarea(textarea: HTMLTextAreaElement, start: number, end: number, text: string) {
-  const length = textarea.value.length;
-  start = Math.max(0, Math.min(start, length));
-  end = Math.max(start, Math.min(end, length));
-  textarea.focus({ preventScroll: true });
-  textarea.setSelectionRange(start, end);
-  if (!document.execCommand('insertText', false, text)) {
-    textarea.setRangeText(text, start, end, 'end');
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-}
-
-/** The part of a textarea `storeAndInsert` reads; a plain object in tests. */
-export type TextareaLike = Pick<HTMLTextAreaElement, 'value' | 'selectionStart' | 'selectionEnd'>;
-
-export interface StoreAndInsertDeps<T extends TextareaLike> {
-  getTextarea: () => T | null | undefined;
+export interface StoreAndInsertDeps {
+  /** The document text, or null when the editor is gone. */
+  getText: () => string | null;
+  /** The current selection as offsets. */
+  getSelection: () => { start: number; end: number };
   getPageKey: () => string | null;
   /** True once the editor was torn down. */
   isDisposed: () => boolean;
-  insert: (textarea: T, start: number, end: number, text: string) => void;
+  insert: (start: number, end: number, text: string) => void;
   onInserted: () => void;
   onError: (message: string) => void;
 }
@@ -207,10 +116,10 @@ export interface StoreAndInsertDeps<T extends TextareaLike> {
  * (or at the caret when that edit touched it). A failed item is reported by
  * name and adds no reference; nothing is inserted when the page changed.
  */
-export async function storeAndInsert<T extends TextareaLike>(
+export async function storeAndInsert(
   items: PendingAttachment[],
   point: InsertionPoint | null,
-  deps: StoreAndInsertDeps<T>,
+  deps: StoreAndInsertDeps,
 ): Promise<void> {
   if (!items.length) return;
   const pageKey = deps.getPageKey();
@@ -225,31 +134,67 @@ export async function storeAndInsert<T extends TextareaLike>(
     }
   }
 
-  const textarea = deps.getTextarea();
+  const text = deps.getText();
   if (references.length) {
-    if (deps.isDisposed() || !textarea || deps.getPageKey() !== pageKey) {
+    if (deps.isDisposed() || text === null || deps.getPageKey() !== pageKey) {
       errors.push(`Stored ${references.length} attachment(s), but the page changed before they could be linked`);
     } else {
-      const range = point ? rebaseRange(point.value, textarea.value, point) : null;
-      const start = range?.start ?? textarea.selectionStart;
-      const end = range?.end ?? textarea.selectionEnd;
-      deps.insert(textarea, start, end, references.join('\n'));
+      const range = point ? rebaseRange(point.value, text, point) : null;
+      const selection = deps.getSelection();
+      deps.insert(range?.start ?? selection.start, range?.end ?? selection.end, references.join('\n'));
       deps.onInserted();
     }
   }
   if (errors.length) deps.onError(errors.join('\n'));
 }
 
+/** Replace `start..end` with `text` in one transaction, caret after it. */
+export function insertIntoView(view: EditorView, start: number, end: number, text: string, userEvent: string) {
+  const length = view.state.doc.length;
+  start = Math.max(0, Math.min(start, length));
+  end = Math.max(start, Math.min(end, length));
+  view.dispatch({
+    changes: { from: start, to: end, insert: text },
+    selection: EditorSelection.cursor(start + text.length),
+    scrollIntoView: true,
+    userEvent,
+  });
+  view.focus();
+}
+
+/** Offset and caret rectangle (viewport pixels) under a client point, null outside the text area. */
+export function viewHitTest(
+  view: EditorView,
+  x: number,
+  y: number,
+): { offset: number; rect: { left: number; top: number; height: number } } | null {
+  if (!isOverView(view, x, y)) return null;
+  const offset = view.posAtCoords({ x, y });
+  if (offset === null) return null;
+  const c = view.coordsAtPos(offset);
+  if (!c) return null;
+  return { offset, rect: { left: c.left, top: c.top, height: c.bottom - c.top } };
+}
+
+function isOverView(view: EditorView, x: number, y: number): boolean {
+  const box = view.scrollDOM.getBoundingClientRect();
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
 // ── Wiring ───────────────────────────────────────────────────────────────────
 
-/** Wire drop and paste handling onto the editor; returns the cleanup. */
-export function attachEditorAttachments(options: EditorAttachmentOptions): () => void {
-  const { container } = options;
+export interface EditorAttachments {
+  /** CodeMirror extension: the drop and paste handlers. Add it to every editor state. */
+  extension: Extension;
+  /** Start the native drag-drop listener and the in-app drag tracking; returns the cleanup. */
+  start: () => () => void;
+}
+
+/** Drop and paste handling for the page editor. */
+export function createEditorAttachments(options: EditorAttachmentOptions): EditorAttachments {
   let disposed = false;
   let internalDrag = false;
   let frame = 0;
-
-  const inputArea = () => container.querySelector<HTMLElement>('.carta-input');
 
   function hideIndicator() {
     if (frame) cancelAnimationFrame(frame);
@@ -262,42 +207,46 @@ export function attachEditorAttachments(options: EditorAttachmentOptions): () =>
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      const textarea = options.getTextarea();
-      const hit = textarea ? textareaHitTest(textarea, x, y) : null;
-      const area = inputArea()?.getBoundingClientRect();
+      const view = options.getView();
+      if (!view) return;
+      const hit = viewHitTest(view, x, y);
+      const container = options.getContainer();
+      if (!container) return;
       const origin = container.getBoundingClientRect();
       if (hit) {
         options.onIndicator({ left: hit.rect.left - origin.left, top: hit.rect.top - origin.top, height: hit.rect.height });
-      } else if (area) {
+      } else {
         // Over the editor but not over text: the reference goes at the caret.
+        const area = view.scrollDOM.getBoundingClientRect();
         options.onIndicator({ left: area.left - origin.left, top: area.top - origin.top, height: 0 });
       }
     });
   }
 
-  function isOverInput(x: number, y: number): boolean {
-    const area = inputArea()?.getBoundingClientRect();
-    return !!area && x >= area.left && x <= area.right && y >= area.top && y <= area.bottom;
-  }
-
-  function storeAndInsertHere(items: PendingAttachment[], point: InsertionPoint | null) {
+  function storeAndInsertHere(items: PendingAttachment[], point: InsertionPoint | null, userEvent: string) {
     return storeAndInsert(items, point, {
-      getTextarea: options.getTextarea,
+      getText: () => options.getView()?.state.doc.toString() ?? null,
+      getSelection: () => {
+        const main = options.getView()?.state.selection.main;
+        return { start: main?.from ?? 0, end: main?.to ?? 0 };
+      },
       getPageKey: options.getPageKey,
       isDisposed: () => disposed,
-      insert: insertIntoTextarea,
+      insert: (start, end, text) => {
+        const view = options.getView();
+        if (view) insertIntoView(view, start, end, text, userEvent);
+      },
       onInserted: options.onInserted,
       onError: options.onError,
     });
   }
 
   /** Insertion point at `offset`, or at the current selection without one. */
-  function pointAt(offset?: number): InsertionPoint | null {
-    const textarea = options.getTextarea();
-    if (!textarea) return null;
-    return offset === undefined
-      ? { start: textarea.selectionStart, end: textarea.selectionEnd, value: textarea.value }
-      : { start: offset, end: offset, value: textarea.value };
+  function pointAt(view: EditorView, offset?: number): InsertionPoint {
+    const value = view.state.doc.toString();
+    if (offset !== undefined) return { start: offset, end: offset, value };
+    const main = view.state.selection.main;
+    return { start: main.from, end: main.to, value };
   }
 
   function pendingFromContent(content: DropContent, prefix: string): PendingAttachment[] {
@@ -349,46 +298,73 @@ export function attachEditorAttachments(options: EditorAttachmentOptions): () =>
     }
   }
 
-  // ── OS file drops (Tauri native drag-drop: paths + position) ───────────────
-
-  let unlistenNative: (() => void) | null = null;
-  try {
-    void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        const payload = event.payload;
-        if (payload.type === 'leave') {
-          hideIndicator();
-          return;
-        }
-        if (!options.isActive()) return;
-        const { x, y } = dropPositionToClient(payload.position, window.devicePixelRatio, navigator.userAgent);
-        if (payload.type === 'enter' || payload.type === 'over') {
-          if (isOverInput(x, y)) showIndicatorAt(x, y);
-          else hideIndicator();
-          return;
-        }
-        // drop
-        hideIndicator();
-        if (!payload.paths.length || !isOverInput(x, y)) return;
-        const textarea = options.getTextarea();
-        const hit = textarea ? textareaHitTest(textarea, x, y) : null;
-        void storeAndInsertHere(pendingFromContent({ kind: 'paths', paths: payload.paths }, 'dropped'), pointAt(hit?.offset));
-      })
-      .then((stop) => {
-        if (disposed) stop();
-        else unlistenNative = stop;
-      })
-      .catch((e) => console.warn('[editor-attachments] native drag-drop unavailable:', e));
-  } catch (e) {
-    // Outside Tauri (unit tests, plain browser) there is no webview to listen to.
-    console.warn('[editor-attachments] native drag-drop unavailable:', e);
+  async function pastePathsOrText(view: EditorView, text: string, point: InsertionPoint) {
+    let paths: string[] = [];
+    try {
+      paths = await options.readClipboardPaths();
+    } catch (err) {
+      console.warn('[editor-attachments] reading the clipboard failed:', err);
+    }
+    if (paths.length) {
+      await storeAndInsertHere(pendingFromContent({ kind: 'paths', paths }, 'pasted'), point, 'input.paste');
+      return;
+    }
+    // Only text after all: paste it where the default paste would have.
+    if (disposed || options.getView() !== view) return;
+    const range = rebaseRange(point.value, view.state.doc.toString(), point);
+    const main = view.state.selection.main;
+    insertIntoView(view, range?.start ?? main.from, range?.end ?? main.to, text, 'input.paste');
   }
 
-  // ── Fragment drops (HTML5) ─────────────────────────────────────────────────
+  // ── Fragment drops and paste (domEventHandlers) ────────────────────────────
 
-  function fromInput(target: EventTarget | null): boolean {
-    return target instanceof Element && !!target.closest('.carta-input');
-  }
+  const extension = EditorView.domEventHandlers({
+    dragover(e, view) {
+      if (internalDrag || !options.isActive() || !e.dataTransfer) return false;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      showIndicatorAt(e.clientX, e.clientY);
+      return true;
+    },
+    dragleave(e) {
+      const next = e.relatedTarget as Node | null;
+      if (!next || !options.getContainer()?.contains(next)) hideIndicator();
+      return false;
+    },
+    drop(e, view) {
+      hideIndicator();
+      const internal = internalDrag;
+      // `dragend` does not fire when the source element went away mid-drag.
+      internalDrag = false;
+      if (internal || !options.isActive() || !e.dataTransfer) return false;
+      const content = classifyDrop(e.dataTransfer);
+      if (content.kind === 'none') return false;
+      e.preventDefault();
+      e.stopPropagation();
+      const hit = viewHitTest(view, e.clientX, e.clientY);
+      void storeAndInsertHere(pendingFromContent(content, 'dropped'), pointAt(view, hit?.offset), 'input.drop');
+      return true;
+    },
+    paste(e, view) {
+      if (!options.isActive() || !e.clipboardData) return false;
+      const content = classifyPaste(e.clipboardData);
+      if (content.kind === 'none') {
+        const text = e.clipboardData.getData('text/plain');
+        // Text-only clipboards keep the default paste, unless the text is the
+        // path list a file manager puts beside copied files that the webview
+        // did not expose: then Rust reads the files from the clipboard.
+        if (!looksLikeCopiedPaths(text)) return false;
+        e.preventDefault();
+        e.stopPropagation();
+        void pastePathsOrText(view, text, pointAt(view));
+        return true;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      void storeAndInsertHere(pendingFromContent(content, 'pasted'), pointAt(view), 'input.paste');
+      return true;
+    },
+  });
 
   // Anything dragged out of Cerbo's own window (a selection in the editor, a
   // link in a side panel) is dropped by the browser as before, not stored;
@@ -402,90 +378,53 @@ export function attachEditorAttachments(options: EditorAttachmentOptions): () =>
     hideIndicator();
   }
 
-  function onDragOver(e: DragEvent) {
-    if (internalDrag || !options.isActive() || !fromInput(e.target) || !e.dataTransfer) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-    showIndicatorAt(e.clientX, e.clientY);
-  }
-
-  function onDragLeave(e: DragEvent) {
-    const next = e.relatedTarget as Node | null;
-    if (!next || !container.contains(next)) hideIndicator();
-  }
-
-  function onDrop(e: DragEvent) {
-    hideIndicator();
-    const internal = internalDrag;
-    // `dragend` does not fire when the source element went away mid-drag.
-    internalDrag = false;
-    if (internal || !options.isActive() || !fromInput(e.target) || !e.dataTransfer) return;
-    const content = classifyDrop(e.dataTransfer);
-    if (content.kind === 'none') return;
-    e.preventDefault();
-    e.stopPropagation();
-    const textarea = options.getTextarea();
-    const hit = textarea ? textareaHitTest(textarea, e.clientX, e.clientY) : null;
-    void storeAndInsertHere(pendingFromContent(content, 'dropped'), pointAt(hit?.offset));
-  }
-
-  // ── Paste ──────────────────────────────────────────────────────────────────
-
-  function onPaste(e: ClipboardEvent) {
-    if (!options.isActive() || !fromInput(e.target) || !e.clipboardData) return;
-    const content = classifyPaste(e.clipboardData);
-    if (content.kind === 'none') {
-      const text = e.clipboardData.getData('text/plain');
-      // Text-only clipboards keep the default paste, unless the text is the
-      // path list a file manager puts beside copied files that the webview
-      // did not expose: then Rust reads the files from the clipboard.
-      if (!looksLikeCopiedPaths(text)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void pastePathsOrText(text, pointAt());
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    void storeAndInsertHere(pendingFromContent(content, 'pasted'), pointAt());
-  }
-
-  async function pastePathsOrText(text: string, point: InsertionPoint | null) {
-    let paths: string[] = [];
+  function start(): () => void {
+    // ── OS file drops (Tauri native drag-drop: paths + position) ─────────────
+    let unlistenNative: (() => void) | null = null;
     try {
-      paths = await options.readClipboardPaths();
-    } catch (err) {
-      console.warn('[editor-attachments] reading the clipboard failed:', err);
+      void getCurrentWebview()
+        .onDragDropEvent((event) => {
+          const payload = event.payload;
+          if (payload.type === 'leave') {
+            hideIndicator();
+            return;
+          }
+          const view = options.getView();
+          if (!view || !options.isActive()) return;
+          const { x, y } = dropPositionToClient(payload.position, window.devicePixelRatio, navigator.userAgent);
+          if (payload.type === 'enter' || payload.type === 'over') {
+            if (isOverView(view, x, y)) showIndicatorAt(x, y);
+            else hideIndicator();
+            return;
+          }
+          // drop
+          hideIndicator();
+          if (!payload.paths.length || !isOverView(view, x, y)) return;
+          const hit = viewHitTest(view, x, y);
+          void storeAndInsertHere(pendingFromContent({ kind: 'paths', paths: payload.paths }, 'dropped'), pointAt(view, hit?.offset), 'input.drop');
+        })
+        .then((stop) => {
+          if (disposed) stop();
+          else unlistenNative = stop;
+        })
+        .catch((e) => console.warn('[editor-attachments] native drag-drop unavailable:', e));
+    } catch (e) {
+      // Outside Tauri (unit tests, plain browser) there is no webview to listen to.
+      console.warn('[editor-attachments] native drag-drop unavailable:', e);
     }
-    if (paths.length) {
-      await storeAndInsertHere(pendingFromContent({ kind: 'paths', paths }, 'pasted'), point);
-      return;
-    }
-    // Only text after all: paste it where the default paste would have.
-    const textarea = options.getTextarea();
-    if (disposed || !textarea) return;
-    const range = point ? rebaseRange(point.value, textarea.value, point) : null;
-    insertIntoTextarea(textarea, range?.start ?? textarea.selectionStart, range?.end ?? textarea.selectionEnd, text);
+
+    // Drag start and end are watched on the whole document to tell in-app drags.
+    document.addEventListener('dragstart', onDragStart, true);
+    document.addEventListener('dragend', onDragEnd, true);
+
+    return () => {
+      disposed = true;
+      hideIndicator();
+      unlistenNative?.();
+      document.removeEventListener('dragstart', onDragStart, true);
+      document.removeEventListener('dragend', onDragEnd, true);
+    };
   }
 
-  // Capture phase, so these run before Carta's own textarea handlers. Drag
-  // start and end are watched on the whole document to tell in-app drags.
-  document.addEventListener('dragstart', onDragStart, true);
-  document.addEventListener('dragend', onDragEnd, true);
-  container.addEventListener('dragover', onDragOver, true);
-  container.addEventListener('dragleave', onDragLeave, true);
-  container.addEventListener('drop', onDrop, true);
-  container.addEventListener('paste', onPaste, true);
-
-  return () => {
-    disposed = true;
-    hideIndicator();
-    unlistenNative?.();
-    document.removeEventListener('dragstart', onDragStart, true);
-    document.removeEventListener('dragend', onDragEnd, true);
-    container.removeEventListener('dragover', onDragOver, true);
-    container.removeEventListener('dragleave', onDragLeave, true);
-    container.removeEventListener('drop', onDrop, true);
-    container.removeEventListener('paste', onPaste, true);
-  };
+  return { extension, start };
 }

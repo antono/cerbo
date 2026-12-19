@@ -2,7 +2,8 @@ import { $, browser, expect } from '@wdio/globals';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { caretToEnd, editorInput, editorText, editorTopLeft, withEditor } from '../editor-helpers.ts';
+import { caretToEnd, editorInput, editorText, editorTopLeft, selectAllInEditor, typeInEditor, withEditor } from '../editor-helpers.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
 
 // Spec `editor-attachment-drop`: a dropped file, a pasted image and a dropped
 // text fragment become Attachment objects, their references land in page.md,
@@ -199,5 +200,71 @@ describe('drop and paste into the editor', () => {
     const listed = await invoke<{ uuid: string }[]>('attachment_list', { uuid: page });
     expect(listed.map((a) => a.uuid)).not.toContain(ref.uuid);
     expect(listed.length).toBeGreaterThan(0);
+  });
+
+  it('drops a text fragment at the pointer, not at the caret, as one undo step', async () => {
+    await selectAllInEditor();
+    await typeInEditor('first line 137\nsecond line 137\nthird line 137');
+    await caretToEnd();
+    // Client point of the start of "second" in the view, found with coordsAtPos.
+    const point = await browser.execute(() => {
+      const v = (window as unknown as { __cerboEditor: { state: { doc: { toString(): string } }; coordsAtPos(p: number): { left: number; top: number; bottom: number } } }).__cerboEditor;
+      const at = v.state.doc.toString().indexOf('second') + 3;
+      const c = v.coordsAtPos(at);
+      return { x: c.left + 1, y: (c.top + c.bottom) / 2, at };
+    });
+    await withEditor((el, x, y) => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        clientX: { value: x },
+        clientY: { value: y },
+        dataTransfer: { value: { types: ['text/plain'], files: [], getData: (t: string) => (t === 'text/plain' ? 'dropped 137' : '') } },
+      });
+      el.dispatchEvent(event);
+    }, point.x, point.y);
+
+    await browser.waitUntil(async () => (await editorText()).includes('sec['), {
+      timeout: 10_000,
+      timeoutMsg: 'the reference was not inserted inside the second line',
+    });
+    const text = await editorText();
+    // The reference is inside "second" (offset 3), the third line is intact.
+    expect(text).toMatch(/^first line 137\nsec[\s\S]*\.txt\]\(cerbo:\/\/\/[0-9a-f-]+\)ond line 137\nthird line 137$/);
+
+    // One undo removes the whole reference.
+    await browser.keys(['Control', 'z']);
+    await browser.waitUntil(async () => (await editorText()) === 'first line 137\nsecond line 137\nthird line 137', {
+      timeout: 5_000,
+      timeoutMsg: 'one undo did not remove the reference',
+    });
+  });
+
+  it('pastes an image at the caret on a phone-sized window', async () => {
+    await asPhone();
+    try {
+      await selectAllInEditor();
+      await typeInEditor('phone 137');
+      await caretToEnd();
+      await withEditor((el) => {
+        const png = Uint8Array.from(
+          atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
+          (c) => c.charCodeAt(0),
+        );
+        const file = new File([png], 'phone.png', { type: 'image/png' });
+        const event = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', {
+          value: { types: ['Files', 'text/html'], files: [file], getData: (t: string) => (t === 'text/html' ? '<img>' : '') },
+        });
+        el.dispatchEvent(event);
+      });
+      await browser.waitUntil(async () => (await editorReferences()).some((r) => r.name === 'phone.png'), {
+        timeout: 10_000,
+        timeoutMsg: 'no reference was inserted for the pasted image on a phone',
+      });
+      expect((await editorText()).startsWith('phone 137')).toBe(true);
+      await expectOnScreen('[data-testid="page-editor-input"]');
+    } finally {
+      await asDesktop();
+    }
   });
 });
