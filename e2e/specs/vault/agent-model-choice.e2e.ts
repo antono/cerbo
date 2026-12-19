@@ -217,10 +217,22 @@ describe('model and effort of agents', () => {
       await byTestId('session-model-filter').waitForExist({ reverse: true, timeout: 5_000 });
       expect(await sheet.isExisting()).toBe(true);
 
+      // A tap on a model picks it and leaves the sheet open: the list is
+      // above the sheet's backdrop, which would close the sheet.
+      const before = await valueOf('session-model');
+      const target = before === 'haiku-137' ? 'sonnet' : 'haiku-137';
+      await pickModel('session-model', target === 'sonnet' ? 'sonnet' : '137', target);
+      await waitForValue('session-model', target);
+      expect(await sheet.isExisting()).toBe(true);
+
       await byTestId('session-effort').click();
       await expectOnScreen('[data-testid="session-effort-option"][data-value="high"]');
       await browser.keys('Escape');
       await $('[data-testid="session-effort-option"][data-value="high"]').waitForExist({ reverse: true, timeout: 5_000 });
+      expect(await sheet.isExisting()).toBe(true);
+      const effort = (await valueOf('session-effort')) === 'low' ? 'high' : 'low';
+      await pickOption('session-effort', effort);
+      await waitForValue('session-effort', effort);
       expect(await sheet.isExisting()).toBe(true);
 
       await openSettings();
