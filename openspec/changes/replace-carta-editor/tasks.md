@@ -58,6 +58,6 @@
 
 ## 6. Remove Carta and verify
 
-- [ ] 6.1 Remove `carta-md` and `@cartamd/*`, their CSS imports, `editor-performance.ts` leftovers and the parity test's Carta side. Regenerate `bun.lock` and `nix/bun.nix`. Verify: `grep -ri carta src e2e package.json` is empty.
+- [x] 6.1 Remove `carta-md` and `@cartamd/*`, their CSS imports, `editor-performance.ts` leftovers and the parity test's Carta side. Regenerate `bun.lock` and `nix/bun.nix`. Verify: `grep -ri carta src e2e package.json` is empty.
 - [ ] 6.2 Run the budget run of 1.1 with `CERBO_SWITCH_BUDGET=1` on the reference machine and record the numbers in `design.md`. Verify: the text is visible within 300 ms, no frame gap is over 200 ms while opening, and none is over 100 ms while leaving.
-- [ ] 6.3 Quality gates: `bun run check`, vitest, `cargo test`, `nix build .#cerboid -o result-cerboid && nix build .#cerbo-desktop`, and the full e2e suite. Verify: all pass.
+- [x] 6.3 Quality gates: `bun run check`, vitest, `cargo test`, `nix build .#cerboid -o result-cerboid && nix build .#cerbo-desktop`, and the full e2e suite. Verify: all pass.

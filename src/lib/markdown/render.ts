@@ -1,5 +1,5 @@
 /**
- * The markdown renderer of Cerbo (change `replace-carta-editor`, design D5):
+ * The markdown renderer of Cerbo (editor-replacement change, design D5):
  * markdown-it with GFM, emoji shortcodes, heading anchors, task lists and the
  * fence output the lazy highlighter and the mermaid observer read. One
  * renderer serves the page preview (`page: true`) and the agent chat
@@ -34,6 +34,13 @@ export interface RendererOptions {
 export interface Renderer {
   /** The HTML of `markdown`. Parses it exactly once. */
   render(markdown: string): string;
+  /**
+   * The same HTML as `render`, cut at top-level block boundaries into pieces
+   * of about `chunkChars` characters of source (the last may be smaller), so a
+   * big page can be put into the DOM piece by piece. Joined, they equal
+   * `render`. Parses it exactly once.
+   */
+  renderChunks(markdown: string, chunkChars: number): string[];
 }
 
 const TASK_MARKER = /^\[([ xX])\]\s+/;
@@ -138,7 +145,7 @@ export function createRenderer(options: RendererOptions): Renderer {
       match.url = 'http://www.' + match.url.replace(/^www\./i, '');
     },
   });
-  // Carta's emoji plugin had no emoticon shortcuts (`:)`): only `:name:`.
+  // the old emoji plugin had no emoticon shortcuts (`:)`): only `:name:`.
   md.use(emoji, { shortcuts: {} });
 
   if (options.page) {
@@ -184,6 +191,25 @@ export function createRenderer(options: RendererOptions): Renderer {
     render(markdown) {
       const env: RenderEnv = {};
       return md.render(markdown, env);
+    },
+    renderChunks(markdown, chunkChars) {
+      const env: RenderEnv = {};
+      const tokens = md.parse(markdown, env);
+      // A top-level block ends where the nesting returns to level 0.
+      const chunks: string[] = [];
+      let from = 0;
+      let size = 0;
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        size += t.content.length + 20;
+        if (t.level === 0 && t.nesting <= 0 && size >= chunkChars) {
+          chunks.push(md.renderer.render(tokens.slice(from, i + 1), md.options, env));
+          from = i + 1;
+          size = 0;
+        }
+      }
+      if (from < tokens.length) chunks.push(md.renderer.render(tokens.slice(from), md.options, env));
+      return chunks;
     },
   };
 }

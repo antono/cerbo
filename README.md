@@ -68,7 +68,7 @@ live in [openspec/](openspec/).
 ## Tech stack
 
 Rust workspace (`core` library, `cli`, `src-tauri` desktop) ·
-[Svelte 5](https://svelte.dev/) + [Carta](https://github.com/BearToCode/carta) +
+[Svelte 5](https://svelte.dev/) + [CodeMirror 6](https://codemirror.net/) +
 Tailwind CSS · [Bun](https://bun.sh/) · [Nix Flakes](https://nixos.org/explore/#nix-flakes) ·
 [Oxigraph](https://github.com/oxigraph/oxigraph) for the RDF store.
 

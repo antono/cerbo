@@ -1,5 +1,5 @@
 /**
- * The Cerbo syntax of the markdown-it renderer (change `replace-carta-editor`,
+ * The Cerbo syntax of the markdown-it renderer (editor-replacement change,
  * design D5), ported from the mdast and rehype transformers of
  * `wikilink-plugin.ts` and `mention-plugin.ts`:
  *

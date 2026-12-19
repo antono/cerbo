@@ -1,5 +1,5 @@
 /**
- * Code highlighting for the preview (change `replace-carta-editor`, design
+ * Code highlighting for the preview (editor-replacement change, design
  * D6): one shiki highlighter made on first use, languages loaded on demand,
  * and a cache of the highlighted HTML by theme, language and code, so that an
  * edited page re-renders without colouring its unchanged blocks again.

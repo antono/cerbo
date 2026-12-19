@@ -2,52 +2,13 @@
  * Mermaid diagrams in rendered markdown: notes' preview and the agent's
  * messages.
  *
- * The Carta plugin turns a fenced ```mermaid block into
- * `<div class="mermaid-diagram">source</div>` before syntax highlighting sees
- * it; `observeMermaid` then draws every such block inside a rendered surface,
+ * The renderer turns a fenced ```mermaid block into
+ * `<div class="mermaid-diagram">source</div>`; `observeMermaid` then draws every such block inside a rendered surface,
  * again when the surface's HTML is replaced, and again when the app switches
  * between light and dark. Mermaid itself is loaded on the first diagram.
  */
 
-import type { Plugin } from 'carta-md';
-import type { Root as MdastRoot, Code } from 'mdast';
-import { visit } from 'unist-util-visit';
-
 export const MERMAID_CLASS = 'mermaid-diagram';
-
-/** The mdast change on its own, for tests. */
-export function markMermaidBlocks(tree: MdastRoot): void {
-  visit(tree, 'code', (node: Code, index, parent) => {
-    if ((node.lang ?? '').trim().toLowerCase() !== 'mermaid' || !parent || index === undefined) return;
-    // A node type of our own: the `code` handler would wrap any element in <pre>,
-    // while an unknown node becomes exactly the element its data names.
-    const diagram = {
-      type: 'mermaidDiagram',
-      value: node.value,
-      position: node.position,
-      data: {
-        hName: 'div',
-        hProperties: { className: [MERMAID_CLASS] },
-        hChildren: [{ type: 'text', value: node.value }],
-      },
-    };
-    parent.children.splice(index, 1, diagram as unknown as Code);
-  });
-}
-
-export function mermaidPlugin(): Plugin {
-  return {
-    transformers: [
-      {
-        execution: 'sync',
-        type: 'remark',
-        transform({ processor }) {
-          processor.use(() => (tree: MdastRoot) => markMermaidBlocks(tree));
-        },
-      },
-    ],
-  };
-}
 
 type MermaidApi = typeof import('mermaid').default;
 
@@ -69,7 +30,7 @@ function currentTheme(): 'dark' | 'default' {
 type Drawn = { svg: string } | { error: string };
 
 /**
- * Finished drawings by theme and source. Carta replaces the whole HTML on
+ * Finished drawings by theme and source. A re-render replaces the whole HTML on
  * every render (twice per page, and on every chunk while the agent streams):
  * a cached diagram is put back at once instead of flickering through its source.
  */

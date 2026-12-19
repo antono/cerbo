@@ -1,6 +1,6 @@
 /**
  * What the page preview and the editor's image widgets share about `cerbo:`
- * images and attachments (change `replace-carta-editor`, design D5): the
+ * images and attachments (editor-replacement change, design D5): the
  * object list entry, the not-downloaded label and tooltip, the in-place
  * resolution of pending images, and the source of an `assets/` file. Nothing
  * here knows a rendering library.

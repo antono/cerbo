@@ -43,6 +43,23 @@ frame gap on open, 100 ms on leave):
 | small → 137 KB, Write (plain textarea) | 127 ms | 127 ms |
 | 137 KB → small, Write | 27 ms | 45 ms |
 
+**After the replacement** (2026-12-19, same Xvfb setup, `CERBO_SWITCH_BUDGET=1`;
+Xvfb stands in for the reference machine, whose numbers are still to be recorded):
+
+| Switch | Text visible | Longest frame gap |
+|---|---|---|
+| small → 137 KB, preview | 77 to 78 ms | 74 to 76 ms |
+| 137 KB → small, preview | 65 to 72 ms | 65 to 72 ms |
+| small → 137 KB, Write | 52 to 56 ms | 53 to 61 ms |
+| 137 KB → small, Write | 14 to 15 ms | 17 ms |
+
+All budgets hold in 3 of 3 runs. A first version set the 137 KB HTML in one
+go: one block of 200 to 211 ms, over the 200 ms gap budget. The preview now
+renders the page in pieces of about 12 000 source characters
+(`renderChunks`, cut at top-level block boundaries) and puts them into the DOM
+one per animation frame when a page opens; a re-render of the open page
+replaces the DOM at once, and unchanged HTML leaves the DOM alone.
+
 The first frame gap is the first of several blocks (the temporary profile above
 saw about 2 s of blocking in total); the spec records the longest gap only.
 

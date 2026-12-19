@@ -110,3 +110,12 @@ describe('createRenderer({ page: false })', () => {
     expect(chat.render('```ts\nx\n```')).toBe(page.render('```ts\nx\n```'));
   });
 });
+
+describe('renderChunks', () => {
+  it('joins to the same HTML as render, in several pieces', () => {
+    const markdown = largePageMarkdown();
+    const chunks = page.renderChunks(markdown, 12_000);
+    expect(chunks.length).toBeGreaterThan(5);
+    expect(chunks.join('')).toBe(page.render(markdown));
+  });
+});

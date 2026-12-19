@@ -1,25 +1,20 @@
 /**
- * Golden parity (change `replace-carta-editor`, task 2.4): Carta's `renderSSR`
- * (remark + rehype, as the page preview ran it) against the markdown-it
- * renderer, on the fixture page, every `test-vault` page and a page that uses
- * each GFM feature. Only plain markdown is compared: the Cerbo rules have
- * their own tests, and Carta no longer carries them.
+ * Golden test of the markdown-it renderer (editor-replacement change,
+ * tasks 2.4 and 6.1). While the old renderer was still in the tree, its output
+ * was compared with this one on the fixture page, every `test-vault` page and a
+ * page that uses each GFM feature, and they matched (apart from the footnotes
+ * below). With it gone, the element structure of the feature page is kept as a
+ * snapshot, and the fixture page and every vault page must still render.
  *
- * The HTML of both is cut into tags and text, whitespace collapsed and the
- * attributes sorted, then the two lists are compared. Differences we accept
- * are normalised away in `normalise` or listed in `ACCEPTED`, each with its
- * reason.
+ * The HTML is cut into tags and text, whitespace collapsed and the attributes
+ * sorted. Plain markdown only: the Cerbo rules have their own tests.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { anchor } from '@cartamd/plugin-anchor';
-import { emoji } from '@cartamd/plugin-emoji';
-import { Carta } from 'carta-md';
 import { largePageMarkdown } from '../../../e2e/fixtures/large-page';
 import { createRenderer } from './render';
 
-const carta = new Carta({ sanitizer: false, extensions: [emoji(), anchor()] });
 const renderer = createRenderer({ page: true });
 
 /** A token of HTML: `<tag a="1">`, `</tag>` or a run of text. */
@@ -27,23 +22,12 @@ const TOKEN = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s=>/]+(?:=(?:"[^"]*"|'[^']
 const ATTRIBUTE = /([^\s=>/]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
 /**
- * The accepted differences, applied to a token list before comparing:
- *  - `rehype-autolink-headings` (Carta's anchor plugin) wraps the heading
- *    text in a `#id` link with an icon; the preview shows no such link (D5),
- *    so the whole `<a aria-hidden>` element is dropped.
- *  - markdown-it writes `<td style="text-align:x">` where remark writes
- *    `align="x"`: both become `align`.
- *  - remark writes the task checkbox as `<input type="checkbox" disabled>`.
- *    Ours is enabled and carries the task index, class and tabindex the
- *    toggle reads (the Cerbo task rule, which Carta added in its own
- *    `previewTaskListPlugin`, not in `renderSSR`); only `type` and `checked`
- *    are compared, and the `data-task-list-*` markers on `li` are dropped.
- *  - Text entities are decoded (`&#x3C;` and `&lt;` are the same text).
- *  - `~~x~~` is `<del>` in remark and `<s>` in markdown-it: same meaning,
- *    both become `del`.
- *  - `<pre><code>`: Carta's code plugin highlights afterwards, the plain
- *    renderer does not; neither is in `renderSSR` here, so we only strip
- *    markdown-it's `data-lang` on `pre` (read by the lazy highlighter, D6).
+ * Normalisation, so the snapshot holds structure and not byte layout: text
+ * entities are decoded, `<s>` and `<del>` are the same, a table cell's
+ * `style="text-align:x"` is written `align`, `pre` loses `data-lang` (read by
+ * the lazy highlighter, D6), a task checkbox keeps only `type` and `checked`,
+ * `li` and `ul` lose the `data-task-list-*` markers, and the aria-hidden
+ * heading anchor (if any) is dropped.
  */
 function decode(text: string): string {
   return text
@@ -90,10 +74,7 @@ function normalise(html: string): string[] {
   return out;
 }
 
-const compare = (markdown: string) => ({
-  carta: normalise(carta.renderSSR(markdown)),
-  ours: normalise(renderer.render(markdown)),
-});
+const structure = (markdown: string) => normalise(renderer.render(markdown));
 
 function vaultPages(dir = 'test-vault'): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -153,45 +134,23 @@ Raw <b>HTML</b> and a<br>break, dropped as remark did.
 An emoji :tada: and escaped \\*stars\\*.
 `;
 
-/**
- * Differences that are accepted rather than normalised away: the markdown,
- * what each renderer does with it, and why we live with it.
- */
-const ACCEPTED: { name: string; markdown: string; reason: string; carta: string; ours: string }[] = [
-  {
-    name: 'footnotes',
-    markdown: 'Note[^1]\n\n[^1]: The note.\n',
-    reason: 'markdown-it has no footnote syntax in its core and the design (D5) lists no footnote plugin; Cerbo pages do not use them.',
-    carta: '<sup>',
-    ours: 'Note[^1]',
-  },
-];
+describe('markdown-it renderer, plain markdown', () => {
+  it('keeps the element structure of the feature page', () => {
+    expect(structure(FEATURES).join('\n')).toMatchSnapshot();
+  });
 
-describe('golden parity with Carta renderSSR', () => {
-  it('matches on the fixture page', () => {
-    const { carta: a, ours: b } = compare(largePageMarkdown());
-    expect(b).toEqual(a);
+  it('renders the fixture page', () => {
+    expect(structure(largePageMarkdown()).length).toBeGreaterThan(1000);
   });
 
   for (const path of vaultPages()) {
-    it(`matches on ${path}`, () => {
-      const { carta: a, ours: b } = compare(readFileSync(path, 'utf8'));
-      expect(b).toEqual(a);
+    it(`renders ${path}`, () => {
+      const markdown = readFileSync(path, 'utf8');
+      expect(() => structure(markdown)).not.toThrow();
     });
   }
 
-  it('matches on the feature page', () => {
-    const { carta: a, ours: b } = compare(FEATURES);
-    expect(b).toEqual(a);
-  });
-
-  describe('accepted differences', () => {
-    for (const d of ACCEPTED) {
-      it(`${d.name}: ${d.reason}`, () => {
-        expect(carta.renderSSR(d.markdown)).toContain(d.carta);
-        expect(renderer.render(d.markdown)).toContain(d.ours);
-        expect(renderer.render(d.markdown)).not.toContain(d.carta);
-      });
-    }
+  it('leaves footnotes as text: no footnote syntax in the renderer (D5), and Cerbo pages do not use them', () => {
+    expect(renderer.render('Note[^1]\n\n[^1]: The note.\n')).toContain('Note[^1]');
   });
 });

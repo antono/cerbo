@@ -333,7 +333,10 @@
 
   // The preview's HTML: rendered once when it opens and again only when the
   // text or a lookup changes. In Write mode nothing is rendered.
-  let previewHtml = $derived(app.editorTab === 'preview' ? markdown.render(content) : '');
+  // It comes in pieces: a page of 137 KB set at once blocks the window for
+  // about 200 ms, so a page that opens is put into the DOM a piece per frame.
+  const PREVIEW_CHUNK_CHARS = 12_000;
+  let previewChunks = $derived(app.editorTab === 'preview' ? markdown.renderChunks(content, PREVIEW_CHUNK_CHARS) : []);
 
   // A re-render replaces every block, and the off-screen ones (laid out lazily,
   // `content-visibility: auto`) fall back to their estimated height, which would
@@ -342,7 +345,7 @@
   let previewAnchor: { scroller: HTMLElement; index: number; offset: number } | null = null;
 
   $effect.pre(() => {
-    void previewHtml;
+    void previewChunks;
     previewAnchor = null;
     const surface = untrack(() => previewEl);
     if (!surface?.isConnected) return;
@@ -359,8 +362,47 @@
     }
   });
 
+  // Puts the pieces into the preview. A page that opens (the surface is empty
+  // or shows another page) gets them a frame apart, so no frame is blocked for
+  // long; a re-render of the open page replaces them at once, as the anchor
+  // above expects.
+  let previewShownFor: string | null | undefined = null;
+  let previewShownHtml = '';
+  let previewFrame = 0;
+  $effect.pre(() => {
+    const chunks = previewChunks;
+    const surface = previewEl;
+    const forPage = loadedUuid;
+    untrack(() => {
+      // The same HTML again (a lookup that changed nothing visible) leaves the
+      // DOM alone, as an unchanged `{@html}` did.
+      const html = chunks.join('');
+      if (surface && surface.childElementCount > 0 && html === previewShownHtml && previewShownFor === forPage) return;
+      cancelAnimationFrame(previewFrame);
+      previewShownHtml = html;
+      if (!surface) {
+        previewShownFor = null;
+        return;
+      }
+      const opening = previewShownFor !== forPage || surface.childElementCount === 0;
+      previewShownFor = chunks.length ? forPage : null;
+      if (!opening || chunks.length < 2) {
+        surface.innerHTML = html;
+        return;
+      }
+      surface.innerHTML = chunks[0];
+      let next = 1;
+      const step = () => {
+        if (!surface.isConnected) return;
+        surface.insertAdjacentHTML('beforeend', chunks[next++]);
+        if (next < chunks.length) previewFrame = requestAnimationFrame(step);
+      };
+      previewFrame = requestAnimationFrame(step);
+    });
+  });
+
   $effect(() => {
-    void previewHtml;
+    void previewChunks;
     const a = previewAnchor;
     previewAnchor = null;
     const surface = untrack(() => previewEl);
@@ -982,7 +1024,7 @@
 >
 
   {#if app.editorTab === 'preview'}
-    <div class="page-preview" data-testid="page-preview" bind:this={previewEl}>{@html previewHtml}</div>
+    <div class="page-preview" data-testid="page-preview" bind:this={previewEl}></div>
   {:else}
     <div class="format-toolbar" role="toolbar" aria-label="Formatting" data-testid="page-format-toolbar">
       {#each formatButtons as b (b.id)}
