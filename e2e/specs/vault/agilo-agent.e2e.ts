@@ -217,7 +217,9 @@ describe('Agilo, the built-in agent', () => {
     await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
     await byTestId('agent-send').click();
     await waitForAgentText('Agilo found 137 pages.');
-    // The tool call is shown, in words.
+    // The tool call is shown, in words, in its group's list.
+    await byTestId('agent-tools-toggle').click();
+    await byTestId('agent-tools-list').waitForDisplayed({ timeout: 5_000 });
     const tools = await texts('[data-testid="agent-tool-name"]');
     expect(tools).toContain('List pages');
     // What the API got: the key, the model, the vault's tools, the tool's result.

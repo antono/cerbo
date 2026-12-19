@@ -7,10 +7,10 @@
   import { tick } from 'svelte';
   import { ArrowDown } from 'lucide-svelte';
   import { app, openPage } from '../stores.svelte';
-  import { FEED_WINDOW, clipText, TEXT_LIMIT, windowItems, type FeedItem } from './feed';
+  import { FEED_WINDOW, clipText, TEXT_LIMIT, groupFeed, windowItems, type FeedItem } from './feed';
   import { contextKey } from './composer';
   import ApprovalCard from './ApprovalCard.svelte';
-  import ToolRow from './ToolRow.svelte';
+  import ToolGroup from './ToolGroup.svelte';
   import AgentMarkdown from './AgentMarkdown.svelte';
   import CopyButton from './CopyButton.svelte';
 
@@ -112,7 +112,7 @@
       </button>
     {/if}
 
-    {#each windowed.shown as item (item.key)}
+    {#each groupFeed(windowed.shown) as item (item.key)}
       {#if item.kind === 'user'}
         <div class="message user" data-testid="agent-message" data-role="user">
           <p class="text">{shown(item.key, item.text)}</p>
@@ -145,8 +145,8 @@
           <p class="text">{shown(item.key, item.text)}</p>
           {@render more(item.key, item.text)}
         </details>
-      {:else if item.kind === 'tool'}
-        <ToolRow {item} {titleOf} />
+      {:else if item.kind === 'tools'}
+        <ToolGroup tools={item.tools} {titleOf} />
       {:else if item.kind === 'approval'}
         <ApprovalCard {item} {onAnswer} live={pendingIds === null || pendingIds.has(item.approval.id)} />
       {:else if item.kind === 'page'}

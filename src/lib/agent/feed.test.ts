@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipText, TEXT_LIMIT, diffLines, mergeEvents, buildSessionView, prettyToolText, toolLabel, toolPreview, toolStatusKind, windowItems } from './feed';
+import { clipText, TEXT_LIMIT, diffLines, groupFeed, mergeEvents, buildSessionView, prettyToolText, toolGroupSummary, toolLabel, toolPreview, toolStatusKind, windowItems, type FeedItem, type ToolGroupEntry, type ToolItem } from './feed';
 import { EDIT_APPROVAL, EDIT_TURN, TOOL_APPROVAL, log } from './fixtures';
 
 describe('buildSessionView', () => {
@@ -283,5 +283,64 @@ describe('tool rows', () => {
     expect(prettyToolText('{"a":137}')).toBe('{\n  "a": 137\n}');
     expect(prettyToolText('{not json')).toBe('{not json');
     expect(prettyToolText('hello')).toBe('hello');
+  });
+});
+
+describe('groupFeed', () => {
+  const tool = (key: number, status = 'completed', title = 'read_page'): ToolItem => ({
+    kind: 'tool',
+    key,
+    id: `call-${key}`,
+    title,
+    toolKind: 'read',
+    status,
+  });
+
+  it('folds consecutive tool calls into one group keyed by the first call', () => {
+    const items: FeedItem[] = [
+      { kind: 'user', key: 1, text: 'hi', context: [] },
+      tool(2),
+      tool(3),
+      tool(4),
+      { kind: 'agent', key: 5, text: 'done' },
+    ];
+    const entries = groupFeed(items);
+    expect(entries.map((e) => e.kind)).toEqual(['user', 'tools', 'agent']);
+    const group = entries[1] as ToolGroupEntry;
+    expect(group.key).toBe(2);
+    expect(group.tools.map((t) => t.key)).toEqual([2, 3, 4]);
+  });
+
+  it('starts a new group after any other item', () => {
+    const items: FeedItem[] = [tool(1), { kind: 'thought', key: 2, text: 'hm' }, tool(3), { kind: 'notice', key: 4, level: 'info', text: 'x' }, tool(5)];
+    expect(groupFeed(items).map((e) => (e.kind === 'tools' ? `tools:${e.key}` : e.kind))).toEqual(['tools:1', 'thought', 'tools:3', 'notice', 'tools:5']);
+  });
+
+  it('keeps the group key while calls join it', () => {
+    expect((groupFeed([tool(7)])[0] as ToolGroupEntry).key).toBe(7);
+    expect((groupFeed([tool(7), tool(8)])[0] as ToolGroupEntry).key).toBe(7);
+  });
+});
+
+describe('toolGroupSummary', () => {
+  const tool = (key: number, status: string, title = 'mcp__cerbo__read_page'): ToolItem => ({
+    kind: 'tool',
+    key,
+    id: `c${key}`,
+    title,
+    toolKind: 'read',
+    status,
+  });
+
+  it('names the running call and the count', () => {
+    const s = toolGroupSummary([tool(1, 'completed'), tool(2, 'completed'), tool(3, 'in_progress', 'mcp__cerbo__search_text')]);
+    expect(s).toEqual({ running: true, failed: 0, text: 'Search text · 3 calls' });
+    expect(toolGroupSummary([tool(1, 'pending')]).text).toBe('Read page');
+  });
+
+  it('counts the calls and the failures once all are done', () => {
+    const tools = [1, 2, 3, 4, 5, 6].map((k) => tool(k, 'completed')).concat(tool(7, 'failed'));
+    expect(toolGroupSummary(tools)).toEqual({ running: false, failed: 1, text: '7 tool calls · 1 failed' });
+    expect(toolGroupSummary([tool(1, 'completed')]).text).toBe('1 tool call');
   });
 });

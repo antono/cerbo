@@ -52,6 +52,19 @@ async function openAgentTab() {
 
 /** Open the panel's Settings (permission, host paths) if it is closed. */
 async function openSettings() {
+/**
+ * Open the newest group of tool calls (change `group-tool-calls`): calls in a
+ * row are one closed line until tapped. Answers the group.
+ */
+async function openToolGroup() {
+  await $('[data-testid="agent-tools"]').waitForExist({ timeout: 10_000 });
+  const groups = await $$('[data-testid="agent-tools"]');
+  const group = groups[groups.length - 1];
+  if ((await group.getAttribute('data-open')) !== 'true') await group.$('[data-testid="agent-tools-toggle"]').click();
+  await group.$('[data-testid="agent-tool-row"]').waitForExist({ timeout: 5_000 });
+  return group;
+}
+
   if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
   await byTestId('agent-permission').waitForDisplayed({ timeout: 5_000 });
 }
@@ -131,20 +144,27 @@ async function titledToolFlow(uuid: string, tag: string, phone = false) {
   });
   await startAndSend(`Read the page ${tag}`);
   await waitForAgentText(`${tag} read 137`);
-  const row = byTestId('agent-tool-row');
-  await row.waitForExist({ timeout: 10_000 });
+  // One call: the closed line says it is done; it opens to the call's row.
+  await browser.waitUntil(async () => (await $$('[data-testid="agent-tools"]').length) > 0, { timeout: 10_000, timeoutMsg: 'no tool-call group' });
+  const groups = await $$('[data-testid="agent-tools"]');
+  const last = groups[groups.length - 1];
+  await browser.waitUntil(async () => (await last.getAttribute('data-running')) === 'false', { timeout: 10_000, timeoutMsg: 'the call did not finish' });
+  expect(((await last.$('[data-testid="agent-tools-summary"]').getProperty('textContent')) as string).trim()).toBe('1 tool call');
+  if (phone) await expectOnScreen('[data-testid="agent-tools-toggle"]');
+  const group = await openToolGroup();
+  const row = group.$('[data-testid="agent-tool-row"]');
   expect(((await row.$('[data-testid="agent-tool-name"]').getProperty('textContent')) as string).trim()).toBe('Read page');
   const collapsed = (await row.getProperty('textContent')) as string;
   expect(collapsed).toContain(PAGE);
   expect(collapsed).not.toContain(uuid);
   expect(collapsed).not.toContain('mcp__cerbo__read_page');
   if (phone) await expectOnScreen('[data-testid="agent-tool-toggle"]');
-  await byTestId('agent-tool-toggle').click();
-  await byTestId('agent-tool-meta').waitForDisplayed({ timeout: 5_000 });
-  const meta = (await byTestId('agent-tool-meta').getProperty('textContent')) as string;
+  await row.$('[data-testid="agent-tool-toggle"]').click();
+  await row.$('[data-testid="agent-tool-meta"]').waitForDisplayed({ timeout: 5_000 });
+  const meta = (await row.$('[data-testid="agent-tool-meta"]').getProperty('textContent')) as string;
   expect(meta).toContain('mcp__cerbo__read_page');
   expect(meta).toContain(`t-${tag}`);
-  expect(await byTestId('agent-tool-input').getText()).toContain(uuid);
+  expect(await row.$('[data-testid="agent-tool-input"]').getText()).toContain(uuid);
   if (phone) await expectOnScreen('[data-testid="agent-tool-input"]');
 }
 
@@ -330,16 +350,16 @@ describe('the Agent tab with a scripted agent', () => {
       timeoutMsg: 'the message did not show in the feed',
     });
     await waitForAgentText('Hello from the scripted agent 137');
-    const row = byTestId('agent-tool-row');
-    await row.waitForExist({ timeout: 10_000 });
+    const group = await openToolGroup();
+    const row = group.$('[data-testid="agent-tool-row"]');
     await expect(row).toHaveAttribute('data-status', 'done');
     expect(await row.getProperty('textContent')).toContain('Look at the page');
     // The row shows what the call works on and opens to its whole input and output.
     expect(await row.getProperty('textContent')).toContain('notes/137.md');
-    await byTestId('agent-tool-toggle').click();
-    await byTestId('agent-tool-input').waitForDisplayed({ timeout: 5_000 });
-    expect(await byTestId('agent-tool-input').getText()).toContain('"limit": 137');
-    expect(await byTestId('agent-tool-output').getText()).toBe('looked');
+    await row.$('[data-testid="agent-tool-toggle"]').click();
+    await row.$('[data-testid="agent-tool-input"]').waitForDisplayed({ timeout: 5_000 });
+    expect(await row.$('[data-testid="agent-tool-input"]').getText()).toContain('"limit": 137');
+    expect(await row.$('[data-testid="agent-tool-output"]').getText()).toBe('looked');
     // A code block in the reply has a header with its language and a Copy button.
     await byTestId('agent-code-copy').waitForExist({ timeout: 10_000 });
     expect(await $('.code-lang').getText()).toBe('ts');
@@ -560,6 +580,54 @@ describe('the Agent tab with a scripted agent', () => {
     const items = await sessionItems();
     // The first message, then one per `startAndSend`.
     expect(items.length).toBeGreaterThanOrEqual(4);
+  it('folds tool calls in a row into one line that opens to an accordion', async () => {
+    const tag = 'group137';
+    writeAgentScript({
+      turns: [
+        [
+          { do: 'tool_call', id: `${tag}-1`, title: 'mcp__cerbo__list_pages', kind: 'read', status: 'completed', raw_input: { limit: 137 } },
+          { do: 'tool_call', id: `${tag}-2`, title: 'mcp__cerbo__search_text', kind: 'search', status: 'failed', raw_input: { query: '137' } },
+          { do: 'tool_call', id: `${tag}-3`, title: 'mcp__cerbo__read_page', kind: 'read', status: 'pending', raw_input: { page: 'x' } },
+          { do: 'sleep', ms: 2_500 },
+          { do: 'tool_update', id: `${tag}-3`, status: 'completed', text: 'read' },
+          { do: 'text', text: `${tag} done` },
+        ],
+      ],
+    });
+    await startAndSend(`Group ${tag}`);
+    // While the third call runs: one line, the brain spinner and its name.
+    const group = $('[data-testid="agent-tools"]');
+    await group.waitForExist({ timeout: 10_000 });
+    await browser.waitUntil(async () => (await group.getAttribute('data-count')) === '3', { timeout: 10_000, timeoutMsg: 'the three calls were not one group' });
+    await expect(group).toHaveAttribute('data-running', 'true');
+    await expect(group.$('[data-testid="brain-spinner"]')).toBeExisting();
+    expect(((await group.$('[data-testid="agent-tools-summary"]').getProperty('textContent')) as string).trim()).toBe('Read page · 3 calls');
+    expect(await group.$('[data-testid="agent-tool-row"]').isExisting()).toBe(false);
+
+    await waitForAgentText(`${tag} done`);
+    await expect(group).toHaveAttribute('data-running', 'false');
+    expect(((await group.$('[data-testid="agent-tools-summary"]').getProperty('textContent')) as string).trim()).toBe('3 tool calls · 1 failed');
+
+    // Open: a dense list of the three calls, in order.
+    await group.$('[data-testid="agent-tools-toggle"]').click();
+    await group.$('[data-testid="agent-tools-list"]').waitForDisplayed({ timeout: 5_000 });
+    const names = await texts('[data-testid="agent-tools"] [data-testid="agent-tool-name"]');
+    expect(names).toEqual(['List pages', 'Search text', 'Read page']);
+
+    // Accordion: opening the second closes the first.
+    const rows = await group.$$('[data-testid="agent-tool-row"]');
+    await rows[0].$('[data-testid="agent-tool-toggle"]').click();
+    await expect(rows[0]).toHaveAttribute('data-open', 'true');
+    await rows[1].$('[data-testid="agent-tool-toggle"]').click();
+    await expect(rows[1]).toHaveAttribute('data-open', 'true');
+    await expect(rows[0]).toHaveAttribute('data-open', 'false');
+    expect(await group.$$('[data-testid="agent-tool-body"]').length).toBe(1);
+
+    // A second tap on the line closes the list.
+    await group.$('[data-testid="agent-tools-toggle"]').click();
+    await group.$('[data-testid="agent-tools-list"]').waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
     expect(new Set(items.map((s) => s.id)).size).toBe(items.length);
   });
 

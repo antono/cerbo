@@ -332,3 +332,56 @@ export function prettyToolText(text: string): string {
   const value = parseJson(text);
   return value === null ? text : JSON.stringify(value, null, 2);
 }
+
+/** A tool call of the feed. */
+export type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
+
+/** Tool calls that follow each other, drawn as one line (change `group-tool-calls`). */
+export interface ToolGroupEntry {
+  kind: 'tools';
+  /** The first call's key: the group keeps it, and its open state, as calls join. */
+  key: number;
+  tools: ToolItem[];
+}
+
+/** What the feed draws: an item, or a run of tool calls. */
+export type FeedEntry = Exclude<FeedItem, ToolItem> | ToolGroupEntry;
+
+/**
+ * The feed with every run of consecutive tool calls folded into one group.
+ * Any other item (a message, a thought, an approval, a notice) ends a run.
+ */
+export function groupFeed(items: readonly FeedItem[]): FeedEntry[] {
+  const out: FeedEntry[] = [];
+  for (const item of items) {
+    if (item.kind !== 'tool') {
+      out.push(item);
+      continue;
+    }
+    const last = out[out.length - 1];
+    if (last && last.kind === 'tools') last.tools.push(item);
+    else out.push({ kind: 'tools', key: item.key, tools: [item] });
+  }
+  return out;
+}
+
+/** What a group's line says. */
+export interface ToolGroupSummary {
+  running: boolean;
+  failed: number;
+  /** "Read page · 3 calls" while one runs, "7 tool calls · 1 failed" after. */
+  text: string;
+}
+
+export function toolGroupSummary(tools: readonly ToolItem[]): ToolGroupSummary {
+  const states = tools.map((t) => toolStatusKind(t.status));
+  const failed = states.filter((s) => s === 'failed').length;
+  const runningAt = states.lastIndexOf('running');
+  const count = tools.length === 1 ? '1 call' : `${tools.length} calls`;
+  if (runningAt >= 0) {
+    const label = toolLabel(tools[runningAt].title);
+    return { running: true, failed, text: tools.length === 1 ? label : `${label} · ${count}` };
+  }
+  const done = tools.length === 1 ? '1 tool call' : `${tools.length} tool calls`;
+  return { running: false, failed, text: failed > 0 ? `${done} · ${failed} failed` : done };
+}

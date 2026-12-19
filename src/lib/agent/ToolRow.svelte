@@ -3,7 +3,7 @@
    * One tool call: a compact row for people (kind, name in words, the titles
    * of what it works on, state) that opens to the details: the tool's own
    * name, the call's id and the whole input (UUIDs and all) and output, each
-   * with a Copy button.
+   * with a Copy button. Drawn inside its group's list, one line among others.
    */
   import {
     Brain,
@@ -23,9 +23,18 @@
   import { prettyToolText, toolLabel, toolPreview, toolStatusKind, type FeedItem, type TitleOf } from './feed';
   import CopyButton from './CopyButton.svelte';
 
-  let { item, titleOf }: { item: Extract<FeedItem, { kind: 'tool' }>; titleOf?: TitleOf } = $props();
-
-  let open = $state(false);
+  let {
+    item,
+    titleOf,
+    open = false,
+    onToggle,
+  }: {
+    item: Extract<FeedItem, { kind: 'tool' }>;
+    titleOf?: TitleOf;
+    /** Its group decides: one call open at a time (change `group-tool-calls`). */
+    open?: boolean;
+    onToggle?: () => void;
+  } = $props();
   let status = $derived(toolStatusKind(item.status));
   let label = $derived(toolLabel(item.title));
   let preview = $derived(toolPreview(item.input, titleOf));
@@ -53,7 +62,7 @@
     data-testid="agent-tool-toggle"
     aria-expanded={expandable ? open : undefined}
     disabled={!expandable}
-    onclick={() => (open = !open)}
+    onclick={() => onToggle?.()}
   >
     <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
     <span class="kind" aria-hidden="true"><KindIcon size={12} /></span>
@@ -93,10 +102,9 @@
 </div>
 
 <style>
+  /* One line in its group's dense list: no frame of its own. */
   .tool {
     min-width: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
     background: var(--bg);
     font-size: 0.75rem;
     color: var(--muted-foreground);
@@ -108,9 +116,9 @@
     gap: 0.35rem;
     width: 100%;
     min-width: 0;
-    padding: 0.25rem 0.5rem;
+    padding: 0.2rem 0.5rem;
     border: 0;
-    border-radius: var(--radius);
+    border-radius: 0;
     background: none;
     color: inherit;
     font: inherit;
