@@ -67,7 +67,9 @@ fn the_settings_are_written_privately_and_the_key_is_never_printed() {
     let o = env.set_up("https://example.org/v1/", "sk-secret-137");
     assert!(o.status.success(), "{}", err(&o));
     let v: Value = serde_json::from_str(out(&o).trim()).unwrap();
-    assert_eq!(v, serde_json::json!({"base_url": "https://example.org/v1", "model": "m137", "has_key": true, "configured": true}));
+    // Only a masked hint of the key (change `improve-agilo-setup`), never the key.
+    assert_eq!(v, serde_json::json!({"base_url": "https://example.org/v1", "model": "m137", "has_key": true, "configured": true, "key_hint": "sk-…-137"}));
+    assert!(!out(&o).contains("sk-secret"), "{}", out(&o));
     let plain = out(&env.cerbo(&["agent", "agilo"]));
     assert!(plain.contains("API key:  set") && !plain.contains("sk-secret"), "{plain}");
     // A change of the model keeps the key.
