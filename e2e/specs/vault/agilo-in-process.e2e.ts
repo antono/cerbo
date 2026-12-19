@@ -10,6 +10,8 @@ import { asDesktop, asPhone, expectOnScreen, expectReachable } from '../phone.ts
 // a mock OpenAI-compatible API on 127.0.0.1.
 
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
+/** The masked key as shown (innerText: WebKit's getText reads it as empty). */
+const keyHint = () => browser.execute(() => (document.querySelector('[data-testid="agilo-key-hint"]') as HTMLElement | null)?.innerText ?? null);
 
 interface Body {
   messages: { role: string; content: string | null }[];
@@ -105,7 +107,7 @@ describe('Agilo inside the app, as on Android', () => {
     });
     await expect(byTestId('agent-empty-agilo')).toBeExisting();
     // OpenRouter first: only its key is asked.
-    expect(await byTestId('agilo-provider-openrouter').getAttribute('aria-pressed')).toBe('true');
+    expect(await byTestId('agilo-provider-openrouter').getAttribute('aria-checked')).toBe('true');
     expect(await byTestId('agilo-base-url').isExisting()).toBe(false);
     for (const id of ['agilo-provider-openrouter', 'agilo-provider-other', 'agilo-api-key', 'agilo-save']) {
       await expectReachable(`[data-testid="${id}"]`);
@@ -153,5 +155,19 @@ describe('Agilo inside the app, as on Android', () => {
     expect(await $$('[data-testid="agent-picker-option"]').length).toBe(1);
     await browser.keys('Escape');
     await agilo.waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
+  it('shows the stored key masked, with a trash button on the screen', async () => {
+    if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
+    await byTestId('agilo-key-hint').waitForDisplayed({ timeout: 10_000 });
+    expect(await keyHint()).toBe('••••');
+    expect(await byTestId('agilo-api-key').isExisting()).toBe(false);
+    await expectReachable('[data-testid="agilo-key-hint"]');
+    await expectReachable('[data-testid="agilo-key-remove"]');
+    await byTestId('agilo-key-remove').click();
+    await expectReachable('[data-testid="agilo-key-remove-confirm"]');
+    await expectReachable('[data-testid="agilo-key-remove-cancel"]');
+    await byTestId('agilo-key-remove-cancel').click();
+    expect(await keyHint()).toBe('••••');
   });
 });

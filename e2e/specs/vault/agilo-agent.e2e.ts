@@ -14,7 +14,11 @@ import { editorInput, preview, selectInEditor } from '../editor-helpers.ts';
 // and the tool's result with a text; anything else with a greeting.
 
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
-const KEY = 'sk-e2e-137';
+/** The masked key as shown (innerText: WebKit's getText reads it as empty). */
+const keyHint = () => browser.execute(() => (document.querySelector('[data-testid="agilo-key-hint"]') as HTMLElement | null)?.innerText ?? null);
+const KEY = 'sk-e2e-0137137137';
+/** How the form shows KEY once stored (change `improve-agilo-setup`, D1). */
+const KEY_HINT = 'sk-…7137';
 
 interface Seen {
   authorization: string | undefined;
@@ -39,9 +43,21 @@ const MODELS = {
   ],
 };
 
-/** `GET /models`: the API's model list (Agilo asks it for its model choice). */
+/** Key checks the app made (`GET /models` with a key, before saving it). */
+const checked: string[] = [];
+
+/**
+ * `GET /models`: the API's model list (Agilo asks it for its model choice,
+ * the app to check a new key). Any key but KEY is refused.
+ */
 function models(req: IncomingMessage, res: ServerResponse): boolean {
   if (req.method !== 'GET') return false;
+  checked.push(req.headers.authorization ?? '');
+  if (req.headers.authorization !== `Bearer ${KEY}`) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end('{"error":{"message":"invalid key"}}');
+    return true;
+  }
   res.writeHead(req.url?.endsWith('/models') ? 200 : 404, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(MODELS));
   return true;
@@ -149,15 +165,20 @@ describe('Agilo, the built-in agent', () => {
       timeoutMsg: `the panel did not ask to set Agilo up (view: ${await view()})`,
     });
     await expect(byTestId('agent-empty-agilo')).toBeExisting();
-    expect(await byTestId('agilo-provider-openrouter').getAttribute('aria-pressed')).toBe('true');
+    // Picking Agilo before it is set up starts no session: no "not signed in".
+    expect(await byTestId('agent-error').isExisting()).toBe(false);
+    expect(await byTestId('agilo-provider-openrouter').getAttribute('aria-checked')).toBe('true');
+    expect(await byTestId('agilo-provider-other').getAttribute('aria-checked')).toBe('false');
     expect(await byTestId('agilo-base-url').isExisting()).toBe(false);
     expect(await byTestId('agilo-model').isExisting()).toBe(false);
     expect(await byTestId('agent-composer').isExisting()).toBe(false);
     // An OpenRouter set-up without a key is refused.
     await byTestId('agilo-save').click();
     await expect(byTestId('agilo-error')).toHaveText(expect.stringContaining('OpenRouter API key'));
-    // Another API: the OpenAI base URL is offered.
+    // Another API: the OpenAI base URL is offered, and the choice shows.
     await byTestId('agilo-provider-other').click();
+    expect(await byTestId('agilo-provider-other').getAttribute('aria-checked')).toBe('true');
+    expect(await byTestId('agilo-provider-openrouter').getAttribute('aria-checked')).toBe('false');
     expect(await byTestId('agilo-base-url').getProperty('value')).toBe('https://api.openai.com/v1');
   });
 
@@ -167,9 +188,19 @@ describe('Agilo, the built-in agent', () => {
     expect(await view()).toBe('not_logged_in');
   });
 
-  it('becomes ready once saved, without a restart', async () => {
+  it('checks a new key with the API and does not save a refused one', async () => {
     await fill('agilo-base-url', baseUrl);
     await fill('agilo-model', 'm137');
+    await fill('agilo-api-key', 'sk-wrong-0137137137');
+    const before = checked.length;
+    await byTestId('agilo-save').click();
+    await expect(byTestId('agilo-error')).toHaveText(expect.stringContaining('refused'));
+    expect(checked.slice(before)).toEqual(['Bearer sk-wrong-0137137137']);
+    expect(seen.length).toBe(0); // no chat request: no tokens spent
+    expect(await view()).toBe('not_logged_in');
+  });
+
+  it('becomes ready once saved, without a restart', async () => {
     await fill('agilo-api-key', KEY);
     await byTestId('agilo-save').click();
     await browser.waitUntil(async () => (await view()) === 'ready', {
@@ -275,8 +306,10 @@ describe('Agilo, the built-in agent', () => {
     const form = byTestId('agilo-settings');
     await form.waitForDisplayed({ timeout: 5_000 });
     expect(await byTestId('agilo-model').getProperty('value')).toBe('m137');
-    expect(await byTestId('agilo-api-key').getProperty('value')).toBe('');
-    expect(await byTestId('agilo-api-key').getAttribute('placeholder')).toContain('keep');
+    // The stored key shows masked with a trash button, not as an empty field.
+    expect(await keyHint()).toBe(KEY_HINT);
+    expect(await byTestId('agilo-key-remove').isExisting()).toBe(true);
+    expect(await byTestId('agilo-api-key').isExisting()).toBe(false);
     await fill('agilo-model', 'm138');
     await byTestId('agilo-save').click();
     await byTestId('agilo-saved').waitForDisplayed({ timeout: 10_000 });
@@ -339,5 +372,20 @@ describe('Agilo, the built-in agent', () => {
     );
     expect(values).toEqual([':agent-default', 'm137', 'm138', 'think-137']);
     await browser.keys('Escape');
+  });
+
+  it('removes the stored key with the trash, after asking once', async () => {
+    if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
+    await byTestId('agilo-key-hint').waitForDisplayed({ timeout: 5_000 });
+    await byTestId('agilo-key-remove').click();
+    // Keep: nothing changes.
+    await byTestId('agilo-key-remove-cancel').click();
+    expect(await keyHint()).toBe(KEY_HINT);
+    await byTestId('agilo-key-remove').click();
+    await byTestId('agilo-key-remove-confirm').click();
+    await byTestId('agilo-api-key').waitForDisplayed({ timeout: 10_000 });
+    expect(await byTestId('agilo-key-hint').isExisting()).toBe(false);
+    // Another API keeps its settings without a key (a local server).
+    expect(await byTestId('agilo-base-url').getProperty('value')).toBe(baseUrl);
   });
 });

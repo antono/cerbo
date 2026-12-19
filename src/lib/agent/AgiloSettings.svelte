@@ -1,18 +1,26 @@
 <script lang="ts">
   /**
-   * The settings of Agilo, the built-in agent (spec `agilo-agent`): the
-   * OpenAI-compatible API it talks to. Shown in place of a sign-in hint when
-   * Agilo is not set up, and in the panel settings to change them.
+   * The settings of Agilo, the built-in agent (spec `agilo-agent`, change
+   * `improve-agilo-setup`): the OpenAI-compatible API it talks to. Shown in
+   * place of a sign-in hint when Agilo is not set up, and in the panel
+   * settings to change them. A stored key shows masked with a trash button;
+   * a new key is checked by the app before it is saved, and an OpenRouter key
+   * saves on its own once pasted.
    */
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { Check, Trash2 } from 'lucide-svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import {
+    AUTO_SAVE_DELAY_MS,
     OPENROUTER_KEYS_URL,
     AGILO_DEFAULT_BASE_URL,
+    autoSaveKey,
     initialProvider,
     isOpenRouter,
     keyPlaceholder,
     openRouterForm,
+    storedKeyFits,
+    type AgiloForm,
     type AgiloProvider,
     loadAgiloSettings,
     saveAgiloSettings,
@@ -34,10 +42,20 @@
   let baseUrl = $state(AGILO_DEFAULT_BASE_URL);
   let model = $state('');
   let apiKey = $state('');
-  let clearKey = $state(false);
   let saving = $state(false);
   let error = $state<string | null>(null);
   let saved = $state(false);
+  /** The trash was tapped: ask once before the key goes. */
+  let confirmRemove = $state(false);
+  let typingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** A key for the chosen provider is stored: shown masked, no key field. */
+  let keyStored = $derived(storedKeyFits(settings, provider));
+
+  const PROVIDERS: { id: AgiloProvider; label: string }[] = [
+    { id: 'openrouter', label: 'OpenRouter' },
+    { id: 'other', label: 'Other API' },
+  ];
 
   onMount(async () => {
     try {
@@ -50,26 +68,79 @@
     }
   });
 
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    const form = provider === 'openrouter' ? openRouterForm(settings, apiKey, clearKey) : { baseUrl, model, apiKey, clearKey };
-    // A key stored for another API is not an OpenRouter key.
-    const keyFits = settings?.has_key === true && isOpenRouter(settings.base_url) === (provider === 'openrouter');
-    error = agiloFormError(form, keyFits);
-    saved = false;
-    if (error) return;
+  onDestroy(() => {
+    if (typingTimer) clearTimeout(typingTimer);
+  });
+
+  function choose(next: AgiloProvider) {
+    provider = next;
+    error = null;
+    confirmRemove = false;
+  }
+
+  function message(e: unknown): string {
+    return typeof e === 'string' ? e : ((e as { message?: string })?.message ?? String(e));
+  }
+
+  function formFor(key: string, clearKey: boolean): AgiloForm {
+    return provider === 'openrouter' ? openRouterForm(settings, key, clearKey) : { baseUrl, model, apiKey: key, clearKey };
+  }
+
+  async function store(form: AgiloForm) {
     saving = true;
+    saved = false;
     try {
       settings = await saveAgiloSettings(form);
       apiKey = '';
-      clearKey = false;
       saved = true;
       await onSaved?.(settings);
     } catch (e) {
-      error = typeof e === 'string' ? e : ((e as { message?: string })?.message ?? String(e));
+      error = message(e);
     } finally {
       saving = false;
     }
+  }
+
+  async function save(event?: SubmitEvent) {
+    event?.preventDefault();
+    if (saving) return;
+    if (typingTimer) clearTimeout(typingTimer);
+    const form = formFor(apiKey, false);
+    error = agiloFormError(form, keyStored);
+    saved = false;
+    if (error) return;
+    await store(form);
+  }
+
+  /** OpenRouter: a pasted key is checked and saved at once. */
+  async function onPaste() {
+    if (provider !== 'openrouter') return;
+    await tick();
+    if (autoSaveKey(provider, apiKey)) await save();
+  }
+
+  /** OpenRouter: a typed key is checked once typing stops. */
+  function onKeyInput() {
+    error = null;
+    if (typingTimer) clearTimeout(typingTimer);
+    if (!autoSaveKey(provider, apiKey)) return;
+    typingTimer = setTimeout(() => {
+      typingTimer = null;
+      void save();
+    }, AUTO_SAVE_DELAY_MS);
+  }
+
+  async function removeKey() {
+    confirmRemove = false;
+    error = null;
+    const form = formFor('', true);
+    if (provider === 'other') {
+      // The stored API stays, without its key (a local server needs none).
+      form.baseUrl = settings?.base_url ?? baseUrl;
+      form.model = settings?.model ?? model;
+    }
+    await store(form);
+    saved = false;
   }
 </script>
 
@@ -84,61 +155,98 @@
     </p>
   {/if}
 
-  <div class="providers" role="group" aria-label="Provider">
-    <button type="button" class="provider" aria-pressed={provider === 'openrouter'} data-testid="agilo-provider-openrouter" onclick={() => (provider = 'openrouter')}>
-      OpenRouter
-    </button>
-    <button type="button" class="provider" aria-pressed={provider === 'other'} data-testid="agilo-provider-other" onclick={() => (provider = 'other')}>
-      Other API
-    </button>
+  <div class="providers" role="radiogroup" aria-label="Provider">
+    {#each PROVIDERS as p (p.id)}
+      <button
+        type="button"
+        role="radio"
+        class="provider"
+        aria-checked={provider === p.id}
+        data-testid="agilo-provider-{p.id}"
+        onclick={() => choose(p.id)}
+      >
+        {#if provider === p.id}<Check size={14} aria-hidden="true" />{/if}
+        <span>{p.label}</span>
+      </button>
+    {/each}
   </div>
 
   {#if provider === 'openrouter'}
-    <p class="note">
-      Paste an API key from
-      <a href={OPENROUTER_KEYS_URL} data-testid="agilo-openrouter-keys" onclick={(e) => { e.preventDefault(); openUrl(OPENROUTER_KEYS_URL).catch(() => {}); }}>openrouter.ai/keys</a>.
-      Agilo starts on OpenRouter's automatic model; pick another under "Model and effort".
-    </p>
+    {#if !keyStored}
+      <p class="note">
+        Paste an API key from
+        <a href={OPENROUTER_KEYS_URL} data-testid="agilo-openrouter-keys" onclick={(e) => { e.preventDefault(); openUrl(OPENROUTER_KEYS_URL).catch(() => {}); }}>openrouter.ai/keys</a>.
+        Agilo starts on OpenRouter's automatic model; pick another under "Model and effort".
+      </p>
+    {/if}
   {:else}
-  <label class="field">
-    <span>Base URL</span>
-    <input
-      type="url"
-      data-testid="agilo-base-url"
-      bind:value={baseUrl}
-      placeholder={AGILO_DEFAULT_BASE_URL}
-      autocomplete="off"
-      spellcheck="false"
-    />
-  </label>
-  <label class="field">
-    <span>Model</span>
-    <input type="text" data-testid="agilo-model" bind:value={model} placeholder="gpt-4.1-mini" autocomplete="off" spellcheck="false" />
-  </label>
-  {/if}
-  <label class="field">
-    <span>API key</span>
-    <input
-      type="password"
-      data-testid="agilo-api-key"
-      bind:value={apiKey}
-      placeholder={provider === 'openrouter' && !(settings?.has_key && isOpenRouter(settings.base_url)) ? 'sk-or-…' : keyPlaceholder(settings)}
-      autocomplete="off"
-      disabled={clearKey}
-    />
-  </label>
-  {#if settings?.has_key}
-    <label class="check">
-      <input type="checkbox" data-testid="agilo-clear-key" bind:checked={clearKey} />
-      <span>Remove the stored key</span>
+    <label class="field">
+      <span>Base URL</span>
+      <input
+        type="url"
+        data-testid="agilo-base-url"
+        bind:value={baseUrl}
+        placeholder={AGILO_DEFAULT_BASE_URL}
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+    <label class="field">
+      <span>Model</span>
+      <input type="text" data-testid="agilo-model" bind:value={model} placeholder="gpt-4.1-mini" autocomplete="off" spellcheck="false" />
     </label>
   {/if}
-  <p class="note">The key is stored on this computer only, readable by you alone.</p>
 
+  {#if keyStored}
+    <div class="field">
+      <span>API key</span>
+      <div class="stored-key">
+        <code data-testid="agilo-key-hint">{settings?.key_hint ?? '••••'}</code>
+        {#if confirmRemove}
+          <span class="confirm" role="group" aria-label="Remove the stored key?">
+            <span>Remove the key?</span>
+            <button type="button" class="link danger" data-testid="agilo-key-remove-confirm" onclick={removeKey} disabled={saving}>Remove</button>
+            <button type="button" class="link" data-testid="agilo-key-remove-cancel" onclick={() => (confirmRemove = false)}>Keep</button>
+          </span>
+        {:else}
+          <button
+            type="button"
+            class="icon-btn"
+            data-testid="agilo-key-remove"
+            title="Remove the stored key"
+            aria-label="Remove the stored key"
+            onclick={() => (confirmRemove = true)}
+            disabled={saving}
+          >
+            <Trash2 size={14} />
+          </button>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <label class="field">
+      <span>API key</span>
+      <input
+        type="password"
+        data-testid="agilo-api-key"
+        bind:value={apiKey}
+        placeholder={provider === 'openrouter' ? 'sk-or-…' : keyPlaceholder(settings)}
+        autocomplete="off"
+        disabled={saving}
+        onpaste={onPaste}
+        oninput={onKeyInput}
+      />
+    </label>
+  {/if}
+  <p class="note">The key is stored on this computer only, readable by you alone. A new key is checked with the API first, without using tokens.</p>
+
+  {#if saving}<p class="ok" role="status" data-testid="agilo-checking">{apiKey.trim() ? 'Checking the key…' : 'Saving…'}</p>{/if}
   {#if error}<p class="error" role="alert" data-testid="agilo-error">{error}</p>{/if}
-  {#if saved && compact}<p class="ok" role="status" data-testid="agilo-saved">Saved. New sessions use these settings.</p>{/if}
+  {#if saved && !saving}<p class="ok" role="status" data-testid="agilo-saved">Saved. New sessions use these settings.</p>{/if}
 
-  <button class="btn" type="submit" data-testid="agilo-save" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+  {#if !(provider === 'openrouter' && keyStored)}
+    <button class="btn" type="submit" data-testid="agilo-save" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+  {/if}
 </form>
 
 <style>
@@ -214,29 +322,97 @@
 
   .provider {
     flex: 1 1 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
     padding: 0.3rem 0.5rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--fg);
+    background: transparent;
+    color: var(--muted-foreground);
     font: inherit;
     cursor: pointer;
   }
 
-  .provider[aria-pressed='true'] {
-    background: var(--accent);
+  /* The chosen provider is filled, the other only outlined. */
+  .provider[aria-checked='true'] {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 600;
+  }
+
+  .provider:focus-visible {
+    outline: 2px solid var(--ring, var(--primary));
+    outline-offset: 1px;
+  }
+
+  .stored-key {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.3rem 0.3rem 0.3rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .stored-key code {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .icon-btn:hover,
+  .icon-btn:focus-visible {
+    background: var(--accent-hover);
+    color: var(--destructive, #dc2626);
+    outline: none;
+  }
+
+  .confirm {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  .link {
+    padding: 0.2rem 0.3rem;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .link.danger {
+    color: var(--destructive, #dc2626);
     font-weight: 600;
   }
 
   .note a {
     color: inherit;
     text-decoration: underline;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
   }
 
   .error {

@@ -44,6 +44,8 @@ export interface AgiloSettingsView {
   base_url: string;
   model: string;
   has_key: boolean;
+  /** The stored key masked for display (`sk-or-v1-…a7fd`); the key itself never reaches the app. */
+  key_hint?: string | null;
   /** Whether Agilo is set up (its settings file exists). */
   configured: boolean;
 }
@@ -75,6 +77,25 @@ export function agiloSaveArgs(form: AgiloForm): { baseUrl: string; model: string
     apiKey: form.clearKey || key === '' ? null : key,
     clearKey: form.clearKey,
   };
+}
+
+/** Whether the stored key belongs to `provider`: a key for another API is not an OpenRouter key. */
+export function storedKeyFits(settings: AgiloSettingsView | null, provider: AgiloProvider): boolean {
+  return settings?.has_key === true && isOpenRouter(settings.base_url) === (provider === 'openrouter');
+}
+
+/** Shortest text taken for a whole OpenRouter key (theirs are about 73 characters). */
+export const AUTO_SAVE_MIN_KEY = 20;
+/** How long typing must stop before a typed OpenRouter key is checked. */
+export const AUTO_SAVE_DELAY_MS = 800;
+
+/**
+ * Whether the key field saves on its own (change `improve-agilo-setup`, D4):
+ * with OpenRouter only, which needs nothing but the key, once the text is
+ * long enough to be a whole key.
+ */
+export function autoSaveKey(provider: AgiloProvider, key: string): boolean {
+  return provider === 'openrouter' && key.trim().length >= AUTO_SAVE_MIN_KEY;
 }
 
 /** The placeholder of the key field: say what an empty field does. */

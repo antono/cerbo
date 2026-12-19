@@ -9,6 +9,9 @@ import {
   openRouterForm,
   agiloFormError,
   agiloSaveArgs,
+  autoSaveKey,
+  storedKeyFits,
+  AUTO_SAVE_MIN_KEY,
   type AgiloSettingsView,
 } from './agilo';
 
@@ -84,5 +87,27 @@ describe('Agilo in the panel', () => {
 
   it('is ready once set up', () => {
     expect(panelView({ connection: 'connected', agents: [opencode, { ...agilo, logged_in: true }], selected: 'agilo' })).toBe('ready');
+  });
+});
+
+describe('storedKeyFits', () => {
+  const view = (base_url: string, has_key: boolean) => ({ base_url, model: 'm', has_key, configured: true });
+
+  it('shows a stored key only for the provider it belongs to', () => {
+    expect(storedKeyFits(view('https://openrouter.ai/api/v1', true), 'openrouter')).toBe(true);
+    expect(storedKeyFits(view('https://openrouter.ai/api/v1', true), 'other')).toBe(false);
+    expect(storedKeyFits(view('https://api.openai.com/v1', true), 'other')).toBe(true);
+    expect(storedKeyFits(view('https://api.openai.com/v1', true), 'openrouter')).toBe(false);
+    expect(storedKeyFits(view('https://api.openai.com/v1', false), 'other')).toBe(false);
+    expect(storedKeyFits(null, 'openrouter')).toBe(false);
+  });
+});
+
+describe('autoSaveKey', () => {
+  it('saves a whole OpenRouter key on its own, nothing else', () => {
+    expect(autoSaveKey('openrouter', 'sk-or-v1-' + '0'.repeat(64))).toBe(true);
+    expect(autoSaveKey('openrouter', ` ${'x'.repeat(AUTO_SAVE_MIN_KEY)} `)).toBe(true);
+    expect(autoSaveKey('openrouter', 'sk-or-v1-137')).toBe(false);
+    expect(autoSaveKey('other', 'sk-or-v1-' + '0'.repeat(64))).toBe(false);
   });
 });
