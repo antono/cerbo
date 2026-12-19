@@ -331,6 +331,36 @@ which number.
     pickers are ours, not `@codemirror/autocomplete`; manual checks on the
     user's Pixel 6 and 7 with Gboard are in tasks.
   - Sources: [CodeMirror view changelog](https://cdn.jsdelivr.net/npm/@codemirror/view@6.43.0/CHANGELOG.md), [Backspace next to a widget on Android](https://discuss.codemirror.net/t/cant-backspace-on-empty-line-with-widget-on-android-in-cm6/3557), [Autocomplete stuck on Android](https://discuss.codemirror.net/t/autocomplete-gets-stuck-and-permanently-breaks-enter-key-when-quickly-backspacing-on-android/9514).
+  - **Manual check on the Pixel 6 and 7 (task 5.2, still open).** Build the APK
+    (`nix develop .#android`, then
+    `bun tauri android build --apk --target aarch64 --debug`; the plain build
+    gives an unsigned release APK that a phone will not install) and install
+    it on both phones with
+    Gboard as the keyboard. Open a page in Write mode and note pass/fail per
+    phone:
+    1. Typing a sentence with suggestions on: tapping a suggestion replaces
+       the word once, no doubled or lost letters, caret stays after it.
+    2. Swipe typing: a swiped word lands whole, with the space, in the
+       middle of a line and at the end of the page.
+    3. Backspace right after a `[link](url)` and right after an image: it
+       deletes one character or the whole syntax, never freezes, never skips
+       to the line above. Repeat on an empty line below an image, and with
+       fast repeated backspace.
+    4. Enter in a list and in a task list continues the list; Enter on an
+       empty item ends it.
+    5. The pickers (slash menu, wiki-link, emoji or whatever the editor
+       offers): they open, every option is reachable and tappable above the
+       keyboard, choosing one inserts it, and typing after it still works.
+    6. Task ticking: tapping a checkbox in Write mode toggles `[ ]` and
+       `[x]` once per tap, without opening the keyboard or moving the caret.
+    7. Syntax hiding: moving the caret by tap onto a heading, bold text and
+       a link reveals its syntax and moving off hides it again, with no
+       jump of the line under the finger.
+    8. The caret stays above the keyboard while typing at the bottom of a
+       long page; the page scrolls to its last line.
+    9. Font scale at the largest system size: the toolbar and pickers still
+       fit; select, copy and paste with the long-press handles work.
+    Any failure becomes a new task in section 5 of `tasks.md`.
 - **[Code colours]** Code in Write mode (Lezer) and in Preview (shiki) is
   close in colour, not identical. Accepted (D4).
 - **[Rendering parity]** The ported plugins may render edge cases differently

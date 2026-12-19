@@ -53,7 +53,7 @@
 
 ## 5. Phone and Android
 
-- [ ] 5.1 Phone e2e for Write mode: hidden and revealed syntax, pickers reachable with `expectOnScreen()`, caret kept above the bottom, and a long page scrolling to its end. Verify: the phone runs of the editor specs pass.
+- [x] 5.1 Phone e2e for Write mode: hidden and revealed syntax, pickers reachable with `expectOnScreen()`, caret kept above the bottom, and a long page scrolling to its end. Verify: the phone runs of the editor specs pass.
 - [ ] 5.2 Build the APK and check on the Pixel 6 and 7 with Gboard: typing with suggestions and swipe, backspace next to a link and an image, the pickers, task ticking. Write the results in `design.md` (Risks). Verify: the notes are in `design.md`; any bug found gets a task here.
 
 ## 6. Remove Carta and verify
