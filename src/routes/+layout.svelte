@@ -7,7 +7,7 @@
   import { IS_MOBILE } from '#lib/platform.js';
   import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
-  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError } from '#lib/stores.svelte.js';
+  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError, initVaultObjectEvents } from '#lib/stores.svelte.js';
   import { listen } from '@tauri-apps/api/event';
   import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
@@ -134,6 +134,14 @@
   $effect(() => {
     const vault = app.activeVaultId;
     untrack(() => void agentStore.setVault(vault));
+  });
+
+  // Objects added, removed or renamed outside the app (spec `vault-outside-changes`).
+  onMount(() => {
+    const unlisten = initVaultObjectEvents();
+    return () => {
+      unlisten.then((stop) => stop());
+    };
   });
 
   // Remote changes and sync conflicts (add-vault-git 9.3, 9.4): listen first,

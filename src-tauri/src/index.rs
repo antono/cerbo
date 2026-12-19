@@ -1,7 +1,9 @@
 use crate::get_vault_ctx;
 use crate::semantic::IndexGate;
 use cerbo_core::semantic::{BacklinkEntry, IndexOptions, SemanticError, SemanticIndex};
+use cerbo_core::object::{ObjectMeta, ObjectType};
 use cerbo_core::VaultContext;
+use std::collections::HashMap;
 use notify::{RecursiveMode, Watcher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +37,21 @@ pub const PAGE_FILE_CHANGED_EVENT: &str = "page-file-changed";
 /// Quiet time per vault before page changes are reported, so an atomic save
 /// (temp file, rename) or a burst of writes becomes one event per page.
 const PAGE_CHANGE_DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// Emitted when what the opened vault's lists show changed on disk: an object
+/// appeared or went away, gained or lost its `page.md`, or its type, title,
+/// virtual path, slug or MIME type changed — whoever did it — or the watcher
+/// lost events (spec `vault-outside-changes`), with [`VaultObjectsChanged`] as
+/// payload. The frontend reloads its page, object and view lists. A page save
+/// changes only the text and `dateModified`, so typing does not cause it.
+pub const VAULT_OBJECTS_CHANGED_EVENT: &str = "vault-objects-changed";
+
+/// Payload of [`VAULT_OBJECTS_CHANGED_EVENT`].
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultObjectsChanged {
+    pub vault_id: String,
+}
 
 /// Payload of [`PAGE_FILE_CHANGED_EVENT`].
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
@@ -216,6 +233,8 @@ pub fn start_watcher(
     cerbo_core::semantic::set_sync_watched(true);
     let (tx, rx) = mpsc::channel();
     let (page_tx, page_rx) = mpsc::channel::<String>();
+    // `Some(uuid)`: an object's files changed; `None`: events were lost.
+    let (objects_tx, objects_rx) = mpsc::channel::<Option<String>>();
 
     let watched = objects_dir.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
@@ -224,6 +243,16 @@ pub fn start_watcher(
                 for uuid in event.paths.iter().filter_map(|p| page_file_uuid(&watched, p)) {
                     let _ = page_tx.send(uuid);
                 }
+            }
+        }
+        match &res {
+            Ok(event) if !event.need_rescan() => {
+                for uuid in event.paths.iter().filter_map(|p| object_uuid(&watched, p)) {
+                    let _ = objects_tx.send(Some(uuid));
+                }
+            }
+            _ => {
+                let _ = objects_tx.send(None);
             }
         }
         let events: Vec<IndexEvent> = match res {
@@ -260,6 +289,10 @@ pub fn start_watcher(
     let page_vault = vault_id.to_string();
     let page_dir = objects_dir.clone();
     std::thread::spawn(move || page_change_worker(page_app, page_vault, page_dir, page_rx));
+    let objects_app = app.clone();
+    let objects_vault = vault_id.to_string();
+    let objects_root = objects_dir.clone();
+    std::thread::spawn(move || objects_change_worker(objects_app, objects_vault, objects_root, objects_rx));
 
     let poisoned = "watcher state lock poisoned".to_string();
     *watcher_state.full_scan_needed.lock().map_err(|_| poisoned.clone())? = full_scan_needed;
@@ -288,6 +321,111 @@ fn page_file_uuid(objects_dir: &Path, path: &Path) -> Option<String> {
     let is_uuid = uuid.len() == 36
         && uuid.char_indices().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() });
     is_uuid.then(|| uuid.to_string())
+}
+
+/// What the vault's lists show of one object (spec `vault-outside-changes`,
+/// design D2): `None` when its folder is gone. `dateModified`, which every
+/// save stamps, is left out, so saving a page's text changes nothing here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Listed {
+    has_page: bool,
+    /// `None` without a readable `meta.ttl`.
+    meta: Option<ListedMeta>,
+}
+
+/// The fields of `meta.ttl` the lists show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListedMeta {
+    object_type: ObjectType,
+    title: String,
+    virtual_path: Option<String>,
+    slug: Option<String>,
+    mime_type: Option<String>,
+}
+
+fn listed(objects_dir: &Path, uuid: &str) -> Option<Listed> {
+    let dir = objects_dir.join(uuid);
+    if !dir.is_dir() {
+        return None;
+    }
+    let meta = ObjectMeta::read_from_file(&dir.join("meta.ttl"))
+        .ok()
+        .map(|m| ListedMeta {
+            object_type: m.object_type,
+            title: m.title,
+            virtual_path: m.virtual_path,
+            slug: m.slug,
+            mime_type: m.mime_type,
+        });
+    Some(Listed { has_page: dir.join("page.md").is_file(), meta })
+}
+
+/// Every object of the vault, as [`listed`] sees it.
+fn list_all(objects_dir: &Path) -> HashMap<String, Listed> {
+    let Ok(entries) = std::fs::read_dir(objects_dir) else { return HashMap::new() };
+    entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|name| !cerbo_core::fsio::is_temp_name(name))
+        .filter_map(|uuid| listed(objects_dir, &uuid).map(|l| (uuid, l)))
+        .collect()
+}
+
+/// Apply one burst of changed objects to `known`; whether the lists changed.
+/// A name that is not an object folder (a temp file) is neither known nor
+/// listed, so it changes nothing.
+fn apply_changes(objects_dir: &Path, known: &mut HashMap<String, Listed>, uuids: &[String]) -> bool {
+    let mut changed = false;
+    for uuid in uuids {
+        if cerbo_core::fsio::is_temp_name(uuid) {
+            continue;
+        }
+        let now = listed(objects_dir, uuid);
+        if known.get(uuid) != now.as_ref() {
+            changed = true;
+            match now {
+                Some(l) => known.insert(uuid.clone(), l),
+                None => known.remove(uuid),
+            };
+        }
+    }
+    changed
+}
+
+/// Report changes to what the vault's lists show as one
+/// [`VAULT_OBJECTS_CHANGED_EVENT`] per burst, once the vault has been quiet
+/// for [`PAGE_CHANGE_DEBOUNCE`]: an import of many pages makes the frontend
+/// reload once, and a page save none. Ends when the watcher (and with it the
+/// sender) is dropped.
+fn objects_change_worker(app: AppHandle, vault_id: String, objects_dir: PathBuf, rx: mpsc::Receiver<Option<String>>) {
+    let mut known = list_all(&objects_dir);
+    while let Ok(first) = rx.recv() {
+        let mut batch = vec![first];
+        loop {
+            match rx.recv_timeout(PAGE_CHANGE_DEBOUNCE) {
+                Ok(next) => batch.push(next),
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let changed = if batch.iter().any(Option::is_none) {
+            // Events were lost: look at everything again.
+            known = list_all(&objects_dir);
+            true
+        } else {
+            let mut uuids: Vec<String> = batch.into_iter().flatten().collect();
+            uuids.sort();
+            uuids.dedup();
+            apply_changes(&objects_dir, &mut known, &uuids)
+        };
+        if !changed {
+            continue;
+        }
+        let payload = VaultObjectsChanged { vault_id: vault_id.clone() };
+        if let Err(e) = app.emit(VAULT_OBJECTS_CHANGED_EVENT, &payload) {
+            eprintln!("Warning: could not report a change of the vault's objects: {e}");
+        }
+    }
 }
 
 /// Report changed pages as [`PAGE_FILE_CHANGED_EVENT`], debounced: once the
@@ -439,6 +577,49 @@ mod tests {
         assert_eq!(page_file_uuid(objects, &obj.join("page.md").join("x")), None);
         assert_eq!(page_file_uuid(objects, &objects.join("not-a-uuid").join("page.md")), None);
         assert_eq!(page_file_uuid(objects, Path::new("/v/trash").join(id).join("page.md").as_path()), None);
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)] // fixtures write files directly
+    fn only_what_the_lists_show_is_a_change() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let objects = tmp.path();
+        let uuid = "a1b2c3d4-0000-4000-8000-000000000137".to_string();
+        let dir = objects.join(&uuid);
+        let meta = |title: &str, modified: &str| {
+            format!(
+                "@prefix schema: <https://schema.org/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+                 <cerbo:///{uuid}> a schema:NoteDigitalDocument ;\n\tschema:name \"{title}\" ;\n\
+                 \tschema:dateModified \"{modified}\"^^xsd:dateTime .\n"
+            )
+        };
+        let mut known = list_all(objects);
+        let one = std::slice::from_ref(&uuid);
+
+        // A page made outside the app.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("page.md"), "# Imported\n").unwrap();
+        std::fs::write(dir.join("meta.ttl"), meta("Imported", "2026-12-19T10:00:00Z")).unwrap();
+        assert!(apply_changes(objects, &mut known, one));
+        assert_eq!(known, list_all(objects));
+
+        // A save: new text and dateModified, same title.
+        std::fs::write(dir.join("page.md"), "# Imported\n\n137\n").unwrap();
+        std::fs::write(dir.join("meta.ttl"), meta("Imported", "2026-12-19T10:01:37Z")).unwrap();
+        assert!(!apply_changes(objects, &mut known, one));
+
+        // A rename.
+        std::fs::write(dir.join("meta.ttl"), meta("Renamed", "2026-12-19T10:02:00Z")).unwrap();
+        assert!(apply_changes(objects, &mut known, one));
+
+        // A temp file at the top changes nothing.
+        assert!(!apply_changes(objects, &mut known, &[".cerbo-tmp-137".to_string()]));
+
+        // Removed.
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(apply_changes(objects, &mut known, one));
+        assert!(known.is_empty());
+        assert!(!apply_changes(objects, &mut known, one));
     }
 
     #[test]
