@@ -60,6 +60,11 @@ impl HostEnv {
         self.claude_config_dir.clone().or_else(|| self.home.as_ref().map(|h| h.join(".claude")))
     }
 
+    /// The files of this host's setup that hold MCP servers (change `agent-mcp-switches`).
+    pub fn mcp_paths(&self) -> cerbo_core::agent_mcp::McpHostPaths {
+        cerbo_core::agent_mcp::McpHostPaths::from_vars(self.home.clone(), self.claude_config_dir.clone(), self.xdg_config_home.clone())
+    }
+
     /// Claude Code's state file with the user-scope `mcpServers`:
     /// `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`.
     pub fn claude_state_file(&self) -> Option<PathBuf> {

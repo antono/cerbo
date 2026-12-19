@@ -12,6 +12,7 @@
   import AgentHeader from './agent/AgentHeader.svelte';
   import AgentPicker from './agent/AgentPicker.svelte';
   import EmptyState from './agent/EmptyState.svelte';
+  import McpServersControl from './agent/McpServersControl.svelte';
   import HostAccessControl from './agent/HostAccessControl.svelte';
   import PermissionControl from './agent/PermissionControl.svelte';
   import { PERMISSION_LABELS } from './agent/permission';
@@ -87,6 +88,13 @@
           onEnable={(enabled) => store.setHostEnabled(enabled)}
           onAdd={(path, write) => store.addHostPath(path, write)}
           onRemove={(path) => store.removeHostPath(path)}
+        />
+      {/if}
+      {#if store.agent && store.agent !== 'agilo' && store.panelView === 'ready'}
+        <McpServersControl
+          agent={store.agent}
+          load={(agent) => store.mcpServers(agent)}
+          save={(agent, name, enabled) => store.setMcpServer(agent, name, enabled)}
         />
       {/if}
       {#if store.agent && store.panelView === 'ready'}

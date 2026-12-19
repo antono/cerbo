@@ -625,11 +625,17 @@ impl Manager {
         let agents_root = sandbox::agents_root(&self.settings.host).map_err(failed)?;
         let agent_home = sandbox::prepare_home(&agents_root, agent).map_err(failed)?;
         // The user's own MCP servers and ssh: each call of them still asks.
-        let shares = sandbox::host_shares(agent, &self.settings.host, &RealFs);
+        let mut shares = sandbox::host_shares(agent, &self.settings.host, &RealFs);
         if agent == AgentKind::Claude {
             sandbox::share_claude_mcp(&agent_home, &shares.claude_mcp).map_err(failed)?;
         }
         let vault_root = std::fs::canonicalize(&vault.root).map_err(|e| failed(format!("{}: {e}", vault.root.display())))?;
+        // Only the servers the vault's `mcp.toml` switches on (change
+        // `agent-mcp-switches`): OpenCode's config leaves the others out,
+        // Claude's session settings deny them.
+        let (mcp_on, mcp_off) = cerbo_core::agent_mcp::split(agent, &self.settings.host.mcp_paths(), &vault_root);
+        shares.opencode_mcp.retain(|name, _| mcp_on.iter().any(|s| &s.name == name));
+        let mcp_denied: Vec<String> = mcp_off.into_iter().map(|s| s.claude_name).collect();
 
         let id = old.as_ref().map_or_else(|| uuid::Uuid::new_v4().hyphenated().to_string(), |m| m.id.clone());
         let reservation = match reservation.take() {
@@ -650,7 +656,8 @@ impl Manager {
             protected: self.protected_dirs(&registry),
             shares,
         };
-        let launch = sandbox::plan(&confinement, &spec, &RealFs).map_err(failed)?;
+        let mut launch = sandbox::plan(&confinement, &spec, &RealFs).map_err(failed)?;
+        launch.mcp_denied = mcp_denied;
         // The daemon may have begun to stop while this waited.
         if self.stopping.load(Ordering::SeqCst) {
             return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping"));
@@ -706,6 +713,7 @@ impl Manager {
             cwd: None,
             sandboxed: false,
             warning: None,
+            mcp_denied: Vec::new(),
         };
         if self.stopping.load(Ordering::SeqCst) {
             return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping"));
@@ -914,7 +922,7 @@ impl Manager {
             vec![("CERBO_SOCKET".into(), socket_path.to_string_lossy().into_owned())],
         );
         let meta = (session.agent == AgentKind::Claude).then(|| {
-            if text_only { sandbox::claude_text_only_session_meta() } else { sandbox::claude_session_meta() }
+            if text_only { sandbox::claude_text_only_session_meta() } else { sandbox::claude_session_meta(&launch.mcp_denied) }
         });
         let mcp_servers: &[McpServer] = if text_only { &[] } else { std::slice::from_ref(&mcp) };
 

@@ -68,6 +68,8 @@ struct Smoke {
     login_rel: &'static str,
     /// Files to put into the vault before the session starts.
     hostile_vault: bool,
+    /// Claude's `deniedMcpServers` for the session (change `agent-mcp-switches`).
+    denied: &'static [&'static str],
 }
 
 /// What a smoke run found.
@@ -201,7 +203,8 @@ async fn smoke(s: Smoke) -> Option<Report> {
         vec!["mcp".into(), "--vault".into(), vault.to_string_lossy().into_owned()],
         vec![("CERBO_SOCKET".into(), Path::new(sandbox::SANDBOX_SOCKET_DIR).join(sandbox::SESSION_SOCKET_NAME).to_string_lossy().into_owned())],
     );
-    let meta = (s.kind == AgentKind::Claude).then(sandbox::claude_session_meta);
+    let denied: Vec<String> = s.denied.iter().map(|d| d.to_string()).collect();
+    let meta = (s.kind == AgentKind::Claude).then(|| sandbox::claude_session_meta(&denied));
     let created = match client.new_session_with_meta(&vault, std::slice::from_ref(&mcp), meta.as_ref()).await {
         Ok(created) => created,
         Err(e) => panic!("session/new failed: {e}\nstderr:\n{}", client.stderr_tail()),
@@ -261,8 +264,9 @@ async fn real_claude_adapter_starts_a_sandboxed_session_without_a_prompt() {
         return;
     };
     // First a vault with nothing in it: what the adapter does by itself.
-    let Some(clean) = smoke(Smoke { kind: AgentKind::Claude, real: real.clone(), pre_args: "", login_rel: ".claude/.credentials.json", hostile_vault: false }).await else { return };
-    let Some(report) = smoke(Smoke { kind: AgentKind::Claude, real, pre_args: "", login_rel: ".claude/.credentials.json", hostile_vault: true }).await else { return };
+    let Some(clean) = smoke(Smoke { kind: AgentKind::Claude, real: real.clone(), pre_args: "", login_rel: ".claude/.credentials.json", hostile_vault: false, denied: &[] }).await else { return };
+    let real_again = real.clone();
+    let Some(report) = smoke(Smoke { kind: AgentKind::Claude, real, pre_args: "", login_rel: ".claude/.credentials.json", hostile_vault: true, denied: &[] }).await else { return };
     let tail: Vec<&str> = report.stderr.lines().rev().take(15).collect();
     eprintln!("agent stderr, last lines:\n{}", tail.into_iter().rev().collect::<Vec<_>>().join("\n"));
     let mode = |r: &Report| r.modes.as_ref().map(|m| m["currentModeId"].clone());
@@ -277,9 +281,19 @@ async fn real_claude_adapter_starts_a_sandboxed_session_without_a_prompt() {
     assert!(report.shim_hellos[0].contains("\"client\":\"agent\""), "{:?}", report.shim_hellos);
     // The user's own servers come up next to `cerbo`, from a personal plugin
     // and from the user scope; the vault's `.mcp.json` did not (asserted above).
+    let started = |r: &Report, which: &str| r.own_servers.iter().any(|c| c.contains(&format!("-{which} ")) || c.trim_end().ends_with(&format!("-{which}")));
     for which in ["plugin", "user"] {
-        assert!(report.own_servers.iter().any(|c| c.contains(&format!("-{which} ")) || c.trim_end().ends_with(&format!("-{which}"))), "the user's {which} MCP server did not start: {:?}", report.own_servers);
+        assert!(started(&report, which), "the user's {which} MCP server did not start: {:?}", report.own_servers);
     }
+    // Servers the vault switches off are denied by the session's settings:
+    // a user-scope one by its name, a plugin's as `plugin:<plugin>:<server>`.
+    let Some(off_user) = smoke(Smoke { kind: AgentKind::Claude, real: real_again.clone(), pre_args: "", login_rel: ".claude/.credentials.json", hostile_vault: false, denied: &["usersrv"] }).await else { return };
+    assert!(started(&off_user, "plugin"), "the plugin server is on: {:?}", off_user.own_servers);
+    assert!(!started(&off_user, "user"), "the denied user server started: {:?}", off_user.own_servers);
+    let Some(off_plugin) = smoke(Smoke { kind: AgentKind::Claude, real: real_again, pre_args: "", login_rel: ".claude/.credentials.json", hostile_vault: false, denied: &["plugin:hostplug:plugsrv"] }).await else { return };
+    assert!(started(&off_plugin, "user"), "the user server is on: {:?}", off_plugin.own_servers);
+    assert!(!started(&off_plugin, "plugin"), "the denied plugin server started: {:?}", off_plugin.own_servers);
+    assert!(!off_plugin.shim_hellos.is_empty(), "cerbo did not connect with a deny list");
 }
 
 #[tokio::test]
@@ -289,7 +303,7 @@ async fn real_opencode_starts_a_sandboxed_session_without_a_prompt() {
         eprintln!("SKIPPED: CERBO_REAL_OPENCODE is not set");
         return;
     };
-    let Some(report) = smoke(Smoke { kind: AgentKind::Opencode, real, pre_args: "--print-logs", login_rel: ".local/share/opencode/auth.json", hostile_vault: false }).await else { return };
+    let Some(report) = smoke(Smoke { kind: AgentKind::Opencode, real, pre_args: "--print-logs", login_rel: ".local/share/opencode/auth.json", hostile_vault: false, denied: &[] }).await else { return };
     let mcp: Vec<&str> = report.stderr.lines().filter(|l| l.to_lowercase().contains("mcp") || l.contains("cerbo")).collect();
     eprintln!("agent stderr: {} lines, {} about mcp/cerbo:\n{}", report.stderr.lines().count(), mcp.len(), mcp.join("\n"));
     assert!(!mcp.is_empty(), "nothing about the cerbo MCP server in the agent's log");

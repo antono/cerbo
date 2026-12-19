@@ -90,6 +90,9 @@ pub struct Launch {
     pub sandboxed: bool,
     /// Shown on every session that is not sandboxed.
     pub warning: Option<String>,
+    /// Claude's `deniedMcpServers` for the session: the user's servers the
+    /// vault's `mcp.toml` leaves off (change `agent-mcp-switches`).
+    pub mcp_denied: Vec<String>,
 }
 
 impl Launch {
@@ -182,7 +185,7 @@ pub enum RuntimePath {
 /// and the agent could not tell them from the vault's tools. Such a server is
 /// left out.
 fn looks_like_cerbo(name: &str) -> bool {
-    name.to_ascii_lowercase().starts_with("cerbo")
+    cerbo_core::agent_mcp::looks_like_cerbo(name)
 }
 
 /// The MCP server table at `key` of the JSON file `path`, without servers that
@@ -272,7 +275,7 @@ pub fn plan(confinement: &Confinement, spec: &SessionSpec, fs: &dyn HostFs) -> R
                 write_ssh_system_config(Path::new(SYSTEM_SSH_CONFIG), &ssh_config_copy(&spec.agent_home))?;
             }
             let args = bwrap_args(spec, fs)?;
-            Ok(Launch { program: bwrap.clone(), args: args.into_iter().map(OsString::from).collect(), env: Vec::new(), cwd: None, sandboxed: true, warning: None })
+            Ok(Launch { program: bwrap.clone(), args: args.into_iter().map(OsString::from).collect(), env: Vec::new(), cwd: None, sandboxed: true, warning: None, mcp_denied: Vec::new() })
         }
         Confinement::None => {
             let args: Vec<OsString> = agent_args.iter().map(OsString::from).collect();
@@ -291,6 +294,7 @@ pub fn plan(confinement: &Confinement, spec: &SessionSpec, fs: &dyn HostFs) -> R
                     "The agent runs without a sandbox (agents.toml: [agent] sandbox = \"none\"): it can read and write every file you can."
                         .to_string(),
                 ),
+                mcp_denied: Vec::new(),
             })
         }
     }
@@ -560,6 +564,8 @@ fn agent_env(spec: &SessionSpec, home: &Path, socket: &Path, host_path: Option<&
             // What the agent remembers about a vault lives in the vault, as
             // Memory objects (spec `agent-memory`): not in the agent home.
             vars.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
+            // No claude.ai connectors, as in `claude_settings` (both switches).
+            vars.push(("ENABLE_CLAUDEAI_MCP_SERVERS".into(), "false".into()));
         }
         AgentKind::Agilo => {
             vars.push(("AGILO_CONFIG".into(), h(AGILO_CONFIG_INSIDE)));
@@ -779,11 +785,14 @@ pub fn home_path(root: &Path, kind: AgentKind) -> PathBuf {
     root.join(agents::name_of(kind)).join("home")
 }
 
-/// The built-in tools of Claude Code the agent gets: the shell and the web.
-/// The shell runs inside the sandbox (the vault read-only, only the agent's
-/// home writable); every call still goes through a permission request, which
-/// [`crate::sessions::permission::decide`] answers from the vault's mode.
-pub const CLAUDE_ALLOWED_TOOLS: [&str; 3] = ["Bash", "WebFetch", "WebSearch"];
+/// The built-in tools of Claude Code the agent gets: the shell, the web and
+/// `ToolSearch`. The shell runs inside the sandbox (the vault read-only, only
+/// the agent's home writable); every call still goes through a permission
+/// request, which [`crate::sessions::permission::decide`] answers from the
+/// vault's mode. `ToolSearch` only loads tool definitions when needed; without
+/// it Claude Code sends every MCP tool's definition with each request
+/// (change `slim-claude-agent-prompt`).
+pub const CLAUDE_ALLOWED_TOOLS: [&str; 4] = ["Bash", "WebFetch", "WebSearch", "ToolSearch"];
 
 /// The tools of Claude Code that change files directly or start other agents.
 /// The session is also started with only [`CLAUDE_ALLOWED_TOOLS`] (see
@@ -839,13 +848,17 @@ pub fn opencode_config(mcp: &serde_json::Map<String, Value>) -> Value {
 }
 
 /// The contents of `.claude/settings.json` in the Claude agent home.
+/// The person's claude.ai connectors (mail, HR, company data) are not loaded:
+/// a vault agent does not get them, and they filled ~188k tokens of every
+/// request (change `slim-claude-agent-prompt`).
 pub fn claude_settings() -> Value {
     json!({
         "permissions": {
             "deny": CLAUDE_DENIED_TOOLS,
-            "allow": ["mcp__cerbo"],
+            "allow": ["mcp__cerbo", "ToolSearch"],
             "defaultMode": "default"
-        }
+        },
+        "disableClaudeAiConnectors": true
     })
 }
 
@@ -854,7 +867,7 @@ pub fn claude_settings() -> Value {
 /// SDK options after the adapter's own defaults, so these win.
 ///
 /// - `tools` and `disallowedTools`: of the built-in tools only the shell and
-///   the web ([`CLAUDE_ALLOWED_TOOLS`]).
+///   the web, and `ToolSearch` ([`CLAUDE_ALLOWED_TOOLS`]).
 /// - `settingSources: ["user"]`: the Claude Code process reads only the agent
 ///   home's user settings, not the vault's `.claude/settings.json`,
 ///   `.claude/settings.local.json`, hooks, commands or CLAUDE.md.
@@ -868,8 +881,12 @@ pub fn claude_settings() -> Value {
 ///   reader also looks at the vault's settings for `permissions.defaultMode`
 ///   (it drops escalating modes from a project file, but not every path); with
 ///   this the session cannot start in, or switch to, `bypassPermissions`.
-pub fn claude_session_meta() -> Value {
-    json!({
+/// - `settings.deniedMcpServers`: the user's own servers that the vault's
+///   `mcp.toml` does not switch on (change `agent-mcp-switches`), by the name
+///   Claude Code knows them by (`plugin:<plugin>:<server>` for a plugin's).
+///   Per session, so vaults with other switches do not share one file.
+pub fn claude_session_meta(denied: &[String]) -> Value {
+    let mut meta = json!({
         "claudeCode": {
             "options": {
                 "tools": CLAUDE_ALLOWED_TOOLS,
@@ -879,7 +896,12 @@ pub fn claude_session_meta() -> Value {
                 "allowDangerouslySkipPermissions": false
             }
         }
-    })
+    });
+    if !denied.is_empty() {
+        let names: Vec<Value> = denied.iter().map(|n| json!({ "serverName": n })).collect();
+        meta["claudeCode"]["options"]["settings"] = json!({ "deniedMcpServers": names });
+    }
+    meta
 }
 
 /// The `_meta` for a text-only session with Claude (the commit message
@@ -887,7 +909,7 @@ pub fn claude_session_meta() -> Value {
 /// session also gets no MCP server, not even the user's own
 /// (`strictMcpConfig`), and the daemon refuses every permission request of it.
 pub fn claude_text_only_session_meta() -> Value {
-    let mut meta = claude_session_meta();
+    let mut meta = claude_session_meta(&[]);
     meta["claudeCode"]["options"]["tools"] = json!([]);
     meta["claudeCode"]["options"]["strictMcpConfig"] = json!(true);
     meta
@@ -1366,7 +1388,7 @@ mod tests {
 
     #[test]
     fn claude_reads_the_users_mcp_but_a_text_only_session_has_none() {
-        assert_eq!(claude_session_meta()["claudeCode"]["options"]["strictMcpConfig"], json!(false));
+        assert_eq!(claude_session_meta(&[])["claudeCode"]["options"]["strictMcpConfig"], json!(false));
         assert_eq!(claude_text_only_session_meta()["claudeCode"]["options"]["strictMcpConfig"], json!(true));
     }
 
@@ -1397,6 +1419,37 @@ mod tests {
         s.agent_binary = "/nix/store/ccc-claude-agent-acp/bin/claude-agent-acp".into();
         let claude = bwrap_args(&s, &nixos()).unwrap();
         assert!(pair_present(&claude, "--setenv", "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"), "{claude:?}");
+    }
+
+    #[test]
+    fn switched_off_servers_are_denied_per_session() {
+        // Change `agent-mcp-switches`: no deny list when everything is on.
+        assert!(claude_session_meta(&[])["claudeCode"]["options"].get("settings").is_none());
+        let meta = claude_session_meta(&["notes".into(), "plugin:hm:mcphub".into()]);
+        assert_eq!(
+            meta["claudeCode"]["options"]["settings"]["deniedMcpServers"],
+            json!([{"serverName": "notes"}, {"serverName": "plugin:hm:mcphub"}])
+        );
+        // The rest of the lock stays as it is.
+        assert_eq!(meta["claudeCode"]["options"]["strictMcpConfig"], json!(false));
+        assert_eq!(meta["claudeCode"]["options"]["tools"], json!(CLAUDE_ALLOWED_TOOLS));
+    }
+
+    #[test]
+    fn claude_gets_tool_search_and_no_claude_ai_connectors() {
+        // Change `slim-claude-agent-prompt`: without ToolSearch every MCP
+        // tool's definition went into each request; connectors added ~188k tokens.
+        assert!(CLAUDE_ALLOWED_TOOLS.contains(&"ToolSearch"));
+        let settings = claude_settings();
+        assert_eq!(settings["disableClaudeAiConnectors"], json!(true));
+        assert!(settings["permissions"]["allow"].as_array().unwrap().contains(&json!("ToolSearch")));
+        let mut s = spec();
+        s.kind = AgentKind::Claude;
+        s.agent_binary = "/nix/store/ccc-claude-agent-acp/bin/claude-agent-acp".into();
+        let claude = bwrap_args(&s, &nixos()).unwrap();
+        assert!(pair_present(&claude, "--setenv", "ENABLE_CLAUDEAI_MCP_SERVERS", "false"), "{claude:?}");
+        let opencode = bwrap_args(&spec(), &nixos()).unwrap();
+        assert!(!opencode.iter().any(|a| a == "ENABLE_CLAUDEAI_MCP_SERVERS"), "{opencode:?}");
     }
 
     #[test]
@@ -1432,8 +1485,8 @@ mod tests {
         for tool in CLAUDE_ALLOWED_TOOLS {
             assert!(!deny.iter().any(|d| d == tool), "{tool}");
         }
-        let meta = claude_session_meta();
-        assert_eq!(meta["claudeCode"]["options"]["tools"], json!(["Bash", "WebFetch", "WebSearch"]));
+        let meta = claude_session_meta(&[]);
+        assert_eq!(meta["claudeCode"]["options"]["tools"], json!(["Bash", "WebFetch", "WebSearch", "ToolSearch"]));
         assert_eq!(meta["claudeCode"]["options"]["settingSources"], json!(["user"]));
         // Only user-scope settings: a vault's `.mcp.json` and settings cannot
         // add servers or bypass permissions; the user's own servers come along.

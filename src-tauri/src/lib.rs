@@ -270,6 +270,8 @@ pub fn run() {
             agent::agilo_settings_get,
             agent::agilo_settings_set,
             agent::vault_agent_host_get,
+            agent::vault_agent_mcp_list,
+            agent::vault_agent_mcp_set,
             agent::vault_agent_host_set_enabled,
             agent::vault_agent_host_path_add,
             agent::vault_agent_host_path_remove,

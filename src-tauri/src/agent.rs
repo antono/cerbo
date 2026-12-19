@@ -580,6 +580,32 @@ pub fn vault_agent_host_path_remove(app: AppHandle, vault_id: String, path: Stri
     Ok(host_json(&agent_registry::get_host(&ctx, &vault_id)))
 }
 
+/// The MCP servers of this host's setup for `agent`, each with the vault's
+/// switch from its `mcp.toml` (change `agent-mcp-switches`). A broken
+/// `mcp.toml` is an error, so the settings can say so.
+#[tauri::command]
+pub fn vault_agent_mcp_list(app: AppHandle, vault_id: String, agent: AgentKind) -> Result<Value, CommandError> {
+    let ctx = get_context(&app)?;
+    let root = vault_root(&ctx, &vault_id)?;
+    let servers = cerbo_core::agent_mcp::list(agent, &cerbo_core::agent_mcp::McpHostPaths::from_env(), &root)?;
+    Ok(serde_json::json!({ "servers": servers }))
+}
+
+/// Switch the MCP server `name` on or off for the vault's agents; applies to
+/// sessions started after it. Answers the list for `agent`, as
+/// [`vault_agent_mcp_list`] does.
+#[tauri::command]
+pub fn vault_agent_mcp_set(app: AppHandle, vault_id: String, agent: AgentKind, name: String, enabled: bool) -> Result<Value, CommandError> {
+    let ctx = get_context(&app)?;
+    let root = vault_root(&ctx, &vault_id)?;
+    cerbo_core::agent_mcp::set_switch(&root, &name, enabled)?;
+    vault_agent_mcp_list(app, vault_id, agent)
+}
+
+fn vault_root(ctx: &cerbo_core::CerboContext, vault_id: &str) -> Result<std::path::PathBuf, CommandError> {
+    cerbo_core::vault::get_vault_path(ctx, vault_id).ok_or_else(|| CommandError::from(format!("vault not found: {vault_id}")))
+}
+
 fn host_json(host: &cerbo_core::host_access::HostSettings) -> Value {
     serde_json::json!({
         "enabled": host.enabled,

@@ -9,6 +9,7 @@
  * `+layout.svelte` starts it with `initAgentStore`.
  */
 
+import { parseMcpServers, type McpServer } from './mcp';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { app, loadPages, loadVaultObjects } from '../stores.svelte';
@@ -402,6 +403,20 @@ export class AgentStore {
   /** An agent's choices and defaults, for the settings. */
   async agentOptions(agent: AgentKind): Promise<AgentOptionsInfo> {
     return call<AgentOptionsInfo>('agent_options', { agent });
+  }
+
+  /** The MCP servers of this computer's setup for `agent`, with the vault's switches. */
+  async mcpServers(agent: AgentKind): Promise<McpServer[]> {
+    const vault = this.#vault;
+    if (!vault) return [];
+    return parseMcpServers(await call('vault_agent_mcp_list', { vaultId: vault, agent }));
+  }
+
+  /** Switch an MCP server on or off in the vault's `mcp.toml`. */
+  async setMcpServer(agent: AgentKind, name: string, enabled: boolean): Promise<McpServer[]> {
+    const vault = this.#vault;
+    if (!vault) return [];
+    return parseMcpServers(await call('vault_agent_mcp_set', { vaultId: vault, agent, name, enabled }));
   }
 
   /** Store an agent's defaults for its new sessions. */

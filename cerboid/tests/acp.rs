@@ -864,7 +864,7 @@ async fn the_real_claude_adapter_session_replays_with_the_locked_down_meta_and_t
     let init = client.initialize().await.unwrap();
     assert_eq!(init.agent_info.as_ref().unwrap().name, "@agentclientprotocol/claude-agent-acp");
     assert!(init.capabilities.load_session && init.capabilities.prompt.embedded_context && init.capabilities.mcp.http);
-    let meta = cerboid::sandbox::claude_session_meta();
+    let meta = cerboid::sandbox::claude_session_meta(&[]);
     let session = client.new_session_with_meta(Path::new("/vault"), &[fixture_mcp()], Some(&meta)).await.unwrap();
     // The adapter chose `auto` itself, because the vault's settings asked for bypassPermissions.
     assert_eq!(session.modes.as_ref().unwrap()["currentModeId"], "auto");
@@ -872,7 +872,9 @@ async fn the_real_claude_adapter_session_replays_with_the_locked_down_meta_and_t
     assert!(changed, "the start mode was put back");
     let exit = client.shutdown().await;
     assert!(exit.success, "what the client sent differs from what the real adapter was sent: {exit}");
-    // The meta in the recording is the one the daemon sends today.
+    // The meta in the recording is the one the daemon sends today. (`ToolSearch`
+    // was added to the recorded `tools` by hand with `slim-claude-agent-prompt`;
+    // the live check that the adapter takes it is `real_agents`.)
     let expected = replay::parse_log(&std::fs::read_to_string(&log).unwrap()).unwrap();
     let sent_meta = expected.iter().find(|e| e.msg["method"] == "session/new").unwrap().msg["params"]["_meta"].clone();
     assert_eq!(sent_meta, meta);

@@ -136,6 +136,8 @@ export interface Session {
 
 /** The agent specs: `agent-*.e2e.ts` run with the fake agent, except `*no-agent*`. */
 export const NO_AGENT_SPEC = 'no-agent';
+/** Spec files whose name holds this get an OpenCode setup with MCP servers. */
+export const MCP_SPEC = 'mcp-switches';
 
 /** The temp root of the session this worker runs (set by `createSession`). */
 export function sessionRoot(): string {
@@ -370,6 +372,21 @@ export function createSession(specs: string[]): Session {
   // A wait for an approval ends at the deadline; a spec that needs the
   // timeout shortens it itself.
   writeFileSync(join(configDir, 'cerbo', 'agents.toml'), agentLines.join('\n') + '\n');
+  // Spec files named `*mcp*` get an OpenCode setup with MCP servers (the fake
+  // agent runs as OpenCode), for the switches of change `agent-mcp-switches`.
+  if (specs.some((s) => basename(s).includes(MCP_SPEC))) {
+    mkdirSync(join(configDir, 'opencode'), { recursive: true });
+    writeFileSync(
+      join(configDir, 'opencode', 'opencode.json'),
+      JSON.stringify({
+        mcp: {
+          browse: { type: 'local', command: ['/bin/true'], enabled: true },
+          'mcphub-with-a-rather-long-name-137': { type: 'remote', url: 'http://127.0.0.1:1/mcp' },
+          'cerbo-other': { type: 'local', command: ['/bin/true'] },
+        },
+      }),
+    );
+  }
   writeFileSync(
     daemon,
     [
@@ -402,6 +419,8 @@ export function createSession(specs: string[]): Session {
       `export XDG_CACHE_HOME='${join(root, 'cache')}'`,
       `export XDG_DATA_HOME='${join(root, 'data')}'`,
       `export XDG_RUNTIME_DIR='${runDir}'`,
+      // Never the person's own Claude Code setup (its MCP servers).
+      `export CLAUDE_CONFIG_DIR='${join(root, 'claude')}'`,
       `export CERBOID_BIN='${daemon}'`,
       `exec '${desktopBinary()}' "$@"`,
       '',
