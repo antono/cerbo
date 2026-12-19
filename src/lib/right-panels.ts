@@ -35,8 +35,8 @@ const PANEL_REGISTRY: readonly RightPanelDef[] = [
   { id: 'attachments', label: 'Attachments', icon: Paperclip, hotkey: { mod: true, alt: true, code: 'Digit1' }, badge: 'count' },
   { id: 'links', label: 'Links', icon: List, hotkey: { mod: true, alt: true, code: 'Digit2' } },
   { id: 'outline', label: 'Outline', icon: TextQuote, hotkey: { mod: true, alt: true, code: 'Digit3' } },
-  // The agent runs in cerboid, a separate program a phone cannot start.
-  { id: 'agent', label: 'Agent', icon: Bot, hotkey: { mod: true, alt: true, code: 'Digit4' }, badge: 'status', desktopOnly: true },
+  // On a phone cerboid runs inside the app, with Agilo as its only agent.
+  { id: 'agent', label: 'Agent', icon: Bot, hotkey: { mod: true, alt: true, code: 'Digit4' }, badge: 'status' },
   // Last, so the older tabs keep their hotkeys.
   { id: 'history', label: 'History', icon: History, hotkey: { mod: true, alt: true, code: 'Digit5' } },
 ];

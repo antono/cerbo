@@ -19,8 +19,8 @@ describe('RIGHT_PANELS', () => {
     expect(RIGHT_PANELS.map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'agent', 'history']);
   });
 
-  it('leaves the Agent tab out of a mobile build', () => {
-    expect(rightPanelsFor(true).map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'history']);
+  it('keeps the Agent tab in a mobile build', () => {
+    expect(rightPanelsFor(true).map((p) => p.id)).toEqual(['attachments', 'links', 'outline', 'agent', 'history']);
     expect(rightPanelsFor(false)).toEqual(RIGHT_PANELS);
   });
 

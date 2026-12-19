@@ -11,6 +11,11 @@ directory.
 - **WHEN** the agent panel opens on a phone that has never set Agilo up
 - **THEN** the panel shows Agilo's set-up form, and no other agent is offered
 
+#### Scenario: The Agent tab on a phone
+
+- **WHEN** the right panel opens on a phone
+- **THEN** its tab strip has the Agent tab, as on the desktop, and the agent picker and the empty states name only Agilo
+
 ### Requirement: Agilo runs inside the app on Android
 
 On Android the daemon SHALL run each Agilo session in the app's own process:
