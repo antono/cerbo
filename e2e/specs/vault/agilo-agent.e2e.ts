@@ -94,9 +94,8 @@ function texts(selector: string): Promise<string[]> {
 /** The UUID of Index, as the first mention test sent it. */
 let mentionedIndex = '';
 
-/** The open page's title, from the toolbar. */
-const pageTitle = () =>
-  browser.execute(() => document.querySelector('[data-testid="toolbar-page-menu"] .title-text')?.textContent?.trim() ?? '');
+/** The open page's title: the window title starts with it (the toolbar shows none). */
+const pageTitle = () => browser.execute(() => document.title.split(' — ')[0].trim());
 
 const agentMessages = () => texts('[data-testid="agent-message"][data-role="agent"]');
 
