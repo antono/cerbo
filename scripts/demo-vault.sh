@@ -36,30 +36,30 @@ stay near [Alfama]{schema:Place}, a short walk from the river.
 
 - Day 1: tram 28 up the hill, sunset at the [Miradouro da Graça]{schema:Place}
 - Day 2: day trip to [Sintra]{schema:Place}, train from Rossio
-- Day 3: tiles museum, then dinner from [places to eat](cerbo://$food)
+- Day 3: tiles museum, then dinner from [places to eat](cerbo:///$food)
 - Day 4: slow morning, flight at 18:15
 
 ## Budget
 
-Rooms are 137 € a night. Keep the rest in the [packing list](cerbo://$packing).
+Rooms are 137 € a night. Keep the rest in the [packing list](cerbo:///$packing).
 
 > Ask Mira whether she still has the offline maps.
 "
 
 write "$packing" "# Packing list
 
-For the [Lisbon trip](cerbo://$lisbon).
+For the [Lisbon trip](cerbo:///$lisbon).
 
 - [x] Passport
 - [x] Charger and plug adapter
 - [ ] Light jacket for the evenings
 - [ ] Walking shoes
-- [ ] [The Shape of Rivers](cerbo://$book) for the flight
+- [ ] [The Shape of Rivers](cerbo:///$book) for the flight
 "
 
 write "$food" "# Places to eat
 
-Collected for the [Lisbon trip](cerbo://$lisbon).
+Collected for the [Lisbon trip](cerbo:///$lisbon).
 
 | Place | Area | Why |
 |---|---|---|
@@ -79,7 +79,7 @@ is always a little out of date, and why that is fine.
 
 > Every river is a rumour of the sea.
 
-See also: [reading habits](cerbo://$habits).
+See also: [reading habits](cerbo:///$habits).
 "
 
 write "$habits" "# Reading habits
@@ -88,14 +88,14 @@ write "$habits" "# Reading habits
 - Notes go into Cerbo the same evening, with a link to the book
 - One novel, one non-fiction at a time
 
-Currently: [The Shape of Rivers](cerbo://$book).
+Currently: [The Shape of Rivers](cerbo:///$book).
 "
 
 write "$ideas" "# Ideas inbox
 
-- A map of every café we liked, built from [places to eat](cerbo://$food)
-- Grow basil on the [balcony](cerbo://$garden) again
-- Write up the [Lisbon trip](cerbo://$lisbon) for Mira
+- A map of every café we liked, built from [places to eat](cerbo:///$food)
+- Grow basil on the [balcony](cerbo:///$garden) again
+- Write up the [Lisbon trip](cerbo:///$lisbon) for Mira
 "
 
 write "$garden" "# Balcony garden
