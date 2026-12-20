@@ -143,6 +143,9 @@ fn serve_old(paths: &DaemonPaths, old: Old, stop: &AtomicBool, heard: &Mutex<Vec
             None => false,
         };
         if let Some(action) = admin.clone().filter(|_| understood) {
+            // Noted before the answer, so a client that has its answer can
+            // rely on `heard` holding the request.
+            heard.lock().unwrap().push(action.clone());
             let info = AdminInfo { protocol: old.protocol, version: "0.0.7".into(), pid: old.pid, uptime_secs: 137 };
             let _ = writeln!(out, "{}", serde_json::to_string(&AdminReply { admin: info }).unwrap());
             // As cerboid does: a shutdown only from a newer client.
@@ -151,7 +154,6 @@ fn serve_old(paths: &DaemonPaths, old: Old, stop: &AtomicBool, heard: &Mutex<Vec
                 AdminAction::Stop => true,
                 AdminAction::Shutdown { from_protocol, .. } => *from_protocol > old.protocol,
             } && !old.ignores_exit;
-            heard.lock().unwrap().push(action);
             if exits {
                 break;
             }
