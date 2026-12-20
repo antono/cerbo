@@ -479,7 +479,7 @@ mod tests {
         let (reply, _) = stream(&[
             r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"cerbo__search_text","arguments":""}}]}}]}"#,
             r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"query\":"}}]}}]}"#,
-            r#"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"cerbo__list_pages","arguments":"{}"}}]}}]}"#,
+            r#"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"cerbo__page_list","arguments":"{}"}}]}}]}"#,
             r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"137\"}"}}]}}]}"#,
             r#"data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
             "data: [DONE]",
@@ -488,10 +488,10 @@ mod tests {
             reply.tool_calls,
             [
                 ToolCall { id: "call_a".into(), name: "cerbo__search_text".into(), arguments: r#"{"query":"137"}"#.into() },
-                ToolCall { id: "call_b".into(), name: "cerbo__list_pages".into(), arguments: "{}".into() },
+                ToolCall { id: "call_b".into(), name: "cerbo__page_list".into(), arguments: "{}".into() },
             ]
         );
-        assert_eq!(reply.message()["tool_calls"][1]["function"]["name"], "cerbo__list_pages");
+        assert_eq!(reply.message()["tool_calls"][1]["function"]["name"], "cerbo__page_list");
         assert_eq!(reply.message()["content"], Value::Null);
     }
 
@@ -499,7 +499,7 @@ mod tests {
     fn a_whole_tool_call_in_one_piece_without_index() {
         // The shape Ollama streams: each call whole, no index.
         let (reply, _) = stream(&[
-            r#"data: {"choices":[{"delta":{"tool_calls":[{"id":"call_x","function":{"name":"cerbo__read_page","arguments":"{\"page\":\"a\"}"}}]}}]}"#,
+            r#"data: {"choices":[{"delta":{"tool_calls":[{"id":"call_x","function":{"name":"cerbo__page_read","arguments":"{\"page\":\"a\"}"}}]}}]}"#,
             "data: [DONE]",
         ]);
         assert_eq!(reply.tool_calls.len(), 1);

@@ -216,7 +216,7 @@ fn run_on_an_auto_vault_changes_the_page_through_the_mcp_shim() {
     let page = env.page(&root, "Inbox", "old\n");
     env.set(&id, AgentPermission::Auto);
     env.script(json!({"turns": [[
-        {"do": "mcp_call", "tool": "edit_page", "arguments": {"page": page, "content": "summary\n"}},
+        {"do": "mcp_call", "tool": "page_update", "arguments": {"page": page, "content": "summary\n"}},
         {"do": "text", "text": "all done"}
     ]]}));
     let _daemon = env.start_daemon(Duration::from_secs(30));
@@ -235,7 +235,7 @@ fn run_on_a_read_vault_cannot_change_a_page() {
     let env = Env::new();
     let (_id, root) = env.add_vault("notes");
     let page = env.page(&root, "Inbox", "old\n");
-    env.script(json!({"turns": [[{"do": "mcp_call", "tool": "edit_page", "arguments": {"page": page, "content": "hacked\n"}}]]}));
+    env.script(json!({"turns": [[{"do": "mcp_call", "tool": "page_update", "arguments": {"page": page, "content": "hacked\n"}}]]}));
     let _daemon = env.start_daemon(Duration::from_secs(30));
     let o = env.run("notes", &[], "try to edit");
     // The agent finished its turn; the write was refused, not rejected by a person.
@@ -251,7 +251,7 @@ fn run_on_an_approve_vault_waits_for_a_person_and_then_applies_the_change() {
     let page = env.page(&root, "Inbox", "old\n");
     env.set(&id, AgentPermission::Approve);
     env.script(json!({"turns": [[
-        {"do": "mcp_call", "tool": "edit_page", "arguments": {"page": page, "content": "approved\n"}},
+        {"do": "mcp_call", "tool": "page_update", "arguments": {"page": page, "content": "approved\n"}},
         {"do": "text", "text": "finished"}
     ]]}));
     let _daemon = env.start_daemon(Duration::from_secs(60));
@@ -286,7 +286,7 @@ fn run_on_an_approve_vault_with_nobody_there_is_rejected_at_the_deadline_and_exi
     let page = env.page(&root, "Inbox", "old\n");
     env.set(&id, AgentPermission::Approve);
     env.script(json!({"turns": [[
-        {"do": "mcp_call", "tool": "edit_page", "arguments": {"page": page, "content": "never\n"}},
+        {"do": "mcp_call", "tool": "page_update", "arguments": {"page": page, "content": "never\n"}},
         {"do": "text", "text": "gave up"}
     ]]}));
     let _daemon = env.start_daemon(Duration::from_secs(1));
@@ -425,7 +425,7 @@ fn under_bubblewrap_the_mcp_shim_changes_a_page_through_the_session_socket() {
     env.set(&id, AgentPermission::Auto);
     env.script(json!({"turns": [[
         {"do": "write_file", "path": "direct.md", "contents": "x"},
-        {"do": "mcp_call", "tool": "edit_page", "arguments": {"page": page, "content": "through the socket\n"}},
+        {"do": "mcp_call", "tool": "page_update", "arguments": {"page": page, "content": "through the socket\n"}},
         {"do": "text", "text": "done"}
     ]]}));
     let _daemon = env.start_daemon_with(Duration::from_secs(30), Some(bwrap));

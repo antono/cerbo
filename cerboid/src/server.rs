@@ -970,7 +970,7 @@ impl Shared {
                     && ops::is_memory(&vault, id)
                 {
                     return Err(RpcError::failed(format!(
-                        "{id} is a memory, not a page: read it with memory_read and change it with memory_write or memory_delete"
+                        "{id} is a memory, not a page: read it with memory_read and change it with memory_update or memory_delete"
                     )));
                 }
                 if call.is_write() { self.begin_write(vault, call, conn) } else { Ok(self.begin_read(vault, call)) }
@@ -1393,7 +1393,13 @@ impl Shared {
             Call::PageEdit { base_version: Some(version), .. } => Some(ops::parse_version(version).ok_or_else(|| {
                 RpcError::new(
                     rpc::CODE_BAD_REQUEST,
-                    "base_version is not a page version: pass the `version` that read_page returned",
+                    "base_version is not a page version: pass the `version` that page_read returned",
+                )
+            })?),
+            Call::MemoryWrite { base_version: Some(version), .. } => Some(ops::parse_version(version).ok_or_else(|| {
+                RpcError::new(
+                    rpc::CODE_BAD_REQUEST,
+                    "base_version is not a memory version: pass the `version` that memory_read returned",
                 )
             })?),
             _ => None,
@@ -1956,6 +1962,7 @@ fn write(
         Call::MemoryWrite { memory, title, description, kind, body, .. } => ops::memory_write(
             vault,
             cerbo_core::memory::MemoryInput { uuid: memory, title, description, kind, body },
+            base,
             agent,
         ),
         Call::MemoryDelete { memory, .. } => ops::memory_delete(vault, &memory, agent),

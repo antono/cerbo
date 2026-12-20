@@ -598,7 +598,7 @@ fn a_text_only_session_uses_no_tools() {
     let env = env();
     env.script(json!({"turns": [[
         {"do": "permission", "title": "cerbo_edit_page", "allow": [{"do": "text", "text": "edited"}], "reject": [{"do": "text", "text": "refused"}]},
-        {"do": "mcp_call", "server": "cerbo", "tool": "list_pages"},
+        {"do": "mcp_call", "server": "cerbo", "tool": "page_list"},
         {"do": "text", "text": "Planned 137 days."}
     ]]}));
     let (vault, _) = env.add_vault("Notes");

@@ -57,7 +57,7 @@ function answer(req: IncomingMessage, res: ServerResponse) {
       sse(res, [{ choices: [{ delta: { content: 'The phone found 137 pages.' }, finish_reason: 'stop' }] }]);
     } else {
       sse(res, [
-        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'cerbo__list_pages', arguments: '{}' } }] } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'cerbo__page_list', arguments: '{}' } }] } }] },
         { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
       ]);
     }
@@ -137,7 +137,7 @@ describe('Agilo inside the app, as on Android', () => {
       timeoutMsg: `Agilo did not answer; it said ${JSON.stringify(await agentMessages())}`,
     });
     // The tools are the vault's own, served in the daemon's process.
-    expect((seen[0].tools ?? []).map((t) => t.function.name)).toContain('cerbo__list_pages');
+    expect((seen[0].tools ?? []).map((t) => t.function.name)).toContain('cerbo__page_list');
     const result = seen[1].messages[seen[1].messages.length - 1];
     expect(result.role).toBe('tool');
     expect(result.content).toContain('Index');

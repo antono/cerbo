@@ -583,7 +583,7 @@ fn an_edit_based_on_a_stale_read_is_refused_in_auto_mode() {
     };
 
     let read = agent.call(Call::PageRead { vault: id.clone(), page: page.clone() }).unwrap();
-    let version = read["version"].as_str().expect("read_page returns the version").to_string();
+    let version = read["version"].as_str().expect("page_read returns the version").to_string();
 
     // The person edits after the agent read.
     person.call(edit_call(&id, &page, "line one\nthe person's line\n")).unwrap();

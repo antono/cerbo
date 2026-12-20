@@ -163,9 +163,9 @@ fn replace_tools(text: &str) -> String {
 /// The summary in the server instructions: enough to work, and where the rest is.
 pub const SUMMARY: &str = "To find notes: search_semantic when you know the meaning but not the words (any language), \
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
-ontology_list and ontology_types before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
-diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_write. When a reply names a page, attachment, view or vocabulary of the vault, link it as \
-[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. The same link in the person's message names an object of the vault: read it with read_page when you need it. Four guides explain the rest: call the `guide` tool with \
+ontology_list and ontology_read before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
+diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_create (or memory_update for one you already have). When a reply names a page, attachment, view or vocabulary of the vault, link it as \
+[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. The same link in the person's message names an object of the vault: read it with page_read when you need it. Four guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault), `ontology` (types, vocabularies, the RDF \
 graph) or `memory` (what to remember and how); they are also the resources cerbo://system/guide/usage, \
 cerbo://system/guide/management, cerbo://system/guide/ontology and cerbo://system/guide/memory.";
@@ -185,19 +185,19 @@ mod tests {
             }
         }
         assert!(topic("usage").unwrap().render(false, false, false).contains("`search_semantic`"));
-        assert!(topic("ontology").unwrap().render(false, false, false).contains("`ontology_types`"));
+        assert!(topic("ontology").unwrap().render(false, false, false).contains("`ontology_read`"));
         assert!(topic("management").unwrap().render(false, false, false).contains("read-only for you"));
     }
 
     #[test]
     fn write_and_host_sections_appear_only_when_allowed() {
         let management = topic("management").unwrap();
-        assert!(management.render(true, false, false).contains("`edit_page`"));
+        assert!(management.render(true, false, false).contains("`page_update`"));
         assert!(!management.render(true, false, false).contains("read-only for you"));
         assert!(!management.render(true, false, false).contains("host_read"));
         assert!(management.render(true, true, false).contains("`host_read`"));
         assert!(management.render(false, true, false).contains("`host_read`"));
-        assert!(!management.render(false, true, false).contains("edit_page"));
+        assert!(!management.render(false, true, false).contains("page_update"));
         let ontology = topic("ontology").unwrap();
         assert!(ontology.render(true, false, false).contains("`ontology_add_type`"));
         assert!(ontology.render(false, false, false).contains("you cannot add types or vocabularies"));

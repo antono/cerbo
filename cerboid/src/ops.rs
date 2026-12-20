@@ -1688,7 +1688,17 @@ pub fn memory_list(vault: &VaultHandle) -> OpResult {
 pub fn memory_read(vault: &VaultHandle, id: &str) -> OpResult {
     let id = page_id(id)?;
     let memory = cerbo_core::memory::memory_read(&vault.page_ctx, &id).map_err(failed)?;
-    serde_json::to_value(memory).map_err(failed)
+    let version = version_text(memory_print(&memory));
+    let mut value = serde_json::to_value(memory).map_err(failed)?;
+    value["version"] = json!(version);
+    Ok(value)
+}
+
+/// A fingerprint of everything `memory_update` replaces: title,
+/// description, kind and body (spec `mcp-tool-naming`).
+fn memory_print(memory: &cerbo_core::memory::Memory) -> u64 {
+    let e = &memory.entry;
+    fingerprint(&format!("{}\n{}\n{}\n{}", e.title, e.description, e.kind.as_str(), memory.body))
 }
 
 /// Whether `id` names a memory of the vault, for the guard that keeps agents'
@@ -1700,12 +1710,32 @@ pub fn is_memory(vault: &VaultHandle, id: &str) -> bool {
 /// Write a memory and, in a git vault, commit it alone (spec `agent-memory`,
 /// "Each memory change is its own commit"). A failed commit leaves the memory
 /// written and says so in the answer.
-pub fn memory_write(vault: &VaultHandle, mut input: cerbo_core::memory::MemoryInput, agent: Option<&str>) -> Written {
+///
+/// With `base`, the version of the memory the new one was written against, a
+/// memory that changed since is refused with a conflict and left as it is.
+pub fn memory_write(
+    vault: &VaultHandle,
+    mut input: cerbo_core::memory::MemoryInput,
+    base: Option<u64>,
+    agent: Option<&str>,
+) -> Written {
     let _gate = vault.index_guard();
     if let Some(id) = &input.uuid {
         match page_id(id) {
             Ok(id) => input.uuid = Some(id),
             Err(e) => return refused(e),
+        }
+    }
+    if let (Some(base), Some(id)) = (base, &input.uuid) {
+        let now = cerbo_core::memory::memory_read(&vault.page_ctx, id).ok().map(|m| memory_print(&m));
+        if now.is_some() && now != Some(base) {
+            return refused(RpcError::new(
+                cerbo_core::rpc::CODE_CONFLICT,
+                format!(
+                    "the memory {id} changed after you read it, so it was not updated and is unchanged; read it \
+                     again and make the update again"
+                ),
+            ));
         }
     }
     let creating = input.uuid.is_none();

@@ -137,6 +137,31 @@ reaches its buttons (the real phones are Android Pixels, whose system bars
 and text size WebDriver cannot reproduce). A change to a view or a feature
 is not done until its phone test passes.
 
+## MCP Tool Naming
+
+The vault's MCP tools (`cerboid/src/mcp/mod.rs`, spec `mcp-tool-naming`) are
+named `<object>_<verb>`, object first, lowercase with underscores:
+`page_read`, `memory_update`, `view_list`. A tool about a part of an object
+keeps the object first: `ontology_add_type`, `page_backlinks`. Verbs come only
+from this set:
+
+| Verb | Meaning |
+|---|---|
+| `list` | several objects, short entries |
+| `read` | one whole object (never `get`) |
+| `create` | a new object; returns its uuid |
+| `update` | replace an existing object as a whole; takes `read`'s `version` as `base_version` |
+| `edit` | apply one small edit (an operation) to an object too large to resend |
+| `delete` / `restore` | to the vault trash / back from it |
+| `rename` / `move` | change the title / the virtual path |
+
+Files outside the vault (`host_*`) are files, not objects: they use `read`
+and `write`. A new object type gets the full set it needs (`list`, `read`,
+`create`, `update` or `edit`, `delete`) under these names. Renaming a tool
+renames it everywhere (guides, skills, `AGENTS.md` text, man page, tests),
+with no alias for the old name. The daemon's own calls (`Call::*`) and their
+action words are a separate protocol and keep their names.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on

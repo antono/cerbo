@@ -167,7 +167,7 @@ pub fn memory_write(ctx: &CerboContext, input: &MemoryInput) -> Result<String, S
     let uuid = match &input.uuid {
         Some(uuid) => {
             if !is_memory(ctx, uuid) {
-                return Err(format!("{uuid} is not a memory of this vault: memory_write changes only memories"));
+                return Err(format!("{uuid} is not a memory of this vault: memory_update changes only memories"));
             }
             uuid.clone()
         }

@@ -28,18 +28,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The tools that change the vault. Not listed at `read`.
-pub(crate) const WRITE_TOOLS: [&str; 21] = [
-    "create_page",
-    "edit_page",
-    "rename_page",
-    "move_page",
-    "delete_page",
-    "link_pages",
+pub(crate) const WRITE_TOOLS: [&str; 22] = [
+    "page_create",
+    "page_update",
+    "page_rename",
+    "page_move",
+    "page_delete",
+    "page_add_link",
     "ontology_create",
     "ontology_add_type",
     "ontology_import",
     "index_rebuild",
-    "restore_page",
+    "page_restore",
     "view_create",
     "view_update",
     "view_delete",
@@ -48,7 +48,8 @@ pub(crate) const WRITE_TOOLS: [&str; 21] = [
     "git_commit",
     "git_sync",
     "git_resolve",
-    "memory_write",
+    "memory_create",
+    "memory_update",
     "memory_delete",
 ];
 
@@ -241,9 +242,7 @@ struct MemoryParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-struct MemoryWriteParams {
-    /// UUID of the memory to replace. Omit to create a new memory.
-    memory: Option<String>,
+struct MemoryCreateParams {
     /// A short title, one line.
     title: String,
     /// One line that says what the memory is about; the memory index shows it at the start of every session.
@@ -252,6 +251,22 @@ struct MemoryWriteParams {
     kind: String,
     /// The memory in markdown. Link the pages it is about as [title](cerbo:///<uuid>).
     body: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct MemoryUpdateParams {
+    /// UUID of the memory to replace.
+    memory: String,
+    /// The new title, one line.
+    title: String,
+    /// The new one-line description; the memory index shows it at the start of every session.
+    description: String,
+    /// `user`, `feedback`, `project` or `reference` (see the `memory` guide).
+    kind: String,
+    /// The whole new body in markdown. Link the pages it is about as [title](cerbo:///<uuid>).
+    body: String,
+    /// The `version` that memory_read returned for the memory your new text is based on.
+    base_version: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -358,7 +373,7 @@ struct EditParams {
     page: String,
     /// The new markdown of the whole page. It replaces the old content.
     content: String,
-    /// The `version` that read_page returned for the text you based this edit
+    /// The `version` that page_read returned for the text you based this edit
     /// on. Always pass it: the edit is then refused with a conflict when the
     /// page changed since you read it, instead of overwriting the change.
     base_version: Option<String>,
@@ -532,28 +547,52 @@ impl VaultServer {
         answer(self.link.call(Call::MemoryList { vault: self.vault() }).await)
     }
 
-    #[tool(description = "Read one memory with its markdown body.")]
+    #[tool(description = "Read one memory with its markdown body and `version`. Pass that version as `base_version` to memory_update.")]
     async fn memory_read(&self, Parameters(p): Parameters<MemoryParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::MemoryRead { vault: self.vault(), memory: p.memory }).await)
     }
 
     #[tool(
-        description = "Remember something about this vault or the person: create a memory, or replace one given its \
-                       `memory` UUID. Never waits for approval; in a git vault it is committed on its own. Update an \
-                       existing memory rather than adding a second one about the same thing; link the pages, \
+        description = "Remember something new about this vault or the person: create a memory and get its uuid. \
+                       Never waits for approval; in a git vault it is committed on its own. If a memory about the \
+                       same thing exists, use memory_update instead of adding a second one. Link the pages, \
                        databases, views or ontologies it is about, and every vault object it mentions, as \
                        `cerbo:///<uuid>`. See the `memory` guide for what is worth remembering."
     )]
-    async fn memory_write(&self, Parameters(p): Parameters<MemoryWriteParams>) -> Result<CallToolResult, ErrorData> {
+    async fn memory_create(&self, Parameters(p): Parameters<MemoryCreateParams>) -> Result<CallToolResult, ErrorData> {
         answer(
             self.link
                 .call(Call::MemoryWrite {
                     vault: self.vault(),
-                    memory: p.memory,
+                    memory: None,
                     title: p.title,
                     description: p.description,
                     kind: p.kind,
                     body: p.body,
+                    base_version: None,
+                })
+                .await,
+        )
+    }
+
+    #[tool(
+        description = "Replace a memory as a whole: its title, description, kind and body. Always pass \
+                       `base_version`, the `version` from the memory_read your new text is based on: if the memory \
+                       changed since, the update is refused with a conflict and the memory is left as it is; read \
+                       it again and redo the update. Never waits for approval; in a git vault it is committed on \
+                       its own."
+    )]
+    async fn memory_update(&self, Parameters(p): Parameters<MemoryUpdateParams>) -> Result<CallToolResult, ErrorData> {
+        answer(
+            self.link
+                .call(Call::MemoryWrite {
+                    vault: self.vault(),
+                    memory: Some(p.memory),
+                    title: p.title,
+                    description: p.description,
+                    kind: p.kind,
+                    body: p.body,
+                    base_version: p.base_version,
                 })
                 .await,
         )
@@ -588,17 +627,17 @@ impl VaultServer {
     }
 
     #[tool(description = "List every page of the vault as {uuid, title, virtualPath}.")]
-    async fn list_pages(&self) -> Result<CallToolResult, ErrorData> {
+    async fn page_list(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageList { vault: self.vault() }).await)
     }
 
     #[tool(
         description = "Read one page: its title, markdown content, metadata and `version`. Pass that version as \
-                       `base_version` to edit_page, so an edit built on this read cannot overwrite a change made \
+                       `base_version` to page_update, so an edit built on this read cannot overwrite a change made \
                        after it. `memories` lists what you remember about this page (the memories that link to it, \
                        as {uuid, title, description, kind}): follow them while you work on it."
     )]
-    async fn read_page(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_read(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageRead { vault: self.vault(), page: p.page }).await)
     }
 
@@ -625,17 +664,17 @@ impl VaultServer {
     }
 
     #[tool(description = "List the pages that link to a page, as {uuid, title}.")]
-    async fn backlinks(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_backlinks(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::Backlinks { vault: self.vault(), page: p.page }).await)
     }
 
     #[tool(description = "List the pages a page links to, as {uuid, title}.")]
-    async fn outgoing_links(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_links(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::OutgoingLinks { vault: self.vault(), page: p.page }).await)
     }
 
     #[tool(description = "List attachments of one page, or of the whole vault.")]
-    async fn list_attachments(&self, Parameters(p): Parameters<AttachmentParams>) -> Result<CallToolResult, ErrorData> {
+    async fn attachment_list(&self, Parameters(p): Parameters<AttachmentParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::AttachmentList { vault: self.vault(), page: p.page }).await)
     }
 
@@ -654,7 +693,7 @@ impl VaultServer {
                        node finds. `memories` lists the memories that link to this view ({uuid, title, description, \
                        kind})."
     )]
-    async fn view_get(&self, Parameters(p): Parameters<ViewParams>) -> Result<CallToolResult, ErrorData> {
+    async fn view_read(&self, Parameters(p): Parameters<ViewParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewGet { vault: self.vault(), view: p.view }).await)
     }
 
@@ -691,7 +730,7 @@ impl VaultServer {
 
     #[tool(
         description = "List the vault's databases (tables of rows) as {uuid, title, virtualPath, tables}. Databases \
-                       are not pages: list_pages and the page tools do not show their rows."
+                       are not pages: page_list and the page tools do not show their rows."
     )]
     async fn database_list(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::DatabaseList { vault: self.vault() }).await)
@@ -780,7 +819,7 @@ impl VaultServer {
                        nothing here, but any of their names still works in an annotation. `memories` lists the memories that link \
                        to the vault's ontology of this prefix ({uuid, title, description, kind})."
     )]
-    async fn ontology_types(&self, Parameters(p): Parameters<OntologyTypesParams>) -> Result<CallToolResult, ErrorData> {
+    async fn ontology_read(&self, Parameters(p): Parameters<OntologyTypesParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::OntologyTypes { vault: self.vault(), prefix: p.prefix }).await)
     }
 
@@ -816,7 +855,7 @@ impl VaultServer {
     }
 
     #[tool(description = "List the pages in the vault trash, newest first, as {uuid, title, deleted}.")]
-    async fn list_trash(&self) -> Result<CallToolResult, ErrorData> {
+    async fn trash_list(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::TrashList { vault: self.vault() }).await)
     }
 
@@ -824,7 +863,7 @@ impl VaultServer {
         description = "Put a page back from the trash (the newest entry of that UUID). Refused when a page with the \
                        UUID exists. May wait for the user's approval."
     )]
-    async fn restore_page(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_restore(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageRestore { vault: self.vault(), page: p.page }).await)
     }
 
@@ -857,7 +896,7 @@ impl VaultServer {
     }
 
     #[tool(description = "Create a page. Returns its UUID. May wait for the user's approval.")]
-    async fn create_page(&self, Parameters(p): Parameters<CreateParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_create(&self, Parameters(p): Parameters<CreateParams>) -> Result<CallToolResult, ErrorData> {
         answer(
             self.link
                 .call(Call::PageCreate { vault: self.vault(), title: p.title, content: p.content, path: p.path })
@@ -867,11 +906,11 @@ impl VaultServer {
 
     #[tool(
         description = "Replace the whole markdown of a page. Always pass `base_version`, the `version` from the \
-                       read_page call your new text is based on: if the page changed since, the edit is refused with \
+                       page_read call your new text is based on: if the page changed since, the edit is refused with \
                        a conflict and the page is left as it is; read it again and redo the edit. Without it the \
                        edit overwrites whatever the page holds. May wait for the user's approval."
     )]
-    async fn edit_page(&self, Parameters(p): Parameters<EditParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_update(&self, Parameters(p): Parameters<EditParams>) -> Result<CallToolResult, ErrorData> {
         answer(
             self.link
                 .call(Call::PageEdit {
@@ -885,17 +924,17 @@ impl VaultServer {
     }
 
     #[tool(description = "Change the title of a page. May wait for the user's approval.")]
-    async fn rename_page(&self, Parameters(p): Parameters<RenameParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_rename(&self, Parameters(p): Parameters<RenameParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageRename { vault: self.vault(), page: p.page, title: p.title }).await)
     }
 
     #[tool(description = "Move a page to a folder, or to the root without a path. May wait for the user's approval.")]
-    async fn move_page(&self, Parameters(p): Parameters<MoveParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_move(&self, Parameters(p): Parameters<MoveParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageMove { vault: self.vault(), page: p.page, path: p.path }).await)
     }
 
     #[tool(description = "Delete a page by moving it to the vault trash, where the user can recover it. May wait for the user's approval.")]
-    async fn delete_page(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_delete(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageTrash { vault: self.vault(), page: p.page }).await)
     }
 
@@ -973,7 +1012,7 @@ impl VaultServer {
     }
 
     #[tool(description = "Append a link to page `to` at the end of page `from`. May wait for the user's approval.")]
-    async fn link_pages(&self, Parameters(p): Parameters<LinkParams>) -> Result<CallToolResult, ErrorData> {
+    async fn page_add_link(&self, Parameters(p): Parameters<LinkParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::LinkAdd { vault: self.vault(), from: p.from, to: p.to }).await)
     }
 }
@@ -1141,7 +1180,7 @@ fn instructions(memory_index: Option<&str>) -> String {
     let memory = match memory_index {
         Some(index) => format!(
             "\n\nWhat you remember about this vault (title — description (uuid), by kind; read a body with \
-             memory_read, keep them current with memory_write and memory_delete):\n{index}"
+             memory_read, keep them current with memory_create, memory_update and memory_delete):\n{index}"
         ),
         None => "\n\nYou remember nothing about this vault yet.".to_string(),
     };

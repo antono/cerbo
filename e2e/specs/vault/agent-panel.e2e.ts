@@ -133,7 +133,7 @@ async function titledToolFlow(uuid: string, tag: string, phone = false) {
   writeAgentScript({
     turns: [
       [
-        { do: 'tool_call', id: `t-${tag}`, title: 'mcp__cerbo__read_page', kind: 'read', status: 'pending', raw_input: { page: uuid } },
+        { do: 'tool_call', id: `t-${tag}`, title: 'mcp__cerbo__page_read', kind: 'read', status: 'pending', raw_input: { page: uuid } },
         { do: 'tool_update', id: `t-${tag}`, status: 'completed', text: '# Index' },
         { do: 'text', text: `${tag} read 137` },
       ],
@@ -150,16 +150,16 @@ async function titledToolFlow(uuid: string, tag: string, phone = false) {
   if (phone) await expectOnScreen('[data-testid="agent-tools-toggle"]');
   const group = await openToolGroup();
   const row = group.$('[data-testid="agent-tool-row"]');
-  expect(((await row.$('[data-testid="agent-tool-name"]').getProperty('textContent')) as string).trim()).toBe('Read page');
+  expect(((await row.$('[data-testid="agent-tool-name"]').getProperty('textContent')) as string).trim()).toBe('Page read');
   const collapsed = (await row.getProperty('textContent')) as string;
   expect(collapsed).toContain(PAGE);
   expect(collapsed).not.toContain(uuid);
-  expect(collapsed).not.toContain('mcp__cerbo__read_page');
+  expect(collapsed).not.toContain('mcp__cerbo__page_read');
   if (phone) await expectOnScreen('[data-testid="agent-tool-toggle"]');
   await row.$('[data-testid="agent-tool-toggle"]').click();
   await row.$('[data-testid="agent-tool-meta"]').waitForDisplayed({ timeout: 5_000 });
   const meta = (await row.$('[data-testid="agent-tool-meta"]').getProperty('textContent')) as string;
-  expect(meta).toContain('mcp__cerbo__read_page');
+  expect(meta).toContain('mcp__cerbo__page_read');
   expect(meta).toContain(`t-${tag}`);
   expect(await row.$('[data-testid="agent-tool-input"]').getText()).toContain(uuid);
   if (phone) await expectOnScreen('[data-testid="agent-tool-input"]');
@@ -463,7 +463,7 @@ describe('the Agent tab with a scripted agent', () => {
       turns: [
         [
           { do: 'text', text: 'Editing the page' },
-          { do: 'mcp_call', tool: 'edit_page', arguments: { page: uuid, content: edited } },
+          { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: edited } },
           { do: 'text', text: 'The page is edited' },
         ],
       ],
@@ -494,7 +494,7 @@ describe('the Agent tab with a scripted agent', () => {
       turns: [
         [
           { do: 'text', text: 'Trying another edit' },
-          { do: 'mcp_call', tool: 'edit_page', arguments: { page: uuid, content: '# Index\n\nrejected text 137\n' } },
+          { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: '# Index\n\nrejected text 137\n' } },
           { do: 'text', text: 'Moving on after the answer' },
         ],
       ],
