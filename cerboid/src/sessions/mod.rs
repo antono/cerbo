@@ -375,7 +375,7 @@ pub fn transcript_summary(events: &[SessionEvent]) -> String {
                     agent_open = true;
                 }
             }
-            SessionEventBody::PageChanged { path } => {
+            SessionEventBody::PageChanged { path, .. } => {
                 lines.push(format!("(the agent changed the page {path})"));
                 agent_open = false;
             }
@@ -518,10 +518,12 @@ impl Manager {
         self.emit(session, SessionEventBody::State { state, reason, stderr_tail });
     }
 
-    /// An agent write applied to a page, from the session's own connection.
-    pub fn page_changed(&self, session: &str, page: &str) {
+    /// An agent write applied to a page, from the session's own connection,
+    /// with the page's text around it when it has one (see `PageChanged`).
+    pub fn page_changed(&self, session: &str, page: &str, texts: Option<(String, String)>) {
         if let Some(session) = self.known(session) {
-            self.emit(&session, SessionEventBody::PageChanged { path: page.to_string() });
+            let (before, after) = texts.unzip();
+            self.emit(&session, SessionEventBody::PageChanged { path: page.to_string(), before, after });
         }
     }
 
@@ -1683,7 +1685,7 @@ mod tests {
             ev(2, SessionEventBody::AgentText { text: "hel".into() }),
             ev(3, SessionEventBody::AgentText { text: "lo".into() }),
             ev(4, SessionEventBody::AgentThought { text: "secret".into() }),
-            ev(5, SessionEventBody::PageChanged { path: "p1".into() }),
+            ev(5, SessionEventBody::PageChanged { path: "p1".into(), before: None, after: None }),
             ev(6, SessionEventBody::UserMessage { text: "bye".into(), context: vec![] }),
         ];
         let text = transcript_summary(&events);

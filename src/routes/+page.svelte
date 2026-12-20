@@ -2,6 +2,7 @@
   import { app, activeVault, quickAddVault, dockedPanelWidths, panelSubject } from '#lib/stores.svelte.js';
   import PageEditor from '#lib/PageEditor.svelte';
   import ObjectViewer from '#lib/viewers/ObjectViewer.svelte';
+  import ObjectDiff from '#lib/ObjectDiff.svelte';
   import RightSidebarPanel from '#lib/RightSidebarPanel.svelte';
   import { actionAvailable, actionById, actionIcon, actionLabel } from '#lib/actions.js';
   import { appActions } from '#lib/action-host.js';
@@ -62,6 +63,12 @@
            place; opening a page brings the editor back. -->
       <div class="editor-wrap">
         <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
+      </div>
+    {:else if app.diff && app.diff.uuid === app.currentUuid}
+      <!-- What the agent changed in this page in one turn (change
+           `agent-change-diff`); "Close diff" brings the editor back. -->
+      <div class="editor-wrap">
+        <ObjectDiff before={app.diff.before} after={app.diff.after} />
       </div>
     {:else if app.currentUuid}
       <!-- Save state is the dot after the title in the window toolbar. -->

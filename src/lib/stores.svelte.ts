@@ -190,6 +190,9 @@ export const app = $state({
   // An object shown by a viewer plugin in place of the page editor (a
   // database, say); null while the page editor shows `currentUuid`.
   viewer: null as { uuid: string; viewer: string } | null,
+  // What the agent changed in the open page in one turn, shown as a word diff
+  // in place of the editor (change `agent-change-diff`); null: no diff.
+  diff: null as { uuid: string; before: string; after: string } | null,
   backlinks: [] as BacklinkEntry[],
   backlinksStatus: 'ready' as BacklinksStatus,
   backlinksMessage: '',
@@ -1102,6 +1105,8 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
     }
   }
 
+  // Opening any object closes the diff (change `agent-change-diff`).
+  app.diff = null;
   try {
     const content = await invoke<string>('page_read', { uuid });
     app.viewer = null;
@@ -1119,6 +1124,24 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
   } catch (e) {
     setError(String(e));
   }
+}
+
+/**
+ * Show what the agent changed in page `uuid` in one turn: the page opens (so
+ * its title, tree row and right panel follow) with a word diff from `before`
+ * to `after` in place of its editor (change `agent-change-diff`). A floating
+ * panel over the editor closes so the diff is seen.
+ */
+export async function openDiff(uuid: string, before: string, after: string): Promise<void> {
+  await openPage(uuid);
+  if (app.currentUuid !== uuid) return;
+  app.diff = { uuid, before, after };
+  if (app.overlay) closeOverlay();
+}
+
+/** Leave the diff: the page shows in its editor again, with its current text. */
+export function closeDiff(): void {
+  app.diff = null;
 }
 
 /**
@@ -1150,6 +1173,7 @@ export async function openCerboObject(uuid: string): Promise<void> {
       await openPage(target.uuid);
       break;
     case 'viewer':
+      app.diff = null;
       app.viewer = { uuid: target.uuid, viewer: target.viewer };
       break;
     case 'attachment':

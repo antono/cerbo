@@ -1724,9 +1724,23 @@ impl Shared {
             // A memory write commits itself; the journal must not credit it later.
             let commits_itself = call.is_memory_write();
             // Attribute the file events before the files change.
-            if let Some(page) = target_page(&call) {
-                tracker.note(&id, &page, origin);
+            let target = target_page(&call);
+            if let Some(page) = &target {
+                tracker.note(&id, page, origin);
             }
+            // An agent's write to a page or memory shows as a diff in its
+            // session's feed (change `agent-change-diff`): its text before the
+            // write, empty for an object the write makes.
+            let in_session = log.as_ref().is_some_and(|l| l.session.is_some());
+            let before = if !in_session {
+                None
+            } else {
+                match target.clone().or_else(|| written_memory(&call)) {
+                    Some(page) => ops::diff_text(&job_vault, &page),
+                    None if creates_text(&call) => Some(String::new()),
+                    None => None,
+                }
+            };
             let agent = log.as_ref().map(|l| l.agent.clone());
             let (Written { page, result }, warnings) = cerbo_core::guide::collecting_warnings(|| {
                 write(&job_vault, call, base, origin, agent.as_deref(), &events)
@@ -1758,7 +1772,8 @@ impl Shared {
                     if result.is_ok()
                         && let Some(session) = &log.session
                     {
-                        sessions.page_changed(session, page);
+                        let after = before.as_ref().and_then(|_| ops::diff_text(&job_vault, page));
+                        sessions.page_changed(session, page, before.zip(after));
                     }
                 }
             }
@@ -1864,6 +1879,19 @@ fn target_page(call: &Call) -> Option<String> {
         _ => return None,
     };
     ops::page_id(id).ok()
+}
+
+/// The memory a memory write changes, when it names one.
+fn written_memory(call: &Call) -> Option<String> {
+    match call {
+        Call::MemoryWrite { memory: Some(id), .. } => ops::page_id(id).ok(),
+        _ => None,
+    }
+}
+
+/// Whether `call` makes a new page or memory, whose text starts empty.
+fn creates_text(call: &Call) -> bool {
+    matches!(call, Call::PageCreate { .. } | Call::MemoryWrite { memory: None, .. })
 }
 
 fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {

@@ -471,8 +471,30 @@ fn writes_on_the_session_socket_follow_the_vaults_permission() {
     agent_conn.call(edit(&vault, &page, "two")).unwrap();
     assert_eq!(content_of(&mut person, &vault, &page), "two");
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { .. }));
-    assert!(matches!(events.last(), Some(SessionEventBody::PageChanged { path }) if *path == page));
-    assert!(replay(&mut person, &info.id).iter().any(|e| matches!(&e.body, SessionEventBody::PageChanged { path } if *path == page)));
+    // It carries the page's text around the write, for the feed's diff
+    // (change `agent-change-diff`).
+    assert!(matches!(
+        events.last(),
+        Some(SessionEventBody::PageChanged { path, before: Some(b), after: Some(a) }) if *path == page && b == "old" && a == "two"
+    ), "{events:?}");
+    assert!(replay(&mut person, &info.id).iter().any(|e| matches!(&e.body, SessionEventBody::PageChanged { path, .. } if *path == page)));
+
+    // A new page's text starts empty.
+    let made = agent_conn
+        .call(Call::PageCreate { vault: vault.clone(), title: "New".into(), content: Some("hello".into()), path: None })
+        .unwrap();
+    let made = made["uuid"].as_str().unwrap().to_string();
+    let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == made));
+    assert!(matches!(
+        events.last(),
+        Some(SessionEventBody::PageChanged { before: Some(b), after: Some(a), .. }) if b.is_empty() && a == "hello"
+    ), "{events:?}");
+
+    // A database is no text: its change carries none.
+    let db = agent_conn.call(Call::DatabaseCreate { vault: vault.clone(), title: "Books".into(), path: None }).unwrap();
+    let db = db["uuid"].as_str().unwrap().to_string();
+    let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == db));
+    assert!(matches!(events.last(), Some(SessionEventBody::PageChanged { before: None, after: None, .. })), "{events:?}");
 
     // approve: a card in the feed, then applied after the person approves.
     env.set(&vault, AgentPermission::Approve);

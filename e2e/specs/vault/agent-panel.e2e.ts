@@ -2,7 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
-import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, expectScrollsToEnd, waitForSettled } from '../phone.ts';
 import { editorInput, editorText, preview, selectInEditor, setCaret, withEditor } from '../editor-helpers.ts';
 import { typeInComposer, composerText, clearComposer } from '../agent-composer.ts';
 
@@ -343,6 +343,76 @@ async function openSessionsList() {
   await byTestId('agent-sessions').waitForDisplayed({ timeout: 5_000 });
 }
 
+/**
+ * Change `agent-change-diff`: the agent writes the page twice in one turn; its
+ * "Changed:" row opens one word diff from before the first write to after the
+ * last, in place of the editor, and "Close diff" brings the editor back. A
+ * second turn puts the page back as it was.
+ */
+async function changeDiffFlow(uuid: string, tag: string, phone = false) {
+  const before = pageOnDisk(uuid);
+  const draft = `${before}\nDraft ${tag} 137\n`;
+  const final = `${before.replace(/^# Index/, '# Home')}\nFinal ${tag} 137\n`;
+  writeAgentScript({
+    turns: [
+      [
+        { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: draft } },
+        { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: final } },
+        { do: 'text', text: `Edited twice ${tag}` },
+      ],
+      [
+        { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: before } },
+        { do: 'text', text: `Put back ${tag}` },
+      ],
+    ],
+  });
+  if (phone) await openPhoneAgentPanel();
+  await startAndSend(`Edit the page ${tag}`);
+  await waitForAgentText(`Edited twice ${tag}`);
+  const link = byTestId('agent-page-link');
+  await expect(link).toHaveAttribute('data-diff', 'true');
+  await link.click();
+
+  const diff = byTestId('object-diff');
+  await diff.waitForDisplayed({ timeout: 10_000 });
+  const removed = await texts('[data-testid="diff-removed"]');
+  const added = await texts('[data-testid="diff-added"]');
+  expect(removed).toEqual(['Index']);
+  expect(added.join(' ')).toContain('Home');
+  expect(added.join(' ')).toContain(`Final ${tag} 137`);
+  // Only the turn's start and end count: the draft in between is not shown.
+  expect([...removed, ...added].join(' ')).not.toContain('Draft');
+  // Struck through in red, added in green.
+  const styles = await browser.execute(() => {
+    const look = (sel: string) => {
+      const el = document.querySelector(sel) as HTMLElement;
+      const st = getComputedStyle(el);
+      return { line: st.textDecorationLine, color: st.color };
+    };
+    return { removed: look('[data-testid="diff-removed"]'), added: look('[data-testid="diff-added"]') };
+  });
+  expect(styles.removed.line).toContain('line-through');
+  const rgb = (c: string) => c.match(/\d+/g)!.map(Number);
+  const [rr, rg] = rgb(styles.removed.color);
+  const [ar, ag] = rgb(styles.added.color);
+  expect(rr).toBeGreaterThan(rg);
+  expect(ag).toBeGreaterThan(ar);
+
+  if (phone) {
+    await expectOnScreen('[data-testid="object-diff-close"]');
+    await expectScrollsToEnd('[data-testid="object-diff-text"]');
+  }
+  await byTestId('object-diff-close').click();
+  await diff.waitForExist({ reverse: true, timeout: 5_000 });
+  await showEditor();
+  await waitForEditorText((t) => t === final, 'the editor to show the page as the agent left it');
+
+  if (phone) await openPhoneAgentPanel();
+  await send('Put it back');
+  await waitForAgentText(`Put back ${tag}`);
+  await browser.waitUntil(() => pageOnDisk(uuid) === before, { timeout: 10_000, timeoutMsg: 'the page was not put back' });
+}
+
 describe('the Agent tab with a scripted agent', () => {
   let uuid: string;
   let original: string;
@@ -560,6 +630,32 @@ describe('the Agent tab with a scripted agent', () => {
     expect(await editorText()).toBe(before);
     // The agent heard the refusal.
     expect((await agentMessages()).join('\n')).toContain('mcp_result:');
+  });
+
+  it('opens what the agent changed in a turn as a word diff', async () => {
+    const was = await permission();
+    await setPermission('auto');
+    try {
+      await changeDiffFlow(uuid, 'Desk');
+    } finally {
+      await setPermission(was as 'read' | 'approve' | 'auto');
+    }
+  });
+
+  it('opens what the agent changed as a word diff on a phone', async () => {
+    const was = await permission();
+    await setPermission('auto');
+    await asPhone();
+    try {
+      await changeDiffFlow(uuid, 'Phone', true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+      await setPermission(was as 'read' | 'approve' | 'auto');
+    }
   });
 
   it('keeps the session across closing and reopening the app, with the messages made meanwhile', async () => {

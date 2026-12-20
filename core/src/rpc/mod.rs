@@ -541,7 +541,17 @@ pub enum SessionEventBody {
     },
     ApprovalRequested { approval: Box<ApprovalInfo> },
     ApprovalResolved { approval_id: u64, outcome: ApprovalOutcome },
-    PageChanged { path: String },
+    /// An agent write applied to an object. A page or memory also carries its
+    /// `page.md` text from just before and just after the write (change
+    /// `agent-change-diff`); other objects, a trashed one and a text over
+    /// 256 KiB carry none.
+    PageChanged {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+    },
     TurnEnded { stop_reason: String },
     State {
         state: SessionState,
@@ -1957,7 +1967,7 @@ mod tests {
                 SessionEventBody::ApprovalResolved { approval_id: 137, outcome: ApprovalOutcome::Approved },
                 "approval_resolved",
             ),
-            (SessionEventBody::PageChanged { path: "a/b".into() }, "page_changed"),
+            (SessionEventBody::PageChanged { path: "a/b".into(), before: None, after: None }, "page_changed"),
             (SessionEventBody::TurnEnded { stop_reason: "end_turn".into() }, "turn_ended"),
             (
                 SessionEventBody::State {
@@ -2156,5 +2166,11 @@ mod tests {
         let err = check_protocol(PROTOCOL_VERSION + 1).unwrap_err();
         assert_eq!(err.code, CODE_PROTOCOL_MISMATCH);
         assert!(err.message.contains("restart the daemon"), "{}", err.message);
+    }
+
+    #[test]
+    fn a_page_change_from_an_older_feed_reads_without_texts() {
+        let body: SessionEventBody = serde_json::from_str(r#"{"type":"page_changed","path":"p"}"#).unwrap();
+        assert_eq!(body, SessionEventBody::PageChanged { path: "p".into(), before: None, after: None });
     }
 }

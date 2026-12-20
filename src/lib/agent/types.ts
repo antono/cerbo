@@ -125,7 +125,8 @@ export type SessionEventBody =
   | { type: "tool_update"; id: string; status: string; output_summary?: string; title?: string; input_summary?: string }
   | { type: "approval_requested"; approval: ApprovalInfo }
   | { type: "approval_resolved"; approval_id: number; outcome: ApprovalOutcome }
-  | { type: "page_changed"; path: string }
+  /** `before` / `after`: a page's or memory's text around the write (change `agent-change-diff`). */
+  | { type: "page_changed"; path: string; before?: string; after?: string }
   | { type: "turn_ended"; stop_reason: string }
   | { type: "state"; state: SessionState; reason?: string; stderr_tail?: string }
   | { type: "resumed"; how: ResumeHow }

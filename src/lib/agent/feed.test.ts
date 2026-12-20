@@ -137,6 +137,31 @@ describe('buildSessionView', () => {
     expect(twoTurns.items.filter((i) => i.kind === 'page')).toHaveLength(2);
   });
 
+  it('keeps the first text before and the last text after in a turn', () => {
+    const view = buildSessionView(
+      log(
+        { type: 'user_message', text: 'a', context: [] },
+        { type: 'page_changed', path: 'p', before: 'a', after: 'b' },
+        { type: 'page_changed', path: 'p', before: 'b', after: 'c' },
+      ),
+    );
+    const rows = view.items.filter((i) => i.kind === 'page');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ path: 'p', before: 'a', after: 'c' });
+  });
+
+  it('drops the diff when a write in the turn carried no texts', () => {
+    const view = buildSessionView(
+      log(
+        { type: 'user_message', text: 'a', context: [] },
+        { type: 'page_changed', path: 'p', before: 'a', after: 'b' },
+        { type: 'page_changed', path: 'p' },
+      ),
+    );
+    const row = view.items.find((i) => i.kind === 'page');
+    expect(row).toEqual({ kind: 'page', key: expect.any(Number), path: 'p' });
+  });
+
   it('turns failures into notices with the stderr tail', () => {
     const view = buildSessionView(
       log({ type: 'state', state: 'failed', reason: 'exited with 1', stderr_tail: 'boom' }, { type: 'error', message: 'bad' }),

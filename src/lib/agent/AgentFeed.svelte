@@ -6,7 +6,7 @@
    */
   import { tick } from 'svelte';
   import { ArrowDown } from 'lucide-svelte';
-  import { app, openPage } from '../stores.svelte';
+  import { app, openDiff, openPage } from '../stores.svelte';
   import { FEED_WINDOW, clipText, TEXT_LIMIT, groupFeed, windowItems, type FeedItem } from './feed';
   import { contextKey } from './composer';
   import ApprovalCard from './ApprovalCard.svelte';
@@ -151,7 +151,18 @@
       {:else if item.kind === 'approval'}
         <ApprovalCard {item} {onAnswer} live={pendingIds === null || pendingIds.has(item.approval.id)} />
       {:else if item.kind === 'page'}
-        <button class="page-link" data-testid="agent-page-link" data-page={item.path} onclick={() => openPage(item.path)}>
+        <!-- With the turn's texts the row opens what the agent changed as a
+             diff (change `agent-change-diff`), else the page itself. -->
+        <button
+          class="page-link"
+          data-testid="agent-page-link"
+          data-page={item.path}
+          data-diff={item.before !== undefined && item.after !== undefined}
+          onclick={() =>
+            item.before !== undefined && item.after !== undefined
+              ? openDiff(item.path, item.before, item.after)
+              : openPage(item.path)}
+        >
           Changed: <span class="page-title">{pageTitle(item.path)}</span>
         </button>
       {:else if item.kind === 'notice'}

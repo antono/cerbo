@@ -21,7 +21,12 @@ export type FeedItem =
       output?: string;
     }
   | { kind: 'approval'; key: number; approval: ApprovalInfo; outcome: ApprovalOutcome | null }
-  | { kind: 'page'; key: number; path: string }
+  /**
+   * An object the agent changed in a turn. `before` / `after`: its text before
+   * the turn's first write and after its last, when the writes carried them
+   * (change `agent-change-diff`); the row then opens a diff.
+   */
+  | { kind: 'page'; key: number; path: string; before?: string; after?: string }
   | { kind: 'notice'; key: number; level: 'info' | 'error'; text: string; detail?: string };
 
 export interface SessionView {
@@ -158,13 +163,28 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
         break;
       }
       case 'page_changed': {
-        // One link per page and turn: an agent that edits a page twice shows one row.
-        let seen = false;
+        // One link per page and turn: an agent that edits a page twice shows
+        // one row, whose diff runs from the first write's `before` to the
+        // last write's `after`.
+        let seen = -1;
         for (let i = items.length - 1; i >= 0 && items[i].kind !== 'user'; i--) {
           const it = items[i];
-          if (it.kind === 'page' && it.path === body.path) seen = true;
+          if (it.kind === 'page' && it.path === body.path) seen = i;
         }
-        if (!seen) push({ kind: 'page', key: seq, path: body.path });
+        const texts = body.before !== undefined && body.after !== undefined;
+        if (seen < 0) {
+          push(texts ? { kind: 'page', key: seq, path: body.path, before: body.before, after: body.after } : { kind: 'page', key: seq, path: body.path });
+        } else {
+          const row = items[seen];
+          if (row.kind === 'page') {
+            // A write without texts (a rename, a too-large text) leaves the
+            // diff it cannot complete out.
+            items[seen] =
+              texts && row.before !== undefined
+                ? { ...row, after: body.after }
+                : { kind: 'page', key: row.key, path: row.path };
+          }
+        }
         break;
       }
       case 'turn_ended': {

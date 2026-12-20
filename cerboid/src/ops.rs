@@ -41,6 +41,29 @@ fn meta_of(vault: &VaultHandle, id: &str) -> Result<ObjectMeta, RpcError> {
     ObjectMeta::read_from_file(&path).map_err(|e| failed(format!("cannot read the metadata of {id}: {e}")))
 }
 
+/// The largest `page.md` a feed carries around an agent write (change
+/// `agent-change-diff`, design D3).
+pub const DIFF_TEXT_MAX: u64 = 256 * 1024;
+
+/// The `page.md` text of page or memory `id`, for the feed's diff of an agent
+/// write: none for another kind of object, a missing (or trashed) one, or a
+/// text over [`DIFF_TEXT_MAX`].
+pub fn diff_text(vault: &VaultHandle, id: &str) -> Option<String> {
+    let id = page_id(id).ok()?;
+    let meta = meta_of(vault, &id).ok()?;
+    if !matches!(meta.object_type, ObjectType::Product | ObjectType::Memory) {
+        return None;
+    }
+    let path = object::object_path(&vault.page_ctx, &id).join("page.md");
+    match std::fs::metadata(&path) {
+        Ok(m) if m.len() > DIFF_TEXT_MAX => None,
+        Ok(_) => std::fs::read_to_string(&path).ok(),
+        // A page without a body yet reads as empty.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+    }
+}
+
 // ── Reads ────────────────────────────────────────────────────────────────────
 
 pub fn page_list(vault: &VaultHandle) -> OpResult {
