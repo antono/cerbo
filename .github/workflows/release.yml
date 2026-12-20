@@ -48,8 +48,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 scripts/version.py set "${VERSION}"
+      # Only the workspace crates' own versions change: `generate-lockfile`
+      # would resolve every dependency again and pull in untested upgrades.
       - name: Refresh Cargo lockfile
-        run: cargo generate-lockfile
+        run: cargo update --workspace
       - name: Commit and push version bump
         env:
           VERSION: ${{ steps.version.outputs.version }}
