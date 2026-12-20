@@ -1,8 +1,10 @@
 <script lang="ts">
   /**
    * The Commit dialog (change `add-vault-git`, task 9.2; spec `vault-git`
-   * "Agent drafts the commit message"). The subject and trailers Cerbo builds
-   * show at once; the body is drafted by the vault's agent (the one chosen in
+   * "Agent drafts the commit message"). The subject Cerbo builds shows at
+   * once; the trailers are committed but not shown (change
+   * `hide-commit-trailers`: they are data for tools, not for the person);
+   * the body is drafted by the vault's agent (the one chosen in
    * the Agent tab) and stays editable. Without an agent, or when the draft
    * takes more than 30 seconds, the person commits with their own body or
    * none: a commit never waits on the agent.
@@ -248,10 +250,6 @@
           {/if}
         </div>
 
-        <div class="field">
-          <span class="field-label">Trailers</span>
-          <pre class="trailers" data-testid="commit-trailers">{request.trailers.join('\n')}</pre>
-        </div>
       {/if}
 
       {#if changed}
@@ -387,19 +385,6 @@
     font: inherit;
     font-size: 0.9rem;
     line-height: 1.45;
-  }
-  .trailers {
-    margin: 0;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--sidebar-bg);
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 10rem;
-    overflow-y: auto;
   }
   .hint {
     font-size: 0.85rem;

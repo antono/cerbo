@@ -51,14 +51,15 @@ describe('git status indicator and Commit dialog', () => {
     await expect(byTestId('git-status-count')).toHaveText('1');
   });
 
-  it('shows subject and trailers at once, then fills in the agent’s draft', async () => {
+  it('shows the subject at once, not the trailers, then fills in the agent’s draft', async () => {
     // The agent takes a moment, so the dialog is seen before the draft.
     writeAgentScript({ turns: [[{ do: 'sleep', ms: 2_000 }, { do: 'text', text: 'Planned the second day of the trip.' }]] });
     await openDialog();
     await expect(byTestId('commit-subject')).toHaveText('Edit Index');
-    const trailers = await byTestId('commit-trailers').getText();
-    expect(trailers).toContain('Cerbo-Trigger: user');
-    expect(trailers).toContain(`Cerbo-Object: page ${INDEX_UUID} edited "Index"`);
+    // Trailers are data for tools: committed, never shown (change
+    // `hide-commit-trailers`).
+    await expect(byTestId('commit-trailers')).not.toExist();
+    expect(await dialog().getText()).not.toMatch(/Cerbo-|Co-authored-by/);
     await expect(dialog()).toHaveAttribute('data-draft', 'drafting');
 
     await browser.waitUntil(async () => (await bodyText()) === 'Planned the second day of the trip.', {

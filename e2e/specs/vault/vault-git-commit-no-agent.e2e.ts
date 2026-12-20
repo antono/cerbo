@@ -1,10 +1,12 @@
 import { $, browser, expect } from '@wdio/globals';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 import { INDEX_UUID, editIndex, git, headMessage, indicator, setCerboIdentity, startClean, waitForChanges } from './vault-git-helpers.ts';
 
 // Spec `vault-git` "Agent drafts the commit message", scenario "No agent"
 // (change `add-vault-git`, task 9.2): this session has no agent (the
-// `no-agent` name, see e2e/session.ts), so the dialog shows subject and
-// trailers with an empty body the person fills in or leaves empty.
+// `no-agent` name, see e2e/session.ts), so the dialog shows the subject
+// with an empty body the person fills in or leaves empty. The trailers are
+// committed but never shown (change `hide-commit-trailers`).
 
 const dialog = () => $('[data-testid="commit-dialog"]');
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
@@ -15,29 +17,47 @@ describe('Commit dialog without an agent', () => {
     await startClean();
   });
 
-  it('shows subject and trailers with an empty body, and commits what the person wrote', async () => {
-    editIndex('packing list');
-    await waitForChanges(1);
-    await indicator().click();
-    await dialog().waitForDisplayed({ timeout: 10_000 });
-    await expect(byTestId('commit-subject')).toHaveText('Edit Index');
-    expect(await byTestId('commit-trailers').getText()).toContain(`Cerbo-Object: page ${INDEX_UUID} edited "Index"`);
-    await browser.waitUntil(async () => (await dialog().getAttribute('data-draft')) === 'noAgent', {
-      timeout: 15_000,
-      timeoutMsg: 'the dialog did not say that no agent is available',
+  for (const [size, resize] of [
+    ['desktop', asDesktop],
+    ['phone', asPhone],
+  ] as const) {
+    it(`shows the subject, no trailers and an empty body, and commits what the person wrote (${size})`, async () => {
+      await resize();
+      editIndex(`packing list ${size}`);
+      await waitForChanges(1);
+      await indicator().click();
+      await dialog().waitForDisplayed({ timeout: 10_000 });
+      await expect(byTestId('commit-subject')).toHaveText('Edit Index');
+      await expect(byTestId('commit-trailers')).not.toExist();
+      expect(await dialog().getText()).not.toMatch(/Cerbo-|Co-authored-by/);
+      await browser.waitUntil(async () => (await dialog().getAttribute('data-draft')) === 'noAgent', {
+        timeout: 15_000,
+        timeoutMsg: 'the dialog did not say that no agent is available',
+      });
+      await expect(byTestId('commit-body')).toHaveValue('');
+      await expect(byTestId('commit-confirm')).toHaveText('Commit without description');
+      await expectOnScreen('[data-testid="commit-confirm"]');
+      if (size === 'phone') {
+        const undo = await enlarge('[data-testid="commit-dialog"]');
+        await expectReachable('[data-testid="commit-confirm"]');
+        await undo();
+      }
+
+      await byTestId('commit-body').setValue('Added the packing list.');
+      await expect(byTestId('commit-confirm')).toHaveText('Commit');
+      await byTestId('commit-confirm').click();
+      await dialog().waitForExist({ reverse: true, timeout: 15_000 });
+
+      const message = headMessage();
+      expect(message).toMatch(/^Edit Index\n\nAdded the packing list\.\n\nCerbo-Format: 1\n/);
+      expect(message).toContain('Cerbo-Trigger: user\n');
+      expect(message).toContain(`Cerbo-Object: page ${INDEX_UUID} edited "Index"\n`);
+      await waitForChanges(0);
     });
-    await expect(byTestId('commit-body')).toHaveValue('');
-    await expect(byTestId('commit-confirm')).toHaveText('Commit without description');
+  }
 
-    await byTestId('commit-body').setValue('Added the packing list.');
-    await expect(byTestId('commit-confirm')).toHaveText('Commit');
-    await byTestId('commit-confirm').click();
-    await dialog().waitForExist({ reverse: true, timeout: 15_000 });
-
-    const message = headMessage();
-    expect(message).toMatch(/^Edit Index\n\nAdded the packing list\.\n\nCerbo-Format: 1\n/);
-    expect(message).toContain('Cerbo-Trigger: user\n');
-    await waitForChanges(0);
+  after(async () => {
+    await asDesktop();
   });
 
   it('shows changes made while it was open instead of committing them', async () => {
