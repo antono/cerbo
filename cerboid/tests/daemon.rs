@@ -433,7 +433,7 @@ fn read_endpoints_answer_from_the_vault() {
     assert_eq!(outgoing.as_array().unwrap().len(), 2);
     assert!(outgoing.as_array().unwrap().iter().any(|l| l["uuid"] == json!(germany) && l["title"] == "Germany"));
     let backlinks = client.call(Call::Backlinks { vault: id.clone(), page: germany.clone() }).unwrap();
-    assert_eq!(backlinks, json!([{"uuid": berlin, "title": "Berlin"}]));
+    assert_eq!(backlinks, json!([{"uuid": berlin, "title": "Berlin", "objectType": "Product"}]));
 
     // Text search: title matches first, with a snippet from the body.
     let hits = client.call(Call::SearchText { vault: id.clone(), query: "BEARS".into(), limit: 10 }).unwrap();
@@ -799,7 +799,7 @@ fn session_calls(vault: &str) -> Vec<Call> {
     use cerbo_core::rpc::AgentKind;
     vec![
         Call::SessionCreate { vault: vault.into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false },
-        Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![] },
+        Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![], open: None },
         Call::SessionCancel { session: "s".into() },
         Call::SessionEnd { session: "s".into() },
         Call::SessionList { vault: None },

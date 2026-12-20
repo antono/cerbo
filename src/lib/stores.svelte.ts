@@ -109,6 +109,8 @@ export interface PageMeta {
 export interface BacklinkEntry {
   uuid: string;
   title: string;
+  /** `View` for a view that lists the page; else the object's type, `Product` for a note. */
+  objectType: string;
 }
 
 export interface VaultObject {

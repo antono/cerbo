@@ -665,12 +665,12 @@ impl VaultServer {
         )
     }
 
-    #[tool(description = "List the pages that link to a page, as {uuid, title}.")]
+    #[tool(description = "List the pages that link to a page and the views that list it, as {uuid, title, objectType}; objectType is View for a view.")]
     async fn page_backlinks(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::Backlinks { vault: self.vault(), page: p.page }).await)
     }
 
-    #[tool(description = "List the pages a page links to, as {uuid, title}.")]
+    #[tool(description = "List the objects a page links to, as {uuid, title, objectType}.")]
     async fn page_links(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::OutgoingLinks { vault: self.vault(), page: p.page }).await)
     }

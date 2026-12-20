@@ -827,8 +827,8 @@ fn test_page_backlinks_as_json() {
     assert_eq!(
         entries,
         serde_json::json!([
-            {"uuid": alpha, "title": "Alpha"},
-            {"uuid": beta, "title": "Beta"},
+            {"uuid": alpha, "title": "Alpha", "objectType": "Product"},
+            {"uuid": beta, "title": "Beta", "objectType": "Product"},
         ])
     );
 

@@ -2,10 +2,17 @@
   /**
    * One titled list of pages in the Links sub-panel (Backlinks, Outgoing
    * links): a loading line, a message, an empty line or the list. A click opens
-   * the page by UUID.
+   * the page by UUID; a view (one that lists the page) has the view icon and a
+   * click shows it in the sidebar, leaving the page open.
    */
+  import { ListTree } from 'lucide-svelte';
   import type { BacklinksStatus } from './backlinks';
-  import { openPage, type BacklinkEntry } from './stores.svelte';
+  import { openPage, setActiveView, type BacklinkEntry } from './stores.svelte';
+
+  function follow(link: BacklinkEntry): void {
+    if (link.objectType === 'View') void setActiveView(link.uuid);
+    else void openPage(link.uuid);
+  }
 
   let {
     id,
@@ -38,9 +45,22 @@
     <ul class="link-list">
       {#each entries as link (link.uuid)}
         <li>
-          <button class="link-item" onclick={() => openPage(link.uuid)} title={link.title}>
-            {link.title}
-          </button>
+          {#if link.objectType === 'View'}
+            <button
+              class="link-item view"
+              onclick={() => follow(link)}
+              title="View: {link.title}"
+              aria-label="View {link.title}"
+              data-testid="backlink-view"
+              data-view={link.uuid}
+            >
+              <ListTree size={14} aria-hidden="true" /><span class="label">{link.title}</span>
+            </button>
+          {:else}
+            <button class="link-item" onclick={() => follow(link)} title={link.title}>
+              {link.title}
+            </button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -99,6 +119,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .link-item.view {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .link-item.view :global(svg) {
+    flex: none;
+    color: var(--muted-foreground);
+  }
+
+  .link-item.view .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .link-item:hover,

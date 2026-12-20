@@ -1231,6 +1231,30 @@ mod tests {
     }
 
     #[test]
+    fn a_view_that_lists_a_page_is_its_backlink_but_not_by_query() {
+        use crate::view::{view_create, view_delete, ViewNode};
+        let vault = TestVault::new();
+        let target = vault.page("Target", "");
+        let queried = vault.page("Queried", "");
+        let linker = vault.page("Zed", &format!("[T](cerbo:///{target})"));
+        let ran = |_: &str| -> Result<Vec<String>, String> { Ok(vec![queried.clone()]) };
+        let nodes = [
+            ViewNode::Page { uuid: target.clone() },
+            ViewNode::Query { name: "Q".into(), sparql: "SELECT ?page WHERE { ?page a ?t }".into() },
+        ];
+        let view = view_create(&vault.cerbo(), "Work", &nodes, &ran).unwrap();
+
+        let entries = crate::semantic::backlinks(&vault.ctx, &target, IndexOptions::default()).unwrap();
+        let shown: Vec<(&str, &str, ObjectType)> = entries.iter().map(|e| (e.uuid.as_str(), e.title.as_str(), e.object_type)).collect();
+        assert_eq!(shown, [(view.as_str(), "Work", ObjectType::View), (linker.as_str(), "Zed", ObjectType::Product)]);
+        assert!(vault.backlinks(&queried).is_empty(), "a query node is not a backlink");
+
+
+        view_delete(&vault.cerbo(), &view).unwrap();
+        assert_eq!(vault.backlinks(&target), [(linker, "Zed".to_string())]);
+    }
+
+    #[test]
     fn unknown_object_has_no_backlinks_but_an_error() {
         let vault = TestVault::new();
         vault.page("A", "");

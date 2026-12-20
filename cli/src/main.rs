@@ -103,6 +103,15 @@ struct PageJson {
     title: String,
 }
 
+/// A `cerbo page backlinks` entry: a page, or a view that lists the page.
+#[derive(Serialize)]
+struct BacklinkJson {
+    uuid: String,
+    title: String,
+    #[serde(rename = "objectType")]
+    object_type: String,
+}
+
 #[derive(Parser)]
 #[command(name = "cerbo")]
 #[command(version = env!("CERBO_VERSION"))]
@@ -2666,14 +2675,15 @@ async fn main() -> Result<(), String> {
                     vault: v,
                     page: uuid.clone(),
                 });
-                let entries: Vec<PageJson> = match via_daemon {
+                let entries: Vec<BacklinkJson> = match via_daemon {
                     Some(answer) => answer?
                         .as_array()
                         .into_iter()
                         .flatten()
-                        .map(|e| PageJson {
+                        .map(|e| BacklinkJson {
                             uuid: e["uuid"].as_str().unwrap_or_default().to_string(),
                             title: e["title"].as_str().unwrap_or_default().to_string(),
+                            object_type: e["objectType"].as_str().unwrap_or("Product").to_string(),
                         })
                         .collect(),
                     None => {
@@ -2684,7 +2694,7 @@ async fn main() -> Result<(), String> {
                         };
                         cerbo_core::semantic::backlinks(&vault_ctx, &uuid, options)?
                             .into_iter()
-                            .map(|e| PageJson { uuid: e.uuid, title: e.title })
+                            .map(|e| BacklinkJson { uuid: e.uuid, title: e.title, object_type: e.object_type.as_str().to_string() })
                             .collect()
                     }
                 };
@@ -2692,7 +2702,11 @@ async fn main() -> Result<(), String> {
                     print_json(&entries);
                 } else {
                     for e in entries {
-                        println!("{}: {}", e.uuid, e.title);
+                        if e.object_type == "View" {
+                            println!("{}: {} (view)", e.uuid, e.title);
+                        } else {
+                            println!("{}: {}", e.uuid, e.title);
+                        }
                     }
                 }
             }
