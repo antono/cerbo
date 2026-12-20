@@ -5,8 +5,6 @@ import {
   aboutText,
   canConfirmSetup,
   daemonText,
-  diffLines,
-  diffStat,
   entryRename,
   entryWho,
   formatBytes,
@@ -121,12 +119,6 @@ describe('history', () => {
     expect(whenText(1_000_000 - 3 * 3600, now)).toBe('3 h ago');
     expect(whenText(1_000_000 - 30 * 3600, now)).toBe('yesterday');
     expect(whenText(137 * 86400, (137 + 30) * 86400 * 1000)).toBe('1970-05-18');
-  });
-
-  it('splits a diff into kinds and counts lines', () => {
-    const diff = '@@ -1,2 +1,2 @@\n line\n-old\n+new\n+more\n\\ No newline at end of file\n';
-    expect(diffLines(diff).map((l) => l.kind)).toEqual(['hunk', 'ctx', 'del', 'add', 'add']);
-    expect(diffStat(diff)).toEqual({ added: 2, removed: 1 });
   });
 });
 

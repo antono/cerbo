@@ -446,3 +446,27 @@ fn memory_commit_holds_only_the_memory_and_leaves_other_edits_uncommitted() {
     assert!(!status.objects.iter().any(|o| o.uuid == id), "{:?}", status.objects);
     assert!(status.objects.iter().any(|o| o.uuid == page));
 }
+
+// ── Versions of a page around a commit (change `history-preview-restore`) ───
+
+#[test]
+fn page_versions_read_the_text_before_and_after_a_commit() {
+    let vault = Vault::new();
+    let page = vault.page("Plan", "a b c");
+    let CommitOutcome::Committed(first) = vault.commit(None).unwrap() else { panic!("no commit") };
+    page::page_write(&vault.ctx, page.clone(), "a x c".to_string()).unwrap();
+    let CommitOutcome::Committed(second) = vault.commit(None).unwrap() else { panic!("no commit") };
+
+    let repo = git::open(vault.root()).unwrap();
+    let edit = repo.page_versions(&second.commit, &page).unwrap();
+    assert_eq!((edit.before.as_str(), edit.after.as_str()), ("a b c", "a x c"));
+    // The commit that made the page has nothing before it.
+    let made = repo.page_versions(&first.commit[..7], &page).unwrap();
+    assert_eq!((made.before.as_str(), made.after.as_str()), ("", "a b c"));
+    assert!(repo.page_versions("main", &page).is_err(), "a branch name is not a commit id");
+
+    let at = repo.object_at(&first.commit, &page).unwrap().expect("the commit holds the page");
+    assert_eq!(at.text, "a b c");
+    assert!(at.meta.contains("Plan"), "{}", at.meta);
+    assert!(repo.object_at(&first.commit, "00000000-0000-4000-8000-000000000137").unwrap().is_none());
+}

@@ -160,7 +160,7 @@
           data-diff={item.before !== undefined && item.after !== undefined}
           onclick={() =>
             item.before !== undefined && item.after !== undefined
-              ? openDiff(item.path, item.before, item.after)
+              ? openDiff(item.path, item.before, item.after, 'Changes by the agent')
               : openPage(item.path)}
         >
           Changed: <span class="page-title">{pageTitle(item.path)}</span>

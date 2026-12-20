@@ -32,6 +32,8 @@ export interface GitStatus {
   behind: number | null;
   /** RFC 3339 time of the last successful fetch, or null. */
   last_fetch: string | null;
+  /** The commit HEAD is at; null before the first (older daemons leave it out). */
+  head?: string | null;
 }
 
 /** Uncommitted changes: one per changed object or vault file. */

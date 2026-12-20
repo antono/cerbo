@@ -289,12 +289,6 @@ export interface LogEntry {
   changes?: string[];
 }
 
-/** What `git_show` answers, as far as the History panel reads it. */
-export interface CommitShow {
-  commit: string;
-  pages: { uuid: string; title: string; diff: string }[];
-}
-
 const AGENT_DOMAIN = '@agents.cerbo.invalid';
 
 /** Agents that changed `uuid` in this commit: from its object trailer, else its co-authors. */
@@ -331,28 +325,4 @@ export function whenText(time: number, now: number): string {
   if (days === 1) return 'yesterday';
   if (days < 7) return `${days} days ago`;
   return new Date(time * 1000).toISOString().slice(0, 10);
-}
-
-export type DiffLineKind = 'add' | 'del' | 'hunk' | 'ctx';
-
-/** The lines of a unified diff (no file headers), each with its kind. */
-export function diffLines(diff: string): { kind: DiffLineKind; text: string }[] {
-  const lines = diff.replace(/\n$/, '').split('\n');
-  return lines
-    .filter((l) => !l.startsWith('\\ No newline'))
-    .map((text) => ({
-      kind: text.startsWith('@@') ? 'hunk' : text.startsWith('+') ? 'add' : text.startsWith('-') ? 'del' : 'ctx',
-      text,
-    }));
-}
-
-/** Lines added and removed in a diff: `{ added: 3, removed: 1 }`. */
-export function diffStat(diff: string): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const l of diffLines(diff)) {
-    if (l.kind === 'add') added++;
-    else if (l.kind === 'del') removed++;
-  }
-  return { added, removed };
 }

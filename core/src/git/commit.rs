@@ -204,6 +204,19 @@ impl VaultRepo {
         agents: &AgentJournal,
         fallback_identity: Option<(&str, &str)>,
     ) -> Result<CommitOutcome, GitError> {
+        self.commit_objects_with_body(uuids, trigger, agents, fallback_identity, None)
+    }
+
+    /// [`Self::commit_objects`] with a message body (a restore names the
+    /// commit it brought back, change `history-preview-restore`).
+    pub fn commit_objects_with_body(
+        &self,
+        uuids: &[String],
+        trigger: Trigger,
+        agents: &AgentJournal,
+        fallback_identity: Option<(&str, &str)>,
+        body: Option<&str>,
+    ) -> Result<CommitOutcome, GitError> {
         let branch = self.require_on_branch()?;
         self.require_no_sync()?;
         let status = self.status()?;
@@ -212,7 +225,7 @@ impl VaultRepo {
             return Ok(CommitOutcome::NothingToCommit { other_files: Vec::new() });
         }
         let author = super::identity(&self.repository().config()?, fallback_identity)?;
-        let message = Message::commit(trigger, &objects, &[], agents, None);
+        let message = Message::commit(trigger, &objects, &[], agents, body);
         let rendered = message.render();
         let own = |rel: &str| of_objects(rel, uuids);
         let is_data = |rel: &str| crate::layout::is_vault_data(rel) && own(rel);

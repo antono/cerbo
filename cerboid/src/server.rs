@@ -1925,6 +1925,7 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::GitStatus { .. } => ops::git_status(vault),
         Call::GitLog { object, limit, .. } => ops::git_log(vault, object.as_deref(), limit),
         Call::GitShow { commit, .. } => ops::git_show(vault, commit.as_deref()),
+        Call::GitPageVersions { object, commit, .. } => ops::git_page_versions(vault, &object, &commit),
         Call::GitDraftRequest { .. } => ops::git_draft_request(vault),
         Call::GitConflicts { .. } => ops::git_conflicts(vault),
         other => Err(RpcError::failed(format!("not a read: {other:?}"))),
@@ -1983,6 +1984,7 @@ fn write(
             ops::git_resolve(vault, &object, resolution.as_deref(), content, kind, by, base)
         }
         Call::GitAbort { .. } => ops::git_abort(vault),
+        Call::GitRestore { object, commit, .. } => ops::git_restore(vault, &object, &commit),
         Call::GitInit { remote, .. } => ops::git_init(vault, remote.as_deref()),
         Call::GitRemote { url, .. } => ops::git_remote(vault, &url),
         Call::PageCreate { title, content, path, .. } => ops::page_create(vault, title, content, path),

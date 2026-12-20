@@ -20,6 +20,22 @@ use std::path::Path;
 /// in a note instead.
 pub const DRAFT_DIFF_LIMIT: usize = 64 * 1024;
 
+/// An object's `page.md` text just before a commit and as the commit left it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PageVersions {
+    pub before: String,
+    pub after: String,
+}
+
+/// An object's files as a commit left them (see [`VaultRepo::object_at`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectAt {
+    /// The full id of the commit.
+    pub commit: String,
+    pub text: String,
+    pub meta: String,
+}
+
 /// The text diff of one page's `page.md`, labelled by the page's title.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PageDiff {
@@ -188,9 +204,12 @@ impl VaultRepo {
     /// (the agent tool `git_show`). `commit` is a commit id (full or at least
     /// 4 hex digits); `None` is HEAD. Anything else (a branch name, a ref, a
     /// revision expression) is refused.
-    pub fn show(&self, commit: Option<&str>) -> Result<CommitShow, GitError> {
+    /// The commit `commit` names: a commit id (full or at least 4 hex
+    /// digits); `None` is HEAD. Anything else (a branch name, a ref, a
+    /// revision expression) is refused.
+    fn find_commit(&self, commit: Option<&str>) -> Result<git2::Commit<'_>, GitError> {
         let repo = self.repository();
-        let commit = match commit.map(str::trim) {
+        Ok(match commit.map(str::trim) {
             None | Some("") => repo.head()?.peel_to_commit()?,
             // Only the object database is asked, never refs: revparse would
             // read a branch or tag whose name is hex digits as that ref.
@@ -205,7 +224,51 @@ impl VaultRepo {
             Some(other) => {
                 return Err(GitError::Other(format!("not a commit id: {other:?} (give the hex id that git_log lists)")));
             }
+        })
+    }
+
+    /// The `page.md` text of object `uuid` just before commit `commit` (in its
+    /// first parent; empty when it had none or the commit has none) and as
+    /// the commit left it (empty when it has none): the History tab's
+    /// Preview (change `history-preview-restore`).
+    pub fn page_versions(&self, commit: &str, uuid: &str) -> Result<PageVersions, GitError> {
+        let commit = self.find_commit(Some(commit))?;
+        let text = |tree: Option<git2::Tree<'_>>| -> Result<String, GitError> {
+            let Some(tree) = tree else { return Ok(String::new()) };
+            let blobs = tree_blobs(&tree)?;
+            let bytes = self.blob_page_text(&blobs, uuid)?.unwrap_or_default();
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
         };
+        let before = text(commit.parent(0).ok().map(|p| p.tree()).transpose()?)?;
+        let after = text(Some(commit.tree()?))?;
+        Ok(PageVersions { before, after })
+    }
+
+    /// Object `uuid` as commit `commit` left it in its live folder: its
+    /// `page.md` (empty when it had none) and its `meta.ttl`, for a restore.
+    /// `None` when the commit holds no such object.
+    pub fn object_at(&self, commit: &str, uuid: &str) -> Result<Option<ObjectAt>, GitError> {
+        let commit = self.find_commit(Some(commit))?;
+        let tree = commit.tree()?;
+        let repo = self.repository();
+        let read = |name: &str| -> Result<Option<String>, GitError> {
+            let path = format!("{}/{uuid}/{name}", layout::OBJECTS_DIR);
+            match tree.get_path(Path::new(&path)) {
+                Ok(entry) => {
+                    let blob = repo.find_blob(entry.id())?;
+                    Ok(Some(String::from_utf8_lossy(blob.content()).into_owned()))
+                }
+                Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        };
+        let Some(meta) = read("meta.ttl")? else { return Ok(None) };
+        let text = read(layout::PAGE_FILE)?.unwrap_or_default();
+        Ok(Some(ObjectAt { commit: commit.id().to_string(), text, meta }))
+    }
+
+    pub fn show(&self, commit: Option<&str>) -> Result<CommitShow, GitError> {
+        let commit = self.find_commit(commit)?;
         let tree = commit.tree()?;
         let parent_tree = match commit.parent(0) {
             Ok(parent) => Some(parent.tree()?),

@@ -310,6 +310,8 @@ pub fn run_with_link(link: Option<String>) {
             info::vault_info,
             info::git_log,
             info::git_show,
+            info::git_page_versions,
+            info::git_restore,
             git_commit::git_draft_request,
             git_commit::git_draft_body,
             git_commit::git_commit,

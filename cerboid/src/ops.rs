@@ -833,6 +833,11 @@ pub fn git_status(vault: &VaultHandle) -> OpResult {
     value["ahead"] = json!(counts.ahead);
     value["behind"] = json!(counts.behind);
     value["last_fetch"] = json!(cerbo_core::git::fetch::last_fetched(&vault.vault_ctx.global, &vault.info.id));
+    // The commit HEAD is at (null before the first): a client sees a new
+    // commit even when the change counts read the same before and after it
+    // (change `history-preview-restore`).
+    let head = repo.repository().head().ok().and_then(|h| h.target()).map(|oid| oid.to_string());
+    value["head"] = json!(head);
     Ok(value)
 }
 
@@ -880,6 +885,87 @@ pub fn git_log(vault: &VaultHandle, object: Option<&str>, limit: Option<usize>) 
 pub fn git_show(vault: &VaultHandle, commit: Option<&str>) -> OpResult {
     let show = git_repo(vault)?.show(commit).map_err(git_failed)?;
     serde_json::to_value(&show).map_err(failed)
+}
+
+/// Object `object`'s `page.md` text just before commit `commit` and as the
+/// commit left it (the History tab's Preview, change `history-preview-restore`).
+pub fn git_page_versions(vault: &VaultHandle, object: &str, commit: &str) -> OpResult {
+    let id = page_id(object)?;
+    let versions = git_repo(vault)?.page_versions(commit, &id).map_err(git_failed)?;
+    serde_json::to_value(&versions).map_err(failed)
+}
+
+/// Bring object `object` back as commit `commit` left it — its title, folder
+/// and text, through the same writes as a person's rename, move and edit — and
+/// commit that object alone as a new commit on top, whose body names the
+/// restored commit (the History tab's Restore, change
+/// `history-preview-restore`). Older commits stay.
+pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
+    use cerbo_core::git::{self, AgentJournal, CommitOutcome, Trigger};
+    let id = match existing(vault, object) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    let repo = match git_repo(vault) {
+        Ok(repo) => repo,
+        Err(e) => return refused(e),
+    };
+    let at = match repo.object_at(commit, &id) {
+        Ok(Some(at)) => at,
+        Ok(None) => return refused(RpcError::failed(format!("the commit {commit} holds no object {id}; nothing was restored"))),
+        Err(e) => return refused(git_failed(e)),
+    };
+    let old = match ObjectMeta::from_turtle(&at.meta, Some(&id)) {
+        Ok(meta) => meta,
+        Err(e) => return refused(failed(e)),
+    };
+    let now = match meta_of(vault, &id) {
+        Ok(meta) => meta,
+        Err(e) => return refused(e),
+    };
+    if now.title != old.title {
+        let w = page_rename(vault, &id, old.title.clone());
+        if w.result.is_err() {
+            return w;
+        }
+    }
+    if now.virtual_path != old.virtual_path {
+        let w = page_move(vault, &id, old.virtual_path.clone());
+        if w.result.is_err() {
+            return w;
+        }
+    }
+    if object::object_read(&vault.page_ctx, &id).ok().as_deref() != Some(at.text.as_str()) {
+        let w = page_edit_if(vault, &id, at.text, None);
+        if w.result.is_err() {
+            return w;
+        }
+    }
+    let _gate = vault.index_guard();
+    let short = &at.commit[..at.commit.len().min(7)];
+    let body = format!("Restored from {short}.");
+    let fallback = git::cerbo_identity(&vault.vault_ctx.global.config_dir);
+    let outcome = repo.commit_objects_with_body(
+        std::slice::from_ref(&id),
+        Trigger::User,
+        &AgentJournal::new(),
+        fallback.as_ref().map(|(n, e)| (n.as_str(), e.as_str())),
+        Some(&body),
+    );
+    match outcome {
+        Ok(CommitOutcome::NothingToCommit { .. }) => written(&id, json!({ "committed": false })),
+        Ok(CommitOutcome::Committed(report)) => {
+            // Agent edits noted for the object were replaced by the restore:
+            // a later commit must not credit them.
+            if let Err(e) = git::journal::clear_objects(&git_journal_path(vault), [id.as_str()]) {
+                eprintln!("cerboid: cannot update the agent journal: {e}");
+            }
+            let mut value = serde_json::to_value(&report).unwrap_or_default();
+            value["committed"] = Value::Bool(true);
+            written(&id, value)
+        }
+        Err(e) => Written { page: Some(id), result: Err(git_failed(e)) },
+    }
 }
 
 /// The request an agent gets to draft the body of the commit a person is

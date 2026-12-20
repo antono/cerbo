@@ -62,7 +62,9 @@ pub mod launch;
 ///    would answer them with a parse error.
 /// 18: [`Call::MemoryWrite`] may carry `base_version`; an older daemon would
 ///    silently ignore it and overwrite a newer memory.
-pub const PROTOCOL_VERSION: u32 = 18;
+/// 19: [`Call::GitPageVersions`] and [`Call::GitRestore`]; an older daemon
+///    would answer them with a parse error.
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -1125,6 +1127,15 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit: Option<String>,
     },
+    /// Object `object`'s `page.md` text just before commit `commit` and as
+    /// the commit left it: a [`crate::git::PageVersions`] (the History tab's
+    /// Preview, change `history-preview-restore`). Reads only.
+    GitPageVersions { vault: String, object: String, commit: String },
+    /// Bring object `object` back as commit `commit` left it (its text, title
+    /// and folder) and commit that alone as a new commit on top: a
+    /// [`crate::git::CommitReport`], or `{"committed": false}` when nothing
+    /// changed. A person's client only (the History tab's Restore).
+    GitRestore { vault: String, object: String, commit: String },
     /// The request to send an agent so it drafts the body of the commit a
     /// person is about to make (spec `agent-vault-git` "Drafting a commit
     /// message"): a [`crate::git::DraftRequest`] with a `fingerprint` of the
@@ -1271,6 +1282,7 @@ impl Call {
                 | Call::GitAbort { .. }
                 | Call::GitInit { .. }
                 | Call::GitRemote { .. }
+                | Call::GitRestore { .. }
         )
     }
 
@@ -1281,7 +1293,10 @@ impl Call {
     /// resolve through `git_sync` and `git_resolve`, judged by the vault
     /// permission.
     pub fn is_person_only_git(&self) -> bool {
-        matches!(self, Call::GitAbort { .. } | Call::GitInit { .. } | Call::GitRemote { .. })
+        matches!(
+            self,
+            Call::GitAbort { .. } | Call::GitInit { .. } | Call::GitRemote { .. } | Call::GitRestore { .. }
+        )
     }
 
     /// True for the calls about a vault's git repository.
@@ -1297,6 +1312,8 @@ impl Call {
                 | Call::GitStatus { .. }
                 | Call::GitLog { .. }
                 | Call::GitShow { .. }
+                | Call::GitPageVersions { .. }
+                | Call::GitRestore { .. }
                 | Call::GitDraftRequest { .. }
                 | Call::GitConflicts { .. }
         )
@@ -1340,6 +1357,7 @@ impl Call {
             Call::GitAbort { .. } => "git_abort",
             Call::GitInit { .. } => "git_init",
             Call::GitRemote { .. } => "git_remote",
+            Call::GitRestore { .. } => "git_restore",
             _ => return None,
         })
     }
@@ -1421,6 +1439,8 @@ impl Call {
             | Call::GitStatus { vault }
             | Call::GitLog { vault, .. }
             | Call::GitShow { vault, .. }
+            | Call::GitPageVersions { vault, .. }
+            | Call::GitRestore { vault, .. }
             | Call::GitDraftRequest { vault }
             | Call::GitConflicts { vault } => Some(vault),
         }
