@@ -1037,6 +1037,12 @@ fn cerbo_cmd(bin: &std::path::Path, xdg_home: &std::path::Path) -> Command {
     let tmp = xdg_home.join("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
     cmd.env("TMPDIR", tmp);
+    // A test that names no folder runs in an empty one, never in the crate's
+    // folder: the checkout may be a vault itself, and CWD discovery would
+    // find it.
+    let cwd = xdg_home.join("cwd");
+    std::fs::create_dir_all(&cwd).unwrap();
+    cmd.current_dir(cwd);
     cmd
 }
 
@@ -1199,6 +1205,25 @@ fn test_auto_registration_appears_in_vault_list() {
     let vaults_arr = vaults.as_array().unwrap();
     assert_eq!(vaults_arr.len(), 1, "expected 1 vault in list");
     assert_eq!(vaults_arr[0]["is_auto"], serde_json::Value::Bool(true));
+}
+
+#[test]
+fn init_inside_another_vault_registers_only_the_new_one() {
+    let ctx = setup();
+    write_vault(ctx.tmp_dir.path(), "");
+    let inner = ctx.tmp_dir.path().join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+
+    let out = ctx.cmd().arg("init").current_dir(&inner).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // The next command in the new vault registers it, as in any vault.
+    ctx.cmd().args(["page", "list", "--json"]).current_dir(&inner).output().unwrap();
+
+    let list = ctx.cmd().args(["vault", "list", "--json"]).output().unwrap();
+    let vaults: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    let paths: Vec<&str> = vaults.as_array().unwrap().iter().map(|v| v["path"].as_str().unwrap()).collect();
+    let inner = std::fs::canonicalize(&inner).unwrap();
+    assert_eq!(paths, [inner.to_str().unwrap()], "only the new vault is registered");
 }
 
 #[test]

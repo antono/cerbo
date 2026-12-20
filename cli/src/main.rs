@@ -2084,6 +2084,7 @@ async fn main() -> Result<(), String> {
     // `cerbo import-vault` picks its target from --vault, --new or the prompt,
     // never from the current directory, and a refused import writes nothing.
     // The daemon, MCP and approval commands never look at the current directory.
+    // `cerbo init` makes its own vault, so the one around it is not registered.
     // An old-layout vault is never registered: only `cerbo migrate` touches it.
     // Nor is one in a temporary folder (a test, an agent's scratch dir): it
     // would linger in the list after the folder is cleaned up. Commands run
@@ -2094,6 +2095,7 @@ async fn main() -> Result<(), String> {
     let registers_cwd_vault = !cwd_is_old && !cwd_in_temp && !matches!(
         cli.command,
         Commands::ImportVault { .. }
+            | Commands::Init { .. }
             | Commands::Migrate { .. }
             | Commands::Daemon { .. }
             | Commands::Mcp { .. }
