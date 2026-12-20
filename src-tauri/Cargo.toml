@@ -35,6 +35,11 @@ tauri-plugin-notification = "2"
 [target.'cfg(target_os = "android")'.dependencies]
 cerboid = { path = "../cerboid" }
 
+# SSH remotes on the desktop only (change `add-ssh-remotes`); the clone
+# dialog runs in-process.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cerbo-core = { path = "../core", features = ["embeddings", "ssh"] }
+
 # Reads files copied in a file manager when the webview's paste event lacks them.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"

@@ -356,17 +356,21 @@ fn pump(shared: &Shared, sink: &Sink, timing: &Timing) -> Result<std::convert::I
 pub struct CommandError {
     pub code: String,
     pub message: String,
+    /// What the window needs to act on the error (the SSH host key to ask
+    /// about, the key file whose passphrase is needed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
 }
 
 impl From<RpcError> for CommandError {
     fn from(e: RpcError) -> Self {
-        Self { code: e.code, message: e.message }
+        Self { code: e.code, message: e.message, data: e.data }
     }
 }
 
 impl From<String> for CommandError {
     fn from(message: String) -> Self {
-        Self { code: "failed".into(), message }
+        Self { code: "failed".into(), message, data: None }
     }
 }
 

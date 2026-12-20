@@ -86,7 +86,7 @@ pub fn fetch(root: &Path, auth: Option<&BasicAuth>) -> Result<Option<FetchReport
     let mut remote = repo.find_remote(REMOTE)?;
     // Credentials go only to the remote's own host.
     let allowed = credentials::key_for_url(&url);
-    let tracker = AuthTracker::default();
+    let tracker = AuthTracker::for_url(Some(&url));
     let mut callbacks = git2::RemoteCallbacks::new();
     tracker.install(&mut callbacks, auth, allowed.as_deref());
     let mut options = git2::FetchOptions::new();

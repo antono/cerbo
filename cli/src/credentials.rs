@@ -3,7 +3,8 @@
 //! `CERBO_GIT_USERNAME`/`CERBO_GIT_TOKEN` (which never prompt), else a prompt
 //! on the terminal. The token is read with echo off and never printed.
 
-use cerbo_core::git::credentials::{self, Access, Prompt, PromptRequest};
+use cerbo_core::git::credentials::{self, Access, PassphraseRequest, Prompt, PromptRequest};
+use cerbo_core::git::ssh::HostKey;
 use cerbo_core::git::{BasicAuth, Credentials};
 use std::io::{BufRead, IsTerminal, Write};
 
@@ -32,6 +33,54 @@ impl Prompt for TerminalPrompt {
         let mut err = std::io::stderr();
         ask_with(request, &mut input, &mut err, read_hidden)
     }
+
+    fn passphrase(&mut self, request: &PassphraseRequest) -> Option<String> {
+        let stdin = std::io::stdin();
+        let mut input = stdin.lock();
+        let mut err = std::io::stderr();
+        ask_passphrase_with(request, &mut input, &mut err, read_hidden)
+    }
+
+    fn trust_host(&mut self, key: &HostKey) -> bool {
+        let stdin = std::io::stdin();
+        let mut input = stdin.lock();
+        let mut err = std::io::stderr();
+        ask_trust_with(key, &mut input, &mut err)
+    }
+}
+
+/// Ask for the passphrase of an SSH key file (change `add-ssh-remotes`),
+/// read with `read_line` (echo off on a terminal). `None` when the answer
+/// is empty or input ends.
+pub(crate) fn ask_passphrase_with<R: BufRead, W: Write>(
+    request: &PassphraseRequest,
+    input: &mut R,
+    output: &mut W,
+    read_line: impl FnOnce(&mut R) -> Option<String>,
+) -> Option<String> {
+    if request.wrong {
+        let _ = writeln!(output, "That passphrase was wrong.");
+    }
+    let _ = write!(output, "Passphrase for the SSH key {} (input hidden): ", request.key.display());
+    let _ = output.flush();
+    let line = read_line(input);
+    let _ = writeln!(output);
+    let passphrase = line?.trim_end_matches(['\r', '\n']).to_string();
+    (!passphrase.is_empty()).then_some(passphrase)
+}
+
+/// Ask whether to trust an SSH host not in `known_hosts`, as ssh does:
+/// only `yes` trusts it.
+pub(crate) fn ask_trust_with<R: BufRead, W: Write>(key: &HostKey, input: &mut R, output: &mut W) -> bool {
+    let _ = writeln!(output, "The authenticity of host '{}' can't be established.", key.name());
+    let _ = writeln!(output, "{} key fingerprint is {}.", key.key_type, key.fingerprint);
+    let _ = write!(output, "Are you sure you want to continue connecting and add it to ~/.ssh/known_hosts (yes/no)? ");
+    let _ = output.flush();
+    let mut answer = String::new();
+    if input.read_line(&mut answer).is_err() {
+        return false;
+    }
+    answer.trim().eq_ignore_ascii_case("yes")
 }
 
 /// The prompt's dialogue over `input`/`output`; `read_token` reads the token
@@ -215,6 +264,41 @@ mod tests {
         assert!(shown.contains("Token for ann@https://forge.example (input hidden): "), "{shown}");
         assert!(shown.contains("write access"), "{shown}");
         assert!(!shown.contains("tok-137"), "{shown}");
+    }
+
+    fn host_key() -> HostKey {
+        HostKey::from_blob("forge.example", 22, b"\0\0\0\x0bssh-ed25519\0\0\0\x03key")
+    }
+
+    #[test]
+    fn asks_ssh_passphrase_hidden_and_says_when_it_was_wrong() {
+        let request = PassphraseRequest { key: "/home/ann/.ssh/id_ed25519".into(), wrong: true };
+        let mut input = std::io::Cursor::new(b"pass-137\n".to_vec());
+        let mut output = Vec::new();
+        let read = |i: &mut std::io::Cursor<Vec<u8>>| {
+            let mut line = String::new();
+            i.read_line(&mut line).ok()?;
+            Some(line)
+        };
+        assert_eq!(ask_passphrase_with(&request, &mut input, &mut output, read).as_deref(), Some("pass-137"));
+        let shown = String::from_utf8(output).unwrap();
+        assert!(shown.contains("That passphrase was wrong."), "{shown}");
+        assert!(shown.contains("/home/ann/.ssh/id_ed25519 (input hidden)"), "{shown}");
+        assert!(!shown.contains("pass-137"), "{shown}");
+        let mut empty = std::io::Cursor::new(b"\n".to_vec());
+        assert_eq!(ask_passphrase_with(&request, &mut empty, &mut Vec::new(), read), None);
+    }
+
+    #[test]
+    fn trusts_a_host_only_on_yes() {
+        let key = host_key();
+        let mut output = Vec::new();
+        assert!(ask_trust_with(&key, &mut std::io::Cursor::new(b"yes\n".to_vec()), &mut output));
+        let shown = String::from_utf8(output).unwrap();
+        assert!(shown.contains("forge.example") && shown.contains(&key.fingerprint), "{shown}");
+        for no in ["no\n", "y\n", "\n", ""] {
+            assert!(!ask_trust_with(&key, &mut std::io::Cursor::new(no.as_bytes().to_vec()), &mut Vec::new()), "{no:?}");
+        }
     }
 
     #[test]

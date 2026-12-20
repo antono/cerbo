@@ -153,14 +153,15 @@ fn git_init_refuses_a_vault_tracked_by_an_outer_repository() {
 }
 
 #[test]
-fn git_init_refuses_ssh_remotes() {
+fn git_init_takes_ssh_remotes() {
+    // The CLI is built with SSH (change `add-ssh-remotes`).
     let env = Env::new();
     let root = env.path("notes");
     make_vault(&root);
     let out = env.run_in(&root, &["git", "init", "--remote", "git@forge.example:u/notes.git"]);
-    assert!(!out.status.success());
-    assert!(stderr(&out).contains("SSH remotes are not supported"), "{}", stderr(&out));
-    assert!(!root.join(".git").exists());
+    assert!(out.status.success(), "{}", stderr(&out));
+    let repo = Repository::open(&root).unwrap();
+    assert_eq!(repo.find_remote("origin").unwrap().url().unwrap(), "git@forge.example:u/notes.git");
 }
 
 #[test]
@@ -529,13 +530,13 @@ fn git_remote_shows_adds_and_replaces_origin_without_pushing() {
 }
 
 #[test]
-fn git_remote_refuses_ssh_and_token_urls_like_git_init() {
+fn git_remote_refuses_token_urls_like_git_init_and_takes_ssh() {
     let env = Env::new();
     let root = env.path("notes");
     make_vault(&root);
     assert!(env.run_in(&root, &["git", "init", "--remote", "https://forge.example/u/notes.git"]).status.success());
 
-    for url in ["git@forge.example:u/notes.git", "https://token@forge.example/u/notes.git"] {
+    for url in ["ssh://git:token@forge.example/u/notes.git", "https://token@forge.example/u/notes.git"] {
         let out = env.run_in(&root, &["git", "remote", url]);
         assert!(!out.status.success(), "{url}");
         // The same error as `cerbo git init --remote` gives.
@@ -545,7 +546,10 @@ fn git_remote_refuses_ssh_and_token_urls_like_git_init() {
         let repo = Repository::open(&root).unwrap();
         assert_eq!(repo.find_remote("origin").unwrap().url().unwrap(), "https://forge.example/u/notes.git");
     }
-    let out = env.run_in(&root, &["git", "remote", "git@forge.example:u/notes.git", "--json"]);
+    let out = env.run_in(&root, &["git", "remote", "https://token@forge.example/u/notes.git", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
     assert_eq!(value["error"], true);
+    // An SSH remote is taken (change `add-ssh-remotes`).
+    let out = env.run_in(&root, &["git", "remote", "git@forge.example:u/notes.git"]);
+    assert!(out.status.success(), "{}", stderr(&out));
 }

@@ -330,14 +330,14 @@ enum Commands {
 enum GitCommands {
     /// Make the vault a git repository and commit its data (Cerbo-Trigger: init); fetches a vault that is an uninitialised submodule
     Init {
-        /// Set `origin` to this URL (https; SSH is not supported)
+        /// Set `origin` to this URL (https, or SSH like git@host:owner/repo.git)
         #[arg(long)]
         remote: Option<String>,
         /// Output the result as JSON ({"branch", "commit", "remote", "other_files"} or {"submodule_fetched"})
         #[arg(long)]
         json: bool,
     },
-    /// Show the remote origin, or set it to URL (https; SSH and URLs with a user name or token are refused); nothing is pushed
+    /// Show the remote origin, or set it to URL (https or SSH; URLs with a password or token are refused); nothing is pushed
     Remote {
         /// The new URL of origin; without it, origin is shown
         url: Option<String>,
@@ -610,7 +610,7 @@ fn git_sync(ctx: &CerboContext, root: &std::path::Path) -> Result<serde_json::Va
             Ok(())
         },
         || {
-            let call = |vault| Call::GitSync { vault, merge_only: true, start: start.get().map(|o| o.to_string()), auth: None };
+            let call = |vault| Call::GitSync { vault, merge_only: true, start: start.get().map(|o| o.to_string()), auth: None, ssh: None };
             if let Some(answer) = daemon::vault_call(ctx, root, call) {
                 let value = answer.map_err(GitError::Other)?;
                 return serde_json::from_value::<MergeStep>(value)
@@ -952,7 +952,7 @@ enum VaultCommands {
     },
     /// Add a vault by cloning its git repository (https or a local path) into PATH, a missing or empty folder, or into the vault storage, and register it
     Clone {
-        /// The repository URL (https://…; SSH is not supported) or a local repository path
+        /// The repository URL (https://… or SSH like git@host:owner/repo.git) or a local repository path
         url: String,
         /// The folder to clone into: missing or empty (default: <storage>/<vault id>)
         path: Option<String>,

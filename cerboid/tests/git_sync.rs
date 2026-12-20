@@ -138,7 +138,7 @@ fn a_page_write_during_sync_lands_after_the_merge_and_stays_uncommitted() {
     // Sync and, while it runs, a write of the same page.
     let mut syncer = env.person();
     let id = v.id.clone();
-    let sync = std::thread::spawn(move || syncer.call(Call::GitSync { vault: id, merge_only: false, start: None, auth: None }));
+    let sync = std::thread::spawn(move || syncer.call(Call::GitSync { vault: id, merge_only: false, start: None, auth: None, ssh: None }));
     std::thread::sleep(Duration::from_millis(150));
     person
         .call(Call::PageEdit { vault: v.id.clone(), page: v.visa.clone(), content: "apply\npay\nwritten during sync\n".into(), base_version: None })
@@ -167,7 +167,7 @@ fn a_page_write_requested_during_a_sync_waits_for_it() {
     let _daemon = env.start(true);
     let mut syncer = env.person();
     let id = v.id.clone();
-    let sync = std::thread::spawn(move || syncer.call(Call::GitSync { vault: id, merge_only: false, start: None, auth: None }));
+    let sync = std::thread::spawn(move || syncer.call(Call::GitSync { vault: id, merge_only: false, start: None, auth: None, ssh: None }));
     std::thread::sleep(Duration::from_millis(150));
     let mut person = env.person();
     person
@@ -199,12 +199,12 @@ fn conflicts_through_the_daemon_are_resolved_then_synced_or_aborted() {
     person
         .call(Call::PageEdit { vault: v.id.clone(), page: v.visa.clone(), content: "draft\n".into(), base_version: None })
         .unwrap();
-    let err = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap_err();
+    let err = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap_err();
     assert!(err.message.contains("uncommitted"), "{}", err.message);
     person.call(Call::GitCommit { vault: v.id.clone(), body: None, exit: false, expected: None, deadline_ms: None }).unwrap();
     let before = head_commit(&v.desktop);
 
-    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(report["status"], "conflicts", "{report}");
     assert_eq!(report["conflicts"][0]["object"], v.berlin.as_str());
     assert_eq!(report["conflicts"][0]["kind"], "text");
@@ -219,7 +219,7 @@ fn conflicts_through_the_daemon_are_resolved_then_synced_or_aborted() {
     let aborted = person.call(Call::GitAbort { vault: v.id.clone() }).unwrap();
     assert_eq!(aborted["head"], before.as_str());
     assert_eq!(std::fs::read_to_string(page_file(&v.desktop, &v.berlin)).unwrap(), "day 1 (desktop)\n");
-    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(report["status"], "conflicts", "{report}");
     let resolved = person
         .call(Call::GitResolve {
@@ -231,7 +231,7 @@ fn conflicts_through_the_daemon_are_resolved_then_synced_or_aborted() {
         })
         .unwrap();
     assert_eq!(resolved["remaining"], serde_json::json!([]), "{resolved}");
-    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(report["status"], "merged", "{report}");
     assert!(report["pushed"].is_object(), "{report}");
     assert_eq!(std::fs::read_to_string(page_file(&v.desktop, &v.berlin)).unwrap(), "day 1 (laptop)\n");
@@ -250,7 +250,7 @@ fn merge_only_runs_the_local_step_on_what_was_fetched() {
     // itself, then asks the daemon to merge.
     git::fetch::fetch(&v.desktop, None).unwrap();
     let start = head_commit(&v.desktop);
-    let step = person.call(Call::GitSync { vault: v.id.clone(), merge_only: true, start: Some(start), auth: None }).unwrap();
+    let step = person.call(Call::GitSync { vault: v.id.clone(), merge_only: true, start: Some(start), auth: None, ssh: None }).unwrap();
     assert_eq!(step["status"], "merged", "{step}");
     assert_eq!(step["outcome"], "fast_forward", "{step}");
     assert_eq!(step["needs_push"], false, "{step}");
@@ -295,7 +295,7 @@ fn a_sync_that_stops_on_conflicts_is_announced_to_people_not_agents() {
     // The CLI runs the sync: it fetches itself and asks for the local step.
     git::fetch::fetch(&v.desktop, None).unwrap();
     let step = person
-        .call(Call::GitSync { vault: v.id.clone(), merge_only: true, start: Some(head_commit(&v.desktop)), auth: None })
+        .call(Call::GitSync { vault: v.id.clone(), merge_only: true, start: Some(head_commit(&v.desktop)), auth: None, ssh: None })
         .unwrap();
     assert_eq!(step["status"], "conflicts", "{step}");
 
@@ -315,7 +315,7 @@ fn a_sync_that_stops_on_conflicts_is_announced_to_people_not_agents() {
 
     // A full sync through the daemon that stops again is announced too.
     person.call(Call::GitAbort { vault: v.id.clone() }).unwrap();
-    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(report["status"], "conflicts", "{report}");
     assert_eq!(sync_conflict_events(&mut app, Duration::from_secs(2)).len(), 1);
 }
@@ -335,7 +335,7 @@ fn the_conflict_list_of_a_stopped_sync_holds_each_side_and_the_merged_page() {
         .call(Call::PageEdit { vault: v.id.clone(), page: v.berlin.clone(), content: "day 1 (desktop)\n".into(), base_version: None })
         .unwrap();
     person.call(Call::GitCommit { vault: v.id.clone(), body: None, exit: false, expected: None, deadline_ms: None }).unwrap();
-    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(report["status"], "conflicts", "{report}");
 
     let list = person.call(Call::GitConflicts { vault: v.id.clone() }).unwrap();
@@ -365,7 +365,7 @@ fn the_conflict_list_of_a_stopped_sync_holds_each_side_and_the_merged_page() {
         .unwrap();
     let list = person.call(Call::GitConflicts { vault: v.id.clone() }).unwrap();
     assert_eq!(list["conflicts"], serde_json::json!([]), "{list}");
-    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let report = person.call(Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(report["status"], "merged", "{report}");
     assert_eq!(person.call(Call::GitConflicts { vault: v.id.clone() }).unwrap(), serde_json::Value::Null);
     assert_eq!(committed_text(&v.desktop, &v.berlin), "day 1 (both)\n");

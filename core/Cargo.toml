@@ -41,6 +41,11 @@ openssl-sys = "0.9"
 # Git remote tokens live in the OS credential store (spec
 # `vault-git-credentials`): keyring-core plus one store crate per platform.
 keyring-core = "1.1"
+# SSH remotes (change `add-ssh-remotes`, design D1, D5): libssh2 for git
+# (through git2) and for `git-lfs-authenticate`; desktop only (feature `ssh`).
+ssh2 = { version = "0.9", optional = true }
+# OpenSSH key files and known_hosts lines (`git::ssh`).
+base64 = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 # Signalling a stale daemon and checking who owns its socket (`rpc::launch`).
@@ -67,6 +72,8 @@ android-native-keyring-store = "2.0"
 # Mock embedder for the CLI integration tests.
 test-utils = []
 embeddings = ["dep:fastembed"]
+# SSH remotes: on for the desktop app, cerboid and the CLI, off on Android.
+ssh = ["git2/ssh", "dep:ssh2"]
 
 [dev-dependencies]
 tempfile = "3"

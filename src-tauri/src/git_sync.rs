@@ -14,7 +14,7 @@
 use crate::agent::{call, CommandError, DaemonLink};
 use crate::get_context;
 use cerbo_core::git::ConflictKind;
-use cerbo_core::rpc::{Call, GitAuth};
+use cerbo_core::rpc::{Call, GitAuth, SshAnswer};
 use serde_json::Value;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
@@ -80,15 +80,30 @@ async fn long_call(link: State<'_, DaemonLink>, call: Call, timeout: Duration) -
 /// credentials"): the window asks for a user name and token and calls again
 /// with them. They go to cerboid once, which stores them in the OS
 /// credential store only after the sync worked; they never come back.
+///
+/// For an SSH remote (change `add-ssh-remotes`) it fails with
+/// `ssh_passphrase_required` or `ssh_host_unknown`; the window asks and calls
+/// again with `passphrase` or `trust_host` (the fingerprint confirmed).
 #[tauri::command]
 pub async fn git_sync(
     link: State<'_, DaemonLink>,
     vault_id: String,
     username: Option<String>,
     token: Option<String>,
+    passphrase: Option<String>,
+    trust_host: Option<String>,
 ) -> Result<Value, CommandError> {
     let auth = typed_auth(username, token);
-    long_call(link, Call::GitSync { vault: vault_id, merge_only: false, start: None, auth }, SYNC_TIMEOUT).await
+    let ssh = ssh_answer(passphrase, trust_host);
+    long_call(link, Call::GitSync { vault: vault_id, merge_only: false, start: None, auth, ssh }, SYNC_TIMEOUT).await
+}
+
+/// The passphrase or confirmed host fingerprint the window's SSH dialogs
+/// sent, when either is given.
+fn ssh_answer(passphrase: Option<String>, trust_host: Option<String>) -> Option<SshAnswer> {
+    let passphrase = passphrase.filter(|p| !p.is_empty());
+    let trust_host = trust_host.filter(|t| !t.trim().is_empty());
+    (passphrase.is_some() || trust_host.is_some()).then_some(SshAnswer { passphrase, trust_host })
 }
 
 /// The user name and token the window's credentials dialog sent, when both
@@ -138,9 +153,12 @@ pub async fn vault_fetch(
     vault_id: String,
     username: Option<String>,
     token: Option<String>,
+    passphrase: Option<String>,
+    trust_host: Option<String>,
 ) -> Result<Value, CommandError> {
     let auth = typed_auth(username, token);
-    long_call(link, Call::VaultFetch { vault: vault_id, auth }, SYNC_TIMEOUT).await
+    let ssh = ssh_answer(passphrase, trust_host);
+    long_call(link, Call::VaultFetch { vault: vault_id, auth, ssh }, SYNC_TIMEOUT).await
 }
 
 /// The conflicts of a stopped sync of the vault (cerboid's `git_conflicts`),
@@ -178,6 +196,16 @@ mod tests {
         assert_eq!(auth.username, "ann");
         assert_eq!(auth.token, "t137");
         assert!(!format!("{auth:?}").contains("t137"));
+    }
+
+    #[test]
+    fn ssh_answers_go_to_the_daemon_only_when_given() {
+        assert_eq!(ssh_answer(None, None), None);
+        assert_eq!(ssh_answer(Some(String::new()), Some("  ".into())), None);
+        let answer = ssh_answer(Some("pass-137".into()), None).unwrap();
+        assert_eq!(answer.passphrase.as_deref(), Some("pass-137"));
+        assert!(!format!("{answer:?}").contains("pass-137"));
+        assert_eq!(ssh_answer(None, Some("SHA256:x".into())).unwrap().trust_host.as_deref(), Some("SHA256:x"));
     }
 
     #[test]

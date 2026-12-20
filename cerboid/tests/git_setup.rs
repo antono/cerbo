@@ -126,11 +126,12 @@ fn a_person_enables_git_sets_the_remote_and_syncs_through_the_daemon() {
     let err = person.call(Call::GitInit { vault: id.clone(), remote: None }).unwrap_err();
     assert!(err.message.contains("already a git repository"), "{}", err.message);
 
-    // An SSH URL is refused; origin stays unset.
+    // An SSH URL holding a password is refused and never echoed; origin
+    // stays unset (change `add-ssh-remotes`: SSH itself is taken).
     let err = person
-        .call(Call::GitRemote { vault: id.clone(), url: "git@forge.example:u/notes.git".into() })
+        .call(Call::GitRemote { vault: id.clone(), url: "ssh://git:tok137@forge.example/u/notes.git".into() })
         .unwrap_err();
-    assert!(err.message.contains("SSH remotes are not supported"), "{}", err.message);
+    assert!(!err.message.contains("tok137"), "{}", err.message);
     assert_eq!(origin(&root), None);
 
     let set = person.call(Call::GitRemote { vault: id.clone(), url: url.clone() }).unwrap();
@@ -139,7 +140,7 @@ fn a_person_enables_git_sets_the_remote_and_syncs_through_the_daemon() {
     let again = person.call(Call::GitRemote { vault: id.clone(), url: url.clone() }).unwrap();
     assert_eq!(again["changed"], false, "{again}");
 
-    let synced = person.call(Call::GitSync { vault: id.clone(), merge_only: false, start: None, auth: None }).unwrap();
+    let synced = person.call(Call::GitSync { vault: id.clone(), merge_only: false, start: None, auth: None, ssh: None }).unwrap();
     assert_eq!(synced["status"], "merged", "{synced}");
     let pushed = git2::Repository::open_bare(&bare).unwrap().refname_to_id("refs/heads/main").unwrap();
     assert_eq!(pushed, head.id());

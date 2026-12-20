@@ -31,9 +31,17 @@ describe('formProblem', () => {
     expect(formProblem('/srv/git/notes.git')).toBeNull();
   });
 
-  it('refuses SSH and credentials in the URL without echoing them', () => {
-    expect(formProblem('git@forge.example:u/notes.git')).toMatch(/SSH/);
-    expect(formProblem('ssh://forge.example/u/notes.git')).toMatch(/SSH/);
+  it('takes SSH on the desktop and refuses it on a phone (change add-ssh-remotes)', () => {
+    expect(formProblem('git@forge.example:u/notes.git', true)).toBeNull();
+    expect(formProblem('ssh://git@forge.example:2222/u/notes.git', true)).toBeNull();
+    expect(formProblem('git@forge.example:u/notes.git', false)).toMatch(/desktop-only/);
+    expect(formProblem('ssh://forge.example/u/notes.git', false)).toMatch(/desktop-only/);
+    const problem = formProblem('ssh://git:pw137@forge.example/u/notes.git', true);
+    expect(problem).toMatch(/password/);
+    expect(problem).not.toContain('pw137');
+  });
+
+  it('refuses credentials in an https URL without echoing them', () => {
     const problem = formProblem('https://ann:tok137@forge.example/u/notes.git');
     expect(problem).toMatch(/token/);
     expect(problem).not.toContain('tok137');
@@ -67,6 +75,8 @@ describe('cloneVault', () => {
       initEmpty: false,
       username: null,
       token: null,
+      passphrase: null,
+      trustHost: null,
     });
   });
 

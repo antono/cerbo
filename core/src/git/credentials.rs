@@ -302,8 +302,30 @@ pub struct PromptRequest {
 
 /// Asks the person for a user name and token: a dialog in the desktop app, a
 /// terminal prompt in the CLI. `None` when they decline.
+///
+/// For SSH remotes (change `add-ssh-remotes`) it also asks for a key's
+/// passphrase and whether to trust a host not in `known_hosts`; a prompt
+/// that cannot (cerboid's, until a person answered) declines both.
 pub trait Prompt: Send {
     fn ask(&mut self, request: &PromptRequest) -> Option<BasicAuth>;
+
+    /// The passphrase of the SSH key file `request.key`; `None` declines.
+    fn passphrase(&mut self, _request: &PassphraseRequest) -> Option<String> {
+        None
+    }
+
+    /// Whether to trust `key` (a host not in `known_hosts`) and add it.
+    fn trust_host(&mut self, _key: &super::ssh::HostKey) -> bool {
+        false
+    }
+}
+
+/// What the person is asked when an SSH key file is encrypted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassphraseRequest {
+    pub key: std::path::PathBuf,
+    /// The passphrase given before was wrong.
+    pub wrong: bool,
 }
 
 /// Where the credentials an attempt used came from.
@@ -427,6 +449,9 @@ impl Credentials {
         access: Access,
         mut operation: impl FnMut(Option<&BasicAuth>) -> Result<T, GitError>,
     ) -> Result<T, GitError> {
+        if super::ssh::is_ssh_url(url) {
+            return self.run_ssh(|| operation(None));
+        }
         let Some(key) = key_for_url(url) else {
             // file://, a path, or plain http to another machine: no
             // credentials go there.
@@ -469,6 +494,45 @@ impl Credentials {
                 Err(e) => return Err(e),
             }
         }
+    }
+
+    /// [`Credentials::run`] for an SSH remote: the key and host checks run
+    /// inside the operation ([`AuthTracker`]); when it stops on an encrypted
+    /// key or an unknown host, the prompt is asked, and on an answer the
+    /// passphrase is kept in memory ([`super::ssh::remember_passphrase`]) or
+    /// the host added to `known_hosts`, and the operation runs again. A
+    /// changed host key is never asked about.
+    fn run_ssh<T>(&mut self, mut operation: impl FnMut() -> Result<T, GitError>) -> Result<T, GitError> {
+        use super::ssh;
+        // Each question at most a few times: a prompt that keeps answering
+        // the same wrong thing must not loop.
+        for _ in 0..5 {
+            match operation() {
+                Err(GitError::SshPassphrase { key, wrong }) => {
+                    if wrong {
+                        ssh::forget_passphrase(&key);
+                    }
+                    let env = std::env::var(ssh::ENV_SSH_PASSPHRASE).ok().filter(|p| !p.is_empty() && !wrong);
+                    let request = PassphraseRequest { key: key.clone(), wrong };
+                    let answer = env.or_else(|| self.prompt.as_mut().and_then(|p| p.passphrase(&request)));
+                    match answer {
+                        Some(passphrase) => ssh::remember_passphrase(&key, passphrase),
+                        None => return Err(GitError::SshPassphrase { key, wrong }),
+                    }
+                }
+                Err(GitError::SshHostUnknown(host)) => {
+                    let trusted = self.prompt.as_mut().is_some_and(|p| p.trust_host(&host));
+                    if !trusted {
+                        return Err(GitError::SshHostUnknown(host));
+                    }
+                    let dir = ssh::ssh_dir()
+                        .ok_or_else(|| GitError::Other("no home folder for ~/.ssh/known_hosts".to_string()))?;
+                    ssh::add_host(&dir, &host)?;
+                }
+                other => return other,
+            }
+        }
+        operation()
     }
 
     /// Hold credentials that are asked for and work, instead of storing them
@@ -639,6 +703,29 @@ fn origin_url(root: &std::path::Path) -> Option<String> {
 #[derive(Default)]
 pub(crate) struct AuthTracker {
     state: std::cell::Cell<AuthState>,
+    /// SSH remotes (change `add-ssh-remotes`): the keys to try and how far
+    /// libgit2 got with them.
+    ssh: std::cell::RefCell<SshTrack>,
+}
+
+/// How an SSH connection went, for [`AuthTracker::error`].
+#[derive(Default)]
+struct SshTrack {
+    /// The keys, made on the first request ([`super::ssh::key_plan`]).
+    plan: Option<super::ssh::KeyPlan>,
+    /// The next key to give.
+    next: usize,
+    /// The key given last.
+    given: Option<super::ssh::KeyChoice>,
+    host: String,
+    /// The host key `known_hosts` did not accept.
+    host_error: Option<GitError>,
+    /// Every key was refused (`Some(locked key)` when one waits for its
+    /// passphrase).
+    exhausted: Option<Option<std::path::PathBuf>>,
+    /// The port of the SSH URL: libgit2's certificate callback names the
+    /// host only.
+    port: Option<u16>,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -661,6 +748,14 @@ const CLEARTEXT: &str = "the remote needs credentials, and Cerbo sends them only
 const OTHER_HOST: &str = "the remote redirected to another host, which asks for credentials; Cerbo sends the credentials only to the remote's own host";
 
 impl AuthTracker {
+    /// A tracker for an operation on the remote `url` (its SSH port, for
+    /// the host key check).
+    pub(crate) fn for_url(url: Option<&str>) -> AuthTracker {
+        let tracker = AuthTracker::default();
+        tracker.ssh.borrow_mut().port = url.and_then(super::ssh::parse_url).map(|u| u.port());
+        tracker
+    }
+
     /// Answer libgit2's credential requests from `auth` on `callbacks`, for
     /// URLs whose [key](key_for_url) is `allowed` only.
     pub(crate) fn install<'a>(
@@ -669,7 +764,11 @@ impl AuthTracker {
         auth: Option<&'a BasicAuth>,
         allowed: Option<&'a str>,
     ) {
-        callbacks.credentials(move |url, _user, allowed_types| {
+        callbacks.certificate_check(move |cert, host| self.check_certificate(cert, host));
+        callbacks.credentials(move |url, user, allowed_types| {
+            if let Some(ssh_url) = super::ssh::parse_url(url) {
+                return self.ssh_credential(&ssh_url, user, allowed_types);
+            }
             if !allowed_types.contains(git2::CredentialType::USER_PASS_PLAINTEXT) {
                 return Err(git2::Error::from_str("the remote asks for credentials Cerbo does not support (https only)"));
             }
@@ -705,9 +804,75 @@ impl AuthTracker {
         });
     }
 
+    /// libgit2's certificate callback: an SSH host key is checked against
+    /// `known_hosts` ([`super::ssh::check_host`]); a TLS certificate is left
+    /// to libgit2's own check.
+    fn check_certificate(&self, cert: &git2::cert::Cert<'_>, host: &str) -> Result<git2::CertificateCheckStatus, git2::Error> {
+        use super::ssh;
+        let Some(hostkey) = cert.as_hostkey() else { return Ok(git2::CertificateCheckStatus::CertificatePassthrough) };
+        let Some(blob) = hostkey.hostkey() else {
+            return Err(git2::Error::from_str("the SSH server's host key could not be read"));
+        };
+        let port = self.ssh.borrow().plan_port(host);
+        let key = ssh::HostKey::from_blob(host, port, blob);
+        let Some(dir) = ssh::ssh_dir() else {
+            return Err(git2::Error::from_str("no home folder for ~/.ssh/known_hosts"));
+        };
+        match ssh::host_error(ssh::check_host(&dir, host, port, blob), key) {
+            None => Ok(git2::CertificateCheckStatus::CertificateOk),
+            Some(e) => {
+                let message = e.to_string();
+                self.ssh.borrow_mut().host_error = Some(e);
+                Err(git2::Error::from_str(&message))
+            }
+        }
+    }
+
+    /// libgit2's credential callback for an SSH remote: the account name,
+    /// then each key of [`super::ssh::key_plan`] in turn (libgit2 asks again
+    /// after each refusal).
+    fn ssh_credential(
+        &self,
+        url: &super::ssh::SshUrl,
+        user: Option<&str>,
+        allowed_types: git2::CredentialType,
+    ) -> Result<git2::Cred, git2::Error> {
+        use super::ssh::KeyChoice;
+        let user = user.unwrap_or(url.user());
+        if allowed_types.contains(git2::CredentialType::USERNAME) && !allowed_types.contains(git2::CredentialType::SSH_KEY) {
+            return git2::Cred::username(user);
+        }
+        if !allowed_types.contains(git2::CredentialType::SSH_KEY) {
+            return Err(git2::Error::from_str("the SSH server asks for a password; Cerbo signs in with SSH keys only"));
+        }
+        let mut track = self.ssh.borrow_mut();
+        track.host = url.host.clone();
+        let next = track.next;
+        let plan = track.plan.get_or_insert_with(super::ssh::key_plan);
+        let choice = plan.choices.get(next).cloned();
+        let locked = plan.locked.clone();
+        match choice {
+            Some(choice) => {
+                track.next += 1;
+                track.given = Some(choice.clone());
+                match choice {
+                    KeyChoice::Agent => git2::Cred::ssh_key_from_agent(user),
+                    KeyChoice::File { path, passphrase } => git2::Cred::ssh_key(user, None, &path, passphrase.as_deref()),
+                }
+            }
+            None => {
+                track.exhausted = Some(locked);
+                Err(git2::Error::from_str("the SSH server accepted none of the keys"))
+            }
+        }
+    }
+
     /// The error for a failed libgit2 network call: [`GitError::Auth`] when
     /// it failed on credentials.
     pub(crate) fn error(&self, e: git2::Error) -> GitError {
+        if let Some(ssh_error) = self.ssh_error(&e) {
+            return ssh_error;
+        }
         let state = self.state.get();
         if state == AuthState::OtherHost {
             return GitError::Other(OTHER_HOST.to_string());
@@ -723,6 +888,44 @@ impl AuthTracker {
         } else {
             e.into()
         }
+    }
+}
+
+impl AuthTracker {
+    /// The error of a failed SSH connection, or `None` when SSH was not
+    /// involved.
+    fn ssh_error(&self, e: &git2::Error) -> Option<GitError> {
+        use super::ssh::KeyChoice;
+        let mut track = self.ssh.borrow_mut();
+        if let Some(host_error) = track.host_error.take() {
+            return Some(host_error);
+        }
+        if let Some(locked) = track.exhausted.take() {
+            return Some(match locked {
+                Some(key) => GitError::SshPassphrase { key, wrong: false },
+                None => super::ssh::no_key_error(&track.host, track.plan.as_ref()?),
+            });
+        }
+        // libssh2 fails at once (no new request) when a key file cannot be
+        // opened with the passphrase given.
+        if let Some(KeyChoice::File { path, passphrase: Some(_) }) = &track.given {
+            let message = e.message().to_ascii_lowercase();
+            if e.class() == git2::ErrorClass::Ssh && (message.contains("passphrase") || message.contains("private key")) {
+                return Some(GitError::SshPassphrase { key: path.clone(), wrong: true });
+            }
+        }
+        if track.plan.is_some() && e.code() == git2::ErrorCode::Auth {
+            return Some(super::ssh::no_key_error(&track.host, track.plan.as_ref()?));
+        }
+        None
+    }
+}
+
+impl SshTrack {
+    /// The port of the SSH remote being reached, from its URL
+    /// ([`AuthTracker::for_url`]); 22 when unknown.
+    fn plan_port(&self, _host: &str) -> u16 {
+        self.port.unwrap_or(22)
     }
 }
 

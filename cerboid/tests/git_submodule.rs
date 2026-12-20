@@ -118,7 +118,7 @@ fn an_unfetched_submodule_vault_is_reported_not_fetched_and_fetched_on_request()
 
     // Fetch it: only that submodule is checked out, and it is served under
     // the id of its own `cerbo.toml`.
-    let fetched = app.call(Call::VaultFetch { vault: registered.clone(), auth: None }).unwrap();
+    let fetched = app.call(Call::VaultFetch { vault: registered.clone(), auth: None, ssh: None }).unwrap();
     assert_eq!(fetched["vault"], own_id.as_str(), "{fetched}");
     assert_eq!(fetched["not_downloaded"], serde_json::json!([]), "{fetched}");
     assert!(layout::is_vault(&root));
@@ -130,10 +130,10 @@ fn an_unfetched_submodule_vault_is_reported_not_fetched_and_fetched_on_request()
     assert!(pages.to_string().contains("Berlin trip"), "{pages}");
 
     // A second fetch is refused and changes nothing.
-    let err = app.call(Call::VaultFetch { vault: own_id.clone(), auth: None }).unwrap_err();
+    let err = app.call(Call::VaultFetch { vault: own_id.clone(), auth: None, ssh: None }).unwrap_err();
     assert!(err.message.contains("already fetched"), "{}", err.message);
     // An unknown vault is just unknown.
-    let err = app.call(Call::VaultFetch { vault: "no-such-vault".to_string(), auth: None }).unwrap_err();
+    let err = app.call(Call::VaultFetch { vault: "no-such-vault".to_string(), auth: None, ssh: None }).unwrap_err();
     assert_eq!(err.code, rpc::CODE_UNKNOWN_VAULT);
 }
 
@@ -146,7 +146,7 @@ fn agents_cannot_fetch_a_vault() {
     let (vault, _) = cerbo_core::vault::vault_create(&env.ctx, &other, "other".to_string(), false).unwrap();
     let _daemon = env.start();
     let mut agent = Client::connect_bound(&env.paths.socket, ClientKind::Agent, Some("claude"), &vault.id).unwrap();
-    let err = agent.call(Call::VaultFetch { vault: registered, auth: None }).unwrap_err();
+    let err = agent.call(Call::VaultFetch { vault: registered, auth: None, ssh: None }).unwrap_err();
     assert_eq!(err.code, rpc::CODE_FORBIDDEN, "{}", err.message);
     assert!(std::fs::read_dir(&root).unwrap().next().is_none());
 }

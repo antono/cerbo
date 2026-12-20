@@ -144,7 +144,7 @@ fn approvals(person: &mut Client) -> usize {
 }
 
 fn sync_call(v: &Vaults) -> Call {
-    Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None }
+    Call::GitSync { vault: v.id.clone(), merge_only: false, start: None, auth: None, ssh: None }
 }
 
 /// The laptop and the desktop both changed `Berlin trip`: the desktop's sync

@@ -15,7 +15,9 @@
   import { homeDir } from '@tauri-apps/api/path';
   import { GitBranch } from 'lucide-svelte';
   import { IS_MOBILE } from './platform';
+  import { askSsh, sshState } from './git-auth.svelte';
   import { loadVaults, openVault, setError } from './stores.svelte';
+  import RemoteUrlField from './RemoteUrlField.svelte';
   import { cloneNotice, cloneVault, defaultCloneName, formProblem, joinPath, repoName, type CloneAnswer } from './clone-vault';
 
   let { onClose }: { onClose: () => void } = $props();
@@ -48,7 +50,7 @@
     path = joinPath(selected, repoName(url));
   }
 
-  async function run(initEmpty = false) {
+  async function run(initEmpty = false, ssh: { passphrase?: string; trustHost?: string } = {}) {
     if (!canSubmit && !(initEmpty && !busy)) return;
     busy = true;
     error = '';
@@ -61,6 +63,7 @@
         initEmpty,
         username: username || undefined,
         token: token || undefined,
+        ...ssh,
       });
     } catch (e) {
       error = String(e);
@@ -75,6 +78,20 @@
         token = '';
         queueMicrotask(() => usernameInput?.focus());
         return;
+      // An SSH remote (change `add-ssh-remotes`): ask in the SSH dialog,
+      // then clone again with the answer; cancelling leaves the form as it is.
+      case 'sshPassphraseRequired': {
+        const passphrase = await askSsh('Clone').passphrase({ key: answer.key, wrong: answer.wrong, message: answer.message });
+        if (passphrase) await run(initEmpty, { passphrase });
+        else error = answer.message;
+        return;
+      }
+      case 'sshHostUnknown': {
+        if (await askSsh('Clone').trustHost(answer.hostKey, answer.message)) {
+          await run(initEmpty, { trustHost: answer.hostKey.fingerprint });
+        } else error = answer.message;
+        return;
+      }
       case 'emptyRepository':
         step = 'confirmInit';
         return;
@@ -104,6 +121,8 @@
       .then((dir) => (storage = dir))
       .catch(() => {});
     function handleWindowKeydown(e: KeyboardEvent) {
+      // The SSH dialog on top answers its own keys.
+      if (sshState.passphrase || sshState.host) return;
       e.stopPropagation();
       if (e.key === 'Escape' && !busy) {
         e.preventDefault();
@@ -144,19 +163,10 @@
           Clone a vault repository into Cerbo's vault storage, or into a folder that is missing or empty. Its
           attachments are downloaded too.
         </p>
-        <label class="field">
-          <span class="field-label">Repository URL</span>
-          <input
-            type="text"
-            placeholder="https://forge.example/you/notes.git"
-            bind:value={url}
-            bind:this={urlInput}
-            disabled={busy || step === 'credentials'}
-            autocomplete="off"
-            spellcheck="false"
-            data-testid="clone-url"
-          />
-        </label>
+        <div class="field">
+          <label class="field-label" for="clone-url">Repository URL</label>
+          <RemoteUrlField id="clone-url" bind:value={url} bind:input={urlInput} disabled={busy || step === 'credentials'} testid="clone-url" />
+        </div>
         <!-- A phone clones into Cerbo's storage, inside the app's own storage. -->
         {#if !IS_MOBILE}
           <label class="field">

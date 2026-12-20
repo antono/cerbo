@@ -165,7 +165,7 @@ impl VaultRepo {
         let allowed = remote.url().ok().and_then(super::credentials::key_for_url);
 
         let rejected = std::cell::RefCell::new(None::<String>);
-        let tracker = AuthTracker::default();
+        let tracker = AuthTracker::for_url(remote.url().ok());
         let mut callbacks = git2::RemoteCallbacks::new();
         tracker.install(&mut callbacks, auth, allowed.as_deref());
         callbacks.push_update_reference(|_refname, status| {

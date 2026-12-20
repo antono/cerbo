@@ -338,6 +338,13 @@ pub struct LfsRemote {
     /// `scheme://host[:port]` that may receive the credentials; `None` when
     /// no request of this transfer may carry them.
     pub credential_origin: Option<String>,
+    /// Headers for the batch requests from `git-lfs-authenticate` (an SSH
+    /// remote's short-lived token); sent only to `credential_origin`.
+    pub headers: Vec<(String, String)>,
+    /// Credentials of the endpoint itself, when they are not the remote's:
+    /// the stored ones of the `https://` twin of an SSH remote whose server
+    /// has no `git-lfs-authenticate`.
+    pub auth: Option<BasicAuth>,
 }
 
 impl LfsRemote {
@@ -348,8 +355,27 @@ impl LfsRemote {
             Endpoint::Http(url) => credential_origin(url),
             Endpoint::Local(_) => None,
         };
-        LfsRemote { endpoint, credential_origin }
+        LfsRemote { endpoint, credential_origin, headers: Vec::new(), auth: None }
     }
+}
+
+/// The LFS endpoint of the SSH remote `url` (change `add-ssh-remotes`, spec
+/// `vault-git-lfs` "LFS transfer"): what `git-lfs-authenticate` answers over
+/// SSH, else the `https://` twin of the remote with its stored credentials.
+fn ssh_endpoint(url: &super::ssh::SshUrl, root: &Path, op: Operation) -> Result<Option<LfsRemote>, GitError> {
+    if let Some(answer) = super::ssh::lfs_authenticate(url, op.as_str())? {
+        let href = answer.href.trim_end_matches('/').to_string();
+        let credential_origin = credential_origin(&href);
+        let headers = answer.header.into_iter().collect();
+        return Ok(Some(LfsRemote { endpoint: Endpoint::Http(href), credential_origin, headers, auth: None }));
+    }
+    let https = super::ssh::https_equivalent(url);
+    let Some(endpoint) = endpoint_for(&https, root, true)? else { return Ok(None) };
+    let mut remote = LfsRemote::trusted(endpoint);
+    remote.auth = super::credentials::Credentials::new(super::credentials::os_store())
+        .with_env(super::credentials::env_credentials())
+        .lookup(&https);
+    Ok(Some(remote))
 }
 
 /// The LFS endpoint of `remote` for `op`, as git-lfs finds it: `lfs.pushurl`
@@ -399,10 +425,13 @@ pub fn endpoint(repo: &git2::Repository, root: &Path, remote: &str, op: Operatio
                 Endpoint::Http(u) => credential_origin(u).filter(|o| Some(o) == remote_origin.as_ref()),
                 Endpoint::Local(_) => None,
             };
-            return Ok(Some(LfsRemote { endpoint, credential_origin }));
+            return Ok(Some(LfsRemote { endpoint, credential_origin, headers: Vec::new(), auth: None }));
         }
     }
     let Some(url) = remote_url else { return Ok(None) };
+    if let Some(ssh_url) = super::ssh::parse_url(&url) {
+        return ssh_endpoint(&ssh_url, root, op);
+    }
     Ok(endpoint_for(&url, root, true)?.map(LfsRemote::trusted))
 }
 
@@ -471,6 +500,7 @@ pub struct Transfer {
     endpoint: Endpoint,
     auth: Option<BasicAuth>,
     credential_origin: Option<String>,
+    headers: Vec<(String, String)>,
     agent: ureq::Agent,
 }
 
@@ -485,7 +515,8 @@ impl Transfer {
             .timeout_connect(Some(std::time::Duration::from_secs(30)))
             .build()
             .into();
-        Transfer { endpoint: remote.endpoint, auth, credential_origin: remote.credential_origin, agent }
+        let auth = auth.or(remote.auth);
+        Transfer { endpoint: remote.endpoint, auth, credential_origin: remote.credential_origin, headers: remote.headers, agent }
     }
 
     pub fn endpoint(&self) -> &Endpoint {
@@ -569,6 +600,11 @@ impl Transfer {
             .header("Content-Type", LFS_MEDIA_TYPE);
         if let Some(auth) = self.auth_for(&batch_url) {
             req = req.header("Authorization", auth);
+        }
+        if self.credential_origin.is_some() && credential_origin(&batch_url) == self.credential_origin {
+            for (name, value) in &self.headers {
+                req = req.header(name.as_str(), value.as_str());
+            }
         }
         let mut response = req.send(&body[..]).map_err(|e| self.unreachable(e))?;
         let status = response.status().as_u16();

@@ -9,7 +9,9 @@ pkgs.mkShell {
     ++ [ tauri-driver pkgs.xvfb-run ]
     # The vault git CLI tests read Cerbo's commits back with the git program;
     # the LFS interop test also needs git-lfs.
-    ++ [ pkgs.git pkgs.git-lfs ];
+    ++ [ pkgs.git pkgs.git-lfs ]
+    # SSH remote tests (change `add-ssh-remotes`) start a throwaway sshd.
+    ++ [ pkgs.openssh ];
   # oxigraph builds its bundled RocksDB through bindgen, which needs libclang.
   nativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
 

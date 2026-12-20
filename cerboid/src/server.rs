@@ -940,7 +940,7 @@ impl Shared {
             Call::ApprovalAnswer { approval, approve } => {
                 Ok(ready(self.approvals.answer(approval, approve).map(|()| Value::Null)))
             }
-            Call::VaultFetch { vault, auth } => self.begin_vault_fetch(vault, auth),
+            Call::VaultFetch { vault, auth, ssh } => self.begin_vault_fetch(vault, auth, ssh),
             Call::VaultClose { vault } => self.begin_vault_close(vault, conn),
             call => {
                 let selector = call.vault().expect("every other call names a vault").to_string();
@@ -1144,7 +1144,12 @@ impl Shared {
     /// once the fetch worked), then serve it. The vault is not served
     /// before, so no write queue holds it: the fetch runs on its own blocking
     /// task.
-    fn begin_vault_fetch(self: &Arc<Self>, selector: String, auth: Option<rpc::GitAuth>) -> Result<Fut, RpcError> {
+    fn begin_vault_fetch(
+        self: &Arc<Self>,
+        selector: String,
+        auth: Option<rpc::GitAuth>,
+        ssh: Option<rpc::SshAnswer>,
+    ) -> Result<Fut, RpcError> {
         if self.shutdown.is_triggered() {
             return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping"));
         }
@@ -1167,7 +1172,7 @@ impl Shared {
             let given = auth.map(|a| git::BasicAuth { username: a.username, password: a.token });
             let fetched = (|| {
                 let url = git::submodule_url(&root)?;
-                let mut creds = ops::person_credentials(url.as_deref(), given);
+                let mut creds = ops::person_credentials(url.as_deref(), given, ssh);
                 creds.hold();
                 let fetched = git::fetch_submodule(&root, &mut creds);
                 match &fetched {
@@ -1974,9 +1979,9 @@ fn write(
             let deadline = deadline_ms.map(|ms| std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms));
             ops::git_commit(vault, body.as_deref(), trigger, base, deadline)
         }
-        Call::GitSync { merge_only, start, auth, .. } => {
+        Call::GitSync { merge_only, start, auth, ssh, .. } => {
             let given = auth.map(|a| cerbo_core::git::BasicAuth { username: a.username, password: a.token });
-            ops::git_sync(vault, merge_only, start.as_deref(), origin == Origin::Agent, given, events)
+            ops::git_sync(vault, merge_only, start.as_deref(), origin == Origin::Agent, given, ssh, events)
         }
         Call::GitResolve { object, resolution, content, kind, .. } => {
             let by = if origin == Origin::Agent { Some(agent.unwrap_or("agent")) } else { None };

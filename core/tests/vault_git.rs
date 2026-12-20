@@ -327,6 +327,21 @@ fn second_init_fails_and_changes_nothing() {
 }
 
 #[test]
+fn init_takes_an_ssh_remote_on_the_desktop() {
+    if !git::ssh::SUPPORTED {
+        return;
+    }
+    for (i, url) in ["git@forge.example:u/notes.git", "ssh://ann@forge.example:2222/u/notes.git"].into_iter().enumerate() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join(format!("notes-{i}"));
+        make_vault(&root);
+        git::init(&root, Some(url), &author()).unwrap();
+        let repo = git2::Repository::open(&root).unwrap();
+        assert_eq!(repo.find_remote("origin").unwrap().url().unwrap(), url);
+    }
+}
+
+#[test]
 fn init_refuses_a_folder_that_is_not_a_vault() {
     let tmp = TempDir::new().unwrap();
     let err = git::init(tmp.path(), None, &author()).unwrap_err();
@@ -339,10 +354,15 @@ fn init_refuses_unusable_remotes_without_echoing_them() {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path().join("notes");
     make_vault(&root);
-    for url in ["ssh://git@forge.example/u/notes.git", "git@forge.example:u/notes.git"] {
-        let err = git::init(&root, Some(url), &author()).unwrap_err();
-        assert!(err.to_string().contains("SSH remotes are not supported"), "{err}");
+    // SSH remotes (change `add-ssh-remotes`): desktop builds only.
+    if !git::ssh::SUPPORTED {
+        for url in ["ssh://git@forge.example/u/notes.git", "git@forge.example:u/notes.git"] {
+            let err = git::init(&root, Some(url), &author()).unwrap_err();
+            assert!(err.to_string().contains("desktop-only"), "{err}");
+        }
     }
+    let err = git::init(&root, Some("ssh://git:s3cr3t@forge.example/u/notes.git"), &author()).unwrap_err();
+    assert!(!err.to_string().contains("s3cr3t"), "{err}");
     // User info of any form: password, a token as the user name, a user name.
     for url in [
         "https://me:s3cr3t-token@forge.example/u/notes.git",

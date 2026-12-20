@@ -32,6 +32,7 @@ mod push;
 mod remote;
 mod show;
 mod status;
+pub mod ssh;
 pub mod sync;
 pub mod tls;
 pub mod ttl_merge;
@@ -100,8 +101,19 @@ pub enum GitError {
     NotOnBranch { branch: Option<String>, head: String },
     /// Neither git config nor Cerbo settings give an author.
     NoIdentity,
-    /// The remote URL cannot be used (SSH, or user info inside it).
+    /// The remote URL cannot be used (user info inside an https URL, or SSH
+    /// where it is not built in).
     BadRemote(String),
+    /// The SSH key file at this path is encrypted and no passphrase was
+    /// given (`wrong`: the one given was refused).
+    SshPassphrase { key: PathBuf, wrong: bool },
+    /// The SSH server's host key is not in `known_hosts`: ask, then add it.
+    SshHostUnknown(ssh::HostKey),
+    /// The SSH server's host key differs from the one in `known_hosts`, or
+    /// is revoked: refused, never asked about.
+    SshHostChanged(ssh::HostKey),
+    /// The SSH server accepted none of the keys tried.
+    SshAuth(String),
     /// The folder is not a vault (or has the old layout).
     NotAVault(String),
     /// The remote has no Git LFS API (at the endpoint shown), so attachments
@@ -203,10 +215,39 @@ impl fmt::Display for GitError {
             ),
             GitError::NoSyncInProgress => write!(f, "no sync is waiting on conflicts"),
             GitError::DeadlinePassed => write!(f, "the commit did not start before its deadline; nothing was committed"),
+            GitError::SshPassphrase { key, wrong: false } => {
+                write!(
+                    f,
+                    "the SSH key {} is protected by a passphrase; give it to connect (the cerbo command line \
+                     reads it from CERBO_SSH_PASSPHRASE when it cannot ask), or load the key into ssh-agent",
+                    key.display()
+                )
+            }
+            GitError::SshPassphrase { key, wrong: true } => {
+                write!(f, "the passphrase for the SSH key {} is wrong", key.display())
+            }
+            GitError::SshHostUnknown(key) => write!(
+                f,
+                "the SSH host {} is not known yet: its {} key has the fingerprint {}. Confirm it to connect \
+                 (it is then added to ~/.ssh/known_hosts)",
+                key.name(),
+                key.key_type,
+                key.fingerprint
+            ),
+            GitError::SshHostChanged(key) => write!(
+                f,
+                "the SSH host key of {} is not the one in ~/.ssh/known_hosts (it now offers {} {}), so Cerbo \
+                 refuses to connect: someone may be intercepting the connection. If the server's key really \
+                 changed, remove its old line from ~/.ssh/known_hosts",
+                key.name(),
+                key.key_type,
+                key.fingerprint
+            ),
             GitError::BadRemote(why)
             | GitError::NotAVault(why)
             | GitError::LfsAuth(why)
             | GitError::Auth(why)
+            | GitError::SshAuth(why)
             | GitError::Other(why) => {
                 f.write_str(why)
             }
@@ -241,8 +282,15 @@ impl From<git2::Error> for GitError {
 /// agent tool result can carry a credential.
 pub fn redact_credentials(text: &str) -> String {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| regex::Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]*@").expect("valid regex"));
-    re.replace_all(text, "$1").into_owned()
+    let re = RE.get_or_init(|| regex::Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)([^/@\s]*)@").expect("valid regex"));
+    re.replace_all(text, |caps: &regex::Captures| {
+        // An SSH URL's user names the account, not a secret: kept, unless a
+        // password follows it.
+        let scheme = caps[1].to_ascii_lowercase();
+        let ssh = matches!(scheme.as_str(), "ssh://" | "git+ssh://" | "ssh+git://");
+        if ssh && !caps[2].contains(':') { caps[0].to_string() } else { caps[1].to_string() }
+    })
+    .into_owned()
 }
 
 /// How the vault's repository sits on disk.
@@ -919,20 +967,33 @@ pub fn default_identity(root: &Path, fallback: Option<(&str, &str)>) -> Result<S
     identity(&config, fallback)
 }
 
-/// Refuse a remote URL Cerbo cannot use: SSH (not built in) and URLs carrying
-/// a user name, password or token. The URL itself is never echoed.
+/// Refuse a remote URL Cerbo cannot use: an `https://` URL carrying a user
+/// name, password or token, and an SSH URL where SSH is not built in
+/// (Android; change `add-ssh-remotes`). An SSH URL's user is allowed: it
+/// names the account, not a secret. The URL itself is never echoed.
 pub fn check_remote_url(url: &str) -> Result<(), GitError> {
     let url = url.trim();
     if url.is_empty() {
         return Err(GitError::BadRemote("the remote URL is empty".to_string()));
     }
     let lower = url.to_ascii_lowercase();
-    let scp_like = !lower.contains("://")
-        && url.split_once(':').is_some_and(|(host, _)| host.contains('@') && !host.contains('/'));
-    if lower.starts_with("ssh://") || lower.starts_with("git+ssh://") || lower.starts_with("ssh+git://") || scp_like {
-        return Err(GitError::BadRemote(
-            "SSH remotes are not supported; use the repository's https:// URL".to_string(),
-        ));
+    let ssh_scheme = ["ssh://", "git+ssh://", "ssh+git://"].iter().any(|s| lower.starts_with(s));
+    if ssh_scheme || ssh::is_ssh_url(url) {
+        if !ssh::SUPPORTED {
+            return Err(GitError::BadRemote(ssh::DESKTOP_ONLY.to_string()));
+        }
+        let Some(parsed) = ssh::parse_url(url) else {
+            return Err(GitError::BadRemote(
+                "that SSH URL has no host or no path; give it as git@host:owner/repo.git or ssh://host/owner/repo.git"
+                    .to_string(),
+            ));
+        };
+        if parsed.user.as_deref().is_some_and(|u| u.contains(':')) {
+            return Err(GitError::BadRemote(
+                "the SSH URL holds a password; give it without one, and Cerbo uses your SSH key".to_string(),
+            ));
+        }
+        return Ok(());
     }
     if let Some((_, rest)) = url.split_once("://") {
         let authority = rest.split('/').next().unwrap_or("");

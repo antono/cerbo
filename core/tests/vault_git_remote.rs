@@ -115,7 +115,11 @@ fn ssh_and_user_info_urls_are_refused_and_origin_is_unchanged() {
     let tmp = TempDir::new().unwrap();
     let root = vault(tmp.path());
     git::init(&root, Some(OLD), &author()).unwrap();
-    for bad in ["git@forge.example:u/notes.git", "ssh://git@forge.example/u/notes.git", "https://token@forge.example/u/notes.git", " "] {
+    let mut bad_urls = vec!["https://token@forge.example/u/notes.git", "ssh://git:token@forge.example/u/notes.git", " "];
+    if !git::ssh::SUPPORTED {
+        bad_urls.extend(["git@forge.example:u/notes.git", "ssh://git@forge.example/u/notes.git"]);
+    }
+    for bad in bad_urls {
         let err = git::set_remote(&root, bad).unwrap_err();
         assert!(matches!(err, GitError::BadRemote(_)), "{bad}: {err:?}");
         // The same error as `cerbo git init --remote`.
@@ -123,6 +127,23 @@ fn ssh_and_user_info_urls_are_refused_and_origin_is_unchanged() {
         assert!(!err.to_string().contains("token@"), "the URL is never echoed");
         assert_eq!(origin(&root).as_deref(), Some(OLD));
     }
+}
+
+#[test]
+fn an_ssh_remote_is_set_as_given_on_the_desktop() {
+    if !git::ssh::SUPPORTED {
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let root = vault(tmp.path());
+    git::init(&root, Some(OLD), &author()).unwrap();
+    let change = git::set_remote(&root, "git@forge.example:u/notes.git").unwrap();
+    assert!(change.changed && change.replaced);
+    assert_eq!(change.remote, "git@forge.example:u/notes.git");
+    assert_eq!(origin(&root).as_deref(), Some("git@forge.example:u/notes.git"));
+    // The SSH user is shown: it names the account, not a secret.
+    let change = git::set_remote(&root, "ssh://ann@forge.example:2222/u/notes.git").unwrap();
+    assert_eq!(change.remote, "ssh://ann@forge.example:2222/u/notes.git");
 }
 
 #[test]

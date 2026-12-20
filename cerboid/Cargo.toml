@@ -28,6 +28,11 @@ schemars = "1"
 toml = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
+# SSH remotes on the desktop only (change `add-ssh-remotes`): Android links
+# cerboid into the app, which keeps HTTPS only.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cerbo-core = { path = "../core", features = ["embeddings", "ssh"] }
+
 [dev-dependencies]
 cerbo-core = { path = "../core", features = ["test-utils"] }
 tempfile = "3"

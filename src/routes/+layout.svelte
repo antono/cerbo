@@ -33,8 +33,9 @@
   import RemoteChangesNotice from '#lib/RemoteChangesNotice.svelte';
   import SyncConflictsDialog from '#lib/SyncConflictsDialog.svelte';
   import GitSignInDialog from '#lib/GitSignInDialog.svelte';
+  import SshQuestionDialog from '#lib/SshQuestionDialog.svelte';
   import GitIdentityDialog from '#lib/GitIdentityDialog.svelte';
-  import { authState } from '#lib/git-auth.svelte.js';
+  import { authState, sshState } from '#lib/git-auth.svelte.js';
   import { syncState, initGitEvents, checkStoppedSync } from '#lib/git-sync.svelte.js';
   import ExitConfirmation from '#lib/ExitConfirmation.svelte';
   import DeletePageDialog from '#lib/DeletePageDialog.svelte';
@@ -516,6 +517,10 @@
 
 {#if authState.question}
   <GitSignInDialog />
+{/if}
+
+{#if sshState.passphrase || sshState.host}
+  <SshQuestionDialog />
 {/if}
 
 {#if app.showGitIdentity}

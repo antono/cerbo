@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { sessionRoot } from '../../session.ts';
+import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { knownHosts, SshServer } from './ssh-server.ts';
 
 // Spec `vault-git`, "Add a vault by cloning", "Cloning a vault that is
 // already registered" and "Empty repository" (change `add-vault-git`, task
@@ -10,7 +12,9 @@ import { sessionRoot } from '../../session.ts';
 // registers the vault with the id from its `cerbo.toml` and opens it; a second
 // clone of the same vault is refused naming the first folder; an empty
 // repository asks before a new vault is made. Repositories are made with the
-// git program; no network.
+// git program; no network. The URL field's HTTPS / SSH switch follows a
+// pasted URL, and a clone over SSH (a throwaway sshd on 127.0.0.1) asks
+// whether to trust the host (change `add-ssh-remotes`, task 6.3).
 
 const CLONED_ID = '00000000-0000-4000-8000-000000000139';
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
@@ -26,7 +30,7 @@ function git(dir: string, ...args: string[]): string {
 }
 
 /** A bare repository `<root>/srv/<name>.git` on `main`, holding a copy of the fixture vault with its own id (or nothing). */
-function bareRepository(name: string, withVault: boolean): string {
+function bareRepository(name: string, withVault: boolean, vaultId = CLONED_ID): string {
   const root = sessionRoot();
   const bare = join(root, 'srv', `${name}.git`);
   mkdirSync(join(root, 'srv'), { recursive: true });
@@ -38,7 +42,7 @@ function bareRepository(name: string, withVault: boolean): string {
     for (const entry of ['vault', 'README.md', 'AGENTS.md', '.gitignore']) {
       if (existsSync(join(fixture, entry))) cpSync(join(fixture, entry), join(work, entry), { recursive: true });
     }
-    const config = readFileSync(join(fixture, 'cerbo.toml'), 'utf8').replace(/^id = ".*"$/m, `id = "${CLONED_ID}"`);
+    const config = readFileSync(join(fixture, 'cerbo.toml'), 'utf8').replace(/^id = ".*"$/m, `id = "${vaultId}"`);
     writeFileSync(join(work, 'cerbo.toml'), config);
     git(work, 'init', '--quiet', '--initial-branch=main');
     git(work, 'add', '--all');
@@ -138,5 +142,57 @@ describe('add vault from git', () => {
     // The init changes are not committed: the repository has no commit.
     expect(() => git(target, 'rev-parse', '--verify', '--quiet', 'HEAD')).toThrow();
     expect(git(target, 'symbolic-ref', 'HEAD').trim()).toBe('refs/heads/main');
+  });
+
+  for (const size of ['desktop', 'phone'] as const) {
+    it(`sets the switch from a pasted URL and rewrites the URL when flipped (${size})`, async () => {
+      if (size === 'phone') await asPhone();
+      try {
+        await openCloneDialog();
+        await field('clone-url').setValue('https://forge.example/u/notes.git');
+        await expect(field('clone-url-kind-https')).toHaveAttribute('data-state', 'on');
+        await expectOnScreen('[data-testid="clone-url-kind"]');
+        await expectOnScreen('[data-testid="clone-submit"]');
+        await field('clone-url-kind-ssh').click();
+        await expect(field('clone-url')).toHaveValue('git@forge.example:u/notes.git');
+        // An SSH URL is taken on the desktop: no problem shown, Clone enabled.
+        await expect(field('clone-submit')).toBeEnabled();
+        await browser.keys('Escape');
+        await dialog().waitForExist({ reverse: true, timeout: 5_000 });
+      } finally {
+        if (size === 'phone') await asDesktop();
+      }
+    });
+  }
+
+  it('clones over SSH after asking whether to trust the host', async function () {
+    const server = await SshServer.start();
+    if (!server) {
+      console.warn('sshd is not on PATH: the SSH clone e2e test is skipped (run it in `nix develop`)');
+      this.skip();
+    }
+    try {
+      server.newClientKey('id_ed25519');
+      const id = '00000000-0000-4000-8000-000000000140';
+      const bare = bareRepository('over-ssh', true, id);
+      const target = join(sessionRoot(), 'cloned', 'over-ssh');
+      await openCloneDialog();
+      await fill(server.url(bare), target);
+      await expect(field('clone-url-kind-ssh')).toHaveAttribute('data-state', 'on');
+      await field('clone-submit').click();
+
+      await field('ssh-host-dialog').waitForDisplayed({ timeout: 30_000 });
+      expect(await field('ssh-host-fingerprint').getText()).toBe(server.fingerprint());
+      await field('ssh-host-trust').click();
+
+      await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+      await browser.waitUntil(() => existsSync(join(target, 'cerbo.toml')), { timeout: 10_000, timeoutMsg: 'nothing was cloned' });
+      expect(readFileSync(join(target, 'cerbo.toml'), 'utf8')).toContain(id);
+      expect(git(target, 'remote', 'get-url', 'origin').trim()).toBe(server.url(bare));
+      expect(registry()).toContain(id);
+      expect(knownHosts()).toContain(`[127.0.0.1]:${server.port} ssh-ed25519 `);
+    } finally {
+      server.stop();
+    }
   });
 });

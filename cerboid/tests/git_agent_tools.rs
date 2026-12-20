@@ -497,7 +497,7 @@ fn git_calls_with_a_url_refspec_branch_or_force_argument_are_rejected() {
     // A person's client keeps its own arguments.
     let mut person = env.person();
     let err = person
-        .call(Call::GitSync { vault: vault.id.clone(), merge_only: true, start: Some("zz".into()), auth: None })
+        .call(Call::GitSync { vault: vault.id.clone(), merge_only: true, start: Some("zz".into()), auth: None, ssh: None })
         .unwrap_err();
     assert!(!err.message.contains("invalid argument"), "{}", err.message);
 }

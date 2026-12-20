@@ -42,7 +42,7 @@ fn head_commit(root: &Path) -> String {
 }
 
 fn sync(auth: Option<GitAuth>, vault: &str) -> Call {
-    Call::GitSync { vault: vault.to_string(), merge_only: false, start: None, auth }
+    Call::GitSync { vault: vault.to_string(), merge_only: false, start: None, auth, ssh: None }
 }
 
 #[test]

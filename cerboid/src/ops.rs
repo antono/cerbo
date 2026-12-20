@@ -932,6 +932,7 @@ pub fn git_sync(
     start: Option<&str>,
     agent: bool,
     given: Option<cerbo_core::git::BasicAuth>,
+    ssh: Option<cerbo_core::rpc::SshAnswer>,
     events: &tokio::sync::broadcast::Sender<cerbo_core::rpc::Event>,
 ) -> Written {
     use cerbo_core::git::{self, sync};
@@ -955,8 +956,8 @@ pub fn git_sync(
             return Ok(serde_json::to_value(&step).unwrap_or_default());
         }
         let url = git::open(&vault.root)?.remote_url()?;
-        let given = if agent { None } else { given };
-        let mut creds = person_credentials(url.as_deref(), given);
+        let (given, ssh) = if agent { (None, None) } else { (given, ssh) };
+        let mut creds = person_credentials(url.as_deref(), given, ssh);
         // Typed credentials are stored only once the whole sync worked with
         // them: a token that may fetch but not push is not remembered.
         creds.hold();
@@ -992,6 +993,22 @@ pub fn git_sync(
 /// for a user name and token; anything else, and every agent's error, is a
 /// plain failure. The message never holds a credential.
 pub(crate) fn git_error(e: cerbo_core::git::GitError, person: bool) -> RpcError {
+    use cerbo_core::git::GitError;
+    // SSH (change `add-ssh-remotes`): the person's client asks for the
+    // key's passphrase, or whether to trust a new host, and calls again.
+    if person {
+        match &e {
+            GitError::SshPassphrase { key, wrong } => {
+                return RpcError::new(cerbo_core::rpc::CODE_SSH_PASSPHRASE_REQUIRED, e.to_string())
+                    .with_data(json!({ "key": key.to_string_lossy(), "wrong": wrong }));
+            }
+            GitError::SshHostUnknown(key) => {
+                return RpcError::new(cerbo_core::rpc::CODE_SSH_HOST_UNKNOWN, e.to_string())
+                    .with_data(serde_json::to_value(key).unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
     if person && e.is_auth() {
         return RpcError::new(
             cerbo_core::rpc::CODE_AUTH_REQUIRED,
@@ -1009,21 +1026,40 @@ pub(crate) fn git_error(e: cerbo_core::git::GitError, person: bool) -> RpcError 
 pub(crate) fn person_credentials(
     remote_url: Option<&str>,
     given: Option<cerbo_core::git::BasicAuth>,
+    ssh: Option<cerbo_core::rpc::SshAnswer>,
 ) -> cerbo_core::git::Credentials {
     use cerbo_core::git::{credentials, sync, Credentials};
+    let ssh = ssh.unwrap_or_default();
+    let answers = GivenOnce { auth: None, passphrase: ssh.passphrase, trust_host: ssh.trust_host };
     match given {
-        None => sync::unattended_credentials(remote_url),
-        Some(auth) => Credentials::new(credentials::os_store()).with_prompt(Box::new(GivenOnce(Some(auth)))),
+        None => sync::unattended_credentials(remote_url).with_prompt(Box::new(answers)),
+        Some(auth) => {
+            Credentials::new(credentials::os_store()).with_prompt(Box::new(GivenOnce { auth: Some(auth), ..answers }))
+        }
     }
 }
 
-/// The credentials a person typed, handed to the first question and then no
-/// more: refused ones end the operation with an auth error.
-struct GivenOnce(Option<cerbo_core::git::BasicAuth>);
+/// What a person answered, each handed to the first question and then no
+/// more: refused credentials end the operation with an auth error, a wrong
+/// passphrase with another passphrase error. A host is trusted only when
+/// the server presents the key whose fingerprint the person confirmed.
+struct GivenOnce {
+    auth: Option<cerbo_core::git::BasicAuth>,
+    passphrase: Option<String>,
+    trust_host: Option<String>,
+}
 
 impl cerbo_core::git::credentials::Prompt for GivenOnce {
     fn ask(&mut self, _request: &cerbo_core::git::credentials::PromptRequest) -> Option<cerbo_core::git::BasicAuth> {
-        self.0.take()
+        self.auth.take()
+    }
+
+    fn passphrase(&mut self, _request: &cerbo_core::git::credentials::PassphraseRequest) -> Option<String> {
+        self.passphrase.take()
+    }
+
+    fn trust_host(&mut self, key: &cerbo_core::git::ssh::HostKey) -> bool {
+        self.trust_host.take().is_some_and(|fingerprint| fingerprint == key.fingerprint)
     }
 }
 
@@ -1830,6 +1866,51 @@ fn without_memories(vault: &VaultHandle, mut hits: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+
+    // ── SSH answers (change `add-ssh-remotes`, task 5.1) ──────────────────
+
+    fn host_key() -> cerbo_core::git::ssh::HostKey {
+        cerbo_core::git::ssh::HostKey::from_blob("forge.example", 22, b"\0\0\0\x0bssh-ed25519\0\0\0\x03key")
+    }
+
+    #[test]
+    fn ssh_errors_ask_a_person_and_fail_an_agent() {
+        use super::git_error;
+        use cerbo_core::git::GitError;
+        use serde_json::json;
+        let locked = GitError::SshPassphrase { key: "/home/ann/.ssh/id_ed25519".into(), wrong: true };
+        let err = git_error(locked.clone(), true);
+        assert_eq!(err.code, cerbo_core::rpc::CODE_SSH_PASSPHRASE_REQUIRED);
+        assert_eq!(err.data, Some(json!({ "key": "/home/ann/.ssh/id_ed25519", "wrong": true })));
+        assert_eq!(git_error(locked, false).code, cerbo_core::rpc::CODE_FAILED);
+
+        let err = git_error(GitError::SshHostUnknown(host_key()), true);
+        assert_eq!(err.code, cerbo_core::rpc::CODE_SSH_HOST_UNKNOWN);
+        assert_eq!(err.data.as_ref().unwrap()["fingerprint"], json!(host_key().fingerprint));
+        assert_eq!(err.data.as_ref().unwrap()["host"], json!("forge.example"));
+        let err = git_error(GitError::SshHostUnknown(host_key()), false);
+        assert_eq!(err.code, cerbo_core::rpc::CODE_FAILED);
+        assert_eq!(err.data, None);
+        // A changed key is never a question.
+        assert_eq!(git_error(GitError::SshHostChanged(host_key()), true).code, cerbo_core::rpc::CODE_FAILED);
+        // Nor is a refused key: no token would help.
+        assert_eq!(git_error(GitError::SshAuth("no key".into()), true).code, cerbo_core::rpc::CODE_FAILED);
+    }
+
+    #[test]
+    fn a_host_is_trusted_only_with_the_fingerprint_the_person_confirmed() {
+        use super::GivenOnce;
+        use cerbo_core::git::credentials::{PassphraseRequest, Prompt};
+        let mut wrong = GivenOnce { auth: None, passphrase: None, trust_host: Some("SHA256:other".into()) };
+        assert!(!wrong.trust_host(&host_key()));
+        let mut right = GivenOnce { auth: None, passphrase: Some("pass-137".into()), trust_host: Some(host_key().fingerprint) };
+        assert!(right.trust_host(&host_key()));
+        assert!(!right.trust_host(&host_key()), "answered once");
+        let request = PassphraseRequest { key: "/k".into(), wrong: false };
+        assert_eq!(right.passphrase(&request).as_deref(), Some("pass-137"));
+        assert_eq!(right.passphrase(&request), None);
+    }
+
     use super::database_edit_summary;
     use cerbo_core::database_edit::DatabaseEdit;
 

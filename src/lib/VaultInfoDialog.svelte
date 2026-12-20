@@ -20,7 +20,9 @@
   import { ensureGitIdentity } from './git-identity.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { runSync } from './git-sync.svelte';
-  import { authState } from './git-auth.svelte';
+  import { authState, sshState } from './git-auth.svelte';
+  import RemoteUrlField from './RemoteUrlField.svelte';
+  import { SSH_SUPPORTED } from './remote-url';
   import { changeCount, changesText, errorText } from './git-status';
   import {
     canConfirmSetup,
@@ -132,7 +134,7 @@
     }
     function handleWindowKeydown(e: KeyboardEvent) {
       // The sign-in dialog of a Sync started here answers its own Esc.
-      if (authState.question || app.showGitIdentity) return;
+      if (authState.question || sshState.passphrase || sshState.host || app.showGitIdentity) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -259,19 +261,14 @@
                 {action === 'enable' ? 'Remote URL (optional)' : 'Remote URL'}
               </label>
               <div class="setup-row">
-                <input
+                <RemoteUrlField
                   id="vault-info-remote-url"
-                  class="url-input"
-                  type="url"
-                  placeholder="https://forge.example/you/notes.git"
-                  autocomplete="off"
-                  spellcheck="false"
                   bind:value={urlText}
-                  bind:this={urlInput}
+                  bind:input={urlInput}
                   onkeydown={onUrlKeydown}
                   disabled={busy}
-                  aria-invalid={setupError !== ''}
-                  data-testid="vault-info-remote-url"
+                  invalid={setupError !== ''}
+                  testid="vault-info-remote-url"
                 />
                 <button type="button" class="primary-btn" data-testid="vault-info-setup-confirm" onclick={confirmSetup} disabled={busy || !canConfirmSetup(action, urlText)}>
                   {busy ? 'Working…' : setupConfirmText(action)}
@@ -281,7 +278,13 @@
               {#if action === 'enable'}
                 <p class="sub">Makes a git repository in the vault folder and commits the vault. With a URL, the vault syncs with it right away.</p>
               {:else}
-                <p class="sub">Only https URLs, without a user name or token: Cerbo asks for credentials when the remote needs them. The vault syncs right away.</p>
+                <p class="sub">
+                  {#if SSH_SUPPORTED}
+                    An https URL without a user name or token (Cerbo asks for credentials when the remote needs them), or an SSH URL that signs in with your SSH key. The vault syncs right away.
+                  {:else}
+                    Only https URLs, without a user name or token: Cerbo asks for credentials when the remote needs them. The vault syncs right away.
+                  {/if}
+                </p>
               {/if}
               {#if setupError}
                 <div class="error-msg" role="alert" data-testid="vault-info-setup-error">{setupError}</div>
@@ -600,20 +603,10 @@
   }
   .setup-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.4rem;
   }
-  .url-input {
-    flex: 1;
-    min-width: 0;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
-    font-family: ui-monospace, monospace;
-    font-size: 0.8rem;
-  }
-  .url-input[aria-invalid='true'] {
-    border-color: #ef4444;
+  .setup-row > :global(.remote-url-field) {
+    flex: 1 1 18rem;
   }
 </style>

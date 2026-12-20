@@ -207,7 +207,7 @@ impl Target {
 /// own host.
 fn clone_into(url: &str, target: &Path, auth: Option<&BasicAuth>) -> Result<Repository, GitError> {
     let allowed = key_for_url(url);
-    let tracker = AuthTracker::default();
+    let tracker = AuthTracker::for_url(Some(url));
     let mut callbacks = git2::RemoteCallbacks::new();
     tracker.install(&mut callbacks, auth, allowed.as_deref());
     let mut fetch = git2::FetchOptions::new();

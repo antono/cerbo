@@ -31,8 +31,8 @@ import { serialQueue } from './write-queue';
 import { attachmentFileName } from './attachment-drop';
 import type { MigrationCheck, MigrationDone } from './vault-migration';
 import { fetchedVaultId, notDownloadedText, type FetchedVault, type NotFetched } from './vault-fetch';
-import { credentialArgs, withCredentials } from './git-auth';
-import { askCredentials } from './git-auth.svelte';
+import { credentialArgs, sshArgs, withCredentials } from './git-auth';
+import { askCredentials, askSsh } from './git-auth.svelte';
 import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
@@ -955,8 +955,10 @@ export async function runFetch(): Promise<void> {
   // A private remote opens the sign-in dialog, and the fetch runs again with
   // what the person typed (spec `vault-git-credentials`).
   const fetched = await withCredentials(
-    (typed) => invoke<FetchedVault>('vault_fetch', { vaultId: pending.vaultId, ...credentialArgs(typed) }),
+    (typed, ssh) =>
+      invoke<FetchedVault>('vault_fetch', { vaultId: pending.vaultId, ...credentialArgs(typed), ...sshArgs(ssh) }),
     askCredentials('Fetch'),
+    askSsh('Fetch'),
   );
   app.notFetched = null;
   await loadVaults();

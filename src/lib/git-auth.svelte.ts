@@ -5,7 +5,14 @@
  * handed to the waiting call once and not kept.
  */
 
-import { remoteLabel, type CredentialsQuestion, type TypedCredentials } from './git-auth';
+import {
+  remoteLabel,
+  type AskSsh,
+  type CredentialsQuestion,
+  type HostKey,
+  type PassphraseQuestion,
+  type TypedCredentials,
+} from './git-auth';
 
 export const authState = $state({
   /** What the open dialog asks; null while it is closed. */
@@ -58,5 +65,62 @@ export function answerCredentials(answer: TypedCredentials | null): void {
   if (answer) typedUsername = answer.username;
   authState.question = null;
   authState.remote = null;
+  resolve?.(answer);
+}
+
+// ── SSH questions (change `add-ssh-remotes`) ────────────────────────────────
+
+/**
+ * The SSH dialog's state: the passphrase of an encrypted key, or whether to
+ * trust a host not in `known_hosts`. What the person answers goes to the
+ * waiting call once and is not kept here.
+ */
+export const sshState = $state({
+  /** The open passphrase question; null while none is asked. */
+  passphrase: null as PassphraseQuestion | null,
+  /** The open host-key question; null while none is asked. */
+  host: null as { key: HostKey; message: string } | null,
+  /** What the answer is for: "Sync", "Fetch", "Clone". */
+  action: '',
+});
+
+let pendingPassphrase: ((answer: string | null) => void) | null = null;
+let pendingTrust: ((answer: boolean) => void) | null = null;
+
+/** The SSH questions of a `withCredentials` call for `action`, asked in the SSH dialog. */
+export function askSsh(action: string): AskSsh {
+  return {
+    passphrase: (question) => {
+      pendingPassphrase?.(null);
+      sshState.action = action;
+      sshState.passphrase = question;
+      return new Promise((resolve) => {
+        pendingPassphrase = resolve;
+      });
+    },
+    trustHost: (key, message) => {
+      pendingTrust?.(false);
+      sshState.action = action;
+      sshState.host = { key, message };
+      return new Promise((resolve) => {
+        pendingTrust = resolve;
+      });
+    },
+  };
+}
+
+/** The person gave the passphrase (or cancelled with null). */
+export function answerPassphrase(answer: string | null): void {
+  const resolve = pendingPassphrase;
+  pendingPassphrase = null;
+  sshState.passphrase = null;
+  resolve?.(answer);
+}
+
+/** The person trusted the host (true) or did not. */
+export function answerTrust(answer: boolean): void {
+  const resolve = pendingTrust;
+  pendingTrust = null;
+  sshState.host = null;
   resolve?.(answer);
 }

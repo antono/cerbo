@@ -89,14 +89,34 @@ pub enum CloneAnswer {
     EmptyRepository,
     /// The remote wants a user name and token (or refused the ones given).
     AuthRequired { message: String, rejected: bool },
+    /// The SSH key file `key` is encrypted: ask for its passphrase
+    /// (`wrong`: the one given was refused). Change `add-ssh-remotes`.
+    SshPassphraseRequired { message: String, key: String, wrong: bool },
+    /// The SSH host is not in `known_hosts`: ask whether to trust it.
+    SshHostUnknown { message: String, host_key: core_git::ssh::HostKey },
 }
 
-/// The dialog's credentials, handed to the first question and then no more.
-struct Given(Option<BasicAuth>);
+/// The dialog's answers, each handed to the first question and then no
+/// more. A host is trusted only when the server presents the key whose
+/// fingerprint the person confirmed.
+#[derive(Default)]
+struct Given {
+    auth: Option<BasicAuth>,
+    passphrase: Option<String>,
+    trust_host: Option<String>,
+}
 
 impl Prompt for Given {
     fn ask(&mut self, _request: &PromptRequest) -> Option<BasicAuth> {
-        self.0.take()
+        self.auth.take()
+    }
+
+    fn passphrase(&mut self, _request: &cerbo_core::git::credentials::PassphraseRequest) -> Option<String> {
+        self.passphrase.take()
+    }
+
+    fn trust_host(&mut self, key: &core_git::ssh::HostKey) -> bool {
+        self.trust_host.take().is_some_and(|fingerprint| fingerprint == key.fingerprint)
     }
 }
 
@@ -116,14 +136,17 @@ pub fn vault_clone(
     initEmpty: Option<bool>,
     username: Option<String>,
     token: Option<String>,
+    passphrase: Option<String>,
+    trustHost: Option<String>,
 ) -> Result<CloneAnswer, String> {
     let ctx = get_context(&app)?;
-    let given = match (username, token) {
+    let auth = match (username, token) {
         (Some(username), Some(password)) if !username.trim().is_empty() && !password.is_empty() => {
             Some(BasicAuth { username: username.trim().to_string(), password })
         }
         _ => None,
     };
+    let given = Given { auth, passphrase: passphrase.filter(|p| !p.is_empty()), trust_host: trustHost };
     clone_answer(&ctx, &url, &path, name, initEmpty.unwrap_or(false), given, credentials::os_store())
 }
 
@@ -133,11 +156,11 @@ fn clone_answer(
     path: &str,
     name: Option<String>,
     init_empty: bool,
-    given: Option<BasicAuth>,
+    given: Given,
     store: Result<std::sync::Arc<dyn credentials::CredentialStore>, String>,
 ) -> Result<CloneAnswer, String> {
-    let rejected = given.is_some();
-    let mut creds = Credentials::new(store).with_prompt(Box::new(Given(given)));
+    let rejected = given.auth.is_some();
+    let mut creds = Credentials::new(store).with_prompt(Box::new(given));
     let options = CloneOptions { name, init_empty, register_old_layout: true };
     // No folder: into the vault storage, `<storage>/<id>`, named from the
     // URL (spec `vault-storage`, "Clone into storage").
@@ -156,6 +179,15 @@ fn clone_answer(
         Ok(CloneOutcome::OldLayout { vault: None, .. }) => unreachable!("the desktop registers an old-layout clone"),
         Ok(CloneOutcome::EmptyRepository) => Ok(CloneAnswer::EmptyRepository),
         Err(e) if e.is_auth() => Ok(CloneAnswer::AuthRequired { message: e.to_string(), rejected }),
+        Err(core_git::GitError::SshPassphrase { key, wrong }) => Ok(CloneAnswer::SshPassphraseRequired {
+            message: core_git::GitError::SshPassphrase { key: key.clone(), wrong }.to_string(),
+            key: key.to_string_lossy().into_owned(),
+            wrong,
+        }),
+        Err(core_git::GitError::SshHostUnknown(host_key)) => Ok(CloneAnswer::SshHostUnknown {
+            message: core_git::GitError::SshHostUnknown(host_key.clone()).to_string(),
+            host_key,
+        }),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -209,10 +241,10 @@ mod clone_tests {
         let url = bare(tmp.path(), &[]);
         let target = tmp.path().join("notes");
         let path = target.to_string_lossy().into_owned();
-        let answer = clone_answer(&ctx, &url, &path, None, false, None, store()).unwrap();
+        let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store()).unwrap();
         assert!(matches!(answer, CloneAnswer::EmptyRepository), "{answer:?}");
         assert!(!target.exists());
-        let answer = clone_answer(&ctx, &url, &path, Some("Notes".into()), true, None, store()).unwrap();
+        let answer = clone_answer(&ctx, &url, &path, Some("Notes".into()), true, Given::default(), store()).unwrap();
         let CloneAnswer::Cloned { vault, initialised, .. } = answer else { panic!("{answer:?}") };
         assert!(initialised);
         assert_eq!(vault.name, "Notes");
@@ -227,7 +259,7 @@ mod clone_tests {
         let vault_toml = format!("id = \"{ID}\"\n");
         let url = bare(tmp.path(), &[(".cerbo/vault.toml", vault_toml.as_str()), (".cerbo/objects/x/page.md", "# X\n")]);
         let path = tmp.path().join("old").to_string_lossy().into_owned();
-        let answer = clone_answer(&ctx, &url, &path, None, false, None, store()).unwrap();
+        let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store()).unwrap();
         let CloneAnswer::OldLayout { vault } = answer else { panic!("{answer:?}") };
         assert_eq!(vault.id, ID);
         let json = serde_json::to_value(CloneAnswer::AuthRequired { message: "m".into(), rejected: true }).unwrap();
@@ -253,12 +285,12 @@ mod clone_tests {
         let (ctx, storage) = machine_with_storage(tmp.path());
         let toml = format!("id = \"{ID}\"\n");
         let url = bare(tmp.path(), &[("cerbo.toml", toml.as_str()), ("vault/.keep", "")]);
-        let answer = clone_answer(&ctx, &url, "  ", None, false, None, store()).unwrap();
+        let answer = clone_answer(&ctx, &url, "  ", None, false, Given::default(), store()).unwrap();
         let CloneAnswer::Cloned { vault, .. } = answer else { panic!("{answer:?}") };
         assert_eq!(vault.path, storage.canonicalize().unwrap().join(ID));
         assert_eq!(vault.name, "srv", "the name comes from the URL");
         // Scenario "Duplicate id": refused, nothing left in storage.
-        let err = clone_answer(&ctx, &url, "", None, false, None, store()).unwrap_err();
+        let err = clone_answer(&ctx, &url, "", None, false, Given::default(), store()).unwrap_err();
         assert!(err.contains(&vault.path.display().to_string()), "{err}");
         let left: Vec<_> = std::fs::read_dir(&storage).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, [std::ffi::OsString::from(ID)]);
@@ -270,7 +302,7 @@ mod clone_tests {
         let ctx = machine(tmp.path());
         let url = bare(tmp.path(), &[("src/main.rs", "fn main() {}\n")]);
         let target = tmp.path().join("code");
-        let err = clone_answer(&ctx, &url, &target.to_string_lossy(), None, true, None, store()).unwrap_err();
+        let err = clone_answer(&ctx, &url, &target.to_string_lossy(), None, true, Given::default(), store()).unwrap_err();
         assert!(err.contains("holds only vault data"), "{err}");
         assert!(!target.exists());
     }

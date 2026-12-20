@@ -425,7 +425,11 @@ fn ssh_and_token_urls_are_refused_before_anything_changes() {
     let tmp = TempDir::new().unwrap();
     let ctx = machine(tmp.path());
     let target = tmp.path().join("notes");
-    for bad in ["git@forge.example:u/notes.git", "https://ann:tok137@forge.example/u/notes.git"] {
+    let mut bad_urls = vec!["https://ann:tok137@forge.example/u/notes.git", "ssh://git:tok137@forge.example/u/notes.git"];
+    if !git::ssh::SUPPORTED {
+        bad_urls.push("git@forge.example:u/notes.git");
+    }
+    for bad in bad_urls {
         let err = git::clone_vault(&ctx, bad, &target, &options(), &mut no_prompt()).unwrap_err();
         assert!(matches!(err, GitError::BadRemote(_)), "{err:?}");
         assert!(!err.to_string().contains("tok137"), "{err}");

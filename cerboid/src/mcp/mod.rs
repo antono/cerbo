@@ -983,7 +983,7 @@ impl VaultServer {
                        make the merge commit and push. The push may wait for the user's approval."
     )]
     async fn git_sync(&self, Parameters(_): Parameters<NoParams>) -> Result<CallToolResult, ErrorData> {
-        answer(self.link.call(Call::GitSync { vault: self.vault(), merge_only: false, start: None, auth: None }).await)
+        answer(self.link.call(Call::GitSync { vault: self.vault(), merge_only: false, start: None, auth: None, ssh: None }).await)
     }
 
     #[tool(
@@ -1328,7 +1328,7 @@ mod tests {
     fn a_sync_waits_past_its_network_steps() {
         // A git_sync's fetch and push run outside the approval window, so its
         // wait is not bounded by the approval limit and margin.
-        let sync = Call::GitSync { vault: "v".into(), merge_only: false, start: None, auth: None };
+        let sync = Call::GitSync { vault: "v".into(), merge_only: false, start: None, auth: None, ssh: None };
         assert_eq!(call_wait(&sync, Some(137)), SYNC_WAIT);
         assert!(call_wait(&sync, Some(137)) > write_wait(Some(137)) * 1000);
         let commit = Call::GitCommit { vault: "v".into(), body: None, exit: false, expected: None, deadline_ms: None };

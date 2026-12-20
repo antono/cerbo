@@ -308,7 +308,7 @@ pub fn fetch_submodule(root: &Path, creds: &mut super::Credentials) -> Result<Su
     let had_modules = modules.exists();
     let attempt = |auth: Option<&super::BasicAuth>| -> Result<VaultRepo, GitError> {
         let allowed = url.as_deref().and_then(key_for_url);
-        let tracker = AuthTracker::default();
+        let tracker = AuthTracker::for_url(url.as_deref());
         let mut callbacks = git2::RemoteCallbacks::new();
         tracker.install(&mut callbacks, auth, allowed.as_deref());
         let mut fetch = git2::FetchOptions::new();

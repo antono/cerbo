@@ -170,6 +170,7 @@ fn exit_commit(link: &DaemonLink, vault_id: &str, budget: Duration) -> Result<Va
                 "the commit did not finish within {} seconds and may still complete",
                 budget.as_secs().max(1)
             ),
+            data: None,
         }),
     }
 }

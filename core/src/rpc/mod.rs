@@ -108,6 +108,19 @@ pub const CODE_NOT_FETCHED: &str = "not_fetched";
 /// agent: an agent's sync fails with [`CODE_FAILED`] and nobody is asked.
 pub const CODE_AUTH_REQUIRED: &str = "auth_required";
 
+/// Error code for a person's [`Call::GitSync`] or [`Call::VaultFetch`] whose
+/// SSH key file is encrypted and no passphrase was given or the one given was
+/// wrong (change `add-ssh-remotes`; spec `vault-git-credentials`, "Key
+/// passphrase"). `data` is `{"key": <path>, "wrong": bool}`; the desktop asks
+/// and calls again with [`SshAnswer::passphrase`].
+pub const CODE_SSH_PASSPHRASE_REQUIRED: &str = "ssh_passphrase_required";
+
+/// Error code for a person's [`Call::GitSync`] or [`Call::VaultFetch`] whose
+/// SSH host is not in `known_hosts` (spec `vault-git-credentials`, "SSH host
+/// key check"). `data` is the [`crate::git::ssh::HostKey`]; the desktop asks
+/// and calls again with [`SshAnswer::trust_host`] set to its fingerprint.
+pub const CODE_SSH_HOST_UNKNOWN: &str = "ssh_host_unknown";
+
 /// Error code for a [`Call::VaultClose`] refused because an agent session, an
 /// agent connection or a pending approval uses the vault (spec
 /// `vault-storage`, "Move a vault"), or because another move holds it closed.
@@ -127,6 +140,29 @@ pub struct GitAuth {
 impl std::fmt::Debug for GitAuth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GitAuth").field("username", &self.username).field("token", &"<redacted>").finish()
+    }
+}
+
+/// What a person answered after a [`CODE_SSH_PASSPHRASE_REQUIRED`] or
+/// [`CODE_SSH_HOST_UNKNOWN`] error (change `add-ssh-remotes`): the key's
+/// passphrase, which the daemon keeps in memory until it exits and never
+/// writes, or the fingerprint of the host key to trust, which is added to
+/// `known_hosts` only when the server presents exactly that key. Never
+/// accepted from an agent; its `Debug` output never shows the passphrase.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshAnswer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_host: Option<String>,
+}
+
+impl std::fmt::Debug for SshAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshAnswer")
+            .field("passphrase", &self.passphrase.as_ref().map(|_| "<redacted>"))
+            .field("trust_host", &self.trust_host)
+            .finish()
     }
 }
 
@@ -199,11 +235,20 @@ pub struct Request {
 pub struct RpcError {
     pub code: String,
     pub message: String,
+    /// What a client needs to act on the error (the SSH host key to ask
+    /// about); absent for most errors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 impl RpcError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_string(), message: message.into() }
+        Self { code: code.to_string(), message: message.into(), data: None }
+    }
+
+    pub fn with_data(mut self, data: Value) -> Self {
+        self.data = Some(data);
+        self
     }
 
     pub fn failed(message: impl Into<String>) -> Self {
@@ -761,6 +806,9 @@ pub enum Call {
         vault: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auth: Option<GitAuth>,
+        /// A person's answer for an SSH remote ([`SshAnswer`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssh: Option<SshAnswer>,
     },
     /// Stop serving a registered vault (id or folder) so its folder can be
     /// moved (spec `vault-storage`, "Move a vault"; design D4): refused with
@@ -1061,6 +1109,9 @@ pub enum Call {
         start: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auth: Option<GitAuth>,
+        /// A person's answer for an SSH remote ([`SshAnswer`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssh: Option<SshAnswer>,
     },
     /// Resolve the open conflicts of `object` (a uuid, or a file's path) of a
     /// sync that stopped on conflicts, through the vault's write queue:

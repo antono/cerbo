@@ -13,8 +13,8 @@ import { gitState, refreshGitStatus } from './git.svelte';
 import { changeCount, errorText } from './git-status';
 import { AGENT_EVENT } from './agent/events';
 import { changesNotDownloadedAttachment } from './object-refresh';
-import { credentialArgs, withCredentials } from './git-auth';
-import { askCredentials } from './git-auth.svelte';
+import { credentialArgs, sshArgs, withCredentials } from './git-auth';
+import { askCredentials, askSsh } from './git-auth.svelte';
 import { ensureGitIdentity } from './git-identity.svelte';
 import type { VaultStats } from './vault-info';
 import {
@@ -135,8 +135,9 @@ export function dismissNotice(vaultId: string): void {
  */
 function syncWithCredentials(vaultId: string): Promise<SyncReport> {
   return withCredentials(
-    (typed) => invoke<SyncReport>('git_sync', { vaultId, ...credentialArgs(typed) }),
+    (typed, ssh) => invoke<SyncReport>('git_sync', { vaultId, ...credentialArgs(typed), ...sshArgs(ssh) }),
     askCredentials('Sync', () => originUrl(vaultId)),
+    askSsh('Sync'),
   );
 }
 

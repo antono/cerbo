@@ -392,6 +392,10 @@ export function createSession(specs: string[]): Session {
     [
       '#!/bin/sh',
       "export CERBO_TEST_MOCK_EMBEDDER=1",
+      // SSH remotes (change `add-ssh-remotes`): the session's own key folder
+      // and known_hosts, never the person's ~/.ssh or ssh-agent.
+      `export CERBO_SSH_DIR='${join(root, 'ssh')}'`,
+      'unset SSH_AUTH_SOCK',
       // Git specs: no commit identity from the user's own git config; a spec
       // gives Cerbo one in its settings (`git.toml`) when it wants one.
       // A background fetch every second instead of every 15 minutes, so the
@@ -422,6 +426,9 @@ export function createSession(specs: string[]): Session {
       // Never the person's own Claude Code setup (its MCP servers).
       `export CLAUDE_CONFIG_DIR='${join(root, 'claude')}'`,
       `export CERBOID_BIN='${daemon}'`,
+      // The clone dialog runs git in the app itself: the same SSH folder.
+      `export CERBO_SSH_DIR='${join(root, 'ssh')}'`,
+      'unset SSH_AUTH_SOCK',
       `exec '${desktopBinary()}' "$@"`,
       '',
     ].join('\n'),
