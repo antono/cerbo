@@ -96,6 +96,43 @@ describe('views in backlinks', () => {
     await showAllNotes();
   });
 
+  /**
+   * A tap as WebKitGTK on a Linux phone sends it: a touch pointer down and up
+   * and no click after. WebDriver cannot touch (its taps arrive as a mouse),
+   * so the events are dispatched by hand.
+   */
+  async function tapWithoutClick(selector: string): Promise<void> {
+    await $(selector).waitForDisplayed({ timeout: 5_000 });
+    await browser.execute((sel) => {
+      const el = document.querySelector(sel)!;
+      const b = el.getBoundingClientRect();
+      const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, pointerType: 'touch', pointerId: 7, isPrimary: true, bubbles: true, cancelable: true };
+      el.dispatchEvent(new PointerEvent('pointerdown', at));
+      el.dispatchEvent(new PointerEvent('pointerup', at));
+    }, selector);
+  }
+
+  it('on a phone, a tap on a view in the drawer\'s switcher shows it', async () => {
+    await showAllNotes();
+    await asPhone();
+    try {
+      await $('[data-testid="toolbar-left-panel"]').click();
+      await waitForSettled('[data-testid="tree-drawer"]');
+      await $('[data-testid="tree-drawer"] [data-testid="view-switcher-select"]').click();
+      const option = `[data-testid="view-switcher-select-option"][data-value="${viewUuid}"]`;
+      await $(option).waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen(option);
+      await tapWithoutClick(option);
+      await browser.waitUntil(async () => (await savedViews()).includes(viewUuid), { timeout: 10_000, timeoutMsg: 'a tap did not show the view' });
+      await $(option).waitForExist({ reverse: true, timeout: 5_000 });
+    } finally {
+      if (await $('[data-testid="view-switcher-select-option"]').isExisting()) await browser.keys('Escape');
+      if (await $('[data-testid="tree-drawer"]').isExisting()) await browser.keys('Escape');
+      await asDesktop();
+      await showAllNotes();
+    }
+  });
+
   it('on a phone, the view entry is on screen and shows the view', async () => {
     await asPhone();
     try {

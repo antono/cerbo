@@ -49,10 +49,44 @@
   } = $props();
 
   let current = $derived(options.find((o) => o.value === value) ?? null);
+  let open = $state(false);
+
+  /*
+   * A tap on an option. On a touch screen bits-ui selects an option only on
+   * the click that follows the finger's release, but its pointerdown handler
+   * cancels the press, and WebKitGTK (Linux phones) then sends no click: the
+   * tap did nothing. A tap whose click has not come within TAP_CLICK_MS
+   * selects the option here. Where the click comes (Android) the list is
+   * closed by then, and this does nothing.
+   */
+  const TAP_CLICK_MS = 400;
+  let press: { x: number; y: number } | null = null;
+  let tapTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function onItemPointerDown(e: PointerEvent) {
+    press = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY } : null;
+  }
+
+  function onItemPointerUp(e: PointerEvent, option: SelectOption) {
+    const start = press;
+    press = null;
+    if (e.pointerType !== 'touch' || !start || option.disabled) return;
+    // A finger that moved scrolled the list; that is no choice.
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => {
+      if (!open) return;
+      open = false;
+      if (option.value !== value) onChange(option.value);
+    }, TAP_CLICK_MS);
+  }
+
+  $effect(() => () => clearTimeout(tapTimer));
   let items = $derived(options.map(({ value, label, disabled }) => ({ value, label, disabled })));
 </script>
 
 <Select.Root
+  bind:open
   type="single"
   value={value ?? ''}
   {items}
@@ -85,6 +119,8 @@
         disabled={option.disabled}
         data-testid={testid ? `${testid}-option` : undefined}
         data-value={option.value}
+        onpointerdown={onItemPointerDown}
+        onpointerup={(e: PointerEvent) => onItemPointerUp(e, option)}
       >
         <span class="flex min-w-0 flex-col">
           <span class="truncate">{option.label}</span>
