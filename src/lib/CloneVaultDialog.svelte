@@ -18,7 +18,22 @@
   import { askSsh, sshState } from './git-auth.svelte';
   import { loadVaults, openVault, setError } from './stores.svelte';
   import RemoteUrlField from './RemoteUrlField.svelte';
-  import { cloneNotice, cloneVault, defaultCloneName, formProblem, joinPath, repoName, type CloneAnswer } from './clone-vault';
+  import { Progress } from '#lib/components/ui/progress/index.js';
+  import { Spinner } from '#lib/components/ui/spinner/index.js';
+  import {
+    cloneNotice,
+    cloneVault,
+    defaultCloneName,
+    formProblem,
+    joinPath,
+    mergeProgress,
+    percent,
+    progressText,
+    repoName,
+    STAGE_LABELS,
+    type CloneAnswer,
+    type CloneProgress,
+  } from './clone-vault';
 
   let { onClose }: { onClose: () => void } = $props();
 
@@ -32,6 +47,9 @@
   let token = $state('');
   let authMessage = $state('');
   let busy = $state(false);
+  // How far the running clone got (spec "Clone progress"); each try starts over.
+  let progress = $state<CloneProgress | null>(null);
+  const progressPercent = $derived(progress ? percent(progress) : null);
   let error = $state('');
   let urlInput = $state<HTMLInputElement | null>(null);
   // Cerbo's vault storage, where the clone goes when no folder is given.
@@ -54,23 +72,30 @@
     if (!canSubmit && !(initEmpty && !busy)) return;
     busy = true;
     error = '';
+    progress = null;
     let answer: CloneAnswer;
     try {
-      answer = await cloneVault(invoke, {
-        url,
-        path,
-        name: shownName,
-        initEmpty,
-        username: username || undefined,
-        token: token || undefined,
-        ...ssh,
-      });
+      answer = await cloneVault(
+        invoke,
+        {
+          url,
+          path,
+          name: shownName,
+          initEmpty,
+          username: username || undefined,
+          token: token || undefined,
+          ...ssh,
+        },
+        (p) => (progress = mergeProgress(progress, p)),
+      );
     } catch (e) {
       error = String(e);
       busy = false;
+      progress = null;
       return;
     }
     busy = false;
+    progress = null;
     switch (answer.status) {
       case 'authRequired':
         step = 'credentials';
@@ -219,7 +244,20 @@
       {/if}
 
       {#if busy}
-        <div class="message" role="status">Cloning…</div>
+        <div class="clone-progress" role="status" aria-live="polite" data-testid="clone-progress">
+          <div class="clone-stage">
+            {#if progressPercent === null}
+              <Spinner data-testid="clone-spinner" />
+            {/if}
+            <span data-testid="clone-stage">{progress ? STAGE_LABELS[progress.stage] : 'Connecting'}…</span>
+          </div>
+          {#if progress && progressPercent !== null}
+            <Progress value={progressPercent} max={100} aria-label="Clone progress" data-testid="clone-bar" />
+            <div class="clone-counts" data-testid="clone-counts">{progressText(progress)}</div>
+          {:else if progress && progressText(progress)}
+            <div class="clone-counts" data-testid="clone-counts">{progressText(progress)}</div>
+          {/if}
+        </div>
       {/if}
       {#if error}
         <div class="error-msg" role="alert" data-testid="clone-error">{error}</div>
@@ -247,6 +285,22 @@
 </div>
 
 <style>
+  .clone-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+    font-size: 0.875rem;
+  }
+  .clone-stage {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .clone-counts {
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
   .modal-backdrop {
     position: fixed;
     inset: 0;

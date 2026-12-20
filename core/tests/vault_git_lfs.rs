@@ -278,6 +278,37 @@ fn smudge_downloads_and_retries_what_could_not_be_downloaded() {
     assert_eq!(again, git::SmudgeReport::default());
 }
 
+#[test]
+fn smudge_reports_each_attachment_downloaded_over_http() {
+    let tmp = TempDir::new().unwrap();
+    let server = MockLfs::start();
+    let bare = bare(tmp.path());
+    let ctx = vault(tmp.path(), Some(&bare));
+    set_config(&ctx.config_dir, "lfs.url", &server.url);
+    for (seed, name) in [(1, "a.png"), (2, "b.png"), (3, "c.png")] {
+        object::attachment_add_bytes(&ctx, name, &binary(seed, 137)).unwrap();
+    }
+    commit(&ctx);
+    git::open(&ctx.config_dir).unwrap().push(None).unwrap();
+
+    let other = clone(tmp.path(), &bare, "other");
+    set_config(&other.config_dir, "lfs.url", &server.url);
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = {
+        let seen = seen.clone();
+        git::ProgressSink::new(move |p| seen.lock().unwrap().push(p))
+    };
+    let report = git::open(&other.config_dir).unwrap().smudge_with_progress(None, Some(&sink)).unwrap();
+    assert_eq!(report.downloaded.len(), 3, "{report:?}");
+    let counts: Vec<(u64, Option<u64>, Option<u64>)> =
+        seen.lock().unwrap().iter().map(|p| (p.done, p.total, p.bytes)).collect();
+    assert_eq!(
+        counts,
+        vec![(0, Some(3), Some(0)), (1, Some(3), Some(137)), (2, Some(3), Some(274)), (3, Some(3), Some(411))]
+    );
+    assert!(seen.lock().unwrap().iter().all(|p| p.stage == git::CloneStage::Downloading));
+}
+
 /// The `not_downloaded` list and outcome of a sync's merge step.
 fn sync_step(root: &Path) -> (git::MergeOutcome, bool, Vec<String>, bool) {
     let mut creds = git::Credentials::new(Ok(Arc::new(MemoryStore::new())));

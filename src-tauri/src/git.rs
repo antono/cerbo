@@ -64,7 +64,9 @@ pub fn git_identity_set(app: AppHandle, name: String, email: String) -> Result<(
 // ── Add vault from git ───────────────────────────────────────────────────────
 
 use cerbo_core::git::credentials::{Prompt, PromptRequest};
-use cerbo_core::git::{self as core_git, BasicAuth, CloneOptions, CloneOutcome, Credentials};
+use cerbo_core::git::{self as core_git, BasicAuth, CloneOptions, CloneOutcome, CloneProgress, Credentials, ProgressSink};
+use crate::clone_progress::Throttle;
+use tauri::ipc::Channel;
 use cerbo_core::vault::Vault;
 
 /// What the "Add vault from git" dialog gets back. A token never travels
@@ -125,7 +127,8 @@ impl Prompt for Given {
 /// `vault-storage`, "Clone into storage"). `username` and `token` are what the dialog asked for after an
 /// `authRequired` answer; they are stored in the OS credential store only
 /// once the clone worked. `initEmpty` confirms initialising a new vault in
-/// an empty repository.
+/// an empty repository. How far the clone got goes to `onProgress`,
+/// throttled (spec `vault-git`, "Clone progress").
 #[tauri::command(async)]
 #[allow(non_snake_case)]
 pub fn vault_clone(
@@ -138,6 +141,7 @@ pub fn vault_clone(
     token: Option<String>,
     passphrase: Option<String>,
     trustHost: Option<String>,
+    onProgress: Channel<CloneProgress>,
 ) -> Result<CloneAnswer, String> {
     let ctx = get_context(&app)?;
     let auth = match (username, token) {
@@ -147,9 +151,21 @@ pub fn vault_clone(
         _ => None,
     };
     let given = Given { auth, passphrase: passphrase.filter(|p| !p.is_empty()), trust_host: trustHost };
-    clone_answer(&ctx, &url, &path, name, initEmpty.unwrap_or(false), given, credentials::os_store())
+    let throttle = std::sync::Arc::new(Throttle::new(move |p: CloneProgress| {
+        // A closed window drops the channel; the clone goes on.
+        let _ = onProgress.send(p);
+    }));
+    let sink = {
+        let throttle = throttle.clone();
+        ProgressSink::new(move |p| throttle.offer(p, std::time::Instant::now()))
+    };
+    let answer =
+        clone_answer(&ctx, &url, &path, name, initEmpty.unwrap_or(false), given, credentials::os_store(), Some(sink));
+    throttle.flush();
+    answer
 }
 
+#[allow(clippy::too_many_arguments)]
 fn clone_answer(
     ctx: &cerbo_core::CerboContext,
     url: &str,
@@ -158,10 +174,11 @@ fn clone_answer(
     init_empty: bool,
     given: Given,
     store: Result<std::sync::Arc<dyn credentials::CredentialStore>, String>,
+    progress: Option<ProgressSink>,
 ) -> Result<CloneAnswer, String> {
     let rejected = given.auth.is_some();
     let mut creds = Credentials::new(store).with_prompt(Box::new(given));
-    let options = CloneOptions { name, init_empty, register_old_layout: true };
+    let options = CloneOptions { name, init_empty, register_old_layout: true, progress };
     // No folder: into the vault storage, `<storage>/<id>`, named from the
     // URL (spec `vault-storage`, "Clone into storage").
     let cloned = match path.trim() {
@@ -241,10 +258,10 @@ mod clone_tests {
         let url = bare(tmp.path(), &[]);
         let target = tmp.path().join("notes");
         let path = target.to_string_lossy().into_owned();
-        let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store()).unwrap();
+        let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store(), None).unwrap();
         assert!(matches!(answer, CloneAnswer::EmptyRepository), "{answer:?}");
         assert!(!target.exists());
-        let answer = clone_answer(&ctx, &url, &path, Some("Notes".into()), true, Given::default(), store()).unwrap();
+        let answer = clone_answer(&ctx, &url, &path, Some("Notes".into()), true, Given::default(), store(), None).unwrap();
         let CloneAnswer::Cloned { vault, initialised, .. } = answer else { panic!("{answer:?}") };
         assert!(initialised);
         assert_eq!(vault.name, "Notes");
@@ -259,7 +276,7 @@ mod clone_tests {
         let vault_toml = format!("id = \"{ID}\"\n");
         let url = bare(tmp.path(), &[(".cerbo/vault.toml", vault_toml.as_str()), (".cerbo/objects/x/page.md", "# X\n")]);
         let path = tmp.path().join("old").to_string_lossy().into_owned();
-        let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store()).unwrap();
+        let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store(), None).unwrap();
         let CloneAnswer::OldLayout { vault } = answer else { panic!("{answer:?}") };
         assert_eq!(vault.id, ID);
         let json = serde_json::to_value(CloneAnswer::AuthRequired { message: "m".into(), rejected: true }).unwrap();
@@ -285,12 +302,12 @@ mod clone_tests {
         let (ctx, storage) = machine_with_storage(tmp.path());
         let toml = format!("id = \"{ID}\"\n");
         let url = bare(tmp.path(), &[("cerbo.toml", toml.as_str()), ("vault/.keep", "")]);
-        let answer = clone_answer(&ctx, &url, "  ", None, false, Given::default(), store()).unwrap();
+        let answer = clone_answer(&ctx, &url, "  ", None, false, Given::default(), store(), None).unwrap();
         let CloneAnswer::Cloned { vault, .. } = answer else { panic!("{answer:?}") };
         assert_eq!(vault.path, storage.canonicalize().unwrap().join(ID));
         assert_eq!(vault.name, "srv", "the name comes from the URL");
         // Scenario "Duplicate id": refused, nothing left in storage.
-        let err = clone_answer(&ctx, &url, "", None, false, Given::default(), store()).unwrap_err();
+        let err = clone_answer(&ctx, &url, "", None, false, Given::default(), store(), None).unwrap_err();
         assert!(err.contains(&vault.path.display().to_string()), "{err}");
         let left: Vec<_> = std::fs::read_dir(&storage).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, [std::ffi::OsString::from(ID)]);
@@ -302,7 +319,7 @@ mod clone_tests {
         let ctx = machine(tmp.path());
         let url = bare(tmp.path(), &[("src/main.rs", "fn main() {}\n")]);
         let target = tmp.path().join("code");
-        let err = clone_answer(&ctx, &url, &target.to_string_lossy(), None, true, Given::default(), store()).unwrap_err();
+        let err = clone_answer(&ctx, &url, &target.to_string_lossy(), None, true, Given::default(), store(), None).unwrap_err();
         assert!(err.contains("holds only vault data"), "{err}");
         assert!(!target.exists());
     }

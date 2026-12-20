@@ -7,9 +7,10 @@
  * when the person types it, and never comes back.
  */
 
-/** A registered vault, as `vault_clone` answers it. */
+import { Channel } from '@tauri-apps/api/core';
 import { remoteKind, SSH_SUPPORTED } from './remote-url';
 
+/** A registered vault, as `vault_clone` answers it. */
 export interface ClonedVault {
   id: string;
   name: string;
@@ -106,8 +107,85 @@ export function formProblem(url: string, sshSupported = SSH_SUPPORTED): string |
   return null;
 }
 
-/** Run the clone. */
-export function cloneVault(invoke: Invoke, request: CloneRequest): Promise<CloneAnswer> {
+/** A clone's stages, in the order it passes them (spec "Clone progress"). */
+export type CloneStage = 'connecting' | 'receiving' | 'resolving' | 'checking_out' | 'downloading' | 'registering';
+
+/** One progress update from `vault_clone`; `total` is `null` until known. */
+export interface CloneProgress {
+  stage: CloneStage;
+  done: number;
+  total: number | null;
+  bytes: number | null;
+}
+
+export const STAGE_LABELS: Record<CloneStage, string> = {
+  connecting: 'Connecting',
+  receiving: 'Receiving',
+  resolving: 'Resolving',
+  checking_out: 'Checking out',
+  downloading: 'Downloading attachments',
+  registering: 'Registering the vault',
+};
+
+const STAGE_UNITS: Partial<Record<CloneStage, string>> = {
+  receiving: 'objects',
+  resolving: 'deltas',
+  checking_out: 'files',
+};
+
+/** `1370` → `1.3 KiB`; bytes below 1 KiB as `137 B`. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
+
+/** The bar's value, 0–100, or `null` for a spinner (no total yet). */
+export function percent(p: CloneProgress): number | null {
+  if (p.total === null || p.total <= 0) return null;
+  return Math.min(100, Math.round((Math.min(p.done, p.total) * 100) / p.total));
+}
+
+/** The counts under the bar: `137 / 1370 objects · 1.2 MiB`, or `''`. */
+export function progressText(p: CloneProgress): string {
+  const parts: string[] = [];
+  if (p.total !== null && p.total > 0) {
+    const unit = STAGE_UNITS[p.stage];
+    parts.push(`${Math.min(p.done, p.total)} / ${p.total}${unit ? ` ${unit}` : ''}`);
+  }
+  if (p.bytes) parts.push(formatBytes(p.bytes));
+  return parts.join(' · ');
+}
+
+/**
+ * The progress to show after `next` arrives: within one stage (and total) it
+ * never goes back, since updates around a stage change can come out of order.
+ */
+export function mergeProgress(shown: CloneProgress | null, next: CloneProgress): CloneProgress {
+  if (shown && shown.stage === next.stage && shown.total === next.total && next.done < shown.done) {
+    return { ...shown, bytes: Math.max(shown.bytes ?? 0, next.bytes ?? 0) || shown.bytes };
+  }
+  return next;
+}
+
+/** Makes the channel `vault_clone` sends its progress to; a fake in tests. */
+export type MakeChannel = (onMessage: (p: CloneProgress) => void) => unknown;
+
+const tauriChannel: MakeChannel = (onMessage) => new Channel<CloneProgress>(onMessage);
+
+/** Run the clone; `onProgress` gets how far it got, throttled by the desktop layer. */
+export function cloneVault(
+  invoke: Invoke,
+  request: CloneRequest,
+  onProgress: (p: CloneProgress) => void = () => {},
+  makeChannel: MakeChannel = tauriChannel,
+): Promise<CloneAnswer> {
   return invoke<CloneAnswer>('vault_clone', {
     url: request.url.trim(),
     path: request.path?.trim() ?? '',
@@ -117,6 +195,7 @@ export function cloneVault(invoke: Invoke, request: CloneRequest): Promise<Clone
     token: request.token || null,
     passphrase: request.passphrase || null,
     trustHost: request.trustHost || null,
+    onProgress: makeChannel(onProgress),
   });
 }
 

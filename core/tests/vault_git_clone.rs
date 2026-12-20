@@ -12,7 +12,9 @@
 mod mock_git_http;
 
 use cerbo_core::git::credentials::{CredentialStore, MemoryStore, Prompt, PromptRequest};
-use cerbo_core::git::{self, lfs, BasicAuth, CloneOptions, CloneOutcome, Credentials, GitError};
+use cerbo_core::git::{
+    self, lfs, BasicAuth, CloneOptions, CloneOutcome, CloneProgress, CloneStage, Credentials, GitError, ProgressSink,
+};
 use cerbo_core::layout::{self, old};
 use cerbo_core::{object, vault, CerboContext};
 use git2::{IndexAddOption, Repository, Signature};
@@ -85,7 +87,7 @@ fn no_prompt() -> Credentials {
 }
 
 fn options() -> CloneOptions {
-    CloneOptions { name: None, init_empty: true, register_old_layout: false }
+    CloneOptions { name: None, init_empty: true, register_old_layout: false, progress: None }
 }
 
 /// Everything below `dir`, as relative paths, sorted.
@@ -153,6 +155,50 @@ fn clone_downloads_the_attachments_lfs_objects() {
     assert_eq!(std::fs::read(target.join(&rel)).unwrap(), bytes);
     assert!(!lfs::is_not_downloaded(&target.join(&rel)));
     assert!(git::open(&target).unwrap().status().unwrap().is_clean());
+}
+
+/// Every progress update a clone sends (spec "Clone progress").
+fn recorder() -> (CloneOptions, Arc<Mutex<Vec<CloneProgress>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let seen = seen.clone();
+        ProgressSink::new(move |p| seen.lock().unwrap().push(p))
+    };
+    (CloneOptions { progress: Some(sink), ..options() }, seen)
+}
+
+#[test]
+fn clone_reports_its_stages_in_order_and_counts_that_never_go_back() {
+    let tmp = TempDir::new().unwrap();
+    let ctx = machine(tmp.path());
+    let bare = bare(tmp.path(), "notes");
+    let source = pushed_vault(tmp.path(), &bare);
+    let source_ctx = CerboContext { config_dir: source.clone(), cache_dir: tmp.path().join("source-cache") };
+    for name in ["a.png", "b.png", "c.png"] {
+        let bytes: Vec<u8> = name.bytes().cycle().take(137).collect();
+        object::attachment_add_bytes(&source_ctx, name, &bytes).unwrap();
+    }
+    git::open(&source).unwrap().commit_vault_data("attachments\n", &author()).unwrap();
+    git::open(&source).unwrap().push(None).unwrap();
+
+    let (options, seen) = recorder();
+    let outcome = git::clone_vault(&ctx, &url(&bare), &tmp.path().join("notes"), &options, &mut no_prompt()).unwrap();
+    assert!(matches!(outcome, CloneOutcome::Cloned { .. }), "{outcome:?}");
+
+    let seen = seen.lock().unwrap().clone();
+    let stages: Vec<CloneStage> = seen.iter().map(|p| p.stage).collect();
+    assert_eq!(stages.first(), Some(&CloneStage::Connecting), "{seen:?}");
+    assert_eq!(stages.last(), Some(&CloneStage::Registering), "{seen:?}");
+    assert!(stages.windows(2).all(|w| w[0] <= w[1]), "stages out of order: {stages:?}");
+    for stage in [CloneStage::CheckingOut, CloneStage::Downloading] {
+        assert!(stages.contains(&stage), "no {stage:?} in {stages:?}");
+    }
+    for pair in seen.windows(2).filter(|w| w[0].stage == w[1].stage && w[0].total == w[1].total) {
+        assert!(pair[0].done <= pair[1].done, "went back: {pair:?}");
+    }
+    let last_download = seen.iter().rfind(|p| p.stage == CloneStage::Downloading).unwrap();
+    assert_eq!((last_download.done, last_download.total), (3, Some(3)), "{seen:?}");
+    assert_eq!(last_download.bytes, Some(3 * 137));
 }
 
 #[test]
@@ -343,7 +389,7 @@ fn old_layout_clone_is_registered_under_its_old_id_for_the_desktop_dialog() {
     let bare = bare(tmp.path(), "old");
     push_old_layout(tmp.path(), &bare);
     let target = tmp.path().join("old");
-    let desktop = CloneOptions { name: Some("Old notes".to_string()), init_empty: false, register_old_layout: true };
+    let desktop = CloneOptions { name: Some("Old notes".to_string()), init_empty: false, register_old_layout: true, progress: None };
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &desktop, &mut no_prompt()).unwrap();
     let CloneOutcome::OldLayout { vault: Some(vault), .. } = outcome else { panic!("{outcome:?}") };

@@ -28,6 +28,7 @@ pub mod lfs;
 mod log;
 mod message;
 pub mod migrate;
+mod progress;
 mod push;
 mod remote;
 mod show;
@@ -51,6 +52,7 @@ pub use message::{
     Outcome, Resolution, Trigger, AGENT_EMAIL_DOMAIN, FORMAT, SUBJECT_MAX,
 };
 pub use clone::{clone_vault, clone_vault_to_storage, name_from_url, CloneOptions, CloneOutcome};
+pub use progress::{CloneProgress, CloneStage, ProgressSink};
 pub use credentials::{Access, Credentials};
 pub use lfs::{BasicAuth, Endpoint};
 pub use fetch::{FetchReport, RemoteAhead};

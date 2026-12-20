@@ -30,6 +30,7 @@
 
 use super::credentials::{key_for_url, Access, AuthTracker, Credentials};
 use super::lfs::BasicAuth;
+use super::progress::{self, CloneProgress, CloneStage, ProgressSink};
 use super::{GitError, SmudgeReport, DEFAULT_BRANCH, REMOTE};
 use crate::layout::{self, Layout};
 use crate::vault::Vault;
@@ -56,6 +57,9 @@ pub struct CloneOptions {
     /// so the desktop app opens it with its migration dialog. The CLI does
     /// not: it points at `cerbo migrate --git` instead.
     pub register_old_layout: bool,
+    /// Where to send how far the clone got (spec "Clone progress"); every
+    /// update, unthrottled.
+    pub progress: Option<ProgressSink>,
 }
 
 /// What [`clone_vault`] did.
@@ -205,15 +209,32 @@ impl Target {
 
 /// Clone `url` into `target` with libgit2, sending `auth` only to the URL's
 /// own host.
-fn clone_into(url: &str, target: &Path, auth: Option<&BasicAuth>) -> Result<Repository, GitError> {
+fn clone_into(
+    url: &str,
+    target: &Path,
+    auth: Option<&BasicAuth>,
+    sink: Option<&ProgressSink>,
+) -> Result<Repository, GitError> {
+    progress::report(sink, CloneProgress::stage(CloneStage::Connecting));
     let allowed = key_for_url(url);
     let tracker = AuthTracker::for_url(Some(url));
     let mut callbacks = git2::RemoteCallbacks::new();
     tracker.install(&mut callbacks, auth, allowed.as_deref());
+    if let Some(sink) = sink {
+        callbacks.transfer_progress(move |p| {
+            sink.send(progress::from_transfer(&p));
+            true
+        });
+    }
     let mut fetch = git2::FetchOptions::new();
     fetch.remote_callbacks(callbacks);
+    let mut checkout = git2::build::CheckoutBuilder::new();
+    if let Some(sink) = sink {
+        checkout.progress(move |_, done, total| sink.send(progress::from_checkout(done, total)));
+    }
     let mut builder = git2::build::RepoBuilder::new();
     builder.fetch_options(fetch);
+    builder.with_checkout(checkout);
     let cloned = builder.clone(url, target);
     drop(builder);
     cloned.map_err(|e| tracker.error(e))
@@ -223,7 +244,7 @@ fn clone_into(url: &str, target: &Path, auth: Option<&BasicAuth>) -> Result<Repo
 /// remote's HEAD names a branch it does not have (a bare repository made
 /// with `git init --bare` points HEAD at `master`, while Cerbo pushes
 /// `main`): create `main` from `origin/main`, tracking it, and check it out.
-fn checkout_default_branch(repo: &Repository) -> Result<(), GitError> {
+fn checkout_default_branch(repo: &Repository, sink: Option<&ProgressSink>) -> Result<(), GitError> {
     match repo.head() {
         Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {}
         Ok(_) => return Ok(()),
@@ -237,7 +258,12 @@ fn checkout_default_branch(repo: &Repository) -> Result<(), GitError> {
     };
     repo.branch(DEFAULT_BRANCH, &commit, false)?;
     start_branch(repo)?;
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))?;
+    let mut checkout = git2::build::CheckoutBuilder::new();
+    checkout.force();
+    if let Some(sink) = sink {
+        checkout.progress(move |_, done, total| sink.send(progress::from_checkout(done, total)));
+    }
+    repo.checkout_head(Some(&mut checkout))?;
     Ok(())
 }
 
@@ -348,7 +374,7 @@ fn clone_into_target(
     creds.hold();
     let cloned = creds.run(url, Access::Read, |auth| {
         target.ensure_empty()?;
-        clone_into(url, &target.path, auth).inspect_err(|_| target.restore())
+        clone_into(url, &target.path, auth, options.progress.as_ref()).inspect_err(|_| target.restore())
     });
     let repo = match cloned {
         Ok(repo) => repo,
@@ -395,7 +421,9 @@ fn finish(
         root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Vault".to_string())
     });
 
-    checkout_default_branch(&repo)?;
+    let sink = options.progress.as_ref();
+    let registering = || progress::report(sink, CloneProgress::stage(CloneStage::Registering));
+    checkout_default_branch(&repo, sink)?;
     if is_empty(&repo)? {
         if !options.init_empty {
             target.restore();
@@ -413,6 +441,7 @@ fn finish(
             .map_err(GitError::Other)?
             .ok_or_else(|| GitError::Other("the new vault has no id".to_string()))?;
         let root = target.place(&root, &id)?;
+        registering();
         let vault = crate::vault::register_with_id(ctx, name, root, id).map_err(GitError::Other)?;
         return Ok(CloneOutcome::Cloned { vault, initialised: true, gitattributes_written, lfs: SmudgeReport::default() });
     }
@@ -427,8 +456,9 @@ fn finish(
                 return Err(already_registered(&existing, &id, &target.path));
             }
             let gitattributes_written = super::ensure_gitattributes(&root)?;
-            let lfs = download_attachments(&root, url, creds)?;
+            let lfs = download_attachments(&root, url, creds, sink)?;
             let root = target.place(&root, &id)?;
+            registering();
             let vault = crate::vault::register_with_id(ctx, name, root, id).map_err(GitError::Other)?;
             Ok(CloneOutcome::Cloned { vault, initialised: false, gitattributes_written, lfs })
         }
@@ -439,7 +469,7 @@ fn finish(
             {
                 return Err(already_registered(&existing, id, &target.path));
             }
-            let lfs = download_attachments(&root, url, creds)?;
+            let lfs = download_attachments(&root, url, creds, sink)?;
             // In storage the folder is named by the old id, or, for an old
             // vault without one, by a new id. That id is written into the old
             // layout's `.cerbo/vault.toml`, which the migration reads first,
@@ -461,7 +491,10 @@ fn finish(
                 None => root,
             };
             let vault = match id.filter(|_| options.register_old_layout) {
-                Some(id) => Some(crate::vault::register_with_id(ctx, name, root.clone(), id).map_err(GitError::Other)?),
+                Some(id) => {
+                    registering();
+                    Some(crate::vault::register_with_id(ctx, name, root.clone(), id).map_err(GitError::Other)?)
+                }
                 None => None,
             };
             Ok(CloneOutcome::OldLayout { path: root, vault, lfs })
@@ -482,7 +515,12 @@ fn finish(
 
 /// Download the checked-out attachments' LFS objects with the credentials the
 /// clone used (never asking again).
-fn download_attachments(root: &Path, url: &str, creds: &mut Credentials) -> Result<SmudgeReport, GitError> {
+fn download_attachments(
+    root: &Path,
+    url: &str,
+    creds: &mut Credentials,
+    sink: Option<&ProgressSink>,
+) -> Result<SmudgeReport, GitError> {
     let auth = creds.lookup(url);
-    super::open(root)?.smudge(auth.as_ref())
+    super::open(root)?.smudge_with_progress(auth.as_ref(), sink)
 }

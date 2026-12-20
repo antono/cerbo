@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { sessionRoot } from '../../session.ts';
-import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 import { knownHosts, SshServer } from './ssh-server.ts';
 
 // Spec `vault-git`, "Add a vault by cloning", "Cloning a vault that is
@@ -14,7 +14,9 @@ import { knownHosts, SshServer } from './ssh-server.ts';
 // repository asks before a new vault is made. Repositories are made with the
 // git program; no network. The URL field's HTTPS / SSH switch follows a
 // pasted URL, and a clone over SSH (a throwaway sshd on 127.0.0.1) asks
-// whether to trust the host (change `add-ssh-remotes`, task 6.3).
+// whether to trust the host (change `add-ssh-remotes`, task 6.3). While it
+// clones, the dialog shows a spinner, then a bar with counts (change
+// `clone-progress`, task 4.1; the session holds each stage 700 ms).
 
 const CLONED_ID = '00000000-0000-4000-8000-000000000139';
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
@@ -145,6 +147,40 @@ describe('add vault from git', () => {
   });
 
   for (const size of ['desktop', 'phone'] as const) {
+    it(`shows a spinner, then a bar with counts, while it clones (${size})`, async () => {
+      const bare = bareRepository(`progress-${size}`, true, `00000000-0000-4000-8000-00000000014${size === 'phone' ? 2 : 1}`);
+      const target = join(sessionRoot(), 'cloned', `progress-${size}`);
+      if (size === 'phone') await asPhone();
+      try {
+        await openCloneDialog();
+        await fill(bare, target);
+        await field('clone-submit').click();
+
+        await field('clone-spinner').waitForDisplayed({ timeout: 10_000 });
+        await expect(field('clone-stage')).toHaveText(/^(Connecting|Receiving|Resolving)…$/);
+        if (size === 'phone') await expectOnScreen('[data-testid="clone-progress"]');
+
+        await field('clone-bar').waitForDisplayed({ timeout: 20_000 });
+        await expect(field('clone-counts')).toHaveText(/^\d+ \/ \d+ (objects|deltas|files)/);
+        await expect(field('clone-spinner')).not.toBeDisplayed();
+        if (size === 'phone') {
+          await expectOnScreen('[data-testid="clone-progress"]');
+          // A phone whose screen is smaller than the page thinks: still reachable.
+          const undo = await enlarge('[data-testid="clone-vault-dialog"]');
+          try {
+            await expectReachable('[data-testid="clone-counts"]');
+          } finally {
+            await undo();
+          }
+        }
+
+        await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+        expect(registry()).toContain(target);
+      } finally {
+        if (size === 'phone') await asDesktop();
+      }
+    });
+
     it(`sets the switch from a pasted URL and rewrites the URL when flipped (${size})`, async () => {
       if (size === 'phone') await asPhone();
       try {

@@ -1,4 +1,5 @@
 mod agent;
+mod clone_progress;
 mod database;
 #[cfg(target_os = "android")]
 mod android;

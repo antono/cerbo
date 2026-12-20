@@ -265,7 +265,7 @@ fn ssh_remote_end_to_end() {
         &CerboContext { config_dir: work.path().join("machine"), cache_dir: work.path().join("machine-cache") },
         &url,
         &clone_root,
-        &CloneOptions { name: None, init_empty: false, register_old_layout: false },
+        &CloneOptions { name: None, init_empty: false, register_old_layout: false, progress: None },
         &mut creds(None),
     )
     .unwrap();

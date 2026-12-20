@@ -81,6 +81,9 @@ const AGILO_SPEC = 'agilo';
 /** Spec files whose name holds this get the daemon as on Android: Agilo its
  * only agent, running in the daemon's own process. */
 const AGILO_IN_PROCESS_SPEC = 'agilo-in-process';
+/** Clone specs: each stage of a local clone held long enough to be seen (change `clone-progress`). */
+const CLONE_PROGRESS_SPEC = 'clone-vault';
+const CLONE_PROGRESS_DELAY_MS = 700;
 
 /**
  * Agilo, the built-in agent (`cerbo-agilo`): `$CERBO_E2E_AGILO`, else beside the
@@ -429,6 +432,9 @@ export function createSession(specs: string[]): Session {
       // The clone dialog runs git in the app itself: the same SSH folder.
       `export CERBO_SSH_DIR='${join(root, 'ssh')}'`,
       'unset SSH_AUTH_SOCK',
+      ...(specs.some((s) => basename(s).includes(CLONE_PROGRESS_SPEC))
+        ? [`export CERBO_TEST_CLONE_PROGRESS_DELAY_MS=${CLONE_PROGRESS_DELAY_MS}`]
+        : []),
       `exec '${desktopBinary()}' "$@"`,
       '',
     ].join('\n'),

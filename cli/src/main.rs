@@ -463,7 +463,7 @@ fn git_commit(ctx: &CerboContext, root: &std::path::Path, body: Option<String>) 
 fn vault_clone(ctx: &CerboContext, url: &str, path: Option<&str>, name: Option<String>, json: bool) -> Result<(), String> {
     use cerbo_core::git::{self, CloneOptions, CloneOutcome};
     let mut creds = credentials::cli_credentials();
-    let options = CloneOptions { name, init_empty: true, register_old_layout: false };
+    let options = CloneOptions { name, init_empty: true, register_old_layout: false, progress: None };
     let outcome = match path {
         Some(path) => git::clone_vault(ctx, url, std::path::Path::new(path), &options, &mut creds),
         None => git::clone_vault_to_storage(ctx, url, &options, &mut creds),

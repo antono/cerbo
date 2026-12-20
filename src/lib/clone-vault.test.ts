@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { cloneNotice, cloneVault, defaultCloneName, folderName, formProblem, joinPath, repoName, type CloneAnswer, type Invoke } from './clone-vault';
+import {
+  cloneNotice,
+  cloneVault,
+  defaultCloneName,
+  folderName,
+  formatBytes,
+  formProblem,
+  joinPath,
+  mergeProgress,
+  percent,
+  progressText,
+  repoName,
+  type CloneAnswer,
+  type CloneProgress,
+  type Invoke,
+} from './clone-vault';
 
 describe('repoName', () => {
   it('takes the last path segment without .git', () => {
@@ -57,16 +72,20 @@ describe('defaultCloneName', () => {
   });
 });
 
+/** A channel stand-in: Tauri's own needs the webview. */
+const channel = { fake: 'channel' };
+const fakeChannel = () => channel;
+
 describe('cloneVault', () => {
   it('sends an empty path for a clone into storage', async () => {
     const invoke = vi.fn().mockResolvedValue({ status: 'emptyRepository' });
-    await cloneVault(invoke as unknown as Invoke, { url: 'https://forge.example/u/notes.git' });
+    await cloneVault(invoke as unknown as Invoke, { url: 'https://forge.example/u/notes.git' }, undefined, fakeChannel);
     expect(invoke.mock.calls[0][1]).toMatchObject({ path: '' });
   });
 
   it('sends the request and empty credentials as null', async () => {
     const invoke = vi.fn().mockResolvedValue({ status: 'emptyRepository' });
-    const answer = await cloneVault(invoke as unknown as Invoke, { url: ' https://forge.example/u/notes.git ', path: '/home/ann/notes ' });
+    const answer = await cloneVault(invoke as unknown as Invoke, { url: ' https://forge.example/u/notes.git ', path: '/home/ann/notes ' }, undefined, fakeChannel);
     expect(answer).toEqual({ status: 'emptyRepository' });
     expect(invoke).toHaveBeenCalledWith('vault_clone', {
       url: 'https://forge.example/u/notes.git',
@@ -77,7 +96,20 @@ describe('cloneVault', () => {
       token: null,
       passphrase: null,
       trustHost: null,
+      onProgress: channel,
     });
+  });
+
+  it('hands the progress callback to the channel', async () => {
+    const invoke = vi.fn().mockResolvedValue({ status: 'emptyRepository' });
+    const seen: CloneProgress[] = [];
+    let deliver: (p: CloneProgress) => void = () => {};
+    await cloneVault(invoke as unknown as Invoke, { url: 'https://forge.example/u/notes.git' }, (p) => seen.push(p), (f) => {
+      deliver = f;
+      return channel;
+    });
+    deliver({ stage: 'connecting', done: 0, total: null, bytes: null });
+    expect(seen).toEqual([{ stage: 'connecting', done: 0, total: null, bytes: null }]);
   });
 
   it('passes the confirmation and the typed credentials', async () => {
@@ -89,7 +121,7 @@ describe('cloneVault', () => {
       initEmpty: true,
       username: ' ann ',
       token: 'tok137',
-    });
+    }, undefined, fakeChannel);
     expect(invoke.mock.calls[0][1]).toMatchObject({ name: 'Notes', initEmpty: true, username: 'ann', token: 'tok137' });
   });
 });
@@ -108,5 +140,40 @@ describe('cloneNotice', () => {
     expect(
       cloneNotice({ status: 'cloned', vault, initialised: false, notDownloaded: ['a'], notes: ['Not remembered.'] }),
     ).toBe('1 attachment was not downloaded; the next sync downloads it. Not remembered.');
+  });
+});
+
+describe('clone progress', () => {
+  const receiving = (done: number, bytes = 0): CloneProgress => ({ stage: 'receiving', done, total: 1370, bytes });
+
+  it('shows a bar with counts and bytes once the total is known', () => {
+    expect(percent(receiving(137))).toBe(10);
+    expect(progressText(receiving(137, 137 * 1024))).toBe('137 / 1370 objects · 137.0 KiB');
+    expect(progressText({ stage: 'downloading', done: 3, total: 12, bytes: null })).toBe('3 / 12');
+    expect(progressText({ stage: 'checking_out', done: 137, total: 137, bytes: null })).toBe('137 / 137 files');
+  });
+
+  it('is a spinner before the total is known', () => {
+    const connecting: CloneProgress = { stage: 'connecting', done: 0, total: null, bytes: null };
+    expect(percent(connecting)).toBeNull();
+    expect(progressText(connecting)).toBe('');
+    expect(percent({ ...connecting, stage: 'checking_out', total: 0 })).toBeNull();
+  });
+
+  it('never goes back within a stage, and starts over on the next one', () => {
+    const shown = mergeProgress(mergeProgress(null, receiving(500, 2048)), receiving(137, 4096));
+    expect(shown.done).toBe(500);
+    expect(shown.bytes).toBe(4096);
+    expect(mergeProgress(shown, { stage: 'resolving', done: 1, total: 10, bytes: null }).done).toBe(1);
+  });
+
+  it('clamps a count above its total', () => {
+    expect(percent({ stage: 'downloading', done: 13, total: 12, bytes: null })).toBe(100);
+  });
+
+  it('formats bytes in binary units', () => {
+    expect(formatBytes(137)).toBe('137 B');
+    expect(formatBytes(1370)).toBe('1.3 KiB');
+    expect(formatBytes(137 * 1024 * 1024)).toBe('137.0 MiB');
   });
 });

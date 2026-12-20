@@ -529,7 +529,7 @@ impl Transfer {
     /// failed, empty when all are on the remote now.
     pub fn upload(&self, git_dir: &Path, objects: &[Pointer], refname: Option<&str>) -> Result<Vec<TransferFailure>, GitError> {
         match &self.endpoint {
-            Endpoint::Local(remote_dir) => Ok(copy_objects(git_dir, remote_dir, objects)),
+            Endpoint::Local(remote_dir) => Ok(copy_objects(git_dir, remote_dir, objects, &mut |_| {})),
             Endpoint::Http(url) => {
                 let mut failures = Vec::new();
                 for chunk in objects.chunks(BATCH_SIZE) {
@@ -550,17 +550,32 @@ impl Transfer {
     /// `Err` when the whole transfer cannot run; otherwise the objects that
     /// failed.
     pub fn download(&self, git_dir: &Path, objects: &[Pointer]) -> Result<Vec<TransferFailure>, GitError> {
+        self.download_each(git_dir, objects, &mut |_| {})
+    }
+
+    /// [`Transfer::download`], calling `each` with the oid of every object
+    /// once it is stored or has failed (spec "Clone progress").
+    pub fn download_each(
+        &self,
+        git_dir: &Path,
+        objects: &[Pointer],
+        each: &mut dyn FnMut(&str),
+    ) -> Result<Vec<TransferFailure>, GitError> {
         match &self.endpoint {
-            Endpoint::Local(remote_dir) => Ok(copy_objects(remote_dir, git_dir, objects)),
+            Endpoint::Local(remote_dir) => Ok(copy_objects(remote_dir, git_dir, objects, each)),
             Endpoint::Http(url) => {
                 let mut failures = Vec::new();
                 for chunk in objects.chunks(BATCH_SIZE) {
                     let response = self.batch(url, Operation::Download, chunk, None)?;
-                    failures.extend(unanswered(chunk, &response));
+                    for missed in unanswered(chunk, &response) {
+                        each(&missed.oid);
+                        failures.push(missed);
+                    }
                     for object in response.objects {
                         if let Err(reason) = self.download_one(git_dir, chunk, &object) {
-                            failures.push(TransferFailure { oid: object.oid, reason });
+                            failures.push(TransferFailure { oid: object.oid.clone(), reason });
                         }
+                        each(&object.oid);
                     }
                 }
                 Ok(failures)
@@ -762,10 +777,11 @@ fn store_verified(git_dir: &Path, pointer: &Pointer, reader: &mut dyn Read) -> R
 
 /// Copy `objects` from the store of `from` to the store of `to` (a local
 /// endpoint), verifying each one's bytes.
-fn copy_objects(from: &Path, to: &Path, objects: &[Pointer]) -> Vec<TransferFailure> {
+fn copy_objects(from: &Path, to: &Path, objects: &[Pointer], each: &mut dyn FnMut(&str)) -> Vec<TransferFailure> {
     let mut failures = Vec::new();
     for pointer in objects {
         if object_path(to, &pointer.oid).is_file() {
+            each(&pointer.oid);
             continue;
         }
         let result = std::fs::File::open(object_path(from, &pointer.oid))
@@ -774,6 +790,7 @@ fn copy_objects(from: &Path, to: &Path, objects: &[Pointer]) -> Vec<TransferFail
         if let Err(reason) = result {
             failures.push(TransferFailure { oid: pointer.oid.clone(), reason });
         }
+        each(&pointer.oid);
     }
     failures
 }

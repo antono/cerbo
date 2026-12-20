@@ -12,6 +12,7 @@
 
 use super::credentials::{Access, AuthTracker, Credentials};
 use super::lfs::{self, BasicAuth, Operation, Pointer, Transfer};
+use super::progress::{self, CloneProgress, CloneStage, ProgressSink};
 use super::{stat_entry, GitError, VaultRepo, REMOTE};
 use git2::{Oid, Repository};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -237,6 +238,17 @@ impl VaultRepo {
     /// listed as not downloaded; calling this again retries it. Download
     /// failures are reported, not returned as errors.
     pub fn smudge(&self, auth: Option<&BasicAuth>) -> Result<SmudgeReport, GitError> {
+        self.smudge_with_progress(auth, None)
+    }
+
+    /// [`VaultRepo::smudge`], sending [`CloneStage::Downloading`] to
+    /// `sink`: the attachments to fetch, then one update per attachment
+    /// stored or failed, with the bytes of those stored so far.
+    pub fn smudge_with_progress(
+        &self,
+        auth: Option<&BasicAuth>,
+        sink: Option<&ProgressSink>,
+    ) -> Result<SmudgeReport, GitError> {
         let mut report = SmudgeReport::default();
         let head = match self.repo.head() {
             Ok(head) => head.peel_to_tree()?,
@@ -277,8 +289,29 @@ impl VaultRepo {
         }
         let mut failed: HashSet<String> = HashSet::new();
         if !missing.is_empty() {
+            let total = missing.len() as u64;
+            let sizes: HashMap<&str, u64> = missing.iter().map(|p| (p.oid.as_str(), p.size)).collect();
+            let downloading = |done: u64, bytes: u64| CloneProgress {
+                stage: CloneStage::Downloading,
+                done,
+                total: Some(total),
+                bytes: Some(bytes),
+            };
+            progress::report(sink, downloading(0, 0));
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut bytes = 0;
+            let mut each = |oid: &str| {
+                if let Some(size) = sizes.get(oid)
+                    && seen.insert(oid.to_string())
+                {
+                    if lfs::object_path(&git_dir, oid).is_file() {
+                        bytes += size;
+                    }
+                    progress::report(sink, downloading(seen.len() as u64, bytes));
+                }
+            };
             let outcome = match self.lfs_endpoint(Operation::Download) {
-                Ok(Some(endpoint)) => Transfer::new(endpoint, auth.cloned()).download(&git_dir, &missing),
+                Ok(Some(endpoint)) => Transfer::new(endpoint, auth.cloned()).download_each(&git_dir, &missing, &mut each),
                 Ok(None) => Err(GitError::Other("the vault has no remote to download attachments from".to_string())),
                 Err(e) => Err(e),
             };
