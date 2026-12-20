@@ -164,8 +164,7 @@ fn replace_tools(text: &str) -> String {
 pub const SUMMARY: &str = "To find notes: search_semantic when you know the meaning but not the words (any language), \
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
 ontology_list and ontology_read before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
-diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_create (or memory_update for one you already have). When a reply names a page, attachment, view or vocabulary of the vault, link it as \
-[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. The same link in the person's message names an object of the vault: read it with page_read when you need it. Four guides explain the rest: call the `guide` tool with \
+diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_create (or memory_update for one you already have). Four guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault), `ontology` (types, vocabularies, the RDF \
 graph) or `memory` (what to remember and how); they are also the resources cerbo://system/guide/usage, \
 cerbo://system/guide/management, cerbo://system/guide/ontology and cerbo://system/guide/memory.";

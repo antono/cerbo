@@ -103,6 +103,22 @@ Links in a page: `cerbo:///<uuid>` and `cerbo://<this vault>/<uuid>` open the
 page; a link to another vault shows a notice; no other non-web link navigates
 the window.
 
+## Links from other applications
+
+On Linux the desktop package registers `cerbo-desktop` as the handler of
+`cerbo:` URLs (`x-scheme-handler/cerbo` in its `.desktop` file), so a click on
+`cerbo://<vault>/<uuid>` in a browser, a terminal or an agent's chat opens the
+object in Cerbo, switching to that vault first. `cerbo:///<uuid>` opens in the
+vault Cerbo has open. If Cerbo already runs, `cerbo-desktop <link>` hands the
+link to the running window over `$XDG_CACHE_HOME/cerbo/desktop-links.sock`,
+brings it to the front and exits; otherwise Cerbo starts and opens the link.
+Started without a link it opens a window of its own, as before.
+
+When another application is the default for `x-scheme-handler/cerbo` in
+`mimeapps.list`, make Cerbo the default there (`xdg-mime default
+cerbo-desktop.desktop x-scheme-handler/cerbo`, or on home-manager
+`xdg.mimeApps.defaultApplications`).
+
 ## Testing
 
 The end-to-end suite in `e2e/` drives the built app through WebDriver; see

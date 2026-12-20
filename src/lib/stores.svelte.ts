@@ -37,6 +37,7 @@ import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
+import { systemLink } from './system-link';
 import { panelSubjectOf, type PanelSubject } from './panel-subject';
 import { viewerFor } from './viewers/registry';
 import { parseZoom } from './zoom';
@@ -1179,6 +1180,32 @@ export async function openCerboObjectIn(vaultId: string | null, uuid: string): P
     if (app.activeVaultId !== vaultId) return;
   }
   await openCerboObject(uuid);
+}
+
+/**
+ * Open the `cerbo:` link another application handed to Cerbo, if one waits
+ * (spec `os-link-handler`): from the command line at start, or from a later
+ * launch while Cerbo runs.
+ */
+export async function openPendingSystemLink(): Promise<void> {
+  let href: string | null;
+  try {
+    href = await invoke<string | null>('link_take');
+  } catch {
+    return; // A build without the command (Android).
+  }
+  if (!href) return;
+  const link = systemLink(href);
+  if (link.kind === 'invalid') {
+    setError(link.message);
+    return;
+  }
+  await openCerboObjectIn(link.vault, link.uuid);
+}
+
+/** Open links handed over while Cerbo runs; returns the unlisten function. */
+export function initSystemLinks(): Promise<UnlistenFn> {
+  return listen('link-open', () => void openPendingSystemLink());
 }
 
 // Next/previous follow the sidebar: visible page rows in tree order.

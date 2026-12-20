@@ -951,6 +951,9 @@ impl Shared {
                         let host = agent::get_host(&self.ctx, &vault.info.id).enabled;
                         let wait = self.approval_timeout.unwrap_or_else(|| agent::approval_timeout(&self.ctx));
                         return Ok(ready(Ok(json!({
+                            // The vault's id, for the absolute links agents
+                            // write in replies (`cerbo://<id>/<uuid>`).
+                            "vault": vault.info.id,
                             "permission": level.as_str(),
                             "approval_timeout_secs": wait.as_secs(),
                             "host": host,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import { ModeWatcher, mode, setMode } from 'mode-watcher';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -7,7 +7,7 @@
   import { IS_MOBILE } from '#lib/platform.js';
   import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
-  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError, initVaultObjectEvents } from '#lib/stores.svelte.js';
+  import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError, initVaultObjectEvents, openPendingSystemLink, initSystemLinks } from '#lib/stores.svelte.js';
   import { listen } from '@tauri-apps/api/event';
   import { GUIDE_WARNING_EVENT, guideWarningMessage } from '#lib/guide-warnings.js';
   import PageList from '#lib/PageList.svelte';
@@ -164,7 +164,13 @@
     if (app.activeVaultId) {
       await openVault(app.activeVaultId);
     }
+    // A cerbo: link Cerbo was started with, then those handed over later
+    // (spec `os-link-handler`).
+    await openPendingSystemLink();
+    stopSystemLinks = initSystemLinks();
   });
+  let stopSystemLinks: Promise<() => void> | null = null;
+  onDestroy(() => void stopSystemLinks?.then((stop) => stop()));
 
   // Global keydown listener. App hotkeys come from the action registry
   // (`actions.ts`); only Escape and preview scrolling are handled here.

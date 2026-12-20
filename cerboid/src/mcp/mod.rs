@@ -522,6 +522,8 @@ struct VaultServer {
     /// The vault's memory index, read when the server started (spec
     /// `agent-memory`, "Memory index at session start").
     memory_index: Option<String>,
+    /// The vault's id, as the daemon reported it; `None` from an older daemon.
+    vault_id: Option<String>,
 }
 
 /// A tool answer: the daemon's JSON as text, or an error result carrying the
@@ -538,8 +540,8 @@ fn answer(result: Result<Value, RpcError>) -> Result<CallToolResult, ErrorData> 
 
 #[tool_router]
 impl VaultServer {
-    fn new(link: Arc<Link>, memory_index: Option<String>) -> Self {
-        Self { link, memory_index }
+    fn new(link: Arc<Link>, memory_index: Option<String>, vault_id: Option<String>) -> Self {
+        Self { link, memory_index, vault_id }
     }
 
     #[tool(description = "List what you remember about this vault: every memory as {uuid, title, description, kind}.")]
@@ -1022,7 +1024,7 @@ impl ServerHandler for VaultServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().enable_resources().build())
             .with_server_info(rmcp::model::Implementation::new("cerbo", SERVER_VERSION))
-            .with_instructions(instructions(self.memory_index.as_deref()))
+            .with_instructions(instructions(self.memory_index.as_deref(), self.vault_id.as_deref()))
     }
 
     /// The agent's name for the change log and approval prompts is the MCP
@@ -1176,7 +1178,7 @@ pub(crate) fn tool_names() -> Vec<String> {
 /// non-empty `CERBO_SOCKET`.
 /// The server instructions: what the tools are for, where the guides are,
 /// and the vault's memory index.
-fn instructions(memory_index: Option<&str>) -> String {
+fn instructions(memory_index: Option<&str>, vault_id: Option<&str>) -> String {
     let memory = match memory_index {
         Some(index) => format!(
             "\n\nWhat you remember about this vault (title — description (uuid), by kind; read a body with \
@@ -1184,7 +1186,24 @@ fn instructions(memory_index: Option<&str>) -> String {
         ),
         None => "\n\nYou remember nothing about this vault yet.".to_string(),
     };
-    format!("{INSTRUCTIONS} {}{memory}", crate::mcp::guide::SUMMARY)
+    format!("{INSTRUCTIONS} {} {}{memory}", links(vault_id), crate::mcp::guide::SUMMARY)
+}
+
+/// How to link what a reply names: absolute `cerbo://<vault>/<uuid>` links
+/// open from any application that hands `cerbo:` links to Cerbo (spec
+/// `desktop-agent-panel`); without the vault's id (an older daemon), the
+/// vault-local form, which only Cerbo's own agent panel opens.
+fn links(vault_id: Option<&str>) -> String {
+    let (form, id) = match vault_id {
+        Some(id) => (format!("cerbo://{id}/<uuid>"), format!("This vault's id is {id}. ")),
+        None => ("cerbo:///<uuid>".to_string(), String::new()),
+    };
+    format!(
+        "{id}When a reply names a page, attachment, view or vocabulary of the vault, link it as [title]({form}) with the \
+         UUID from a tool result (never invented): the user opens it in Cerbo with a click, also from outside Cerbo. In \
+         page text keep the short form [title](cerbo:///<uuid>). A cerbo:// link in the person's message names an object \
+         of the vault: read it with page_read when you need it."
+    )
 }
 
 pub fn socket_override(flag: Option<std::path::PathBuf>, env: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
@@ -1233,13 +1252,16 @@ where
     })
     .await
     .map_err(|e| e.to_string())?;
-    if let Err(e) = outcome {
-        return Err(if e.code == CODE_UNKNOWN_VAULT {
-            format!("the vault {vault:?} is not registered: add it with `cerbo vault add <name> <path>` (see `cerbo vault list`)")
-        } else {
-            e.message
-        });
-    }
+    let vault_id = match outcome {
+        Ok(answer) => answer["vault"].as_str().map(str::to_string),
+        Err(e) => {
+            return Err(if e.code == CODE_UNKNOWN_VAULT {
+                format!("the vault {vault:?} is not registered: add it with `cerbo vault add <name> <path>` (see `cerbo vault list`)")
+            } else {
+                e.message
+            })
+        }
+    };
 
     // The memory index is read once, at the start of the session: a memory
     // written during it is in the next session's index.
@@ -1250,7 +1272,7 @@ where
         .and_then(Result::ok)
         .and_then(|list| serde_json::from_value::<Vec<cerbo_core::memory::MemoryEntry>>(list).ok())
         .and_then(|entries| cerbo_core::memory::memory_index(&entries, cerbo_core::memory::INDEX_LIMIT));
-    let service = VaultServer::new(link, memory_index).serve((reader, writer)).await.map_err(|e| format!("cannot start the MCP server: {e}"))?;
+    let service = VaultServer::new(link, memory_index, vault_id).serve((reader, writer)).await.map_err(|e| format!("cannot start the MCP server: {e}"))?;
     service.waiting().await.map_err(|e| format!("the MCP server stopped: {e}"))?;
     Ok(())
 }
@@ -1279,6 +1301,18 @@ mod tests {
         let err = link.take().err().expect("no socket, no connection");
         assert!(err.message.contains("session socket"), "{}", err.message);
         assert!(!paths.dir.exists(), "no daemon directory was created");
+    }
+
+    #[test]
+    fn replies_link_with_the_vault_id_when_the_daemon_gives_it() {
+        let id = "00000000-0000-4000-8000-000000000137";
+        let text = instructions(None, Some(id));
+        assert!(text.contains(&format!("This vault's id is {id}.")), "{text}");
+        assert!(text.contains(&format!("[title](cerbo://{id}/<uuid>)")), "{text}");
+        assert!(text.contains("page text keep the short form [title](cerbo:///<uuid>)"), "{text}");
+        let old = instructions(None, None);
+        assert!(old.contains("link it as [title](cerbo:///<uuid>)"), "{old}");
+        assert!(!old.contains("vault's id"), "{old}");
     }
 
     #[test]
@@ -1440,7 +1474,7 @@ mod tests {
         let (client_side, server_side) = tokio::io::duplex(64 * 1024);
         let (server_read, server_write) = tokio::io::split(server_side);
         tokio::spawn(async move {
-            if let Ok(service) = VaultServer::new(link, None).serve((server_read, server_write)).await {
+            if let Ok(service) = VaultServer::new(link, None, None).serve((server_read, server_write)).await {
                 let _ = service.waiting().await;
             }
         });

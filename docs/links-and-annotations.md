@@ -16,7 +16,10 @@ the semantic index, `cerbo sparql` and the MCP tools use them, and a page saved
 with such a link to its own vault gets it rewritten to `cerbo:///<uuid>`. A
 link to another vault is kept as written; the desktop app shows it but cannot
 open it yet. The forms `cerbo://<uuid>` and `cerbo://objects/<uuid>` of older
-versions are not links. A link to a
+versions are not links. Agents connected over MCP are told the vault's id and
+write the objects they name in replies as `cerbo://<vault>/<uuid>`, which opens
+in the desktop app from any application (see
+[desktop.md](desktop.md#links-from-other-applications)). A link to a
 UUID that does not exist (or was moved to the trash) is a **broken link**: it is
 reported, and nothing is created for it.
 

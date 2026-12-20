@@ -14,6 +14,9 @@ struct Args {
     debug: bool,
     #[arg(short, long, help = "Show configuration and vault info")]
     info: bool,
+    /// A cerbo: link to open; handed to a running Cerbo when there is one.
+    #[arg(value_name = "LINK")]
+    link: Option<String>,
 }
 
 fn main() {
@@ -97,5 +100,12 @@ fn main() {
         std::env::set_var("RUST_BACKTRACE", "1");
     }
 
-    cerbo_lib::run()
+    // A link goes to the Cerbo already running, if any (spec `os-link-handler`).
+    if let Some(link) = &args.link {
+        if cerbo_lib::hand_off_link(link) {
+            return;
+        }
+    }
+
+    cerbo_lib::run_with_link(args.link)
 }

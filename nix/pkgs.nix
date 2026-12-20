@@ -285,6 +285,8 @@ let
       mkdir -p $out/share/applications
       cp src-tauri/cerbo-desktop.desktop $out/share/applications/
       desktop-file-validate $out/share/applications/cerbo-desktop.desktop
+      # cerbo: links open in Cerbo (spec os-link-handler).
+      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/cerbo-desktop.desktop
 
       # Install icons
       mkdir -p $out/share/icons/hicolor/scalable/apps

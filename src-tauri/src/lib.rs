@@ -8,6 +8,7 @@ mod git_setup;
 mod git_sync;
 mod index;
 mod info;
+mod link_handler;
 mod object;
 mod ontology;
 mod page;
@@ -224,10 +225,23 @@ fn app_builder() -> tauri::Builder<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    run_with_link(None)
+}
+
+/// Hand `link` (a `cerbo:` link from the command line) to a running app.
+/// True when one took it, and this process has nothing left to do (spec
+/// `os-link-handler`).
+pub fn hand_off_link(link: &str) -> bool {
+    CoreContext::new().map(|core| link_handler::hand_off(&core.cache_dir, link)).unwrap_or(false)
+}
+
+/// Run the app; `link` is a `cerbo:` link to open once it has loaded.
+pub fn run_with_link(link: Option<String>) {
     app_builder()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .manage(link_handler::PendingLink::new(link))
         .manage(WatcherState::default())
         .manage(ActiveVaultState::default())
         .manage(IndexGate::default())
@@ -236,6 +250,11 @@ pub fn run() {
             android::use_app_dirs(app.handle());
             #[cfg(target_os = "android")]
             android::start_daemon(app.handle());
+            // Links from other applications (spec `os-link-handler`).
+            #[cfg(all(unix, desktop))]
+            if let Ok(core) = CoreContext::new() {
+                link_handler::start(app.handle(), &core.cache_dir);
+            }
             let presence = CoreContext::new()
                 .and_then(|core| cerbo_core::app_lock::AppLock::shared(&core.cache_dir))
                 .inspect_err(|e| eprintln!("Warning: could not take the app lock: {e}"))
@@ -251,6 +270,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            // cerbo: links from other applications
+            link_handler::link_take,
             // agent sessions (daemon link)
             agent::agent_list,
             agent::session_create,

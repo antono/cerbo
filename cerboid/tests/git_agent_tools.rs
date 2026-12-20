@@ -159,6 +159,7 @@ fn read_tools_give_status_history_of_a_page_and_page_diffs_at_read_permission() 
     let mut claude = env.agent("claude", &vault.id);
     let permission = claude.call(Call::Permission { vault: vault.id.clone() }).unwrap();
     assert_eq!(permission["git"], true, "{permission}");
+    assert_eq!(permission["vault"], vault.id.as_str(), "the answer names the vault for absolute links");
 
     let status = claude.call(Call::GitStatus { vault: vault.id.clone() }).unwrap();
     assert_eq!(status["clean"], false, "{status}");

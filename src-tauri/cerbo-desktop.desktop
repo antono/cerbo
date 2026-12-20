@@ -2,8 +2,9 @@
 Type=Application
 Name=Cerbo
 Comment=A minimalist personal knowledge base
-Exec=cerbo-desktop
+Exec=cerbo-desktop %u
 Icon=cerbo-desktop
 Terminal=false
 Categories=Office;Utility;
 StartupWMClass=cerbo-desktop
+MimeType=x-scheme-handler/cerbo;
