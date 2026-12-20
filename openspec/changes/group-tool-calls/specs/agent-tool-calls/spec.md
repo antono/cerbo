@@ -41,3 +41,17 @@ any other open call of the same group.
 
 - **WHEN** the first call is open and the person opens the second
 - **THEN** the second shows its details and the first is closed
+
+### Requirement: A finished call stays finished
+A call reported completed or failed SHALL keep that status when the agent later reports it pending or in progress, so its group never spins after the work is done.
+
+#### Scenario: An agent reports a done call running again
+- **WHEN** a call was reported completed and a later update says it is in progress
+- **THEN** the call stays completed and its group shows no spinner
+
+### Requirement: An opened group is shown in full
+An opened group SHALL be as tall as its calls, however long the conversation around it; the feed scrolls instead of squeezing it.
+
+#### Scenario: A long answer after the calls
+- **WHEN** the conversation is taller than the panel and a group is opened
+- **THEN** every call of the group can be seen and opened

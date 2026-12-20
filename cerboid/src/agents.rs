@@ -167,6 +167,24 @@ fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
 
+/// Start `command`, trying again for a moment while its program is "busy":
+/// a file just written may still be open for writing in a child that
+/// another thread forked and that has not run its own program yet, and
+/// the kernel refuses to run it until then (`ETXTBSY`).
+fn spawn_when_free(command: &mut Command) -> std::io::Result<std::process::Child> {
+    const ETXTBSY: i32 = 26;
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Run `binary --version` with a scratch `home`, a minimal environment and a
 /// time limit; the first line of the output.
 pub fn probe_version(binary: &Path, home: &Path, path_env: Option<&OsString>, timeout: Duration) -> Result<String, String> {
@@ -189,7 +207,7 @@ pub fn probe_version(binary: &Path, home: &Path, path_env: Option<&OsString>, ti
     if let Some(path) = path_env {
         command.env("PATH", path);
     }
-    let mut child = command.spawn().map_err(|e| format!("cannot run {}: {e}", binary.display()))?;
+    let mut child = spawn_when_free(&mut command).map_err(|e| format!("cannot run {}: {e}", binary.display()))?;
     let mut stdout = child.stdout.take().ok_or("no output pipe")?;
     // Read on a thread so a program that never exits cannot block the wait.
     let reader = std::thread::spawn(move || {

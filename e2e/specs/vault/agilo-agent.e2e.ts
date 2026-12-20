@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
 import { editorInput, preview, selectInEditor } from '../editor-helpers.ts';
 import { createPage } from './new-page-helpers.ts';
 import { composerText, typeInComposer } from '../agent-composer.ts';
@@ -139,6 +139,8 @@ describe('Agilo, the built-in agent', () => {
       await entry.click();
       const sheet = byTestId('right-panel-sheet');
       await sheet.waitForDisplayed({ timeout: 5_000 });
+      // The sheet slides in: tap only once it stands still.
+      await waitForSettled('[data-testid="right-panel-sheet"]');
       await sheet.$('[data-testid="right-tab-agent"]').click();
       await byTestId('agilo-settings').waitForDisplayed({ timeout: 30_000 });
       for (const id of ['agilo-provider-openrouter', 'agilo-provider-other', 'agilo-openrouter-keys', 'agilo-api-key', 'agilo-save']) {
@@ -363,6 +365,8 @@ describe('Agilo, the built-in agent', () => {
       await entry.click();
       const sheet = byTestId('right-panel-sheet');
       await sheet.waitForDisplayed({ timeout: 5_000 });
+      // The sheet slides in: tap only once it stands still.
+      await waitForSettled('[data-testid="right-panel-sheet"]');
       await sheet.$('[data-testid="right-tab-agent"]').click();
       await byTestId('agent-input').waitForDisplayed({ timeout: 30_000 });
       await typeInComposer('Look at @Vend');

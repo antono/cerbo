@@ -65,6 +65,26 @@ describe('buildSessionView', () => {
     });
   });
 
+  it('keeps a finished call finished when the agent reports it running again', () => {
+    const view = buildSessionView(
+      log(
+        { type: 'tool_call', id: 'c', title: 'Compact conversation', kind: 'other', status: 'in_progress' },
+        { type: 'tool_update', id: 'c', status: 'completed' },
+        { type: 'tool_update', id: 'c', status: 'in_progress' },
+        { type: 'tool_call', id: 'c', title: 'Compact conversation', kind: 'other', status: 'pending' },
+      ),
+    );
+    expect(view.items[0]).toMatchObject({ kind: 'tool', status: 'completed' });
+    expect(toolGroupSummary(view.items as ToolItem[]).running).toBe(false);
+  });
+
+  it('lets a failed call stay failed and a running one finish', () => {
+    const failed = buildSessionView(log({ type: 'tool_call', id: 'f', title: 'X', kind: 'other', status: 'pending' }, { type: 'tool_update', id: 'f', status: 'failed' }, { type: 'tool_update', id: 'f', status: 'pending' }));
+    expect(failed.items[0]).toMatchObject({ status: 'failed' });
+    const done = buildSessionView(log({ type: 'tool_call', id: 'd', title: 'X', kind: 'other', status: 'pending' }, { type: 'tool_update', id: 'd', status: 'in_progress' }, { type: 'tool_update', id: 'd', status: 'completed' }));
+    expect(done.items[0]).toMatchObject({ status: 'completed' });
+  });
+
   it('ignores an update for an unknown tool call', () => {
     const view = buildSessionView(log({ type: 'tool_update', id: 'nope', status: 'completed' }));
     expect(view.items).toEqual([]);

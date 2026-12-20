@@ -43,6 +43,15 @@ export interface SessionView {
 /** Tool status as the row shows it. */
 export type ToolStatusKind = 'running' | 'done' | 'failed';
 
+/**
+ * A tool call's status after an update. A finished call stays finished: an
+ * agent may report it running again afterwards (Claude does for "Compact
+ * conversation"), which would spin its group forever.
+ */
+export function keptStatus(old: string, next: string): string {
+  return toolStatusKind(old) !== 'running' && toolStatusKind(next) === 'running' ? old : next;
+}
+
 export function toolStatusKind(status: string): ToolStatusKind {
   switch (status) {
     case 'completed':
@@ -115,7 +124,7 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
           id: body.id,
           title: body.title,
           toolKind: body.kind,
-          status: body.status,
+          status: old && old.kind === 'tool' ? keptStatus(old.status, body.status) : body.status,
           input: body.input_summary,
           output: old && old.kind === 'tool' ? old.output : undefined,
         };
@@ -129,7 +138,7 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
         if (row && row.kind === 'tool') {
           items[i] = {
             ...row,
-            status: body.status,
+            status: keptStatus(row.status, body.status),
             title: body.title ?? row.title,
             input: body.input_summary ?? row.input,
             output: body.output_summary ?? row.output,

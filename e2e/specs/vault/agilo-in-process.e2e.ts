@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { asDesktop, asPhone, expectOnScreen, expectReachable } from '../phone.ts';
+import { asDesktop, asPhone, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
 import { typeInComposer } from '../agent-composer.ts';
 
 // Spec `agilo-android` (change `add-agilo-android`): the daemon as on Android
@@ -101,6 +101,8 @@ describe('Agilo inside the app, as on Android', () => {
     await entry.click();
     const sheet = byTestId('right-panel-sheet');
     await sheet.waitForDisplayed({ timeout: 5_000 });
+    // The sheet slides in: tap only once it stands still.
+    await waitForSettled('[data-testid="right-panel-sheet"]');
     await sheet.$('[data-testid="right-tab-agent"]').click();
     await browser.waitUntil(async () => (await view()) === 'not_logged_in', {
       timeout: 30_000,
