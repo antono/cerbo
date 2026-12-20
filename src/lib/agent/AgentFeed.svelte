@@ -200,6 +200,13 @@
     padding: 0.75rem;
   }
 
+  /* The feed scrolls; its items never shrink to fit it. One that clips its
+     content (a tool-call group) would otherwise be squeezed to a sliver once
+     the conversation is taller than the panel. */
+  .feed > :global(*) {
+    flex-shrink: 0;
+  }
+
   .message {
     max-width: 100%;
     font-size: 0.8125rem;

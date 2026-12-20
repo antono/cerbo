@@ -125,6 +125,55 @@ async function openPhoneAgentPanel() {
 }
 
 /**
+ * An answer taller than the panel follows a group of calls: opened, the group
+ * still shows every call in full, not squeezed by the scrolling feed.
+ */
+async function longAnswerToolFlow(tag: string, phone = false) {
+  const calls = 5;
+  const lines = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the long answer about 137 pages.`).join('\n\n');
+  writeAgentScript({
+    turns: [
+      [
+        ...Array.from({ length: calls }, (_, i) => [
+          { do: 'tool_call', id: `long-${tag}-${i}`, title: 'mcp__cerbo__page_read', kind: 'read', status: 'pending', raw_input: { page: `p${i}` } },
+          { do: 'tool_update', id: `long-${tag}-${i}`, status: 'completed', text: '# Page' },
+        ]).flat(),
+        { do: 'text', text: `${tag} long answer\n\n${lines}` },
+        { do: 'usage', used: 13_700, size: 200_000 },
+      ],
+    ],
+  });
+  await startAndSend(`Long ${tag}`);
+  await waitForAgentText(`${tag} long answer`);
+  const feed = byTestId('agent-feed');
+  expect(await feed.getProperty('scrollHeight')).toBeGreaterThan((await feed.getProperty('clientHeight')) as number);
+  const groups = await $$('[data-testid="agent-tools"]');
+  const group = groups[groups.length - 1];
+  await browser.waitUntil(async () => (await group.getAttribute('data-running')) === 'false', { timeout: 10_000, timeoutMsg: 'the calls did not finish' });
+  await group.scrollIntoView({ block: 'start' });
+  await group.$('[data-testid="agent-tools-toggle"]').click();
+  await group.$('[data-testid="agent-tools-list"]').waitForDisplayed({ timeout: 5_000 });
+  // Nothing of the group is cut off: it is as tall as what it holds.
+  const clipped = await browser.execute((el) => el.scrollHeight - el.clientHeight, group as unknown as HTMLElement);
+  expect(clipped).toBeLessThanOrEqual(1);
+  const rows = await group.$$('[data-testid="agent-tool-row"]');
+  expect(rows.length).toBe(calls);
+  const last = rows[calls - 1];
+  const toggle = await last.$('[data-testid="agent-tool-toggle"]');
+  await toggle.scrollIntoView({ block: 'center' });
+  if (phone) {
+    // The last call can be reached on the phone's screen.
+    const onScreen = await browser.execute((el) => {
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5;
+    }, toggle as unknown as HTMLElement);
+    expect(onScreen).toBe(true);
+  }
+  await toggle.click();
+  await expect(last).toHaveAttribute('data-open', 'true');
+}
+
+/**
  * A cerbo MCP call names a page by UUID: the collapsed row shows the tool in
  * words and the page by its title; opened, it shows the tool's own name, the
  * call id and the UUID.
@@ -626,6 +675,24 @@ describe('the Agent tab with a scripted agent', () => {
     // A second tap on the line closes the list.
     await group.$('[data-testid="agent-tools-toggle"]').click();
     await group.$('[data-testid="agent-tools-list"]').waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
+  it('shows every tool call of a group after a long answer', async () => {
+    await longAnswerToolFlow('Desk');
+  });
+
+  it('shows every tool call of a group after a long answer on a phone', async () => {
+    await asPhone();
+    try {
+      await openPhoneAgentPanel();
+      await longAnswerToolFlow('Phone', true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+    }
   });
 
   it('works on a phone: the sheet, Settings and the agent picker fit the screen', async () => {
