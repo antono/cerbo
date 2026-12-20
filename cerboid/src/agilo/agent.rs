@@ -20,6 +20,51 @@ use std::sync::mpsc::{Receiver, Sender};
 /// The most model requests one prompt may make.
 pub const MAX_ROUNDS: usize = 25;
 
+/// The window assumed when the model list does not give one.
+const DEFAULT_WINDOW: u64 = 128_000;
+
+/// Compact before a request that would fill this many tenths of the window.
+const COMPACT_AT_TENTHS: u64 = 8;
+
+/// How the model is asked to summarize the conversation (compaction).
+const COMPACT_PROMPT: &str = "You are Agilo, the agent of the knowledge base app Cerbo. Your context window is nearly full. \
+Write a summary of the conversation below for yourself, to continue it without the messages: what the person wants, \
+the facts and decisions so far, what you did and what it gave (with page titles, cerbo:// links and uuids), \
+what is still open, and what you learned about the person. Keep it short and exact; leave out nothing you need. \
+Write in the language of the conversation.";
+
+/// Tokens of `v` as JSON text, at 4 characters a token.
+fn estimate_tokens(v: &Value) -> u64 {
+    (v.to_string().chars().count() as u64).div_ceil(4)
+}
+
+/// The conversation as text for a summary; tool results cut to 2000 characters.
+fn transcript(messages: &[Value]) -> String {
+    let cut = |t: &str, n: usize| -> String {
+        if t.chars().count() <= n { t.to_string() } else { t.chars().take(n).collect::<String>() + " …" }
+    };
+    let mut out = Vec::new();
+    for m in messages {
+        let content = m.get("content").and_then(Value::as_str).unwrap_or_default();
+        match m.get("role").and_then(Value::as_str) {
+            Some("user") => out.push(format!("Person: {content}")),
+            Some("assistant") => {
+                if !content.is_empty() {
+                    out.push(format!("Agilo: {content}"));
+                }
+                for call in m.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+                    let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or_default();
+                    let args = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or_default();
+                    out.push(format!("Agilo called {name}({})", cut(args, 500)));
+                }
+            }
+            Some("tool") => out.push(format!("Tool result: {}", cut(content, 2000))),
+            _ => {}
+        }
+    }
+    out.join("\n\n")
+}
+
 /// What reaches the agent's loop.
 pub enum Input {
     /// A line from the client.
@@ -43,6 +88,15 @@ struct Session {
     model: String,
     /// The effort asked for; `None`: the model's default.
     effort: Option<String>,
+    /// Tokens spent in the session: every request's prompt and completion.
+    spent: u64,
+    /// The API's count of the last request's context, when it gave one.
+    last_used: Option<u64>,
+    /// The summary that stands for the conversation before the last compaction.
+    summary: Option<String>,
+    /// The model before the person switched it, until the next prompt tells
+    /// the model of the switch.
+    switched_from: Option<String>,
 }
 
 /// How a wait during a turn ended.
@@ -67,6 +121,8 @@ pub struct Agent<W: FnMut(&Value)> {
     connector: Arc<dyn Connector>,
     /// The API's models, asked once, with the first session.
     models: Option<Vec<ModelInfo>>,
+    /// The machine Agilo works on (change `agilo-identity`).
+    host: String,
 }
 
 fn ok(id: &Value, result: Value) -> Value {
@@ -80,7 +136,7 @@ fn err(id: &Value, code: i64, message: &str) -> Value {
 impl<W: FnMut(&Value)> Agent<W> {
     /// `settings` is what was read from `agilo.toml`, or why it could not be.
     pub fn new(settings: Result<AgiloSettings, String>, rx: Receiver<Input>, tx: Sender<Input>, out: W) -> Self {
-        Self { settings, rx, tx, out, sessions: HashMap::new(), created: 0, turn: 0, closed: false, connector: Arc::new(Spawn), models: None }
+        Self { settings, rx, tx, out, sessions: HashMap::new(), created: 0, turn: 0, closed: false, connector: Arc::new(Spawn), models: None, host: prompt::host_name() }
     }
 
     /// Start the MCP servers with `connector` instead of as children.
@@ -128,6 +184,117 @@ impl<W: FnMut(&Value)> Agent<W> {
         self.send(&msg);
     }
 
+    /// Tell the client how full the window is after an answer (change
+    /// `agent-context-pill`): the API's count when it gives one, the model's
+    /// window from the model list, the tokens spent in the session, and the
+    /// parts, estimated at 4 characters a token.
+    fn report_usage(&mut self, sid: &str, system: &Value, tools: &[Value], usage: Option<super::openai::Usage>) {
+        let Some(session) = self.sessions.get_mut(sid) else { return };
+        let estimate = |v: &Value| (v.to_string().chars().count() as u64).div_ceil(4);
+        let system_tokens = estimate(system);
+        let tools_tokens = if tools.is_empty() { 0 } else { estimate(&Value::Array(tools.to_vec())) };
+        let conversation_tokens = estimate(&Value::Array(session.messages.clone()));
+        let estimated_total = system_tokens + tools_tokens + conversation_tokens;
+        let used = usage.map_or(estimated_total, |u| u.prompt_tokens + u.completion_tokens);
+        session.spent += used;
+        session.last_used = usage.map(|u| u.prompt_tokens + u.completion_tokens);
+        let spent = session.spent;
+        let size = self.models.as_ref().and_then(|models| models.iter().find(|m| m.id == session.model)).and_then(|m| m.context_length);
+        let mut update = json!({
+            "sessionUpdate": "usage_update",
+            "used": used,
+            "_meta": {
+                "cerbo/spent": spent,
+                "cerbo/estimated": true,
+                "cerbo/parts": [
+                    {"label": "System prompt", "tokens": system_tokens},
+                    {"label": "Tools", "tokens": tools_tokens},
+                    {"label": "Conversation", "tokens": conversation_tokens},
+                ],
+            },
+        });
+        if let Some(size) = size {
+            update["size"] = json!(size);
+        }
+        self.update(sid, update);
+    }
+
+    /// The window of the session's model, and whether the model list told it
+    /// (else [`DEFAULT_WINDOW`]).
+    fn window(&self, sid: &str) -> (u64, bool) {
+        let model = &self.sessions[sid].model;
+        match self.models.as_ref().and_then(|m| m.iter().find(|m| &m.id == model)).and_then(|m| m.context_length) {
+            Some(w) => (w, true),
+            None => (DEFAULT_WINDOW, false),
+        }
+    }
+
+    /// The system message of the next request: the prompt with the
+    /// session's MCP instructions, summary and facts.
+    fn system_message(&self, sid: &str, settings: &AgiloSettings) -> Value {
+        let (window, known) = self.window(sid);
+        let session = &self.sessions[sid];
+        let facts = prompt::Facts {
+            model: session.model.clone(),
+            effort: session.effort.clone(),
+            api: prompt::api_host(&settings.base_url),
+            window: known.then_some(window),
+            spent: session.spent,
+            host: self.host.clone(),
+            today: chrono::Local::now().format("%Y-%m-%d").to_string(),
+        };
+        let instructions = session.mcp.as_ref().map(|m| m.instructions.clone()).unwrap_or_default();
+        let extra = prompt::Extra { instructions: &instructions, summary: session.summary.as_deref(), facts: Some(&facts) };
+        json!({"role": "system", "content": prompt::system_prompt(&session.cwd, &extra)})
+    }
+
+    /// Summarize the conversation so far with the model and keep only the
+    /// summary (change `agilo-identity`, design D4). A failure is told and
+    /// the conversation kept.
+    fn compact(&mut self, sid: &str, turn: u64, client: &Client) -> Wait<()> {
+        let session = &self.sessions[sid];
+        let before = estimate_tokens(&Value::Array(session.messages.clone()));
+        let mut request = String::new();
+        if let Some(old) = &session.summary {
+            request.push_str("Summary of what came before:\n\n");
+            request.push_str(old);
+            request.push_str("\n\n");
+        }
+        request.push_str("The conversation since:\n\n");
+        request.push_str(&transcript(&session.messages));
+        let messages = vec![json!({"role": "system", "content": COMPACT_PROMPT}), json!({"role": "user", "content": request})];
+        let tx = self.tx.clone();
+        let worker = client.clone();
+        std::thread::spawn(move || {
+            let result = worker.complete(&messages, &[], &mut |_| {});
+            let _ = tx.send(Input::Reply { turn, result });
+        });
+        let reply = match self.wait(sid, turn, |input| match input {
+            Input::Reply { result, .. } => Ok(result),
+            _ => Err(None),
+        }) {
+            Wait::Got(reply) => reply,
+            Wait::Cancelled => return Wait::Cancelled,
+            Wait::Closed => return Wait::Closed,
+        };
+        match reply {
+            Ok(reply) if !reply.text.trim().is_empty() => {
+                let session = self.sessions.get_mut(sid).expect("checked");
+                if let Some(u) = reply.usage {
+                    session.spent += u.prompt_tokens + u.completion_tokens;
+                }
+                let after = (reply.text.chars().count() as u64).div_ceil(4);
+                session.summary = Some(reply.text.trim().to_string());
+                session.messages.clear();
+                session.last_used = None;
+                self.say(sid, &format!("(Agilo summarized the earlier conversation to free its context window: about {before} tokens became {after}.)\n\n"));
+            }
+            Ok(_) => self.say(sid, "(Agilo could not summarize the earlier conversation: the model answered nothing. The conversation is kept as it is.)\n\n"),
+            Err(e) => self.say(sid, &format!("(Agilo could not summarize the earlier conversation: {e}. The conversation is kept as it is.)\n\n")),
+        }
+        Wait::Got(())
+    }
+
     fn say(&mut self, sid: &str, text: &str) {
         self.update(sid, json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}));
     }
@@ -166,7 +333,7 @@ impl<W: FnMut(&Value)> Agent<W> {
                 let options = choices::config_options(models, &settings.model, None);
                 self.sessions.insert(
                     sid.clone(),
-                    Session { cwd, mcp_entries, mcp: None, messages: Vec::new(), model: settings.model.clone(), effort: None },
+                    Session { cwd, mcp_entries, mcp: None, messages: Vec::new(), model: settings.model.clone(), effort: None, spent: 0, last_used: None, summary: None, switched_from: None },
                 );
                 self.send(&ok(&id, json!({"sessionId": sid, "configOptions": options})));
             }
@@ -191,6 +358,10 @@ impl<W: FnMut(&Value)> Agent<W> {
         };
         match config {
             choices::MODEL_ID if !value.trim().is_empty() => {
+                // Agilo hears of the switch with the next prompt (change `agilo-identity`).
+                if session.switched_from.is_none() && value != session.model {
+                    session.switched_from = Some(session.model.clone());
+                }
                 session.model = value;
                 // The effort levels follow the model: one it lacks goes back to the default.
                 if session.effort.as_ref().is_some_and(|e| !choices::effort_levels(&models, &session.model).contains(e)) {
@@ -276,10 +447,29 @@ impl<W: FnMut(&Value)> Agent<W> {
             }
         }
         let session = self.sessions.get_mut(sid).expect("checked");
-        let system = json!({"role": "system", "content": prompt::system_prompt(&session.cwd)});
-        session.messages.push(json!({"role": "user", "content": text}));
         let tools = session.mcp.as_ref().map(McpHost::definitions).unwrap_or_default();
         let client = Client::new(&settings.base_url, &session.model, settings.api_key.as_deref()).with_effort(session.effort.as_deref());
+        let text = match session.switched_from.take().filter(|from| *from != session.model) {
+            Some(from) => format!("[Cerbo: the person switched this session's model from {from} to {}; you now run on it.]\n\n{text}", session.model),
+            None => text,
+        };
+        // Near a full window the earlier conversation becomes a summary.
+        let system = self.system_message(sid, settings);
+        let (window, _) = self.window(sid);
+        let session = &self.sessions[sid];
+        let estimate = estimate_tokens(&system) + estimate_tokens(&Value::Array(tools.clone())) + estimate_tokens(&Value::Array(session.messages.clone())) + (text.chars().count() as u64).div_ceil(4);
+        if !session.messages.is_empty() && estimate.max(session.last_used.unwrap_or(0)) * 10 > window * COMPACT_AT_TENTHS {
+            match self.compact(sid, turn, &client) {
+                Wait::Got(()) => {}
+                Wait::Cancelled => return "cancelled",
+                Wait::Closed => {
+                    self.closed = true;
+                    return "cancelled";
+                }
+            }
+        }
+        let system = self.system_message(sid, settings);
+        self.sessions.get_mut(sid).expect("checked").messages.push(json!({"role": "user", "content": text}));
 
         for _round in 0..MAX_ROUNDS {
             let mut messages = vec![system.clone()];
@@ -310,6 +500,7 @@ impl<W: FnMut(&Value)> Agent<W> {
                 Wait::Got(Ok(reply)) => reply,
             };
             self.sessions.get_mut(sid).expect("checked").messages.push(reply.message());
+            self.report_usage(sid, &system, &tools, reply.usage);
             if reply.tool_calls.is_empty() {
                 return if reply.finish_reason.as_deref() == Some("length") { "max_tokens" } else { "end_turn" };
             }

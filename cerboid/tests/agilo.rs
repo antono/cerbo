@@ -432,3 +432,131 @@ fn agilo_offers_its_models_and_sends_the_chosen_effort() {
     let log = seen.lock().unwrap().clone();
     assert!(log.last().unwrap().body.get("reasoning_effort").is_none());
 }
+
+/// The system message and the user messages of a logged request.
+fn request_parts(body: &Value) -> (String, Vec<String>) {
+    let messages = body["messages"].as_array().unwrap();
+    let system = messages[0]["content"].as_str().unwrap().to_string();
+    let users = messages.iter().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str().map(str::to_string)).collect();
+    (system, users)
+}
+
+#[test]
+fn agilo_knows_its_soul_its_session_and_a_model_switch() {
+    // Change `agilo-identity`.
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let answer = (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1370,"completion_tokens":2}}"#.to_string());
+    let (url, seen) = mock_api(vec![answer]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+
+    let events = turn(&mut viewer, &mut person, &info.id, "who are you?");
+    let (system, users) = request_parts(&seen.lock().unwrap()[0].body);
+    assert!(system.starts_with("You are Agilo"), "{system}");
+    assert!(system.contains("Scientific method and humanism"), "the default soul: {system}");
+    assert!(system.contains("Instructions of the MCP server `cerbo`") && system.contains("memory 137"), "the memory index: {system}");
+    let facts = &system[system.find("## This session").expect("facts")..];
+    assert!(facts.contains("Model: m137") && facts.contains("127.0.0.1") && facts.contains("so far: 0") && facts.contains("Host: "), "{facts}");
+    assert_eq!(users, ["who are you?"]);
+    // The usage of the answer is reported, with Agilo's estimated parts.
+    let usage = events.iter().find_map(|e| if let SessionEventBody::Usage(u) = e { Some(u.clone()) } else { None }).expect("a usage report");
+    assert_eq!((usage.used, usage.size, usage.spent, usage.estimated), (1372, None, Some(1372), true));
+    assert_eq!(usage.parts.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(), ["System prompt", "Tools", "Conversation"]);
+
+    // A switch (and a switch back and forth) is told with the next prompt only.
+    let set = |person: &mut Client, value: &str| {
+        person.call(Call::SessionOptionSet { session: info.id.clone(), option: "model".into(), value: value.into() }).unwrap();
+    };
+    set(&mut person, "think-137");
+    set(&mut person, "m137");
+    set(&mut person, "think-137");
+    turn(&mut viewer, &mut person, &info.id, "and now?");
+    let (system, users) = request_parts(&seen.lock().unwrap()[1].body);
+    assert!(users[1].starts_with("[Cerbo: the person switched this session's model from m137 to think-137"), "{users:?}");
+    assert!(users[1].ends_with("and now?"));
+    assert!(system.contains("Model: think-137") && system.contains("so far: 1372"), "{system}");
+    turn(&mut viewer, &mut person, &info.id, "again");
+    let (_, users) = request_parts(&seen.lock().unwrap()[2].body);
+    assert_eq!(users[2], "again", "told once");
+}
+
+#[test]
+fn a_vaults_soul_replaces_agilos_own() {
+    let env = Env::new();
+    let (vault, root) = env.add_vault();
+    std::fs::write(root.join("SOUL.md"), "You are a terse librarian.\n").unwrap();
+    let answer = (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#.to_string());
+    let (url, seen) = mock_api(vec![answer]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    turn(&mut viewer, &mut person, &info.id, "hi");
+    let (system, _) = request_parts(&seen.lock().unwrap()[0].body);
+    assert!(system.contains("You are a terse librarian.") && !system.contains("humanism"), "{system}");
+}
+
+#[test]
+fn agilo_compacts_the_conversation_near_a_full_window() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let full = r#"{"choices":[{"message":{"role":"assistant","content":"first answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":110000,"completion_tokens":137}}"#;
+    let summary = r#"{"choices":[{"message":{"role":"assistant","content":"SUMMARY-137: the person asked about Berlin."},"finish_reason":"stop"}],"usage":{"prompt_tokens":500,"completion_tokens":20}}"#;
+    let after = r#"{"choices":[{"message":{"role":"assistant","content":"second answer"},"finish_reason":"stop"}]}"#;
+    let (url, seen) = mock_api(vec![
+        (200, "application/json", full.to_string()),
+        (200, "application/json", summary.to_string()),
+        (200, "application/json", after.to_string()),
+    ]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    turn(&mut viewer, &mut person, &info.id, "tell me about Berlin");
+    // 110137 of the assumed 128000 is past 80%: the next prompt compacts first.
+    let events = turn(&mut viewer, &mut person, &info.id, "and Paris?");
+    let said = texts(&events);
+    assert!(said.contains("Agilo summarized the earlier conversation") && said.ends_with("second answer"), "{said}");
+
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log.len(), 3, "{log:?}");
+    let ask = &log[1].body;
+    assert!(ask.get("tools").is_none(), "the summary is asked without tools");
+    let (system, users) = request_parts(ask);
+    assert!(system.contains("Your context window is nearly full"), "{system}");
+    assert!(users[0].contains("Person: tell me about Berlin") && users[0].contains("Agilo: first answer"), "{users:?}");
+    let messages = log[2].body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2, "the summary stands for the earlier messages: {messages:?}");
+    let system = messages[0]["content"].as_str().unwrap();
+    assert!(system.contains("## Summary of the earlier conversation") && system.contains("SUMMARY-137"), "{system}");
+    assert_eq!(messages[1]["content"], "and Paris?");
+}
+
+#[test]
+fn a_failed_summary_is_told_and_the_conversation_kept() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let full = r#"{"choices":[{"message":{"role":"assistant","content":"first"},"finish_reason":"stop"}],"usage":{"prompt_tokens":120000,"completion_tokens":1}}"#;
+    let after = r#"{"choices":[{"message":{"role":"assistant","content":"second"},"finish_reason":"stop"}]}"#;
+    let (url, seen) = mock_api(vec![
+        (200, "application/json", full.to_string()),
+        (500, "application/json", r#"{"error":{"message":"overloaded"}}"#.to_string()),
+        (200, "application/json", after.to_string()),
+    ]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+    turn(&mut viewer, &mut person, &info.id, "one");
+    let said = texts(&turn(&mut viewer, &mut person, &info.id, "two"));
+    assert!(said.contains("could not summarize") && said.contains("overloaded") && said.ends_with("second"), "{said}");
+    let messages = seen.lock().unwrap()[2].body["messages"].as_array().unwrap().clone();
+    assert_eq!(messages.len(), 4, "system, one, first, two: {messages:?}");
+}

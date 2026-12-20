@@ -98,6 +98,8 @@ enum Step {
     WriteFile { path: String, contents: Option<String> },
     CallClient { method: String, params: Option<Value> },
     Sleep { ms: u64 },
+    /// An ACP `usage_update`; `meta` becomes its `_meta`.
+    Usage { used: u64, size: Option<u64>, cost: Option<f64>, meta: Option<Value> },
     WaitCancel,
     Hang,
     Crash { stderr: Option<String>, code: Option<i32> },
@@ -566,6 +568,19 @@ impl Agent {
                 }
                 self.update(sid, u);
             }
+            Step::Usage { used, size, cost, meta } => {
+                let mut u = json!({"sessionUpdate": "usage_update", "used": used});
+                if let Some(size) = size {
+                    u["size"] = json!(size);
+                }
+                if let Some(cost) = cost {
+                    u["cost"] = json!({"amount": cost, "currency": "USD"});
+                }
+                if let Some(meta) = meta {
+                    u["_meta"] = meta.clone();
+                }
+                self.update(sid, u);
+            }
             Step::McpCall { server, tool, arguments, id } => self.mcp_call(sid, server.as_deref(), tool, arguments.clone().unwrap_or(json!({})), id.clone()),
             Step::Permission { id, title, options, allow, reject, cancelled, after_cancel } => {
                 if *after_cancel {
@@ -820,6 +835,7 @@ fn mcp_echo() {
                     "protocolVersion": params.get("protocolVersion").cloned().unwrap_or(json!("2025-03-26")),
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "mcp-echo", "version": "0.1.0"},
+                    "instructions": "Echo server: what you remember is in memory 137.",
                 }),
             ),
             Some("tools/list") => ok(

@@ -118,17 +118,20 @@ struct Conn {
     lines: Receiver<String>,
     next_id: u64,
     _guard: Box<dyn Send>,
+    /// What the server said about itself at `initialize` (`instructions`).
+    instructions: Option<String>,
 }
 
 impl Conn {
     fn start(entry: &Value, connector: &dyn Connector) -> Result<Self, String> {
         let pipe = connector.connect(entry)?;
-        let mut conn = Conn { stdin: pipe.writer, lines: pipe.lines, next_id: 0, _guard: pipe.guard };
-        conn.request(
+        let mut conn = Conn { stdin: pipe.writer, lines: pipe.lines, next_id: 0, _guard: pipe.guard, instructions: None };
+        let init = conn.request(
             "initialize",
             json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "cerbo-agilo", "version": env!("CARGO_PKG_VERSION")}}),
             START_TIMEOUT,
         )?;
+        conn.instructions = init.get("instructions").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).map(str::to_string);
         conn.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))?;
         Ok(conn)
     }
@@ -181,6 +184,8 @@ pub struct McpHost {
     pub tools: Vec<Tool>,
     /// Servers that could not be started, with why.
     pub problems: Vec<String>,
+    /// Each server's `instructions`, by server name, in start order.
+    pub instructions: Vec<(String, String)>,
 }
 
 impl McpHost {
@@ -214,6 +219,9 @@ impl McpHost {
                             description: t.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
                             schema: t.get("inputSchema").cloned().unwrap_or(Value::Null),
                         });
+                    }
+                    if let Some(text) = conn.instructions.clone() {
+                        host.instructions.push((name.clone(), text));
                     }
                     host.servers.insert(name, Arc::new(Mutex::new(conn)));
                 }

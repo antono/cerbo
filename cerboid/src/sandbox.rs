@@ -569,6 +569,9 @@ fn agent_env(spec: &SessionSpec, home: &Path, socket: &Path, host_path: Option<&
         }
         AgentKind::Agilo => {
             vars.push(("AGILO_CONFIG".into(), h(AGILO_CONFIG_INSIDE)));
+            // The sandbox has a host name of its own: Agilo learns the real
+            // one from the daemon (change `agilo-identity`).
+            vars.push(("CERBO_HOST".into(), crate::agilo::prompt::host_name()));
         }
     }
     vars
