@@ -107,3 +107,27 @@ pub async fn git_log(
 pub async fn git_show(link: State<'_, DaemonLink>, vault_id: String, commit: String) -> Result<Value, CommandError> {
     call(link, Call::GitShow { vault: vault_id, commit: Some(commit) }).await
 }
+
+/// Object `object`'s `page.md` text just before commit `commit` and as the
+/// commit left it (cerboid's `git_page_versions`; the History tab's Preview).
+#[tauri::command]
+pub async fn git_page_versions(
+    link: State<'_, DaemonLink>,
+    vault_id: String,
+    object: String,
+    commit: String,
+) -> Result<Value, CommandError> {
+    call(link, Call::GitPageVersions { vault: vault_id, object, commit }).await
+}
+
+/// Bring object `object` back as commit `commit` left it and commit that as a
+/// new commit on top (cerboid's `git_restore`; the History tab's Restore).
+#[tauri::command]
+pub async fn git_restore(
+    link: State<'_, DaemonLink>,
+    vault_id: String,
+    object: String,
+    commit: String,
+) -> Result<Value, CommandError> {
+    call(link, Call::GitRestore { vault: vault_id, object, commit }).await
+}

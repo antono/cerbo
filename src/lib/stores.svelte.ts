@@ -190,9 +190,11 @@ export const app = $state({
   // An object shown by a viewer plugin in place of the page editor (a
   // database, say); null while the page editor shows `currentUuid`.
   viewer: null as { uuid: string; viewer: string } | null,
-  // What the agent changed in the open page in one turn, shown as a word diff
-  // in place of the editor (change `agent-change-diff`); null: no diff.
-  diff: null as { uuid: string; before: string; after: string } | null,
+  // A change to the open page shown as a word diff in place of the editor:
+  // what the agent changed in one turn (change `agent-change-diff`) or what a
+  // commit changed (History's Preview, `history-preview-restore`). `title`
+  // names it in the bar over it. null: no diff.
+  diff: null as { uuid: string; before: string; after: string; title: string } | null,
   backlinks: [] as BacklinkEntry[],
   backlinksStatus: 'ready' as BacklinksStatus,
   backlinksMessage: '',
@@ -1129,15 +1131,16 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 }
 
 /**
- * Show what the agent changed in page `uuid` in one turn: the page opens (so
+ * Show a change to page `uuid` (what the agent did in one turn, what a commit
+ * did), named `title`: the page opens (so
  * its title, tree row and right panel follow) with a word diff from `before`
  * to `after` in place of its editor (change `agent-change-diff`). A floating
  * panel over the editor closes so the diff is seen.
  */
-export async function openDiff(uuid: string, before: string, after: string): Promise<void> {
+export async function openDiff(uuid: string, before: string, after: string, title: string): Promise<void> {
   await openPage(uuid);
   if (app.currentUuid !== uuid) return;
-  app.diff = { uuid, before, after };
+  app.diff = { uuid, before, after, title };
   if (app.overlay) closeOverlay();
 }
 

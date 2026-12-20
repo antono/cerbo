@@ -549,3 +549,60 @@ fn no_tool_result_holds_the_remote_token() {
         assert!(!text.contains("example.invalid"), "no remote URL is given: {text}");
     }
 }
+
+// ── History's Preview and Restore (change `history-preview-restore`) ────────
+
+#[test]
+fn a_person_restores_a_page_from_a_commit_as_a_new_commit_on_top() {
+    let env = env();
+    let vault = env.vault("history", true);
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    write_page(&vault, &vault.berlin, "old text\n");
+    let old = person_commit(&mut person, &vault, "Old version.");
+    let old_id = old["commit"].as_str().unwrap().to_string();
+    write_page(&vault, &vault.berlin, "new text\n");
+    person.call(Call::PageRename { vault: vault.id.clone(), page: vault.berlin.clone(), title: "Munich trip".into() }).unwrap();
+    let newer = person_commit(&mut person, &vault, "New version.");
+
+    // Preview reads the text before and after a commit.
+    let versions = person
+        .call(Call::GitPageVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id.clone() })
+        .unwrap();
+    assert_eq!(versions, json!({ "before": "day one\n", "after": "old text\n" }));
+
+    // An agent cannot restore: it is a person's call.
+    let mut claude = env.agent("claude", &vault.id);
+    let refused = claude
+        .call(Call::GitRestore { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id.clone() })
+        .unwrap_err();
+    assert!(!refused.message.is_empty());
+
+    // Restore: text and title come back, in a new commit naming only the page.
+    let restored = person
+        .call(Call::GitRestore { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id[..10].to_string() })
+        .unwrap();
+    assert_eq!(restored["committed"], true, "{restored}");
+    let page = person.call(Call::PageRead { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert_eq!(page["content"], "old text\n");
+    assert_eq!(page["title"], "Berlin trip", "{page}");
+    let (head_id, message) = head(&vault.root);
+    assert_eq!(head_id, restored["commit"].as_str().unwrap());
+    assert!(message.contains(&format!("Restored from {}.", &old_id[..7])), "{message}");
+    let objects = restored["objects"].as_array().unwrap();
+    assert_eq!(objects.len(), 1, "{restored}");
+    assert_eq!(objects[0]["uuid"], vault.berlin.as_str());
+
+    // The history stays whole: the restore heads it, the others follow.
+    let log = person.call(Call::GitLog { vault: vault.id.clone(), object: Some(vault.berlin.clone()), limit: None }).unwrap();
+    let ids: Vec<&str> = log.as_array().unwrap().iter().map(|e| e["commit"].as_str().unwrap()).collect();
+    assert_eq!(&ids[..3], &[head_id.as_str(), newer["commit"].as_str().unwrap(), old_id.as_str()]);
+
+    // Restoring the same version again changes nothing and makes no commit.
+    let again = person
+        .call(Call::GitRestore { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id.clone() })
+        .unwrap();
+    assert_eq!(again["committed"], false, "{again}");
+    assert_eq!(head(&vault.root).0, head_id);
+}

@@ -2,26 +2,22 @@
   /**
    * The History sub-panel: the commits that changed the open page, newest
    * first, from the vault's git history (cerboid's `git_log` for the page's
-   * uuid). Uncommitted changes of the page show on top. Clicking a commit
-   * shows what it changed in the page as a diff.
+   * uuid). Uncommitted changes of the page show on top. Opening a commit
+   * shows its description, Preview (what it changed in the page, as a word
+   * diff in the main area) and Restore (the page as it left it, committed as
+   * a new commit on top), change `history-preview-restore`.
    *
    * Loads only while visible (design D3 of `add-right-panel-tabs`) and again
    * when the page changes or the git status does (a commit, a sync).
    */
   import { invoke } from '@tauri-apps/api/core';
-  import { ChevronDown, ChevronRight, GitCommitHorizontal } from 'lucide-svelte';
-  import { app } from './stores.svelte';
-  import { gitState } from './git.svelte';
+  import { ChevronDown, ChevronRight, Eye, GitCommitHorizontal, History } from 'lucide-svelte';
+  import * as Dialog from '#lib/components/ui/dialog/index.js';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import { app, openDiff, openPage, runEditorLeaveHooks } from './stores.svelte';
+  import { gitState, refreshGitStatus } from './git.svelte';
   import { errorText } from './git-status';
-  import {
-    diffLines,
-    diffStat,
-    entryRename,
-    entryWho,
-    whenText,
-    type CommitShow,
-    type LogEntry,
-  } from './vault-info';
+  import { entryRename, entryWho, whenText, type LogEntry } from './vault-info';
 
   let { uuid, visible = true }: { uuid: string; visible?: boolean } = $props();
 
@@ -35,16 +31,20 @@
   let loadedPage = '';
   let now = $state(Date.now());
 
-  /** Commit id → its page diff (`null` while loading, a string on error). */
-  let diffs = $state<Record<string, { diff: string } | string | null>>({});
   let open = $state<Record<string, boolean>>({});
+  /** The commit whose Preview or Restore runs, and what it is doing. */
+  let busy = $state<{ commit: string; what: 'preview' | 'restore' } | null>(null);
+  /** Commit id → why its Preview or Restore failed. */
+  let failures = $state<Record<string, string>>({});
+  /** The entry whose Restore waits for the person to confirm. */
+  let confirming = $state<LogEntry | null>(null);
 
   // What, changing, means the list may differ: the page, the vault, and the
-  // repository's state as the git status shows it (a commit changes the
-  // change count, a sync ahead/behind).
+  // repository's state as the git status shows it (a commit moves HEAD, a
+  // sync ahead/behind).
   let key = $derived.by(() => {
     const s = gitState.vaultId === app.activeVaultId ? gitState.status : null;
-    const state = s ? [s.branch, s.ahead, s.behind, s.objects.length, s.files.length].join(':') : '';
+    const state = s ? [s.head, s.branch, s.ahead, s.behind, s.objects.length, s.files.length].join(':') : '';
     return `${app.activeVaultId}|${uuid}|${state}`;
   });
 
@@ -62,8 +62,8 @@
     if (page !== loadedPage) {
       loadedPage = page;
       entries = null;
-      diffs = {};
       open = {};
+      failures = {};
     }
     void load(app.activeVaultId, uuid, k);
   });
@@ -83,16 +83,61 @@
     }
   }
 
-  async function toggle(entry: LogEntry) {
+  function toggle(entry: LogEntry) {
     open[entry.commit] = !open[entry.commit];
-    if (!open[entry.commit] || entry.commit in diffs || !app.activeVaultId) return;
-    diffs[entry.commit] = null;
+  }
+
+  const short = (commit: string) => commit.slice(0, 7);
+
+  /** Show what `entry` changed in the page, in the main area. */
+  async function preview(entry: LogEntry) {
+    const vaultId = app.activeVaultId;
+    if (!vaultId || busy) return;
+    busy = { commit: entry.commit, what: 'preview' };
+    delete failures[entry.commit];
     try {
-      const show = await invoke<CommitShow>('git_show', { vaultId: app.activeVaultId, commit: entry.commit });
-      const page = show.pages.find((p) => p.uuid.toLowerCase() === uuid.toLowerCase());
-      diffs[entry.commit] = { diff: page?.diff ?? '' };
+      const v = await invoke<{ before: string; after: string }>('git_page_versions', {
+        vaultId,
+        object: uuid,
+        commit: entry.commit,
+      });
+      const title = `Changes in ${short(entry.commit)}${entry.subject ? ` · ${entry.subject}` : ''}`;
+      await openDiff(uuid, v.before, v.after, title);
     } catch (e) {
-      diffs[entry.commit] = errorText(e);
+      failures[entry.commit] = errorText(e);
+    } finally {
+      busy = null;
+    }
+  }
+
+  /**
+   * Restore `entry`'s version: edits still waiting for their save are saved
+   * first; when the page then has uncommitted changes, the person confirms.
+   */
+  async function askRestore(entry: LogEntry) {
+    const vaultId = app.activeVaultId;
+    if (!vaultId || busy) return;
+    await runEditorLeaveHooks();
+    await refreshGitStatus(vaultId);
+    if (uncommitted) confirming = entry;
+    else await restore(entry);
+  }
+
+  async function restore(entry: LogEntry) {
+    confirming = null;
+    const vaultId = app.activeVaultId;
+    if (!vaultId || busy) return;
+    busy = { commit: entry.commit, what: 'restore' };
+    delete failures[entry.commit];
+    try {
+      await invoke('git_restore', { vaultId, object: uuid, commit: entry.commit });
+      // The editor shows the restored text; the new commit heads the list.
+      await openPage(uuid, { pushToHistory: false });
+      await refreshGitStatus(vaultId);
+    } catch (e) {
+      failures[entry.commit] = errorText(e);
+    } finally {
+      busy = null;
     }
   }
 
@@ -124,7 +169,6 @@
         <ol class="history-list" data-testid="history-list">
           {#each entries as entry (entry.commit)}
             {@const rename = entryRename(entry, uuid)}
-            {@const d = diffs[entry.commit]}
             <li class="entry" data-testid="history-entry" data-commit={entry.commit}>
               <button
                 class="entry-head"
@@ -147,19 +191,30 @@
               {#if open[entry.commit]}
                 <div class="entry-body">
                   <div class="commit-id"><GitCommitHorizontal size={12} /> {entry.commit.slice(0, 10)}</div>
-                  {#if entry.body}<p class="body">{entry.body}</p>{/if}
-                  {#if d === null || d === undefined}
-                    <p class="empty">Loading diff…</p>
-                  {:else if typeof d === 'string'}
-                    <p class="error">{d}</p>
-                  {:else if d.diff === ''}
-                    <p class="empty">The page text did not change in this commit.</p>
-                  {:else}
-                    {@const stat = diffStat(d.diff)}
-                    <div class="stat"><span class="add">+{stat.added}</span> <span class="del">−{stat.removed}</span></div>
-                    <pre class="diff" data-testid="history-diff">{#each diffLines(d.diff) as line, i (i)}<span class="line {line.kind}">{line.text}
-</span>{/each}</pre>
-                  {/if}
+                  {#if entry.body}<p class="body" data-testid="history-body">{entry.body}</p>{/if}
+                  <div class="actions">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="history-preview"
+                      disabled={busy !== null}
+                      onclick={() => preview(entry)}
+                    >
+                      <Eye size={14} />
+                      {busy?.commit === entry.commit && busy.what === 'preview' ? 'Opening…' : 'Preview'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="history-restore"
+                      disabled={busy !== null}
+                      onclick={() => askRestore(entry)}
+                    >
+                      <History size={14} />
+                      {busy?.commit === entry.commit && busy.what === 'restore' ? 'Restoring…' : 'Restore'}
+                    </Button>
+                  </div>
+                  {#if failures[entry.commit]}<p class="error" role="alert">{failures[entry.commit]}</p>{/if}
                 </div>
               {/if}
             </li>
@@ -172,6 +227,30 @@
     {/if}
   </div>
 </div>
+
+<Dialog.Root open={confirming !== null} onOpenChange={(o) => !o && (confirming = null)}>
+  <Dialog.Content data-testid="history-restore-confirm" class="restore-confirm">
+    <div class="restore-body" data-testid="history-restore-body">
+    <Dialog.Header>
+      <Dialog.Title>Restore this version?</Dialog.Title>
+      <Dialog.Description>
+        The page has uncommitted changes. Restoring {confirming ? short(confirming.commit) : ''} replaces them with
+        the page as that commit left it, and commits it as a new commit. Committed history stays.
+      </Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="outline" data-testid="history-restore-cancel" onclick={() => (confirming = null)}>Cancel</Button>
+      <Button
+        variant="destructive"
+        data-testid="history-restore-confirm-button"
+        onclick={() => confirming && restore(confirming)}
+      >
+        Replace and restore
+      </Button>
+    </Dialog.Footer>
+    </div>
+  </Dialog.Content>
+</Dialog.Root>
 
 <style>
   .history-panel {
@@ -304,49 +383,20 @@
     color: var(--fg);
   }
 
-  .stat {
-    font-family: ui-monospace, monospace;
-    margin-bottom: 0.25rem;
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.25rem;
   }
 
-  .add {
-    color: #16a34a;
+  :global(.restore-confirm) {
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
   }
 
-  .del {
-    color: #dc2626;
-  }
-
-  .diff {
-    margin: 0;
-    padding: 0.25rem 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-    font-family: ui-monospace, monospace;
-    font-size: 0.7rem;
-    line-height: 1.45;
-    overflow-x: auto;
-    max-height: 24rem;
-    user-select: text;
-  }
-
-  .line {
-    display: block;
-    padding: 0 0.4rem;
-    white-space: pre;
-  }
-
-  .line.add {
-    background: rgba(22, 163, 74, 0.12);
-  }
-
-  .line.del {
-    background: rgba(220, 38, 38, 0.12);
-  }
-
-  .line.hunk {
-    color: var(--muted-foreground);
-    background: var(--accent);
+  .restore-body {
+    display: grid;
+    gap: 1rem;
   }
 </style>

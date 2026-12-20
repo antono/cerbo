@@ -198,7 +198,8 @@ impl ObjectMeta {
             .collect()
     }
 
-    fn from_turtle(content: &str, dir_uuid: Option<&str>) -> Result<Self, String> {
+    /// Read `meta.ttl` text; `dir_uuid` names the object in errors.
+    pub fn from_turtle(content: &str, dir_uuid: Option<&str>) -> Result<Self, String> {
         let triples = crate::rdf::parse(content)
             .map_err(|e| format!("object {}: meta.ttl is not valid Turtle: {e}", dir_uuid.unwrap_or("<unknown>")))?;
         Self::from_triples(&triples, dir_uuid)

@@ -1,7 +1,9 @@
 <script lang="ts">
   /**
-   * What the agent changed in a page in one turn, as a read-only word diff in
-   * place of the editor (change `agent-change-diff`): removed text struck
+   * A change to a page — what the agent did in one turn (change
+   * `agent-change-diff`), what a commit did (History's Preview, change
+   * `history-preview-restore`) — as a read-only word diff in place of the
+   * editor: removed text struck
    * through in red, added text in green, the rest as it is. The text is the
    * page's Markdown source.
    */
@@ -10,16 +12,16 @@
   import { closeDiff } from '#lib/stores.svelte.js';
   import { diffCounts, wordDiff } from '#lib/word-diff.js';
 
-  let { before, after }: { before: string; after: string } = $props();
+  let { before, after, title }: { before: string; after: string; title: string } = $props();
 
   let runs = $derived(wordDiff(before, after));
   let counts = $derived(diffCounts(runs));
 </script>
 
 <div class="object-diff" data-testid="object-diff">
-  <div class="bar" role="toolbar" aria-label="Agent changes">
-    <span class="label">
-      Changes by the agent
+  <div class="bar" role="toolbar" aria-label="Changes">
+    <span class="label" data-testid="object-diff-title">
+      {title}
       {#if counts.removed === 0 && counts.added === 0}<span class="none">· no changes in the text</span>{/if}
     </span>
     <Button variant="outline" size="sm" data-testid="object-diff-close" onclick={closeDiff}>
@@ -54,6 +56,10 @@
   }
 
   .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 0.875rem;
     font-weight: 500;
   }

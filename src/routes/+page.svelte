@@ -65,10 +65,11 @@
         <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
       </div>
     {:else if app.diff && app.diff.uuid === app.currentUuid}
-      <!-- What the agent changed in this page in one turn (change
-           `agent-change-diff`); "Close diff" brings the editor back. -->
+      <!-- A change to this page: the agent's turn (`agent-change-diff`) or a
+           commit's (`history-preview-restore`); "Close diff" brings the
+           editor back. -->
       <div class="editor-wrap">
-        <ObjectDiff before={app.diff.before} after={app.diff.after} />
+        <ObjectDiff before={app.diff.before} after={app.diff.after} title={app.diff.title} />
       </div>
     {:else if app.currentUuid}
       <!-- Save state is the dot after the title in the window toolbar. -->

@@ -3,8 +3,9 @@
  * and 9.5; spec `vault-git` "Agent drafts the commit message", spec
  * `application-lifecycle` "Secure Application Exit").
  *
- * The dialog shows the subject and the trailers Cerbo builds at once. Next to
- * them, the body: the vault's agent drafts it, and the person can edit it. If
+ * The dialog shows the subject Cerbo builds at once; the trailers are
+ * committed but not shown (change `hide-commit-trailers`). Next to the
+ * subject, the body: the vault's agent drafts it, and the person can edit it. If
  * no agent is available, or its draft does not come within 30 seconds, the
  * body stays empty and the person commits with or without one. A commit
  * never waits on the agent.

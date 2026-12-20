@@ -52,12 +52,16 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/cerbo-shot-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/config/cerbo" "$(dirname "$out")"
 [ -f "$vault/cerbo.toml" ] || { echo "no vault at $vault (no cerbo.toml; run cerbo migrate on an old .cerbo/ vault)" >&2; exit 1; }
-cp -rf "$vault" "$work/vault"
+# In Cerbo's own storage folder, so the app does not offer to move it there.
+vault_id=$(sed -n 's/^id = "\(.*\)"$/\1/p' "$vault/cerbo.toml" | head -1)
+copy="$work/data/cerbo/vaults/${vault_id:-00000000-0000-4000-8000-000000000137}"
+mkdir -p "$(dirname "$copy")"
+cp -rf "$vault" "$copy"
 cat > "$work/config/cerbo/vaults.toml" <<EOF
 [[vaults]]
-id = "00000000-0000-4000-8000-000000000137"
+id = "${vault_id:-00000000-0000-4000-8000-000000000137}"
 name = "Notes"
-path = "$work/vault"
+path = "$copy"
 isAuto = false
 EOF
 
@@ -68,9 +72,14 @@ set -euo pipefail
 unset WAYLAND_DISPLAY
 export GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1
 export XDG_CONFIG_HOME="$WORK/config" XDG_CACHE_HOME="$WORK/cache" XDG_DATA_HOME="$WORK/data"
+# The window is transparent (rounded corners, a shadow): without a
+# compositing manager Xvfb never draws most of it, and the shot comes out
+# black.
+xcompmgr > /dev/null 2>&1 &
+comp=$!
 "$BIN" > "$WORK/app.log" 2>&1 &
 app=$!
-trap 'kill $app 2>/dev/null || true' EXIT
+trap 'kill $app $comp 2>/dev/null || true' EXIT
 for _ in $(seq 60); do
   win=$(xdotool search --name '^Cerbo' 2>/dev/null | head -1) && [ -n "$win" ] && break
   kill -0 $app 2>/dev/null || { echo "app exited; log:" >&2; cat "$WORK/app.log" >&2; exit 1; }
@@ -85,14 +94,20 @@ if [ -n "$CLICK" ]; then
   xdotool mousemove --window "$win" "$((W - 1))" "$((H - 1))"
   sleep 1.5
 fi
+# Software rendering on Xvfb paints only what changed since the window was
+# mapped: a resize there and back makes it paint the whole window.
+xdotool search --name '^Cerbo' windowsize %@ "$((W - 1))" "$((H - 1))"
+sleep 0.5
+xdotool search --name '^Cerbo' windowsize %@ "$W" "$H"
+sleep 1.5
 import -window root -crop "${W}x${H}+0+0" +repage "$OUT"
 EOF
 chmod +x "$work/shoot.sh"
 
 # The flake package puts the tools on PATH; from the repo, fetch them.
 tools=()
-command -v xvfb-run xdotool import > /dev/null ||
-  tools=(nix shell nixpkgs#xvfb-run nixpkgs#xdotool nixpkgs#imagemagick -c)
+command -v xvfb-run xdotool import xcompmgr > /dev/null ||
+  tools=(nix shell nixpkgs#xvfb-run nixpkgs#xdotool nixpkgs#imagemagick nixpkgs#xcompmgr -c)
 WORK=$work BIN=$bin OUT=$out W=$width H=$height CLICK=$click SETTLE=$settle \
   "${tools[@]}" xvfb-run -a -s "-screen 0 ${width}x${height}x24 -dpi 96" "$work/shoot.sh"
 
