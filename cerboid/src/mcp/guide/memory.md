@@ -13,12 +13,12 @@ What you learn about this vault and the person who keeps it is kept in the vault
 
 Save what would change how you work next time and that you cannot find again by reading the vault: a rule the person gave ("tech pages go to the Hardware folder"), a preference, a decision and its reason. Do not save what the pages already say, what only mattered in this conversation, or secrets. Before saving, check the list: update the memory that covers the fact rather than adding a second one, and delete one that turned out wrong.
 
-Link a memory to the objects it is about with `[title](cerbo:///<uuid>)` in its body: {{tool:read_page}}, {{tool:database_read}}, {{tool:view_get}} and {{tool:ontology_types}} then return it under `memories` whenever you read such a page, database, view or ontology, so you are reminded at the right moment without searching, and it shows in those objects' backlinks. Write every other vault object the body mentions (a page, a database, another memory) as such a link too, not as a bare title: a link still finds its object after a rename.
+Link a memory to the objects it is about with `[title](cerbo:///<uuid>)` in its body: {{tool:page_read}}, {{tool:database_read}}, {{tool:view_read}} and {{tool:ontology_read}} then return it under `memories` whenever you read such a page, database, view or ontology, so you are reminded at the right moment without searching, and it shows in those objects' backlinks. Write every other vault object the body mentions (a page, a database, another memory) as such a link too, not as a bare title: a link still finds its object after a rename.
 
 <!--if write-->
 ## Changing memories
 
-- {{tool:memory_write}} creates a memory (no `memory`) or replaces the title, description, kind and body of one (its UUID as `memory`). It never waits for the person's approval: it is your own notebook. In a git vault each call is committed on its own, so the person can see and revert every change.
+- {{tool:memory_create}} creates a memory and returns its UUID. {{tool:memory_update}} replaces the title, description, kind and body of one (its UUID as `memory`); pass the `version` from {{tool:memory_read}} as `base_version`, and if the memory changed since, read it again and redo the update. It never waits for the person's approval: it is your own notebook. In a git vault each call is committed on its own, so the person can see and revert every change.
 - {{tool:memory_delete}} moves a memory to the vault trash.
 - Save a memory when you learn the fact, not at the end: a session may stop at any time. Tell the person in one line what you saved.
 <!--end-->
@@ -26,4 +26,4 @@ Link a memory to the objects it is about with `[title](cerbo:///<uuid>)` in its 
 This vault is read-only for you, so you cannot save or change memories. When you learn something worth keeping, tell the person, who can allow you to change the vault.
 <!--end-->
 
-Memories are not pages: the page tools ({{tool:read_page}}, {{tool:list_pages}}, the searches and the tools that change pages) neither show nor change them.
+Memories are not pages: the page tools ({{tool:page_read}}, {{tool:page_list}}, the searches and the tools that change pages) neither show nor change them.

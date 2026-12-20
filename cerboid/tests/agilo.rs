@@ -353,7 +353,7 @@ fn in_process_agilo_is_the_only_agent() {
 fn in_process_agilo_runs_the_real_vault_tools() {
     let env = Env::new();
     let (vault, _) = env.add_vault();
-    let call = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"cerbo__list_pages","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
+    let call = r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"cerbo__page_list","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
     let (url, seen) = mock_api(vec![
         (200, "text/event-stream", sse(&[call])),
         (200, "text/event-stream", sse(&[r#"{"choices":[{"delta":{"content":"One page."},"finish_reason":"stop"}]}"#])),
@@ -368,11 +368,11 @@ fn in_process_agilo_runs_the_real_vault_tools() {
 
     let events = turn(&mut viewer, &mut person, &info.id, "Which pages are there?");
     assert_eq!(texts(&events), "One page.", "{events:?}");
-    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolCall { title, .. } if title == "mcp__cerbo__list_pages")), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SessionEventBody::ToolCall { title, .. } if title == "mcp__cerbo__page_list")), "{events:?}");
 
     let log = seen.lock().unwrap().clone();
     let tools: Vec<&str> = log[0].body["tools"].as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-    assert!(tools.contains(&"cerbo__read_page") && tools.contains(&"cerbo__guide"), "{tools:?}");
+    assert!(tools.contains(&"cerbo__page_read") && tools.contains(&"cerbo__guide"), "{tools:?}");
     let result = log[1].body["messages"][3]["content"].as_str().unwrap();
     assert!(result.contains("Garden 137"), "{result}");
 

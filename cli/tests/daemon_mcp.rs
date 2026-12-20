@@ -210,42 +210,43 @@ impl Drop for Mcp {
 }
 
 const READ_TOOLS: [&str; 19] = [
-    "backlinks",
+    "attachment_list",
     "database_list",
     "database_read",
     "guide",
     "index_status",
-    "list_attachments",
-    "list_pages",
-    "list_trash",
     "memory_list",
     "memory_read",
     "ontology_list",
-    "ontology_types",
-    "outgoing_links",
-    "read_page",
+    "ontology_read",
+    "page_backlinks",
+    "page_links",
+    "page_list",
+    "page_read",
     "search_semantic",
     "search_text",
     "sparql_query",
-    "view_get",
+    "trash_list",
     "view_list",
+    "view_read",
 ];
-const WRITE_TOOLS: [&str; 18] = [
-    "create_page",
+const WRITE_TOOLS: [&str; 19] = [
     "database_create",
     "database_edit",
-    "delete_page",
-    "edit_page",
     "index_rebuild",
-    "link_pages",
+    "memory_create",
     "memory_delete",
-    "memory_write",
-    "move_page",
+    "memory_update",
     "ontology_add_type",
     "ontology_create",
     "ontology_import",
-    "rename_page",
-    "restore_page",
+    "page_add_link",
+    "page_create",
+    "page_delete",
+    "page_move",
+    "page_rename",
+    "page_restore",
+    "page_update",
     "view_create",
     "view_delete",
     "view_update",
@@ -270,12 +271,90 @@ fn a_read_only_vault_lists_no_write_tool_and_refuses_a_write_call() {
     assert_eq!(mcp.tools(), sorted(READ_TOOLS), "only read tools at the default level");
 
     // Calling a write tool anyway is refused by the daemon with a clear message.
-    let (is_error, text) = mcp.call("create_page", json!({ "title": "Sneaky" }));
+    let (is_error, text) = mcp.call("page_create", json!({ "title": "Sneaky" }));
     assert!(is_error);
     assert!(text.contains("read-only"), "{text}");
-    let pages = mcp.call_ok("list_pages", json!({}));
+    let pages = mcp.call_ok("page_list", json!({}));
     assert_eq!(pages.as_array().unwrap().len(), 0, "no page was created");
     drop(id);
+}
+
+#[test]
+fn tools_are_named_object_first_and_old_names_are_gone() {
+    // Spec `mcp-tool-naming`: `<object>_<verb>`, no alias for an old name.
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let mut mcp = env.mcp("notes", None);
+
+    let tools = mcp.tools();
+    assert_eq!(tools, sorted(READ_TOOLS.into_iter().chain(WRITE_TOOLS)));
+    let verbs = [
+        "list", "read", "create", "update", "edit", "delete", "restore", "rename", "move", "add", "backlinks", "links",
+        "text", "semantic", "query", "status", "rebuild", "import",
+    ];
+    for name in &tools {
+        let verb = name.split('_').nth(1);
+        assert!(name == "guide" || verb.is_some_and(|v| verbs.contains(&v)), "{name} is not <object>_<verb>");
+    }
+    for old in [
+        "list_pages", "read_page", "create_page", "edit_page", "rename_page", "move_page", "delete_page",
+        "restore_page", "link_pages", "backlinks", "outgoing_links", "list_attachments", "list_trash", "view_get",
+        "ontology_types", "memory_write",
+    ] {
+        assert!(!tools.iter().any(|t| t == old), "{old} is still listed");
+    }
+
+    // Calling an old name changes nothing.
+    let page = mcp.call_ok("page_create", json!({ "title": "Kept", "content": "# Kept\n\nkept 137\n" }));
+    let page = page["uuid"].as_str().unwrap().to_string();
+    let id = mcp.start_call("edit_page", json!({ "page": page, "content": "# Kept\n\ngone\n" }));
+    let answer = mcp.wait(id);
+    assert!(answer["error"].is_object() || answer["result"]["isError"] == json!(true), "{answer}");
+    assert!(mcp.call_ok("page_read", json!({ "page": page }))["content"].as_str().unwrap().contains("kept 137"));
+    drop(root);
+}
+
+#[test]
+fn memory_update_needs_the_version_it_was_read_at() {
+    let env = Env::new();
+    let (_id, _root) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let mut mcp = env.mcp("notes", Some("claude"));
+
+    let created = mcp.call_ok(
+        "memory_create",
+        json!({ "title": "Hardware", "description": "where tech pages go", "kind": "feedback", "body": "Hardware/." }),
+    );
+    let memory = created["uuid"].as_str().unwrap().to_string();
+    let read = mcp.call_ok("memory_read", json!({ "memory": memory }));
+    let v1 = read["version"].as_str().expect("memory_read returns a version").to_string();
+
+    // From a fresh read: applied, and the version moves on.
+    let update = |body: &str, base: &str| {
+        json!({ "memory": memory, "title": "Hardware", "description": "where tech pages go", "kind": "feedback",
+                "body": body, "base_version": base })
+    };
+    mcp.call_ok("memory_update", update("Hardware/ and Gadgets/.", &v1));
+    let read = mcp.call_ok("memory_read", json!({ "memory": memory }));
+    assert_eq!(read["body"], "Hardware/ and Gadgets/.");
+    assert_ne!(read["version"].as_str().unwrap(), v1);
+
+    // From the old read: refused, the memory stays as it is.
+    let (is_error, text) = mcp.call("memory_update", update("stale 137", &v1));
+    assert!(is_error && text.contains("changed after you read it"), "{text}");
+    assert_eq!(mcp.call_ok("memory_read", json!({ "memory": memory }))["body"], "Hardware/ and Gadgets/.");
+
+    // A page is not a memory.
+    let page = mcp.call_ok("page_create", json!({ "title": "Trip", "content": "# Trip\n" }))["uuid"].as_str().unwrap().to_string();
+    let (is_error, text) = mcp.call(
+        "memory_update",
+        json!({ "memory": page, "title": "T", "description": "d", "kind": "user", "body": "x" }),
+    );
+    assert!(is_error && text.contains("not a memory"), "{text}");
+    assert_eq!(mcp.call_ok("page_read", json!({ "page": page }))["content"], "# Trip\n");
 }
 
 #[test]
@@ -327,7 +406,7 @@ fn git_tools_are_listed_only_in_a_git_backed_vault_and_take_no_extra_argument() 
     all.extend(["git_commit", "git_sync", "git_resolve"]);
     assert_eq!(mcp.tools(), sorted(all));
 
-    let page = mcp.call_ok("create_page", json!({ "title": "Berlin trip", "content": "day one\n" }));
+    let page = mcp.call_ok("page_create", json!({ "title": "Berlin trip", "content": "day one\n" }));
     let page = page["uuid"].as_str().unwrap().to_string();
     let status = mcp.call_ok("git_status", json!({}));
     assert_eq!(status["objects"][0]["uuid"], page.as_str(), "{status}");
@@ -385,7 +464,7 @@ fn list_attachments_names_an_attachment_that_was_not_downloaded() {
     let _daemon = env.start_daemon();
     let mut mcp = env.mcp("notes", None);
 
-    let listed = mcp.call_ok("list_attachments", json!({ "page": page }));
+    let listed = mcp.call_ok("attachment_list", json!({ "page": page }));
     assert_eq!(listed[0]["uuid"], scan.as_str(), "{listed}");
     assert_eq!(listed[0]["state"], "not downloaded", "{listed}");
     assert!(!listed.to_string().contains("sha256"), "{listed}");
@@ -403,19 +482,19 @@ fn the_guide_describes_only_what_the_session_may_do() {
     // No topic: the usage guide.
     let (is_error, usage) = mcp.call("guide", json!({}));
     assert!(!is_error);
-    assert!(usage.contains("search_semantic") && usage.contains("backlinks"), "{usage}");
+    assert!(usage.contains("search_semantic") && usage.contains("page_backlinks"), "{usage}");
 
     let (_, read_only) = mcp.call("guide", json!({ "topic": "ontology" }));
-    assert!(read_only.contains("ontology_types") && read_only.contains("you cannot add types or vocabularies"), "{read_only}");
+    assert!(read_only.contains("ontology_read") && read_only.contains("you cannot add types or vocabularies"), "{read_only}");
     assert!(!read_only.contains("ontology_add_type"), "{read_only}");
     let (_, management) = mcp.call("guide", json!({ "topic": "management" }));
-    assert!(management.contains("read-only for you") && !management.contains("edit_page"), "{management}");
+    assert!(management.contains("read-only for you") && !management.contains("page_update"), "{management}");
 
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
     let (_, writable) = mcp.call("guide", json!({ "topic": "ontology" }));
     assert!(writable.contains("ontology_add_type") && !writable.contains("you cannot add types or vocabularies"), "{writable}");
     let (_, management) = mcp.call("guide", json!({ "topic": "management" }));
-    assert!(management.contains("edit_page") && management.contains("base_version"), "{management}");
+    assert!(management.contains("page_update") && management.contains("base_version"), "{management}");
     assert!(!management.contains("host_read"), "{management}");
 
     // An unknown topic names the real ones.
@@ -454,7 +533,7 @@ fn the_guides_are_also_resources_rendered_for_the_session() {
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
     let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/management" }));
     let read = mcp.wait(id);
-    assert!(read["result"]["contents"][0]["text"].as_str().unwrap().contains("edit_page"), "{read}");
+    assert!(read["result"]["contents"][0]["text"].as_str().unwrap().contains("page_update"), "{read}");
 
     let id = mcp.request("resources/read", json!({ "uri": "cerbo://system/guide/nope" }));
     let missing = mcp.wait(id);
@@ -479,7 +558,7 @@ fn an_agent_can_create_a_vocabulary_add_a_type_and_see_it() {
     let again = mcp.call_ok("ontology_add_type", json!({ "prefix": "ex", "name": "Recipe" }));
     assert_eq!(again["existing"], true);
 
-    let types = mcp.call_ok("ontology_types", json!({ "prefix": "ex" }));
+    let types = mcp.call_ok("ontology_read", json!({ "prefix": "ex" }));
     assert_eq!(types["vaultOwned"], true);
     assert_eq!(types["types"][0]["name"], "Recipe");
 
@@ -518,8 +597,8 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
     let mut mcp = env.mcp(root.to_str().unwrap(), Some("opencode"));
 
-    let berlin = mcp.call_ok("create_page", json!({ "title": "Berlin" }))["uuid"].as_str().unwrap().to_string();
-    let rome = mcp.call_ok("create_page", json!({ "title": "Rome" }))["uuid"].as_str().unwrap().to_string();
+    let berlin = mcp.call_ok("page_create", json!({ "title": "Berlin" }))["uuid"].as_str().unwrap().to_string();
+    let rome = mcp.call_ok("page_create", json!({ "title": "Rome" }))["uuid"].as_str().unwrap().to_string();
 
     // A page that does not exist refuses the whole view.
     let ghost = "00000000-0000-4000-8000-000000000137";
@@ -534,7 +613,7 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
     assert_eq!((listed[0]["title"].as_str(), listed[0]["default"].as_bool()), (Some("All notes"), Some(true)));
     let all_notes = listed[0]["uuid"].as_str().unwrap().to_string();
     // It reads as every page, and cannot be changed or deleted.
-    let all = mcp.call_ok("view_get", json!({ "view": all_notes }));
+    let all = mcp.call_ok("view_read", json!({ "view": all_notes }));
     assert_eq!(all["nodes"].as_array().unwrap().len(), 2, "{all}");
     let (is_error, text) = mcp.call("view_update", json!({ "view": all_notes, "nodes": [] }));
     assert!(is_error && text.contains("the default view has no nodes"), "{text}");
@@ -552,10 +631,10 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
     let view = made["uuid"].as_str().unwrap().to_string();
     assert_eq!(mcp.call_ok("view_list", json!({}))[1]["title"], "Trip");
 
-    let tree = mcp.call_ok("view_get", json!({ "view": view }));
+    let tree = mcp.call_ok("view_read", json!({ "view": view }));
     assert_eq!(tree["nodes"][0]["children"][1]["title"], "Rome", "{tree}");
     // The view is not a page, and the same page stands in two places.
-    assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 2);
+    assert_eq!(mcp.call_ok("page_list", json!({})).as_array().unwrap().len(), 2);
     assert_eq!(tree["nodes"][1]["uuid"], berlin.as_str());
 
     // The CLI reads the same view from the files.
@@ -564,10 +643,10 @@ fn an_agent_can_make_a_view_and_the_cli_sees_it() {
 
     // Update replaces the tree; delete trashes the view and spares the pages.
     mcp.call_ok("view_update", json!({ "view": view, "title": "Trip 2", "nodes": [{ "kind": "page", "uuid": rome }] }));
-    assert_eq!(mcp.call_ok("view_get", json!({ "view": view }))["title"], "Trip 2");
+    assert_eq!(mcp.call_ok("view_read", json!({ "view": view }))["title"], "Trip 2");
     mcp.call_ok("view_delete", json!({ "view": view }));
     assert_eq!(mcp.call_ok("view_list", json!({})).as_array().unwrap().len(), 1);
-    assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 2);
+    assert_eq!(mcp.call_ok("page_list", json!({})).as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -580,29 +659,29 @@ fn the_tools_read_and_change_a_temporary_vault() {
     let mut mcp = env.mcp(root.to_str().unwrap(), Some("opencode"));
 
     // Create, read, edit.
-    let created = mcp.call_ok("create_page", json!({ "title": "Berlin", "content": "# Berlin\n\nA city.\n" }));
+    let created = mcp.call_ok("page_create", json!({ "title": "Berlin", "content": "# Berlin\n\nA city.\n" }));
     let berlin = created["uuid"].as_str().unwrap().to_string();
-    let other = mcp.call_ok("create_page", json!({ "title": "Germany" }));
+    let other = mcp.call_ok("page_create", json!({ "title": "Germany" }));
     let germany = other["uuid"].as_str().unwrap().to_string();
 
-    let page = mcp.call_ok("read_page", json!({ "page": berlin }));
+    let page = mcp.call_ok("page_read", json!({ "page": berlin }));
     assert_eq!(page["title"], "Berlin");
     assert!(page["content"].as_str().unwrap().contains("A city."), "{page}");
 
-    mcp.call_ok("edit_page", json!({ "page": berlin, "content": "# Berlin\n\nThe capital.\n" }));
-    let page = mcp.call_ok("read_page", json!({ "page": berlin }));
+    mcp.call_ok("page_update", json!({ "page": berlin, "content": "# Berlin\n\nThe capital.\n" }));
+    let page = mcp.call_ok("page_read", json!({ "page": berlin }));
     assert!(page["content"].as_str().unwrap().contains("The capital."), "{page}");
 
     // Rename, move, link and the links around it.
-    mcp.call_ok("rename_page", json!({ "page": berlin, "title": "Berlin, Germany" }));
-    mcp.call_ok("move_page", json!({ "page": berlin, "path": "cities" }));
-    mcp.call_ok("link_pages", json!({ "from": berlin, "to": germany }));
-    let outgoing = mcp.call_ok("outgoing_links", json!({ "page": berlin }));
+    mcp.call_ok("page_rename", json!({ "page": berlin, "title": "Berlin, Germany" }));
+    mcp.call_ok("page_move", json!({ "page": berlin, "path": "cities" }));
+    mcp.call_ok("page_add_link", json!({ "from": berlin, "to": germany }));
+    let outgoing = mcp.call_ok("page_links", json!({ "page": berlin }));
     assert_eq!(outgoing[0]["uuid"], germany.as_str());
-    let back = mcp.call_ok("backlinks", json!({ "page": germany }));
+    let back = mcp.call_ok("page_backlinks", json!({ "page": germany }));
     assert_eq!(back[0]["uuid"], berlin.as_str(), "{back}");
 
-    let pages = mcp.call_ok("list_pages", json!({}));
+    let pages = mcp.call_ok("page_list", json!({}));
     let listed = pages.as_array().unwrap();
     assert_eq!(listed.len(), 2);
     let berlin_entry = listed.iter().find(|p| p["uuid"] == berlin.as_str()).unwrap();
@@ -630,13 +709,13 @@ fn the_tools_read_and_change_a_temporary_vault() {
     assert!(hits.is_array() && !hits.as_array().unwrap().is_empty(), "{hits}");
     let sparql = mcp.call_ok("sparql_query", json!({ "query": "ASK { ?s ?p ?o }" }));
     assert_eq!(sparql["boolean"], true, "{sparql}");
-    assert!(mcp.call_ok("list_attachments", json!({})).as_array().unwrap().is_empty());
+    assert!(mcp.call_ok("attachment_list", json!({})).as_array().unwrap().is_empty());
 
     // Delete goes to the trash and can be recovered.
-    mcp.call_ok("delete_page", json!({ "page": germany }));
+    mcp.call_ok("page_delete", json!({ "page": germany }));
     let trash = std::fs::read_dir(cerbo_core::layout::trash_dir(&root)).unwrap().flatten().collect::<Vec<_>>();
     assert!(trash.iter().any(|e| e.file_name().to_string_lossy().contains(&germany)));
-    assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 1);
+    assert_eq!(mcp.call_ok("page_list", json!({})).as_array().unwrap().len(), 1);
 
     // The change log names the agent.
     let log = agent::read_changes(&env.ctx, &id, 50).unwrap();
@@ -649,24 +728,24 @@ fn the_tools_read_and_change_a_temporary_vault() {
     // Errors are results, not crashes: an unknown page names its UUID, and a
     // page of another vault does not resolve.
     let missing = "0b0e2f3a-1d2c-4b5a-8c9d-0e1f2a3b4c5d";
-    let (is_error, text) = mcp.call("read_page", json!({ "page": missing }));
+    let (is_error, text) = mcp.call("page_read", json!({ "page": missing }));
     assert!(is_error && text.contains(missing), "{text}");
     let foreign = cerbo_core::page::page_create(
         &CerboContext { config_dir: other_root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() },
         "Foreign".to_string(),
     )
     .unwrap();
-    for tool in ["read_page", "backlinks", "outgoing_links"] {
+    for tool in ["page_read", "page_backlinks", "page_links"] {
         let (is_error, text) = mcp.call(tool, json!({ "page": foreign }));
         assert!(is_error, "{tool} resolved a page of another vault: {text}");
     }
-    let (is_error, _) = mcp.call("edit_page", json!({ "page": foreign, "content": "x" }));
+    let (is_error, _) = mcp.call("page_update", json!({ "page": foreign, "content": "x" }));
     assert!(is_error, "an edit must not reach another vault");
-    let (is_error, _) = mcp.call("link_pages", json!({ "from": berlin, "to": foreign }));
+    let (is_error, _) = mcp.call("page_add_link", json!({ "from": berlin, "to": foreign }));
     assert!(is_error, "a link must not point into another vault");
 
     // The server still answers after the errors.
-    assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 1);
+    assert_eq!(mcp.call_ok("page_list", json!({})).as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -692,7 +771,7 @@ fn approve_mode_holds_the_agents_change_until_the_cli_approves_it() {
     .unwrap();
     let mut mcp = env.mcp("notes", Some("opencode"));
 
-    let call = mcp.start_call("edit_page", json!({ "page": page, "content": "approved text\n" }));
+    let call = mcp.start_call("page_update", json!({ "page": page, "content": "approved text\n" }));
 
     // The request shows up for the person, with the difference.
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -727,7 +806,7 @@ fn approve_mode_holds_the_agents_change_until_the_cli_approves_it() {
     assert!(content.contains("approved text"), "{content}");
 
     // A second change, rejected: the agent is told and nothing changes.
-    let call = mcp.start_call("rename_page", json!({ "page": page, "title": "Renamed" }));
+    let call = mcp.start_call("page_rename", json!({ "page": page, "title": "Renamed" }));
     let deadline = Instant::now() + Duration::from_secs(10);
     let id = loop {
         let list: Value = serde_json::from_str(&env.cerbo_ok(&["approvals", "list", "--json"])).unwrap();
@@ -750,18 +829,18 @@ fn an_agent_can_restore_a_deleted_page_and_see_the_index() {
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
     let mut mcp = env.mcp("notes", None);
 
-    let created = mcp.call_ok("create_page", json!({ "title": "Fleeting", "content": "# Fleeting\n\nkeep me\n" }));
+    let created = mcp.call_ok("page_create", json!({ "title": "Fleeting", "content": "# Fleeting\n\nkeep me\n" }));
     let page = created["uuid"].as_str().unwrap().to_string();
-    mcp.call_ok("delete_page", json!({ "page": page }));
-    let trash = mcp.call_ok("list_trash", json!({}));
+    mcp.call_ok("page_delete", json!({ "page": page }));
+    let trash = mcp.call_ok("trash_list", json!({}));
     assert_eq!(trash[0]["uuid"], page.as_str());
     assert_eq!(trash[0]["title"], "Fleeting");
 
-    mcp.call_ok("restore_page", json!({ "page": page }));
-    let back = mcp.call_ok("read_page", json!({ "page": page }));
+    mcp.call_ok("page_restore", json!({ "page": page }));
+    let back = mcp.call_ok("page_read", json!({ "page": page }));
     assert!(back["content"].as_str().unwrap().contains("keep me"), "{back}");
-    assert!(mcp.call_ok("list_trash", json!({})).as_array().unwrap().is_empty());
-    let (is_error, text) = mcp.call("restore_page", json!({ "page": page }));
+    assert!(mcp.call_ok("trash_list", json!({})).as_array().unwrap().is_empty());
+    let (is_error, text) = mcp.call("page_restore", json!({ "page": page }));
     assert!(is_error && text.contains("already exists"), "{text}");
 
     let rebuilt = mcp.call_ok("index_rebuild", json!({}));
@@ -1288,7 +1367,7 @@ fn a_killed_mcp_shim_cancels_the_change_it_left_waiting() {
     env.cerbo_ok(&["vault", "agent", "notes", "approve"]);
     let _daemon = env.start_daemon();
     let mut mcp = env.mcp("notes", Some("opencode"));
-    let _pending = mcp.start_call("create_page", json!({ "title": "Never" }));
+    let _pending = mcp.start_call("page_create", json!({ "title": "Never" }));
 
     let queue_len = || {
         let list: Value = serde_json::from_str(&env.cerbo_ok(&["approvals", "list", "--json"])).unwrap();
@@ -1325,12 +1404,12 @@ fn the_memory_index_is_in_the_instructions_and_the_tools_change_memories() {
     let hardware = mcp.call_ok("memory_list", json!({}));
     assert_eq!(hardware, json!([]));
     let (is_error, text) =
-        mcp.call("memory_write", json!({ "title": "Rule", "description": "d", "kind": "note", "body": "x" }));
+        mcp.call("memory_create", json!({ "title": "Rule", "description": "d", "kind": "note", "body": "x" }));
     assert!(is_error && text.contains("user, feedback, project, reference"), "{text}");
     let mut ids = Vec::new();
     for (title, kind) in [("Hardware tree", "feedback"), ("Role", "user"), ("Trip plan", "project")] {
         let written = mcp.call_ok(
-            "memory_write",
+            "memory_create",
             json!({ "title": title, "description": format!("about {title}"), "kind": kind, "body": "text" }),
         );
         ids.push(written["uuid"].as_str().unwrap().to_string());
@@ -1359,7 +1438,7 @@ fn an_agent_creates_reads_and_edits_a_database() {
     let _daemon = env.start_daemon();
     env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
     let mut mcp = env.mcp(root.to_str().unwrap(), Some("opencode"));
-    let page = mcp.call_ok("create_page", json!({ "title": "Trip" }))["uuid"].as_str().unwrap().to_string();
+    let page = mcp.call_ok("page_create", json!({ "title": "Trip" }))["uuid"].as_str().unwrap().to_string();
 
     let db = mcp.call_ok("database_create", json!({ "title": "Library", "path": "home" }))["uuid"]
         .as_str()
@@ -1371,7 +1450,7 @@ fn an_agent_creates_reads_and_edits_a_database() {
     assert_eq!((listed[0]["title"].as_str(), listed[0]["virtualPath"].as_str()), (Some("Library"), Some("home")));
     assert_eq!(listed[0]["tables"], json!(["Table"]));
     // A database is not a page.
-    assert_eq!(mcp.call_ok("list_pages", json!({})).as_array().unwrap().len(), 1);
+    assert_eq!(mcp.call_ok("page_list", json!({})).as_array().unwrap().len(), 1);
 
     let edit = |mcp: &mut Mcp, edit: Value| mcp.call_ok("database_edit", json!({ "database": db, "edit": edit }));
     edit(&mut mcp, json!({ "kind": "renameTable", "table": "Table", "name": "Books" }));
@@ -1403,10 +1482,10 @@ fn an_agent_creates_reads_and_edits_a_database() {
     let read = mcp.call_ok("database_read", json!({ "database": db }));
     assert_eq!(read["tables"][0]["rows"].as_array().unwrap().len(), 2);
 
-    // delete_page trashes it and restore_page brings it back with its rows.
-    mcp.call_ok("delete_page", json!({ "page": db }));
+    // page_delete trashes it and page_restore brings it back with its rows.
+    mcp.call_ok("page_delete", json!({ "page": db }));
     assert_eq!(mcp.call_ok("database_list", json!({})).as_array().unwrap().len(), 0);
-    mcp.call_ok("restore_page", json!({ "page": db }));
+    mcp.call_ok("page_restore", json!({ "page": db }));
     let read = mcp.call_ok("database_read", json!({ "database": db }));
     assert_eq!(read["tables"][0]["rows"].as_array().unwrap().len(), 2, "{read}");
 }

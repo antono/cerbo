@@ -19,7 +19,7 @@ These prefixes work in annotations and in SPARQL without any setup. `ontology_li
 | `skos` | `http://www.w3.org/2004/02/skos/core#` | Concepts and their relations (broader, narrower, related). |
 | `rdf`, `rdfs`, `owl`, `xsd` | W3C namespaces | The language itself: `rdf:type`, `rdfs:Class`, `rdfs:label`, `rdfs:subClassOf`, datatypes such as `xsd:date`. |
 
-Any name from these namespaces can be used in an annotation, whether or not `ontology_types` lists it: that tool lists what the vault's copy of a vocabulary *declares* (the bundled Schema.org and FOAF objects, imported ones and the vault's own), and a prefix with no ontology object declares nothing. Use one prefix for one kind of thing: if the vault writes people as `schema:Person`, do not introduce `foaf:Person`. The vault's own habit beats your preference; check with the queries below.
+Any name from these namespaces can be used in an annotation, whether or not `ontology_read` lists it: that tool lists what the vault's copy of a vocabulary *declares* (the bundled Schema.org and FOAF objects, imported ones and the vault's own), and a prefix with no ontology object declares nothing. Use one prefix for one kind of thing: if the vault writes people as `schema:Person`, do not introduce `foaf:Person`. The vault's own habit beats your preference; check with the queries below.
 
 ## What the RDF graph holds
 
@@ -45,7 +45,7 @@ Any name from these namespaces can be used in an annotation, whether or not `ont
 
 ## Looking at vocabularies
 
-`ontology_list` lists prefixes with the ontology object behind each and whether the vault owns it (`vaultOwned`). `ontology_types` lists the declared types and properties with labels, comments and parents. Read these before you add anything.
+`ontology_list` lists prefixes with the ontology object behind each and whether the vault owns it (`vaultOwned`). `ontology_read` lists the declared types and properties with labels, comments and parents. Read these before you add anything.
 
 ## Extending the vocabulary
 

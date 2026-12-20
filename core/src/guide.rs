@@ -51,7 +51,7 @@ stored under its UUID.
 What an agent remembers about this vault is kept here too, as Memory
 objects (`rdf:type cerbo:AgentMemory`, in the folder `Agent memory`), so it
 travels with the vault. Read and change them with the Cerbo MCP memory tools
-(`memory_list`, `memory_read`, `memory_write`, `memory_delete`), not by hand.
+(`memory_list`, `memory_read`, `memory_create`, `memory_update`, `memory_delete`), not by hand.
 
 ## Links
 

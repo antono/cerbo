@@ -9,29 +9,29 @@ You may change this vault. Every change goes through the daemon, which may ask t
 
 ## The rules of safe editing
 
-1. Read the page first with `read_page`; it returns a `version`.
-2. `edit_page` replaces the whole markdown of the page. Pass the `version` as `base_version`. If the page changed since you read it, the edit is refused with a conflict and nothing is overwritten: read the page again and redo your edit on the new text.
+1. Read the page first with `page_read`; it returns a `version`.
+2. `page_update` replaces the whole markdown of the page. Pass the `version` as `base_version`. If the page changed since you read it, the edit is refused with a conflict and nothing is overwritten: read the page again and redo your edit on the new text.
 3. Keep every line you did not mean to change, including links (`cerbo:///<uuid>`) and annotations (`[Text]{prefix:Type}`). Do not rewrite a page to "tidy" it unless asked.
 4. A change may wait for the user's approval, which can take minutes. Do not repeat the call while it waits. If it is rejected or times out, nothing changed: tell the user, and do not try the same change again unless they ask.
 
 ## Pages, folders and links
 
-- `create_page`: a title, optional markdown and a folder `path` such as `projects/2026`. It returns the new UUID. Search first so you do not duplicate a page that exists.
-- Folders are virtual paths, not directories: `move_page` sets a page's folder (no path means the root), and a folder exists as long as a page is in it.
-- `rename_page` changes the title. Links are by UUID, so renaming never breaks them.
-- `link_pages` appends a link to page `to` at the end of page `from`. To link inside a sentence, use `edit_page` and write `[words](cerbo:///<uuid>)`.
-- `delete_page` moves a page to the vault trash. It is the only kind of delete you have. Check `backlinks` first and tell the user what linked to the page.
-- `list_trash` shows what is in the trash (UUID, title, when it was deleted), newest first, and `restore_page` puts a page back with its UUID, so links to it work again. Restoring is refused when a page with that UUID exists. If you deleted something by mistake, restore it at once and say so. You cannot empty the trash; that is the user's call.
+- `page_create`: a title, optional markdown and a folder `path` such as `projects/2026`. It returns the new UUID. Search first so you do not duplicate a page that exists.
+- Folders are virtual paths, not directories: `page_move` sets a page's folder (no path means the root), and a folder exists as long as a page is in it.
+- `page_rename` changes the title. Links are by UUID, so renaming never breaks them.
+- `page_add_link` appends a link to page `to` at the end of page `from`. To link inside a sentence, use `page_update` and write `[words](cerbo:///<uuid>)`.
+- `page_delete` moves a page to the vault trash. It is the only kind of delete you have. Check `page_backlinks` first and tell the user what linked to the page.
+- `trash_list` shows what is in the trash (UUID, title, when it was deleted), newest first, and `page_restore` puts a page back with its UUID, so links to it work again. Restoring is refused when a page with that UUID exists. If you deleted something by mistake, restore it at once and say so. You cannot empty the trash; that is the user's call.
 
 
 ## Views
 
 A view is an alternative sidebar tree over the same pages. Make one to gather pages for a task ("everything for the Berlin trip") instead of moving pages: a view never moves or copies a page, so the vault's own folders stay as they are, and the user switches between views in the sidebar.
 
-- `view_list` and `view_get` read views. `view_get` returns the tree with each page looked up (a deleted page is marked missing) and each query node's pages.
+- `view_list` and `view_read` read views. `view_read` returns the tree with each page looked up (a deleted page is marked missing) and each query node's pages.
 - `view_create` takes a title and a tree: an array of nodes. A `folder` has a `name` and `children`; a `page` has the page's `uuid`; a `query` has a `name` and a `sparql` SELECT that binds `?page`, and shows the pages it finds, kept up to date. The same page may appear in several places. Every page must exist and every query must run, or nothing is created.
 - `view_update` replaces the whole tree, so read the view first and send the full tree back with your change. `view_delete` moves the view to the trash; its pages are not touched.
-- `view_list` lists the default view "All notes" first (`default: true`). It shows every page by folder; `view_get` reads it, but you cannot update or delete it, and views never change a page's folder.
+- `view_list` lists the default view "All notes" first (`default: true`). It shows every page by folder; `view_read` reads it, but you cannot update or delete it, and views never change a page's folder.
 
 ## Databases
 
@@ -43,11 +43,11 @@ A database holds tables of rows; its files are a schema and one CSV file per tab
 - A column's type says how a value is written; its meaning is separate and optional. With `database_edit` `setTableClass` {table, class} a table says what each row is (`schema:Product`), and with `updateColumn` {table, column, ...} you change what is given and keep the rest: `type`, `ref`, `multiple`, `unit` (a symbol shown after a `number`, such as `GiB`) and `unit_iri`, `property` (what the column says about a row, `hw:gpu`), `class` (what its values are, `hw:GPU`) and `options` (the whole list of `enum` choices, each `{value, iri?}` where `iri` names the individual the option stands for). Names are prefixed (`schema:`, the vault's own prefixes) or `<IRI>`; one that does not resolve is kept and reported under `warnings` when you read the database. Look at `ontology_list` and the types in use before inventing one, as for annotations.
 - Turning a column into an `enum` without `options` takes the values already in it as the options. `renameOption` {table, column, option, name} renames an option and every cell that holds it in one write; an option still used cannot be removed, and a `multiple` column cannot become single while a cell holds several values. Use an `enum` for a short closed list and a `page` column with `class` for things that deserve notes of their own.
 - Each edit returns the database as it is now, so you need not read it again. Make many rows one call at a time, and say what you added.
-- `delete_page` moves a database to the trash like a page, and `restore_page` puts it back with its tables.
+- `page_delete` moves a database to the trash like a page, and `page_restore` puts it back with its tables.
 
 ## After a change
 
-Reading the page again with `read_page` confirms the result. Page changes are entered in the agent change log with your name, so the user can see what you did.
+Reading the page again with `page_read` confirms the result. Page changes are entered in the agent change log with your name, so the user can see what you did.
 
 ## Git: history, commits and sync
 

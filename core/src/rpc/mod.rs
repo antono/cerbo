@@ -60,7 +60,9 @@ pub mod launch;
 /// 17: [`Call::PagesOfClass`] and the column-semantics database edits
 ///    (`updateColumn`, `renameOption`, `setTableClass`); an older daemon
 ///    would answer them with a parse error.
-pub const PROTOCOL_VERSION: u32 = 17;
+/// 18: [`Call::MemoryWrite`] may carry `base_version`; an older daemon would
+///    silently ignore it and overwrite a newer memory.
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -833,6 +835,10 @@ pub enum Call {
         kind: String,
         #[serde(default)]
         body: String,
+        /// The `version` of the memory the new one was written against; a
+        /// memory that changed since is not replaced.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_version: Option<String>,
     },
     /// Move a memory to the vault trash, as [`Call::MemoryWrite`] is judged.
     MemoryDelete { vault: String, memory: String },

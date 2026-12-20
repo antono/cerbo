@@ -16,15 +16,15 @@ Pick the search that fits the question. Do not read every page.
 - You know the words or the title: `search_text` (case-insensitive substring of title and text).
 - You know the meaning but not the words, or the notes may be in another language: `search_semantic`. Write the query as a short sentence about the topic, not one keyword. Scores only compare results of one query: a clear gap between the first hits and the rest means good matches; if all scores are close, or the hits look wrong, make the query more specific, or fall back to `search_text`. If the tool says embeddings are not enabled for this vault, it cannot be used: use `search_text` and `sparql_query`, and tell the user that `cerbo index --embeddings` turns it on. `index_status` says how many pages have embeddings.
 - You need a structured answer ("all people mentioned", "pages about places"): `sparql_query`. Page titles are `schema:name`. An annotation is stored as `?page schema:mentions [ a <Type> ; schema:name "Text" ]`. Example: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`. The query is read-only. Pages come back as `cerbo://<vault>/<uuid>`: the UUID is the last part, and it is what the page tools take. In a page, link to it as `cerbo:///<uuid>`; a pasted `cerbo://<vault>/<uuid>` of this vault is rewritten to that form when the page is saved. The `ontology` guide has more recipes.
-- You have one page and want its neighbourhood: `backlinks` (who links here), `outgoing_links` (what it links to).
-- You want to see what exists: `list_pages` gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. `list_attachments` lists files attached to a page or to the whole vault.
+- You have one page and want its neighbourhood: `page_backlinks` (who links here), `page_links` (what it links to).
+- You want to see what exists: `page_list` gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. `attachment_list` lists files attached to a page or to the whole vault.
 - An attachment marked `"state": "not downloaded"` has not been fetched from the git LFS server yet: its file holds only a pointer, not the content. Say so instead of guessing what it holds; a later sync downloads it.
 
-A good order: meaning search to find candidates, `read_page` on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
+A good order: meaning search to find candidates, `page_read` on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
 
 ## Read a page
 
-`read_page` returns the title, the markdown, metadata and a `version` that identifies the exact text you read. Quote UUIDs as they are; never invent one. An unknown UUID is an error naming it.
+`page_read` returns the title, the markdown, metadata and a `version` that identifies the exact text you read. Quote UUIDs as they are; never invent one. An unknown UUID is an error naming it.
 
 ## Formatting: your replies and pages
 
@@ -39,7 +39,7 @@ flowchart LR
 
 Whenever a reply names something of the vault, make the name a link, so the user can open it with a click: a page, an attachment, a view, a vocabulary. Write `[title](cerbo:///<uuid>)`, with the title as the link text, never the bare UUID or URI. A type of a vault-owned vocabulary is `[Recipe](cerbo:///<vocabulary uuid>#Recipe)` and opens its vocabulary. Clicking opens each the way Cerbo opens it: a page in the editor, an attachment in its application, a view in the sidebar.
 
-- Take the UUID from a tool result (search hits, `read_page`, SPARQL rows, the page list). An IRI from SPARQL, `cerbo://<vault>/<uuid>`, works as a link as it is; `cerbo:///<uuid>` is shorter.
+- Take the UUID from a tool result (search hits, `page_read`, SPARQL rows, the page list). An IRI from SPARQL, `cerbo://<vault>/<uuid>`, works as a link as it is; `cerbo:///<uuid>` is shorter.
 - Never invent or guess a UUID. If you know a title but not its UUID, look it up first, or name it without a link.
 - Do not wrap a link in backticks: code is not clickable.
 
@@ -49,11 +49,11 @@ Prefer a table or a diagram to a long list when it makes the answer clearer. Raw
 
 ## Views
 
-`view_list` lists the user's views, alternative sidebar trees over the pages, and `view_get` reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
+`view_list` lists the user's views, alternative sidebar trees over the pages, and `view_read` reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
 
 ## Databases
 
-A database is a vault object that holds tables of rows (a reading list, a budget), not a page: `list_pages`, the searches and `read_page` do not show its rows. `database_list` lists the databases with their tables, and `database_read` returns one with each table's columns (name, type and, where set, `multiple`, `unit`, `property`, `class`, `options`), row ids and rows, cells in column order; a cell of a `multiple` column holds one value per line. A table's `class` says what its rows are, and a column's `property` and `class` say what it means. Link a database like a page, `[title](cerbo:///<uuid>)`.
+A database is a vault object that holds tables of rows (a reading list, a budget), not a page: `page_list`, the searches and `page_read` do not show its rows. `database_list` lists the databases with their tables, and `database_read` returns one with each table's columns (name, type and, where set, `multiple`, `unit`, `property`, `class`, `options`), row ids and rows, cells in column order; a cell of a `multiple` column holds one value per line. A table's `class` says what its rows are, and a column's `property` and `class` say what it means. Link a database like a page, `[title](cerbo:///<uuid>)`.
 
 The rows are also in the RDF graph, so `sparql_query` can ask about them: each row is `<cerbo://<vault>/<uuid>#row/<table>/<row id>>` with `rdfs:label` (its first column), `a` its table `<…#table/<table>>` and `a` the table's `class` when set, and one triple per filled cell, with the column's `property` as predicate (a column with none uses its own `#column/<table>/<column>` IRI). Numbers, dates, booleans and durations are typed literals, and `url`, `ref`, `page`, `file` and enum cells with an IRI are IRIs. A table's columns are also described as a SHACL shape, `a sh:NodeShape` with one `sh:property` per column (`sh:path`, `sh:name`, `sh:datatype` or `sh:class`, `sh:in` for an enum, `sh:maxCount 1` unless `multiple`). Example, the GPU of every computer: `SELECT ?row ?name ?gpu WHERE { ?row a <cerbo://<vault>/<uuid>#table/Hardware> ; rdfs:label ?name ; hw:gpu ?gpu }`. A cell that does not fit its column is left out of the graph.
 

@@ -82,6 +82,7 @@ fn write_call(vault: &str, memory: Option<&str>, title: &str, body: &str) -> Cal
         description: format!("about {title}"),
         kind: "feedback".into(),
         body: body.into(),
+        base_version: None,
     }
 }
 

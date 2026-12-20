@@ -10,7 +10,7 @@ import { editorInput, preview, selectInEditor } from '../editor-helpers.ts';
 // (e2e/session.ts) makes Agilo the only agent of spec files named `*agilo*`, so
 // the panel picks it and, as it is not set up, shows its form.
 //
-// The mock answers a question about pages with a call of `cerbo__list_pages`,
+// The mock answers a question about pages with a call of `cerbo__page_list`,
 // and the tool's result with a text; anything else with a greeting.
 
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
@@ -75,7 +75,7 @@ function answer(req: IncomingMessage, res: ServerResponse) {
       sse(res, [{ choices: [{ delta: { content: 'Agilo found ' } }] }, { choices: [{ delta: { content: '137 pages.' }, finish_reason: 'stop' }] }]);
     } else if ((last.content ?? '').includes('pages')) {
       sse(res, [
-        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'cerbo__list_pages', arguments: '{}' } }] } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'cerbo__page_list', arguments: '{}' } }] } }] },
         { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
       ]);
     } else {
@@ -219,13 +219,13 @@ describe('Agilo, the built-in agent', () => {
     await waitForAgentText('Agilo found 137 pages.');
     // The tool call is shown, in words.
     const tools = await texts('[data-testid="agent-tool-name"]');
-    expect(tools).toContain('List pages');
+    expect(tools).toContain('Page list');
     // What the API got: the key, the model, the vault's tools, the tool's result.
     const first = seen[0];
     expect(first.authorization).toBe(`Bearer ${KEY}`);
     expect(first.body.model).toBe('m137');
     expect(first.body.messages[0].role).toBe('system');
-    expect((first.body.tools ?? []).map((t) => t.function.name)).toContain('cerbo__list_pages');
+    expect((first.body.tools ?? []).map((t) => t.function.name)).toContain('cerbo__page_list');
     const second = seen[1].body.messages;
     expect(second[second.length - 1].role).toBe('tool');
     expect(second[second.length - 1].content).toContain('Index');

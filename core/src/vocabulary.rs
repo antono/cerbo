@@ -5,7 +5,7 @@
 //!   import downloads it (design D2).
 //! - [`serialize`] writes it as Turtle in a stable order (design D3).
 //! - [`describe`] finds its classes and properties for the viewer and for
-//!   `ontology_types` (design D6).
+//!   `ontology_read` (design D6).
 
 use crate::object::object_path;
 use crate::{rdf, CerboContext};
@@ -170,7 +170,7 @@ pub fn serialize(triples: &[Triple], own: Option<(&str, &str)>) -> String {
 
 // ── Reading for the viewer ────────────────────────────────────────────────────
 
-/// A class or property of a vocabulary, as the viewer and `ontology_types`
+/// A class or property of a vocabulary, as the viewer and `ontology_read`
 /// show it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
