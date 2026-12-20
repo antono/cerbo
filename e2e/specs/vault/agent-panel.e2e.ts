@@ -972,6 +972,7 @@ describe('adding context to the agent chat', () => {
       const sheet = byTestId('right-panel-sheet');
       await sheet.waitForDisplayed({ timeout: 5_000 });
       await byTestId('agent-panel').waitForDisplayed({ timeout: 10_000 });
+      await waitForSettled('[data-testid="right-panel-sheet"]');
       await expectOnScreen('[data-testid="agent-context-chip"]');
       await expectOnScreen('[data-testid="agent-send"]');
       await send('Ctx phone 137');

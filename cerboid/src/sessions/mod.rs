@@ -1205,7 +1205,13 @@ impl Manager {
                     self.report_choices(session, next);
                 }
             }
-            // History replay, plans, mode and usage updates: not part of the feed.
+            SessionUpdate::Other { kind, raw } if kind == "usage_update" => {
+                // How full the context window is (change `agent-context-pill`).
+                if let Some(report) = cerbo_core::rpc::UsageReport::from_acp(&raw) {
+                    self.emit(session, SessionEventBody::Usage(report));
+                }
+            }
+            // History replay, plans and mode updates: not part of the feed.
             SessionUpdate::UserMessageChunk { .. } | SessionUpdate::Plan { .. } | SessionUpdate::Other { .. } => {}
         }
     }

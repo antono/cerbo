@@ -109,7 +109,7 @@
   {/if}
 
   {#if store.panelView === 'ready'}
-    <SessionChoices choices={store.activeChoices} onSet={(option, value) => store.setSessionOption(option, value)} />
+    <SessionChoices choices={store.activeChoices} usage={store.view.usage} onSet={(option, value) => store.setSessionOption(option, value)} />
     {#if warning}
       <p class="warning" data-testid="agent-sandbox-warning" role="alert">{warning}</p>
     {/if}
@@ -144,7 +144,10 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    /* Scrolls only when its parts cannot shrink to fit: settings taller than a
+       phone's screen with large system text. */
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .settings {

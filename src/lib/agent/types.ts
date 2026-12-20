@@ -129,7 +129,23 @@ export type SessionEventBody =
   | { type: "state"; state: SessionState; reason?: string; stderr_tail?: string }
   | { type: "resumed"; how: ResumeHow }
   | { type: "options"; choices: AgentChoice[] }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | ({ type: "usage" } & UsageReport);
+
+/** How full the context window is, as the agent reports it (change `agent-context-pill`). */
+export interface UsageReport {
+  /** Tokens in the window now. */
+  used: number;
+  /** The window's size, when the agent knows it. */
+  size?: number;
+  /** The session's cost in millionths of a US dollar. */
+  cost_micro_usd?: number;
+  /** Tokens spent in the session. */
+  spent?: number;
+  parts?: { label: string; tokens: number }[];
+  /** The parts (and `used`, without the API's count) are estimates. */
+  estimated?: boolean;
+}
 
 export interface SessionEvent {
   /** From 1, one more per event within a session. */

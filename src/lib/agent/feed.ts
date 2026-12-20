@@ -4,7 +4,7 @@
  * the reducer is tested without an agent or a daemon.
  */
 
-import type { AgentChoice, ApprovalInfo, ApprovalOutcome, PageRef, SessionEvent, SessionState } from './types';
+import type { AgentChoice, ApprovalInfo, ApprovalOutcome, PageRef, SessionEvent, SessionState, UsageReport } from './types';
 
 export type FeedItem =
   | { kind: 'user'; key: number; text: string; context: PageRef[] }
@@ -36,6 +36,8 @@ export interface SessionView {
   working: boolean;
   /** The model and effort choices of the last `options` event, or null before any. */
   choices: AgentChoice[] | null;
+  /** The last `usage` report, or null before any. */
+  usage: UsageReport | null;
 }
 
 /** Tool status as the row shows it. */
@@ -69,6 +71,7 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
   let state: SessionState | null = null;
   let lastSeq = 0;
   let choices: AgentChoice[] | null = null;
+  let usage: UsageReport | null = null;
   // Streaming text joins the item before it; anything else starts a new one.
   let mergeable: 'agent' | 'thought' | null = null;
 
@@ -198,11 +201,16 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
       case 'options':
         choices = body.choices;
         break;
+      case 'usage': {
+        const { type: _type, ...report } = body;
+        usage = report;
+        break;
+      }
       // An event type from a newer daemon is skipped, not fatal.
     }
   }
 
-  return { items, pending: [...pending.values()], lastSeq, state, working: state === 'working', choices };
+  return { items, pending: [...pending.values()], lastSeq, state, working: state === 'working', choices, usage };
 }
 
 /**

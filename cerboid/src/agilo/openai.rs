@@ -27,6 +27,21 @@ pub struct Reply {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
     pub finish_reason: Option<String>,
+    /// The API's token counts for this request, when it gives them.
+    pub usage: Option<Usage>,
+}
+
+/// An answer's `usage` (change `agent-context-pill`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Usage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+}
+
+fn parse_usage(v: &Value) -> Option<Usage> {
+    let u = v.get("usage").filter(|u| u.is_object())?;
+    let get = |k: &str| u.get(k).and_then(Value::as_u64);
+    Some(Usage { prompt_tokens: get("prompt_tokens")?, completion_tokens: get("completion_tokens").unwrap_or(0) })
 }
 
 impl Reply {
@@ -53,6 +68,9 @@ pub struct Client {
     api_key: Option<String>,
     /// The effort level to ask for; `None` sends none (the model's default).
     effort: Option<String>,
+    /// Ask for `usage` in the stream (`stream_options.include_usage`); off
+    /// after a server refused it.
+    include_usage: bool,
 }
 
 /// One model an API lists (`GET /models`).
@@ -62,6 +80,8 @@ pub struct ModelInfo {
     pub name: Option<String>,
     /// OpenRouter's `reasoning.supported_efforts`, when the API tells them.
     pub efforts: Option<Vec<String>>,
+    /// The model's context window, when the list gives it (`context_length`).
+    pub context_length: Option<u64>,
 }
 
 /// How long the model list may take.
@@ -88,6 +108,11 @@ pub fn parse_models(text: &str) -> Result<Vec<ModelInfo>, String> {
                 efforts: m.pointer("/reasoning/supported_efforts").and_then(Value::as_array).map(|a| {
                     a.iter().filter_map(Value::as_str).filter(|e| *e != "none").map(str::to_string).collect()
                 }),
+                context_length: m
+                    .get("context_length")
+                    .or_else(|| m.pointer("/top_provider/context_length"))
+                    .and_then(Value::as_u64)
+                    .filter(|n| *n > 0),
             })
         })
         .collect())
@@ -107,6 +132,7 @@ impl Client {
             model: model.to_string(),
             api_key: api_key.filter(|k| !k.is_empty()).map(str::to_string),
             effort: None,
+            include_usage: true,
         }
     }
 
@@ -140,6 +166,9 @@ impl Client {
     /// The request body for `messages` and `tools`.
     pub fn body(&self, messages: &[Value], tools: &[Value]) -> Value {
         let mut body = json!({"model": self.model, "messages": messages, "stream": true});
+        if self.include_usage {
+            body["stream_options"] = json!({"include_usage": true});
+        }
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools.to_vec());
         }
@@ -153,8 +182,20 @@ impl Client {
         body
     }
 
-    /// Ask the model; `on_text` gets each piece of text as it arrives.
+    /// Ask the model; `on_text` gets each piece of text as it arrives. A
+    /// server that refuses `stream_options` is asked once more without it.
     pub fn complete(&self, messages: &[Value], tools: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Reply, String> {
+        match self.complete_once(messages, tools, on_text) {
+            Err(e) if self.include_usage && e.contains("HTTP 400") && e.contains("stream_options") => {
+                let mut plain = self.clone();
+                plain.include_usage = false;
+                plain.complete_once(messages, tools, on_text)
+            }
+            other => other,
+        }
+    }
+
+    fn complete_once(&self, messages: &[Value], tools: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Reply, String> {
         let url = format!("{}/chat/completions", self.base_url);
         let mut request = self.agent.post(&url).header("Content-Type", "application/json").header("Accept", "text/event-stream, application/json");
         if let Some(key) = &self.api_key {
@@ -226,6 +267,7 @@ pub fn parse_whole(text: &str) -> Result<Reply, String> {
         text: message.get("content").and_then(Value::as_str).unwrap_or_default().to_string(),
         tool_calls,
         finish_reason: choice.get("finish_reason").and_then(Value::as_str).map(str::to_string),
+        usage: parse_usage(&v),
     })
 }
 
@@ -266,6 +308,7 @@ pub struct StreamState {
     text: String,
     calls: Vec<(Option<u64>, ToolCall)>,
     finish_reason: Option<String>,
+    usage: Option<Usage>,
 }
 
 impl StreamState {
@@ -283,6 +326,10 @@ impl StreamState {
         if let Some(err) = v.get("error") {
             let message = err.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| err.to_string());
             return Err(format!("the API reported an error: {message}"));
+        }
+        // `usage` comes in the last chunk, often with no choices at all.
+        if let Some(usage) = parse_usage(&v) {
+            self.usage = Some(usage);
         }
         let Some(choice) = v.pointer("/choices/0") else { return Ok(Feed::Nothing) };
         if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
@@ -345,13 +392,35 @@ impl StreamState {
             })
             .filter(|c| !c.name.is_empty())
             .collect();
-        Reply { text: self.text, tool_calls, finish_reason: self.finish_reason }
+        Reply { text: self.text, tool_calls, finish_reason: self.finish_reason, usage: self.usage }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usage_comes_from_the_last_chunk_and_the_whole_answer() {
+        let (reply, _) = stream(&[
+            r#"data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}"#,
+            r#"data: {"choices":[],"usage":{"prompt_tokens":137,"completion_tokens":5,"total_tokens":142}}"#,
+            "data: [DONE]",
+        ]);
+        assert_eq!(reply.usage, Some(Usage { prompt_tokens: 137, completion_tokens: 5 }));
+        let whole = parse_whole(r#"{"choices":[{"message":{"content":"x"}}],"usage":{"prompt_tokens":9}}"#).unwrap();
+        assert_eq!(whole.usage, Some(Usage { prompt_tokens: 9, completion_tokens: 0 }));
+        let (none, _) = stream(&[r#"data: {"choices":[{"delta":{"content":"a"}}],"usage":null}"#]);
+        assert_eq!(none.usage, None);
+    }
+
+    #[test]
+    fn the_body_asks_for_usage_and_the_list_gives_the_window() {
+        let body = Client::new("http://x/v1", "m", None).body(&[], &[]);
+        assert_eq!(body["stream_options"], json!({"include_usage": true}));
+        let models = parse_models(r#"{"data":[{"id":"a","context_length":131072},{"id":"b","top_provider":{"context_length":8192}},{"id":"c"}]}"#).unwrap();
+        assert_eq!(models.iter().map(|m| m.context_length).collect::<Vec<_>>(), vec![Some(131072), Some(8192), None]);
+    }
 
     fn stream(lines: &[&str]) -> (Reply, Vec<String>) {
         let text = lines.join("\n");

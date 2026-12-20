@@ -5,15 +5,19 @@
    * and offers them. A change applies to this session only.
    */
   import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import ContextPill from './ContextPill.svelte';
   import ModelChoice from './ModelChoice.svelte';
   import { choiceOf, sessionOptions } from './choices';
-  import type { AgentChoice } from './types';
+  import type { AgentChoice, UsageReport } from './types';
 
   let {
     choices,
+    usage = null,
     onSet,
   }: {
     choices: AgentChoice[];
+    /** How full the context window is; the pill shows once there is a report. */
+    usage?: UsageReport | null;
     onSet: (option: string, value: string) => void;
   } = $props();
 
@@ -21,7 +25,7 @@
   let effort = $derived(choiceOf(choices, 'effort'));
 </script>
 
-{#if model || effort}
+{#if model || effort || usage}
   <div class="choices" data-testid="session-choices">
     {#if model}
       <ModelChoice
@@ -44,6 +48,10 @@
         onChange={(v) => onSet(effort.id, v)}
       />
     {/if}
+    {#if usage}
+      {#if !model}<span class="spacer"></span>{/if}
+      <ContextPill {usage} />
+    {/if}
   </div>
 {/if}
 
@@ -58,6 +66,10 @@
 
   .choices :global(.model) {
     flex: 1 1 auto;
+  }
+
+  .spacer {
+    flex: 1 1 0;
   }
 
   .choices :global(.effort) {

@@ -11,4 +11,4 @@
 ## 3. UI
 
 - [x] 3.1 "MCP servers" in the agent settings with switches. Verify: `bun run check`
-- [ ] 3.2 e2e on the desktop and a phone: list, switch on, `mcp.toml` written. Verify: the spec passes
+- [x] 3.2 e2e on the desktop and a phone: list, switch on, `mcp.toml` written. Verify: the spec passes

@@ -529,6 +529,76 @@ pub enum SessionEventBody {
     /// The session's model and effort choices, as the agent reports them.
     Options { choices: Vec<AgentChoice> },
     Error { message: String },
+    /// How full the context window is, as the agent reports it (ACP
+    /// `usage_update`; change `agent-context-pill`).
+    Usage(UsageReport),
+}
+
+/// One `usage_update` of an agent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageReport {
+    /// Tokens in the context window now.
+    pub used: u64,
+    /// The window's size, when the agent knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// The session's cost so far in millionths of a US dollar, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_micro_usd: Option<u64>,
+    /// Tokens spent in the session (all requests), when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent: Option<u64>,
+    /// What fills the window, as far as the agent tells.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<UsagePart>,
+    /// The parts (and `used`, without the API's count) are estimates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub estimated: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsagePart {
+    pub label: String,
+    pub tokens: u64,
+}
+
+impl UsageReport {
+    /// From an ACP `usage_update`; Cerbo's own extras come in its `_meta`
+    /// (`cerbo/parts`, `cerbo/spent`, `cerbo/estimated`). `None` without `used`.
+    pub fn from_acp(update: &serde_json::Value) -> Option<Self> {
+        use serde_json::Value;
+        let used = update.get("used").and_then(Value::as_u64)?;
+        let size = update.get("size").and_then(Value::as_u64).filter(|s| *s > 0);
+        let cost_micro_usd = update
+            .get("cost")
+            .filter(|c| c.get("currency").and_then(Value::as_str).is_none_or(|cur| cur.eq_ignore_ascii_case("USD")))
+            .and_then(|c| c.get("amount"))
+            .and_then(Value::as_f64)
+            .filter(|a| a.is_finite() && *a >= 0.0)
+            .map(|a| (a * 1_000_000.0).round() as u64);
+        let meta = update.get("_meta");
+        let parts = meta
+            .and_then(|m| m.get("cerbo/parts"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|p| {
+                        let label: String = p.get("label")?.as_str()?.chars().take(60).collect();
+                        Some(UsagePart { label, tokens: p.get("tokens")?.as_u64()? })
+                    })
+                    .take(12)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Self {
+            used,
+            size,
+            cost_micro_usd,
+            spent: meta.and_then(|m| m.get("cerbo/spent")).and_then(Value::as_u64),
+            parts,
+            estimated: meta.and_then(|m| m.get("cerbo/estimated")).and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
 }
 
 /// Something the daemon tells subscribed clients.
@@ -1461,6 +1531,26 @@ pub fn check_agent_git_arguments(request: &Value) -> Result<(), RpcError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_usage_update_becomes_a_report() {
+        let claude = serde_json::json!({"sessionUpdate": "usage_update", "used": 74000, "size": 200000, "cost": {"amount": 0.137, "currency": "USD"}});
+        let r = UsageReport::from_acp(&claude).unwrap();
+        assert_eq!((r.used, r.size, r.cost_micro_usd, r.spent, r.estimated), (74000, Some(200000), Some(137000), None, false));
+        let agilo = serde_json::json!({"used": 3000, "size": 0, "_meta": {"cerbo/spent": 9000, "cerbo/estimated": true,
+            "cerbo/parts": [{"label": "System prompt", "tokens": 700}, {"label": "Tools", "tokens": 1900}, {"bad": 1}]}});
+        let r = UsageReport::from_acp(&agilo).unwrap();
+        assert_eq!(r.size, None, "a size of 0 is unknown");
+        assert_eq!(r.spent, Some(9000));
+        assert!(r.estimated);
+        assert_eq!(r.parts, vec![UsagePart { label: "System prompt".into(), tokens: 700 }, UsagePart { label: "Tools".into(), tokens: 1900 }]);
+        assert!(UsageReport::from_acp(&serde_json::json!({"size": 1})).is_none());
+        // Other currencies are not shown as dollars.
+        assert_eq!(UsageReport::from_acp(&serde_json::json!({"used": 1, "cost": {"amount": 1.0, "currency": "EUR"}})).unwrap().cost_micro_usd, None);
+        // The event keeps its fields flat next to `type`.
+        let ev = serde_json::to_value(SessionEventBody::Usage(UsageReport { used: 5, size: Some(10), ..Default::default() })).unwrap();
+        assert_eq!(ev, serde_json::json!({"type": "usage", "used": 5, "size": 10}));
+    }
 
     #[test]
     fn agents_git_calls_refuse_arguments_they_do_not_take() {

@@ -71,8 +71,8 @@ mod tests {
 
     fn models() -> Vec<ModelInfo> {
         vec![
-            ModelInfo { id: "openrouter/auto".into(), name: Some("Auto Router".into()), efforts: None },
-            ModelInfo { id: "x/think-137".into(), name: None, efforts: Some(vec!["minimal".into(), "max".into()]) },
+            ModelInfo { id: "openrouter/auto".into(), name: Some("Auto Router".into()), efforts: None, context_length: None },
+            ModelInfo { id: "x/think-137".into(), name: None, efforts: Some(vec!["minimal".into(), "max".into()]), context_length: None },
         ]
     }
 
