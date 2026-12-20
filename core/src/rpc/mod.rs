@@ -436,6 +436,29 @@ pub struct PageRef {
     pub comment: Option<String>,
 }
 
+/// What is open in the window that sends a message: the object in the main
+/// area and the sidebar view (change `agent-sees-open-object`). The agent is
+/// told when it differs from what its session was last told.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OpenState {
+    /// The object in the main area; none when nothing is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<OpenRef>,
+    /// The view the sidebar shows, the default one included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<OpenRef>,
+}
+
+/// An open object or view: its UUID, title and object type (`Product` for a
+/// note, `Database`, `View`, ...).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OpenRef {
+    pub uuid: String,
+    pub title: String,
+    #[serde(rename = "objectType", default)]
+    pub object_type: String,
+}
+
 /// One agent session, as listed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
@@ -1137,6 +1160,9 @@ pub enum Call {
         text: String,
         #[serde(default)]
         context: Vec<PageRef>,
+        /// What is open in the sending window; absent from older clients.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<OpenState>,
     },
     /// Cancel the agent's current turn.
     SessionCancel { session: String },
@@ -1792,6 +1818,7 @@ mod tests {
                     PageRef { path: "a/b".into(), title: "B".into(), ..Default::default() },
                     PageRef { path: String::new(), title: "Chat".into(), quote: Some("net 137 days".into()), comment: Some("why?".into()) },
                 ],
+                open: None,
             },
         });
         assert_eq!(
@@ -1814,7 +1841,14 @@ mod tests {
     fn session_call_params_take_their_defaults() {
         let req: Request =
             serde_json::from_str(r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x"}}"#).unwrap();
-        assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![] });
+        assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None });
+        let req: Request = serde_json::from_str(
+            r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x","open":{"object":{"uuid":"u","title":"Index","objectType":"Product"},"view":{"uuid":"v","title":"All notes","objectType":"View"}}}}"#,
+        )
+        .unwrap();
+        let Call::SessionSend { open: Some(open), .. } = req.call else { panic!("no open state: {:?}", req.call) };
+        assert_eq!(open.object.unwrap().title, "Index");
+        assert_eq!(open.view.unwrap().object_type, "View");
         let req: Request = serde_json::from_str(r#"{"id":1,"method":"session_events","params":{"session":"s"}}"#).unwrap();
         assert_eq!(req.call, Call::SessionEvents { session: "s".into(), after_seq: None, limit: 500 });
     }
@@ -1830,7 +1864,7 @@ mod tests {
             Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false }.vault(),
             Some("v")
         );
-        assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![] }.is_write());
+        assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None }.is_write());
     }
 
     #[test]

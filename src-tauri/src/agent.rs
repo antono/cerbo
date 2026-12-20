@@ -21,7 +21,7 @@ use cerbo_core::agent as agent_registry;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
 use cerbo_core::rpc::launch::connect_or_replace;
-use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
+use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, OpenState, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
 use serde::Serialize;
 use serde_json::Value;
 use std::str::FromStr;
@@ -399,8 +399,9 @@ pub async fn session_send(
     session: String,
     text: String,
     context: Vec<PageRef>,
+    open: Option<OpenState>,
 ) -> Result<Value, CommandError> {
-    call(link, Call::SessionSend { session, text, context }).await
+    call(link, Call::SessionSend { session, text, context, open }).await
 }
 
 #[tauri::command]

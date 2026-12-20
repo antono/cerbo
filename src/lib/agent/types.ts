@@ -4,6 +4,7 @@
  * uses snake_case, so these types do too. Optional Rust fields (`Option`,
  * skipped when none) are optional here. Change both files together.
  */
+import type { OpenState } from './open-state';
 
 export type AgentKind = "opencode" | "claude" | "agilo";
 
@@ -177,7 +178,7 @@ export type AgentCall =
   | { method: "agent_list"; params: Record<string, never> } // AgentInfo[]
   // SessionInfo, at once, in the `starting` state: `idle` or `failed` follows as a `state` event
   | { method: "session_create"; params: { vault: string; agent: AgentKind; resume_from?: string } }
-  | { method: "session_send"; params: { session: string; text: string; context: PageRef[] } } // null
+  | { method: "session_send"; params: { session: string; text: string; context: PageRef[]; open?: OpenState } } // null
   | { method: "session_cancel"; params: { session: string } } // null
   | { method: "session_option_set"; params: { session: string; option: string; value: string } } // AgentChoice[]
   | { method: "agent_options"; params: { agent: AgentKind } } // AgentOptionsInfo

@@ -13,6 +13,7 @@ import { parseMcpServers, type McpServer } from './mcp';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { app, loadPages, loadVaultObjects } from '../stores.svelte';
+import { openState } from './open-state';
 import {
   AGENT_CONNECTION_EVENT,
   AGENT_EVENT,
@@ -532,7 +533,16 @@ export class AgentStore {
 
   async #sendTo(id: string, text: string, context: PageRef[]): Promise<boolean> {
     try {
-      await call('session_send', { session: id, text, context });
+      // What is open is taken now, when the message goes (a queued one too).
+      const open = openState({
+        currentUuid: app.currentUuid,
+        viewer: app.viewer,
+        pages: app.pages,
+        objects: app.vaultObjects,
+        views: app.views,
+        activeViewId: app.activeViewId,
+      });
+      await call('session_send', { session: id, text, context, open });
       return true;
     } catch (e) {
       this.error = errorText(e);

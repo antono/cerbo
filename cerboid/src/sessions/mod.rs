@@ -26,7 +26,7 @@ use crate::sandbox::{self, Confinement, Launch, RealFs, SessionSpec};
 use cerbo_core::agent;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::{
-    self, AgentChoice, AgentDefaults, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
+    self, AgentChoice, AgentDefaults, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, OpenState, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
 };
 use cerbo_core::CerboContext;
 use serde_json::Value;
@@ -218,6 +218,9 @@ struct Live {
     searches: Mutex<HashMap<String, String>>,
     /// The model and effort choices the agent reports.
     choices: Mutex<Vec<AgentChoice>>,
+    /// What is open in the window, as the agent was last told; none before
+    /// the first message (change `agent-sees-open-object`).
+    told_open: Mutex<Option<OpenState>>,
 }
 
 impl Live {
@@ -991,6 +994,7 @@ impl Manager {
             done: done_tx,
             searches: Mutex::new(HashMap::new()),
             choices: Mutex::new(choices.clone()),
+            told_open: Mutex::new(None),
         });
         // The live part is installed under the lock that `end_session` takes
         // it with, and only if nobody ended the session since: either this sees
@@ -1350,6 +1354,7 @@ impl Manager {
         session: &str,
         text: String,
         context: Vec<PageRef>,
+        open: Option<OpenState>,
         read_page: &dyn Fn(&str) -> Option<String>,
     ) -> Result<(), RpcError> {
         let session = self.known(session).ok_or_else(|| self.missing(session))?;
@@ -1367,7 +1372,16 @@ impl Manager {
             }
         }
         let vault = session.vault.clone();
-        let blocks = build_prompt(&text, &vault, &context, &live.caps, live.context.lock().unwrap_or_else(|e| e.into_inner()).take(), read_page);
+        let note = open.and_then(|open| {
+            let mut told = live.told_open.lock().unwrap_or_else(|e| e.into_inner());
+            (told.as_ref() != Some(&open)).then(|| {
+                let note = open_note(&open);
+                *told = Some(open);
+                note
+            })
+        });
+        let transcript = live.context.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let blocks = build_prompt(&text, &vault, &context, &live.caps, transcript, note, read_page);
         self.emit(&session, SessionEventBody::UserMessage { text, context });
         self.emit(&session, SessionEventBody::State { state: SessionState::Working, reason: None, stderr_tail: None });
         let done = live.done.clone();
@@ -1549,10 +1563,23 @@ fn count_summary(count: usize) -> String {
 /// its absolute IRI `cerbo://<vault>/<uuid>`, the same name the index, SPARQL
 /// and the MCP tools give it. `PageRef::path` holds the page UUID; an entry
 /// that is not one names no page and is left out.
-fn build_prompt(text: &str, vault: &str, context: &[PageRef], caps: &AgentCapabilities, transcript: Option<String>, read_page: &dyn Fn(&str) -> Option<String>) -> Vec<ContentBlock> {
+/// `note` says what is open in the window ([`open_note`]); it goes right
+/// before the person's text.
+fn build_prompt(
+    text: &str,
+    vault: &str,
+    context: &[PageRef],
+    caps: &AgentCapabilities,
+    transcript: Option<String>,
+    note: Option<String>,
+    read_page: &dyn Fn(&str) -> Option<String>,
+) -> Vec<ContentBlock> {
     let mut blocks = Vec::new();
     if let Some(transcript) = transcript {
         blocks.push(ContentBlock::text(transcript));
+    }
+    if let Some(note) = note {
+        blocks.push(ContentBlock::text(note));
     }
     blocks.push(ContentBlock::text(text));
     for page in context {
@@ -1582,6 +1609,39 @@ fn build_prompt(text: &str, vault: &str, context: &[PageRef], caps: &AgentCapabi
         }
     }
     blocks
+}
+
+/// The note that tells the agent what is open in Cerbo: the object in the
+/// main area and the sidebar view, as `[title](cerbo:///<uuid>)` links.
+fn open_note(open: &OpenState) -> String {
+    fn link(r: &cerbo_core::rpc::OpenRef) -> String {
+        let title: String = r.title.chars().flat_map(|c| match c {
+            '\\' | '[' | ']' => vec!['\\', c],
+            c => vec![c],
+        }).collect();
+        format!("[{title}](cerbo:///{})", r.uuid)
+    }
+    let object = match &open.object {
+        Some(object) => {
+            let kind = match object.object_type.as_str() {
+                "Product" | "" => "the page",
+                "Source" => "the web page",
+                "Database" => "the database",
+                "Attachment" => "the attachment",
+                "Ontology" => "the ontology",
+                "Memory" => "the memory",
+                "View" => "the view",
+                _ => "the object",
+            };
+            format!("{kind} {}", link(object))
+        }
+        None => "no object".to_string(),
+    };
+    let view = match &open.view {
+        Some(view) => format!("; the sidebar shows the view {}", link(view)),
+        None => String::new(),
+    };
+    format!("(Cerbo: the person has {object} open{view}. This says where they are; it is not part of their message.)")
 }
 
 /// A quoted passage as prompt text: its source (the object's title and IRI,
@@ -1690,16 +1750,16 @@ mod tests {
         let iri = format!("cerbo://{VAULT}/{PAGE}");
         let read = |uuid: &str| (uuid == PAGE).then(|| "body".to_string());
         let mut caps = AgentCapabilities::default();
-        let links = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, None, &read);
+        let links = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, None, None, &read);
         assert_eq!(links.len(), 2);
         assert!(matches!(&links[1], ContentBlock::ResourceLink { uri, .. } if *uri == iri));
         caps.prompt.embedded_context = true;
-        let embedded = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, Some("old".into()), &read);
+        let embedded = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, Some("old".into()), None, &read);
         assert_eq!(embedded.len(), 3);
         assert!(matches!(&embedded[2], ContentBlock::Resource { resource: ResourceContents::Text { text, uri, .. } } if text == "body" && *uri == iri));
         // A page that cannot be read falls back to a link.
         let none = |_: &str| None;
-        let fallback = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, None, &none);
+        let fallback = build_prompt("hi", VAULT, std::slice::from_ref(&page), &caps, None, None, &none);
         assert!(matches!(&fallback[1], ContentBlock::ResourceLink { .. }));
     }
 
@@ -1708,7 +1768,7 @@ mod tests {
         let read = |_: &str| None;
         let upper = PageRef { path: PAGE.to_uppercase(), title: "Vendor".into(), ..Default::default() };
         let bad = PageRef { path: "p137".into(), title: "Nope".into(), ..Default::default() };
-        let blocks = build_prompt("hi", VAULT, &[bad, upper], &AgentCapabilities::default(), None, &read);
+        let blocks = build_prompt("hi", VAULT, &[bad, upper], &AgentCapabilities::default(), None, None, &read);
         assert_eq!(blocks.len(), 2, "only the text and the real page");
         assert!(matches!(&blocks[1], ContentBlock::ResourceLink { uri, .. } if *uri == format!("cerbo://{VAULT}/{PAGE}")));
     }
@@ -1720,7 +1780,7 @@ mod tests {
         caps.prompt.embedded_context = true;
         let from_page = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days\n\npaid".into()), comment: Some("too long".into()) };
         let from_chat = PageRef { path: String::new(), title: "Chat".into(), quote: Some("as I said".into()), comment: None };
-        let blocks = build_prompt("hi", VAULT, &[from_page, from_chat], &caps, None, &read);
+        let blocks = build_prompt("hi", VAULT, &[from_page, from_chat], &caps, None, None, &read);
         assert_eq!(blocks.len(), 3);
         let text = |b: &ContentBlock| match b {
             ContentBlock::Text { text } => text.clone(),
@@ -1728,6 +1788,34 @@ mod tests {
         };
         assert_eq!(text(&blocks[1]), format!("Quoted from \"Vendor\" (cerbo://{VAULT}/{PAGE}):\n> net 137 days\n>\n> paid\n\nComment: too long"));
         assert_eq!(text(&blocks[2]), "Quoted from the agent chat:\n> as I said");
+    }
+
+    #[test]
+    fn the_open_note_names_the_object_and_the_view_before_the_text() {
+        use cerbo_core::rpc::OpenRef;
+        let open = OpenState {
+            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Product".into() }),
+            view: Some(OpenRef { uuid: "v".into(), title: "All notes".into(), object_type: "View".into() }),
+        };
+        let note = open_note(&open);
+        assert_eq!(
+            note,
+            format!("(Cerbo: the person has the page [Plan \\[draft\\]](cerbo:///{PAGE}) open; the sidebar shows the view [All notes](cerbo:///v). This says where they are; it is not part of their message.)")
+        );
+        let nothing = open_note(&OpenState { object: None, view: None });
+        assert!(nothing.contains("has no object open."), "{nothing}");
+        let db = OpenState { object: Some(OpenRef { uuid: "d".into(), title: "Books".into(), object_type: "Database".into() }), view: None };
+        assert!(open_note(&db).contains("the database [Books](cerbo:///d)"));
+
+        let blocks = build_prompt("hi", VAULT, &[], &AgentCapabilities::default(), Some("old".into()), Some(note.clone()), &|_| None);
+        let texts: Vec<String> = blocks
+            .iter()
+            .map(|b| match b {
+                ContentBlock::Text { text } => text.clone(),
+                other => panic!("not text: {other:?}"),
+            })
+            .collect();
+        assert_eq!(texts, ["old".to_string(), note, "hi".to_string()]);
     }
 
     #[test]

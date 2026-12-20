@@ -163,7 +163,7 @@ fn create(client: &mut Client, vault: &str) -> SessionInfo {
 }
 
 fn send(client: &mut Client, session: &str, text: &str) {
-    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![] }).unwrap();
+    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None }).unwrap();
 }
 
 /// Read the events of `session` from a subscribed connection until `stop`
@@ -660,7 +660,7 @@ fn cancel_stops_the_turn_and_keeps_the_session() {
     collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::AgentText { text } if text == "working"));
     assert_eq!(state_of(&mut person, &info.id), SessionState::Working);
     // A second message while working is refused.
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![] }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None }).unwrap_err();
     assert!(err.message.contains("still working"), "{}", err.message);
 
     person.call(Call::SessionCancel { session: info.id.clone() }).unwrap();
@@ -700,7 +700,7 @@ fn ending_a_session_rejects_its_approvals_stops_the_agent_and_removes_the_socket
     assert_eq!(state_of(&mut person, &info.id), SessionState::Ended);
     // Ending again does nothing; a message to an ended session is an error.
     person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![] }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -723,7 +723,7 @@ fn a_crash_fails_the_session_with_the_end_of_stderr_and_does_not_retry() {
     // No retry: the session stays failed and takes no message.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(state_of(&mut person, &info.id), SessionState::Failed);
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![] }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -913,7 +913,7 @@ fn creating_answers_at_once_and_the_start_finishes_through_state_events() {
     assert!(began.elapsed() < Duration::from_millis(1200), "create waited for the agent: {:?}", began.elapsed());
     assert_eq!(created.state, SessionState::Starting);
     // A message now is refused, politely.
-    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "too early".into(), context: vec![] }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "too early".into(), context: vec![], open: None }).unwrap_err();
     assert!(err.message.contains("still starting"), "{}", err.message);
     // The session cannot be deleted while it starts.
     assert!(person.call(Call::SessionDelete { session: created.id.clone() }).is_err());
@@ -964,7 +964,7 @@ fn ending_a_session_while_it_starts_wins() {
     let states = feed_states(&feed);
     assert_eq!(states.last(), Some(&SessionState::Ended), "{states:?}");
     assert!(!states.contains(&SessionState::Idle) && !states.contains(&SessionState::Failed), "{states:?}");
-    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "x".into(), context: vec![] }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "x".into(), context: vec![], open: None }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -1147,7 +1147,7 @@ fn a_feed_that_reaches_its_cap_ends_the_session_with_an_error() {
     let before = replay(&mut person, &info.id).len();
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(replay(&mut person, &info.id).len(), before);
-    assert!(person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![] }).is_err());
+    assert!(person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None }).is_err());
 }
 
 #[test]

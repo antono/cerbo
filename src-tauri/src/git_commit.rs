@@ -224,7 +224,7 @@ fn run_draft(client: &mut Client, session: &str, prompt: &str, deadline: Instant
         _ => None,
     })?;
     client
-        .call(Call::SessionSend { session: session.to_string(), text: prompt.to_string(), context: Vec::new() })
+        .call(Call::SessionSend { session: session.to_string(), text: prompt.to_string(), context: Vec::new(), open: None })
         .map_err(|e| e.message)?;
     wait_for(client, session, deadline, |body| match body {
         SessionEventBody::TurnEnded { .. } => Some(Ok(())),

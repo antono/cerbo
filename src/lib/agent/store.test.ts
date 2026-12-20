@@ -198,7 +198,7 @@ describe('AgentStore', () => {
     expect(calls.find((c) => c.command === 'session_create')!.args).toMatchObject({ vault: 'v1', agent: 'opencode' });
     expect(calls.at(-1)).toEqual({
       command: 'session_send',
-      args: { session: 's2', text: 'hello', context: [{ path: 'p-vendor', title: 'Vendor onboarding' }] },
+      args: { session: 's2', text: 'hello', context: [{ path: 'p-vendor', title: 'Vendor onboarding' }], open: {} },
     });
   });
 

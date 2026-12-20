@@ -176,7 +176,7 @@ fn session(client: &mut Client, vault: &str) -> SessionInfo {
 
 /// Send `text` and collect the session's events until the turn ends.
 fn turn(viewer: &mut Client, person: &mut Client, session: &str, text: &str) -> Vec<SessionEventBody> {
-    person.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![] }).unwrap();
+    person.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None }).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut seen = Vec::new();
     while Instant::now() < deadline {
@@ -303,7 +303,7 @@ fn a_cancel_ends_a_turn_that_waits_for_the_api() {
     let mut person = env.client();
     let mut viewer = viewer(&env);
     let info = session(&mut person, &vault);
-    person.call(Call::SessionSend { session: info.id.clone(), text: "slow".into(), context: vec![] }).unwrap();
+    person.call(Call::SessionSend { session: info.id.clone(), text: "slow".into(), context: vec![], open: None }).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
     person.call(Call::SessionCancel { session: info.id.clone() }).unwrap();

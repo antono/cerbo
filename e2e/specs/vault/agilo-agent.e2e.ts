@@ -384,6 +384,13 @@ describe('Agilo, the built-in agent', () => {
       await vendor.waitForExist({ timeout: 5_000 });
       expect(await vendor.getProperty('textContent')).toBe('Vendor');
       await expectReachable(`[data-testid="agent-message-mention"][data-page="${await vendor.getAttribute('data-page')}"]`);
+      // Index was opened since the last message: the agent is told, the feed is not.
+      const phoneMessages = seen[before].body.messages;
+      const phoneUser = phoneMessages[phoneMessages.length - 1];
+      expect(phoneUser.content).toMatch(/the page \[Index\]\(cerbo:\/\/\/[0-9a-f-]{36}\) open/);
+      const shown = $$('[data-testid="agent-message"][data-role="user"]');
+      const lastShown = shown[(await shown.length) - 1];
+      expect(await lastShown.getProperty('textContent')).not.toContain('(Cerbo:');
     } finally {
       const sheet = byTestId('right-panel-sheet');
       if (await sheet.isExisting()) {
@@ -392,6 +399,38 @@ describe('Agilo, the built-in agent', () => {
       }
       await asDesktop();
     }
+  });
+
+  it('tells the agent which page and view are open, only when they change', async () => {
+    const send = async (text: string): Promise<string> => {
+      await typeInComposer(text);
+      const before = seen.length;
+      await byTestId('agent-send').click();
+      await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
+      const messages = seen[before].body.messages;
+      // Let the turn end before the next message.
+      await byTestId('agent-cancel').waitForExist({ reverse: true, timeout: 30_000 });
+      return messages[messages.length - 1].content as string;
+    };
+    // Open Vendor from the tree: the agent was last told Index.
+    const vendorUuid = await browser.execute(() => {
+      const label = Array.from(document.querySelectorAll('.page-list .item.page .label')).find((l) => l.textContent === 'Vendor');
+      return label?.closest('.item.page')?.getAttribute('data-uuid') ?? '';
+    });
+    expect(vendorUuid).not.toBe('');
+    await $(`.page-list .item.page[data-uuid="${vendorUuid}"] .row-btn`).click();
+    await browser.waitUntil(async () => (await pageTitle()) === 'Vendor', { timeout: 10_000, timeoutMsg: 'Vendor did not open' });
+
+    const first = await send('Where am I?');
+    expect(first).toMatch(/the page \[Vendor\]\(cerbo:\/\/\/[0-9a-f-]{36}\) open; the sidebar shows the view \[All notes\]\(cerbo:\/\/\/[0-9a-f-]{36}\)/);
+    expect(first).toContain('Where am I?');
+    // Nothing changed: no note.
+    const second = await send('And now?');
+    expect(second).not.toContain('(Cerbo:');
+    expect(second).toContain('And now?');
+    // The feed shows only what the person wrote.
+    const shown = await texts('[data-testid="agent-message"][data-role="user"]');
+    expect(shown.slice(-2).map((t) => t.trim())).toEqual(['Where am I?', 'And now?']);
   });
 
   it('changes its settings from the panel settings and keeps the key', async () => {
