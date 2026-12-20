@@ -1,6 +1,7 @@
 import { $, browser, expect } from '@wdio/globals';
 import { writeAgentScript } from '../../session.ts';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
+import { typeInComposer } from '../agent-composer.ts';
 
 // Change `add-agent-model-choice`: the model and effort of a session in the
 // panel header, and an agent's defaults in the panel settings, against the
@@ -76,9 +77,7 @@ async function closeSettings() {
 }
 
 async function send(text: string) {
-  const input = byTestId('agent-input');
-  await input.click();
-  await input.setValue(text);
+  await typeInComposer(text);
   await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
   await byTestId('agent-send').click();
 }

@@ -165,7 +165,7 @@ pub const SUMMARY: &str = "To find notes: search_semantic when you know the mean
 search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
 ontology_list and ontology_types before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
 diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_write. When a reply names a page, attachment, view or vocabulary of the vault, link it as \
-[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. Four guides explain the rest: call the `guide` tool with \
+[title](cerbo:///<uuid>) with the UUID from a tool result (never invented): the user opens it with a click. The same link in the person's message names an object of the vault: read it with read_page when you need it. Four guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault), `ontology` (types, vocabularies, the RDF \
 graph) or `memory` (what to remember and how); they are also the resources cerbo://system/guide/usage, \
 cerbo://system/guide/management, cerbo://system/guide/ontology and cerbo://system/guide/memory.";

@@ -1,26 +1,28 @@
 <script lang="ts">
   /**
-   * The composer: Enter sends, Shift+Enter breaks the line; what the person
-   * added as context (`agentContext`: objects from the tree, quoted passages,
-   * `@` pages) are removable chips, and nothing is added on its own. While the agent
-   * works, Cancel stands beside Send, and what is sent waits in a queue above
-   * the field until the turn ends; Cancel brings the queue back into the field.
+   * The composer: Enter sends, Shift+Enter breaks the line. `@` offers pages;
+   * a chosen one stays in the text as a pill and is sent as the link
+   * `[Title](cerbo:///<uuid>)` (inline-page-mentions). What the person added
+   * as context (`agentContext`: objects from the tree, quoted passages) are
+   * removable chips, and nothing is added on its own. While the agent works,
+   * Cancel stands beside Send, and what is sent waits in a queue above the
+   * field until the turn ends; Cancel brings the queue back into the field.
    */
   import { Clock, Send, Square, X } from 'lucide-svelte';
   import { app } from '../stores.svelte';
-  import { fitToContent } from '../auto-grow';
+  import { canSend, composerKey, contextKey, filterMentions, plainText, quotePreview } from './composer';
   import {
-    applyMention,
-    canSend,
-    composerKey,
-    detectMention,
-    contextKey,
-    filterMentions,
-    quotePreview,
-    type MentionTrigger,
-  } from './composer';
+    caretToEnd,
+    fieldTrigger,
+    insertPill,
+    pillBeforeCaret,
+    readField,
+    writeField,
+    type FieldTrigger,
+  } from './composer-field';
   import { clampSelection, moveSelection } from '../link-picker';
   import { agentContext } from './context.svelte';
+  import MessageText from './MessageText.svelte';
   import { restoreDraft, type QueuedMessage } from './queue';
   import type { PageRef } from './types';
 
@@ -40,9 +42,10 @@
     onUnqueue?: (id: number) => void;
   } = $props();
 
+  /** The message as sent: the field's text with each pill as its link. */
   let text = $state('');
-  let input = $state<HTMLTextAreaElement | null>(null);
-  let trigger = $state<MentionTrigger | null>(null);
+  let input = $state<HTMLDivElement | null>(null);
+  let trigger = $state<FieldTrigger | null>(null);
   let selected = $state(0);
   let sending = $state(false);
 
@@ -54,15 +57,7 @@
     input?.focus();
   });
 
-  let candidates = $derived(
-    trigger
-      ? filterMentions(
-          app.pages,
-          trigger.query,
-          context.filter((m) => m.quote === undefined).map((m) => m.path),
-        )
-      : [],
-  );
+  let candidates = $derived(trigger ? filterMentions(app.pages, trigger.query) : []);
   let popupOpen = $derived(trigger !== null && candidates.length > 0);
 
   $effect(() => {
@@ -70,35 +65,56 @@
     if (clamped !== selected) selected = clamped;
   });
 
-  function updateTrigger() {
+  /** Read the message from the field; an emptied field loses its leftover `<br>`, so the placeholder shows. */
+  function sync(composing = false) {
     if (!input) return;
-    trigger = detectMention(text, input.selectionStart ?? text.length);
+    text = readField(input);
+    if (!text && !composing && input.childNodes.length > 0 && !input.textContent) input.replaceChildren();
+  }
+
+  function updateTrigger() {
+    trigger = input ? fieldTrigger(input) : null;
     selected = 0;
   }
 
-  async function chooseMention(index: number) {
+  function setField(value: string) {
+    text = value;
+    if (input) writeField(input, value);
+  }
+
+  function chooseMention(index: number) {
     const page = candidates[index];
     if (!page || !trigger || !input) return;
-    const caret = input.selectionStart ?? text.length;
-    const next = applyMention(text, trigger, caret);
-    text = next.text;
-    agentContext.restore([{ path: page.uuid, title: page.title }]);
+    insertPill(trigger, { title: page.title, uuid: page.uuid });
     trigger = null;
-    await Promise.resolve();
+    sync();
     input.focus();
-    input.setSelectionRange(next.caret, next.caret);
   }
 
-  function resize() {
-    if (input) fitToContent(input);
+  function lineBreak() {
+    if (!document.execCommand('insertLineBreak')) {
+      const selection = document.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      if (!range || !input) return;
+      range.deleteContents();
+      const br = document.createElement('br');
+      range.insertNode(br);
+      if (!br.nextSibling) br.after(document.createElement('br'));
+      range.setStartAfter(br);
+      range.collapse(true);
+      selection!.removeAllRanges();
+      selection!.addRange(range);
+    }
+    sync();
   }
 
-  // Text also changes without an input event (mention inserted, field cleared
-  // after send), so size the field whenever the text changes, and on mount.
-  $effect(() => {
-    void text;
-    resize();
-  });
+  /** Paste and drop bring plain text only. */
+  function insertPlain(value: string) {
+    if (!value) return;
+    document.execCommand('insertText', false, value);
+    sync();
+    updateTrigger();
+  }
 
   async function send() {
     if (!canSend(text) || sending) return;
@@ -108,7 +124,7 @@
     try {
       const ok = await onSend(sent, ctx);
       if (ok) {
-        text = '';
+        setField('');
         // Only what was sent: an entry added while sending stays.
         const sentKeys = new Set(ctx.map(contextKey));
         for (const key of sentKeys) agentContext.remove(key);
@@ -123,9 +139,12 @@
     const held = await onCancel();
     if (!held?.length) return;
     const draft = restoreDraft(held, text);
-    text = draft.text;
+    setField(draft.text);
     agentContext.restore(draft.context);
-    input?.focus();
+    if (input) {
+      input.focus();
+      caretToEnd(input);
+    }
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -137,7 +156,7 @@
       }
       if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) {
         e.preventDefault();
-        void chooseMention(selected);
+        chooseMention(selected);
         return;
       }
       if (e.key === 'Escape') {
@@ -147,9 +166,33 @@
         return;
       }
     }
-    if (composerKey(e) === 'send') {
+    const key = composerKey(e);
+    if (key === 'send') {
       e.preventDefault();
       void send();
+    } else if (key === 'newline') {
+      e.preventDefault();
+      lineBreak();
+    }
+  }
+
+  function onBeforeInput(e: InputEvent) {
+    if (!input) return;
+    if (e.inputType === 'deleteContentBackward') {
+      // A pill goes whole, the same on keyboards that send no Backspace keydown.
+      const pill = pillBeforeCaret(input);
+      if (!pill) return;
+      e.preventDefault();
+      pill.remove();
+      sync();
+      updateTrigger();
+    } else if (e.inputType === 'insertParagraph') {
+      // Enter from a keyboard that sent no keydown for it (some Android ones).
+      e.preventDefault();
+      if (popupOpen) chooseMention(selected);
+      else void send();
+    } else if (e.inputType === 'insertFromDrop') {
+      e.preventDefault();
     }
   }
 </script>
@@ -160,11 +203,11 @@
       {#each queued as message (message.id)}
         <li class="queued-item" data-testid="agent-queued-item">
           <Clock size={12} aria-hidden="true" />
-          <span class="queued-text" title={message.text}>{message.text}</span>
+          <span class="queued-text" title={plainText(message.text)}><MessageText text={message.text} /></span>
           <button
             class="chip-remove"
             data-testid="agent-queued-remove"
-            aria-label="Do not send: {message.text}"
+            aria-label="Do not send: {plainText(message.text)}"
             title="Do not send"
             onclick={() => onUnqueue?.(message.id)}
           >
@@ -204,7 +247,7 @@
 
   <div class="field">
     {#if popupOpen}
-      <ul class="mentions" role="listbox" aria-label="Pages to attach" data-testid="agent-mentions">
+      <ul class="mentions" role="listbox" aria-label="Pages to mention" data-testid="agent-mentions">
         {#each candidates as page, i (page.uuid)}
           <li role="option" aria-selected={i === selected}>
             <button
@@ -224,21 +267,36 @@
         {/each}
       </ul>
     {/if}
-    <textarea
+    <div
       bind:this={input}
-      bind:value={text}
-      rows="1"
-      placeholder="Ask the agent… (@ adds a page)"
+      class="input"
+      contenteditable="true"
+      role="textbox"
+      tabindex="0"
+      aria-multiline="true"
       aria-label="Message to the agent"
+      data-placeholder="Ask the agent… (@ names a page)"
       data-testid="agent-input"
-      oninput={updateTrigger}
+      oninput={(e) => {
+        sync(e instanceof InputEvent && e.isComposing);
+        updateTrigger();
+      }}
+      onbeforeinput={onBeforeInput}
       onkeydown={onKeydown}
       onkeyup={(e) => {
         if (e.key.startsWith('Arrow') && !popupOpen) updateTrigger();
       }}
       onclick={updateTrigger}
+      onpaste={(e) => {
+        e.preventDefault();
+        insertPlain(e.clipboardData?.getData('text/plain') ?? '');
+      }}
+      ondrop={(e) => {
+        e.preventDefault();
+        insertPlain(e.dataTransfer?.getData('text/plain') ?? '');
+      }}
       onblur={() => (trigger = null)}
-    ></textarea>
+    ></div>
     {#if working}
       <button class="action cancel" data-testid="agent-cancel" aria-label="Cancel the agent's turn" title="Cancel" onclick={cancel}>
         <Square size={12} fill="currentColor" />
@@ -393,32 +451,41 @@
     border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
   }
 
-  textarea {
-    /* `block`: an inline textarea leaves a descender gap under it. */
-    display: block;
+  .input {
     flex: 1;
     min-width: 0;
     box-sizing: border-box;
-    resize: none;
     max-height: 50vh;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
     padding: 0.3rem 0;
-    border: none;
-    background: transparent;
     color: var(--fg);
-    font: inherit;
     font-size: 0.8125rem;
     line-height: 1.4;
+    cursor: text;
   }
 
-  textarea:focus,
-  textarea:focus-visible {
+  .input:focus,
+  .input:focus-visible {
     outline: none;
   }
 
-  textarea::placeholder {
+  .input:empty::before {
+    content: attr(data-placeholder);
     color: var(--muted-foreground);
+    pointer-events: none;
+  }
+
+  .input :global(.mention-pill),
+  .queued-text :global(.mention-pill) {
+    padding: 0 0.35em;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--fg);
+    font-weight: 500;
+    white-space: nowrap;
   }
 
   .action {

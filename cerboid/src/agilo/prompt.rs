@@ -12,7 +12,7 @@ You work in one vault: a set of pages and other objects (databases, views, ontol
 You reach it only through the tools you are given; the `cerbo__*` tools read, search and change the vault. \
 Look things up with the tools instead of guessing, and say which pages you used. \
 A change may wait for the person to approve it or be rejected: report what actually happened. \
-When the person attaches an object, it comes as a cerbo:// link: read it with the tools. \
+When the person names or attaches an object, it comes as a cerbo:// link, in the text as [title](cerbo:///<uuid>): read it with the tools. \
 Answer in the language of the person's message, briefly and plainly.";
 
 /// The system prompt, with the vault's `AGENTS.md` from `cwd` when there is one.

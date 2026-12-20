@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, waitForSettled } from '../phone.ts';
 import { editorInput, editorText, preview, selectInEditor, setCaret, withEditor } from '../editor-helpers.ts';
+import { typeInComposer, composerText, clearComposer } from '../agent-composer.ts';
 
 // Spec `desktop-agent-panel` and `agent-sessions` (change `add-agent-panel`,
 // task 5.1): the Agent tab against the real daemon, which the harness
@@ -51,7 +52,6 @@ async function openAgentTab() {
 }
 
 /** Open the panel's Settings (permission, host paths) if it is closed. */
-async function openSettings() {
 /**
  * Open the newest group of tool calls (change `group-tool-calls`): calls in a
  * row are one closed line until tapped. Answers the group.
@@ -65,6 +65,7 @@ async function openToolGroup() {
   return group;
 }
 
+async function openSettings() {
   if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
   await byTestId('agent-permission').waitForDisplayed({ timeout: 5_000 });
 }
@@ -97,9 +98,7 @@ async function startAndSend(text: string) {
 }
 
 async function send(text: string) {
-  const input = byTestId('agent-input');
-  await input.click();
-  await input.setValue(text);
+  await typeInComposer(text);
   // Creating a session answers before its agent is ready; Send is off until it is.
   await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
   await byTestId('agent-send').click();
@@ -107,9 +106,7 @@ async function send(text: string) {
 
 /** Write `text` in the composer and press Send, without waiting for the agent. */
 async function write(text: string) {
-  const input = byTestId('agent-input');
-  await input.click();
-  await input.setValue(text);
+  await typeInComposer(text);
   await byTestId('agent-send').click();
 }
 
@@ -209,9 +206,9 @@ async function queueFlow(tag: string, phone = false) {
   // Cancel stops the turn and brings the waiting messages back into the field.
   await byTestId('agent-cancel').click();
   await byTestId('agent-queued').waitForExist({ reverse: true, timeout: 10_000 });
-  expect(await byTestId('agent-input').getValue()).toBe(`${tag} one\n\n${tag} two`);
+  expect(await composerText()).toBe(`${tag} one\n\n${tag} two`);
   await byTestId('agent-cancel').waitForExist({ reverse: true, timeout: 20_000 });
-  await byTestId('agent-input').clearValue();
+  await clearComposer();
 
   // Queued again behind a slow turn, they go out in order, one per turn.
   await write(`${tag} one`);
@@ -580,6 +577,9 @@ describe('the Agent tab with a scripted agent', () => {
     const items = await sessionItems();
     // The first message, then one per `startAndSend`.
     expect(items.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(items.map((s) => s.id)).size).toBe(items.length);
+  });
+
   it('folds tool calls in a row into one line that opens to an accordion', async () => {
     const tag = 'group137';
     writeAgentScript({
@@ -626,9 +626,6 @@ describe('the Agent tab with a scripted agent', () => {
     // A second tap on the line closes the list.
     await group.$('[data-testid="agent-tools-toggle"]').click();
     await group.$('[data-testid="agent-tools-list"]').waitForExist({ reverse: true, timeout: 5_000 });
-  });
-
-    expect(new Set(items.map((s) => s.id)).size).toBe(items.length);
   });
 
   it('works on a phone: the sheet, Settings and the agent picker fit the screen', async () => {

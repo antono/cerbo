@@ -25,9 +25,39 @@ export function detectMention(text: string, caret: number): MentionTrigger | nul
   return { start: at, query };
 }
 
-/** Remove the typed `@query` from the text: the chosen page becomes a chip instead. */
-export function applyMention(text: string, trigger: MentionTrigger, caret: number): { text: string; caret: number } {
-  return { text: text.slice(0, trigger.start) + text.slice(caret), caret: trigger.start };
+/** A page named in the message: the Markdown link `[Title](cerbo:///<uuid>)`. */
+export interface Mention {
+  title: string;
+  uuid: string;
+}
+
+export type MessageSegment = { text: string } | { mention: Mention };
+
+/** The link a mention is sent as; `\`, `[` and `]` in the title are escaped. */
+export function mentionLink(title: string, uuid: string): string {
+  return `[${title.replace(/[\\[\]]/g, '\\$&')}](cerbo:///${uuid})`;
+}
+
+const MENTION_LINK = /\[((?:\\.|[^\\\]\n])*)\]\(cerbo:\/\/\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)/g;
+
+/** `text` split into plain text and `[Title](cerbo:///<uuid>)` links, in order; empty text is left out. */
+export function parseMentions(text: string): MessageSegment[] {
+  const out: MessageSegment[] = [];
+  let last = 0;
+  for (const m of text.matchAll(MENTION_LINK)) {
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ mention: { title: m[1].replace(/\\(.)/g, '$1'), uuid: m[2].toLowerCase() } });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
+
+/** `text` with each page link as its title, for labels and tooltips. */
+export function plainText(text: string): string {
+  return parseMentions(text)
+    .map((s) => ('mention' in s ? s.mention.title : s.text))
+    .join('');
 }
 
 export interface MentionPage {
@@ -38,7 +68,7 @@ export interface MentionPage {
 
 export const MENTION_LIMIT = 8;
 
-/** Pages matching `query` by title or path, prefix matches first, minus the ones already attached. */
+/** Pages matching `query` by title or path, prefix matches first, minus the ones in `attached`. */
 export function filterMentions(
   pages: readonly MentionPage[],
   query: string,

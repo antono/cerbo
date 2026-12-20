@@ -12,6 +12,7 @@
   import ApprovalCard from './ApprovalCard.svelte';
   import ToolGroup from './ToolGroup.svelte';
   import AgentMarkdown from './AgentMarkdown.svelte';
+  import MessageText from './MessageText.svelte';
   import CopyButton from './CopyButton.svelte';
 
   let {
@@ -115,7 +116,7 @@
     {#each groupFeed(windowed.shown) as item (item.key)}
       {#if item.kind === 'user'}
         <div class="message user" data-testid="agent-message" data-role="user">
-          <p class="text">{shown(item.key, item.text)}</p>
+          <p class="text"><MessageText text={shown(item.key, item.text)} /></p>
           {@render more(item.key, item.text)}
           {#if item.context.length > 0}
             <ul class="context" aria-label="Context">

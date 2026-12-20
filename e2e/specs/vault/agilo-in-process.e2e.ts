@@ -2,6 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { asDesktop, asPhone, expectOnScreen, expectReachable } from '../phone.ts';
+import { typeInComposer } from '../agent-composer.ts';
 
 // Spec `agilo-android` (change `add-agilo-android`): the daemon as on Android
 // (e2e/session.ts sets `CERBO_AGILO_IN_PROCESS=1` for `*agilo-in-process*`
@@ -127,9 +128,7 @@ describe('Agilo inside the app, as on Android', () => {
       timeout: 30_000,
       timeoutMsg: `the panel did not become ready (view: ${await view()})`,
     });
-    const input = byTestId('agent-input');
-    await input.click();
-    await input.setValue('Which pages are there?');
+    await typeInComposer('Which pages are there?');
     await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
     await expectOnScreen('[data-testid="agent-send"]');
     await byTestId('agent-send').click();

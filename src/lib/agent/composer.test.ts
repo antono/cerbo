@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   addContext,
   commentedQuote,
-  applyMention,
   canSend,
   composerKey,
   contextKey,
   detectMention,
   filterMentions,
+  mentionLink,
+  parseMentions,
   QUOTE_LIMIT,
   quotePreview,
   quoteRef,
@@ -42,11 +43,37 @@ describe('detectMention', () => {
   });
 });
 
-describe('applyMention', () => {
-  it('removes the typed query so the page lives in a chip', () => {
-    const text = 'see @ven please';
-    const trigger = detectMention(text, 8)!;
-    expect(applyMention(text, trigger, 8)).toEqual({ text: 'see  please', caret: 4 });
+const UUID = '00000000-0000-4000-8000-000000000137';
+
+describe('mentionLink and parseMentions', () => {
+  it('writes a mention as a cerbo link and reads it back between texts', () => {
+    const text = `compare ${mentionLink('Vendor onboarding', UUID)} with last year`;
+    expect(text).toBe(`compare [Vendor onboarding](cerbo:///${UUID}) with last year`);
+    expect(parseMentions(text)).toEqual([
+      { text: 'compare ' },
+      { mention: { title: 'Vendor onboarding', uuid: UUID } },
+      { text: ' with last year' },
+    ]);
+  });
+
+  it('escapes brackets and backslashes in the title', () => {
+    const link = mentionLink('a [b] \\ c', UUID);
+    expect(link).toBe(`[a \\[b\\] \\\\ c](cerbo:///${UUID})`);
+    expect(parseMentions(link)).toEqual([{ mention: { title: 'a [b] \\ c', uuid: UUID } }]);
+  });
+
+  it('keeps other links and plain text as text', () => {
+    const text = '[x](https://example.com) and [y](cerbo:///not-a-uuid)';
+    expect(parseMentions(text)).toEqual([{ text }]);
+    expect(parseMentions('')).toEqual([]);
+  });
+
+  it('reads two mentions side by side', () => {
+    const two = mentionLink('A', UUID) + mentionLink('B', UUID.toUpperCase());
+    expect(parseMentions(two)).toEqual([
+      { mention: { title: 'A', uuid: UUID } },
+      { mention: { title: 'B', uuid: UUID } },
+    ]);
   });
 });
 

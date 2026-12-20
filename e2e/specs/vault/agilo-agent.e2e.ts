@@ -1,8 +1,10 @@
-import { $, browser, expect } from '@wdio/globals';
+import { $, $$, browser, expect } from '@wdio/globals';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 import { editorInput, preview, selectInEditor } from '../editor-helpers.ts';
+import { createPage } from './new-page-helpers.ts';
+import { composerText, typeInComposer } from '../agent-composer.ts';
 
 // Spec `agilo-agent` (change `add-agilo-agent`): Agilo, the built-in agent,
 // against the real daemon and the real `cerbo mcp`, talking to a mock
@@ -88,6 +90,13 @@ function answer(req: IncomingMessage, res: ServerResponse) {
 function texts(selector: string): Promise<string[]> {
   return browser.execute((sel) => Array.from(document.querySelectorAll(sel)).map((el) => (el.textContent ?? '').trim()), selector);
 }
+
+/** The UUID of Index, as the first mention test sent it. */
+let mentionedIndex = '';
+
+/** The open page's title, from the toolbar. */
+const pageTitle = () =>
+  browser.execute(() => document.querySelector('[data-testid="toolbar-page-menu"] .title-text')?.textContent?.trim() ?? '');
 
 const agentMessages = () => texts('[data-testid="agent-message"][data-role="agent"]');
 
@@ -211,9 +220,7 @@ describe('Agilo, the built-in agent', () => {
   });
 
   it('answers through the API and the vault tools', async () => {
-    const input = byTestId('agent-input');
-    await input.click();
-    await input.setValue('Which pages are there?');
+    await typeInComposer('Which pages are there?');
     await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
     await byTestId('agent-send').click();
     await waitForAgentText('Agilo found 137 pages.');
@@ -264,9 +271,7 @@ describe('Agilo, the built-in agent', () => {
     expect(await byTestId('agent-context-comment').getProperty('textContent')).toBe('Why 137?');
 
     const before = seen.length;
-    const input = byTestId('agent-input');
-    await input.click();
-    await input.setValue('What do you think?');
+    await typeInComposer('What do you think?');
     await byTestId('agent-send').click();
     await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
     const messages = seen[before].body.messages;
@@ -291,9 +296,7 @@ describe('Agilo, the built-in agent', () => {
     await byTestId('comment-dialog').waitForExist({ reverse: true, timeout: 5_000 });
 
     const before = seen.length;
-    const input = byTestId('agent-input');
-    await input.click();
-    await input.setValue('And this?');
+    await typeInComposer('And this?');
     await byTestId('agent-send').click();
     await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
     const messages = seen[before].body.messages;
@@ -301,6 +304,91 @@ describe('Agilo, the built-in agent', () => {
     expect(quoted).toBe('Index');
     expect(user.content).toContain('> Index');
     expect(user.content).toContain('Comment: Write 137');
+  });
+
+  it('gets a page named with @ as a link in its text, shown as a pill', async () => {
+    // A second page, so opening the mentioned one is seen.
+    await createPage('Vendor');
+    expect(await pageTitle()).toBe('Vendor');
+
+    await typeInComposer('Compare @Ind');
+    await byTestId('agent-mentions').waitForDisplayed({ timeout: 5_000 });
+    expect(await texts('[data-testid="agent-mention-option"] .m-title')).toContain('Index');
+    await browser.keys('Enter');
+    await byTestId('agent-mentions').waitForExist({ reverse: true, timeout: 5_000 });
+    // The page stays in the text as a pill; no context chip is added.
+    expect(await texts('[data-testid="agent-input-pill"]')).toEqual(['Index']);
+    expect(await byTestId('agent-context-chip').isExisting()).toBe(false);
+    expect(await composerText()).toBe('Compare Index ');
+
+    // A second pill goes whole with Backspace (the first one takes its space).
+    await typeInComposer('@Ind', true);
+    await byTestId('agent-mentions').waitForDisplayed({ timeout: 5_000 });
+    await browser.keys('Enter');
+    await browser.waitUntil(async () => (await texts('[data-testid="agent-input-pill"]')).length === 2, { timeout: 5_000 });
+    await browser.keys('Backspace');
+    await browser.keys('Backspace');
+    await browser.waitUntil(async () => (await texts('[data-testid="agent-input-pill"]')).length === 1, {
+      timeout: 5_000,
+      timeoutMsg: `Backspace left ${JSON.stringify(await composerText())}`,
+    });
+    await typeInComposer('with 137', true);
+
+    const before = seen.length;
+    await byTestId('agent-send').click();
+    await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
+    const messages = seen[before].body.messages;
+    const user = messages[messages.length - 1];
+    expect(user.content).toMatch(/Compare \[Index\]\(cerbo:\/\/\/[0-9a-f-]{36}\) with 137/);
+    // The link is the only trace of the page: its text is not attached.
+    expect(user.content).not.toContain('Index: cerbo://');
+    expect(await composerText()).toBe('');
+
+    // The sent message shows the pill in its text; clicking it opens the page.
+    const sent = $$('[data-testid="agent-message"][data-role="user"]');
+    const last = sent[(await sent.length) - 1];
+    expect(await last.getText()).toContain('Compare Index with 137');
+    const pill = last.$('[data-testid="agent-message-mention"]');
+    expect(await pill.getText()).toBe('Index');
+    mentionedIndex = (await pill.getAttribute('data-page')) ?? '';
+    await pill.click();
+    await browser.waitUntil(async () => (await pageTitle()) === 'Index', { timeout: 10_000, timeoutMsg: 'the pill did not open Index' });
+  });
+
+  it('on a phone, names a page with @ and shows the pill', async () => {
+    await asPhone();
+    try {
+      await $('[data-testid="toolbar-more"]').click();
+      const entry = $('.row-menu .menu-item[data-action="panel.right"]');
+      await entry.waitForDisplayed({ timeout: 5_000 });
+      await entry.click();
+      const sheet = byTestId('right-panel-sheet');
+      await sheet.waitForDisplayed({ timeout: 5_000 });
+      await sheet.$('[data-testid="right-tab-agent"]').click();
+      await byTestId('agent-input').waitForDisplayed({ timeout: 30_000 });
+      await typeInComposer('Look at @Vend');
+      await byTestId('agent-mentions').waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="agent-mention-option"]');
+      await byTestId('agent-mention-option').click();
+      await expectOnScreen('[data-testid="agent-input-pill"]');
+      expect(await composerText()).toBe('Look at Vendor ');
+      const before = seen.length;
+      await expectOnScreen('[data-testid="agent-send"]');
+      await byTestId('agent-send').click();
+      await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
+      // The pill of this message: the one that is not Index, sent by the test before.
+      const vendor = $(`[data-testid="agent-message-mention"]:not([data-page="${mentionedIndex}"])`);
+      await vendor.waitForExist({ timeout: 5_000 });
+      expect(await vendor.getProperty('textContent')).toBe('Vendor');
+      await expectReachable(`[data-testid="agent-message-mention"][data-page="${await vendor.getAttribute('data-page')}"]`);
+    } finally {
+      const sheet = byTestId('right-panel-sheet');
+      if (await sheet.isExisting()) {
+        await browser.keys('Escape');
+        await sheet.waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+    }
   });
 
   it('changes its settings from the panel settings and keeps the key', async () => {
@@ -317,9 +405,7 @@ describe('Agilo, the built-in agent', () => {
     await byTestId('agilo-saved').waitForDisplayed({ timeout: 10_000 });
     // A new session uses the new model and still the stored key.
     await byTestId('agent-new-session').click();
-    const input = byTestId('agent-input');
-    await input.click();
-    await input.setValue('Hi');
+    await typeInComposer('Hi');
     await byTestId('agent-send').waitForEnabled({ timeout: 30_000 });
     await byTestId('agent-send').click();
     await waitForAgentText('Hello from Agilo');
@@ -353,9 +439,7 @@ describe('Agilo, the built-in agent', () => {
       timeoutMsg: 'the effort did not change',
     });
     const before = seen.length;
-    const input = byTestId('agent-input');
-    await input.click();
-    await input.setValue('Hi again');
+    await typeInComposer('Hi again');
     await byTestId('agent-send').click();
     await browser.waitUntil(async () => seen.length > before, { timeout: 30_000, timeoutMsg: 'the API got no request' });
     const last = seen[seen.length - 1].body as Seen['body'] & { reasoning_effort?: string };
