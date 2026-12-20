@@ -238,6 +238,12 @@ pub fn start_watcher(
 
     let watched = objects_dir.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        // Reading a file is no change. The workers below read the files an
+        // event names, so passing reads on would make every event cause the
+        // next one and the index would never see the vault quiet.
+        if res.as_ref().is_ok_and(is_read_only) {
+            return;
+        }
         if let Ok(event) = &res {
             if matches!(event.kind, notify::EventKind::Create(_) | notify::EventKind::Modify(_)) {
                 for uuid in event.paths.iter().filter_map(|p| page_file_uuid(&watched, p)) {
@@ -321,6 +327,12 @@ fn page_file_uuid(objects_dir: &Path, path: &Path) -> Option<String> {
     let is_uuid = uuid.len() == 36
         && uuid.char_indices().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() });
     is_uuid.then(|| uuid.to_string())
+}
+
+/// An event that only reports a file being opened, read or closed unchanged.
+fn is_read_only(event: &notify::Event) -> bool {
+    matches!(event.kind, notify::EventKind::Access(notify::event::AccessKind::Open(_) | notify::event::AccessKind::Read | notify::event::AccessKind::Close(notify::event::AccessMode::Read | notify::event::AccessMode::Execute | notify::event::AccessMode::Any)))
+        && !event.need_rescan()
 }
 
 /// What the vault's lists show of one object (spec `vault-outside-changes`,
@@ -632,6 +644,21 @@ mod tests {
     }
 
     #[test]
+    fn reading_a_file_is_not_a_change() {
+        use notify::event::{AccessKind, AccessMode, CreateKind, DataChange, ModifyKind};
+        use notify::{Event, EventKind};
+        let read = |kind| Event::new(EventKind::Access(kind));
+        assert!(is_read_only(&read(AccessKind::Open(AccessMode::Any))));
+        assert!(is_read_only(&read(AccessKind::Close(AccessMode::Read))));
+        assert!(is_read_only(&read(AccessKind::Read)));
+        // A file closed after writing changed; so did anything else.
+        assert!(!is_read_only(&read(AccessKind::Close(AccessMode::Write))));
+        assert!(!is_read_only(&Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Any)))));
+        assert!(!is_read_only(&Event::new(EventKind::Create(CreateKind::File))));
+        assert!(!is_read_only(&read(AccessKind::Read).set_flag(notify::event::Flag::Rescan)));
+    }
+
+    #[test]
     fn a_failing_vault_open_catch_up_is_shown_not_loaded_forever() {
         let busy = SemanticError::IndexBusy;
         let broken = SemanticError::Io("index storage: 137".into());
@@ -673,3 +700,4 @@ mod tests {
         assert_eq!(IndexStatus::Ready.after(Ok(()), true), (IndexStatus::Ready, true));
     }
 }
+
