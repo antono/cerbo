@@ -30,7 +30,6 @@ cli/man/cerbo.1
 *.log
 result
 .gitnexus
-/cerbo/
 .lean-ctx/
 .agents/skills/generated/
 
