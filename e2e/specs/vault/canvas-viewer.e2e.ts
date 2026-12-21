@@ -128,6 +128,11 @@ function shownTitle(): Promise<string | undefined> {
   return browser.execute(() => document.querySelector('[data-testid="viewer-title"]')?.textContent?.trim());
 }
 
+/** The open object's title as the window names it. */
+function windowTitle(): Promise<string> {
+  return browser.execute(() => document.title.split(' — ')[0]);
+}
+
 /** Open the canvas `title` from its row in the tree, until its viewer shows. */
 async function openCanvas(uuid = CANVAS_UUID, title = 'Board') {
   const row = `.page-list .item.page[data-uuid="${uuid}"] .page-btn`;
@@ -396,6 +401,21 @@ describe('canvas viewer', () => {
     await tb('canvas-viewer').waitForExist({ reverse: true, timeout: 5_000 });
   });
 
+  // Spec `navigation-history` (change `object-navigation-history`): a canvas
+  // is a step of the back/forward history like a page.
+  it('steps back to a page and forward to the canvas', async () => {
+    await click(`.page-list .item.page[data-uuid="${ANN_UUID}"] .page-btn`);
+    await browser.waitUntil(async () => (await windowTitle()) === 'Ann', { timeout: 10_000, timeoutMsg: 'Ann did not open' });
+    await openCanvas();
+    expect(await $('[data-testid="toolbar-back"]').isEnabled()).toBe(true);
+    await click('[data-testid="toolbar-back"]');
+    await browser.waitUntil(async () => (await windowTitle()) === 'Ann', { timeout: 10_000, timeoutMsg: 'Back did not open Ann' });
+    await tb('canvas-viewer').waitForExist({ reverse: true, timeout: 5_000 });
+    await click('[data-testid="toolbar-forward"]');
+    await tb('canvas-viewer').waitForExist({ timeout: 10_000 });
+    await browser.waitUntil(async () => (await shownTitle()) === 'Board', { timeout: 10_000, timeoutMsg: 'Forward did not open Board' });
+  });
+
   it('makes a new canvas from the New menu, its title ready to type', async () => {
     await tb('toolbar-new').click();
     await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
@@ -519,6 +539,14 @@ describe('canvas viewer', () => {
       }
       await click('[data-testid="canvas-object-picker-cancel"]');
       await tb('canvas-object-picker').waitForExist({ reverse: true, timeout: 5_000 });
+    });
+
+    it('goes back from the canvas to the canvas opened before it', async () => {
+      // The history so far ends with the new canvas "Map", then "Board". A
+      // phone's toolbar has Back only.
+      await expectOnScreen('[data-testid="toolbar-back"]');
+      await click('[data-testid="toolbar-back"]');
+      await browser.waitUntil(async () => (await shownTitle()) === 'Map', { timeout: 10_000, timeoutMsg: 'Back did not open Map' });
     });
   });
 });

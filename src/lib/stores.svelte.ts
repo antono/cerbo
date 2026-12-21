@@ -37,6 +37,7 @@ import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
+import { nextStep, pushStep } from './nav-history';
 import { currentType, objectTypes, type DiffFile } from './object-types';
 import { systemLink } from './system-link';
 import { panelSubjectOf, type PanelSubject } from './panel-subject';
@@ -1106,20 +1107,18 @@ export interface OpenPageOptions {
   pushToHistory?: boolean;
 }
 
+/** Record `uuid` as the current back/forward step (spec `navigation-history`). */
+function pushHistory(uuid: string): void {
+  const next = pushStep({ steps: app.history, index: app.historyIndex }, uuid);
+  app.history = next.steps;
+  app.historyIndex = next.index;
+}
+
 export async function openPage(uuid: string, options?: OpenPageOptions): Promise<void> {
   if (!app.activeVaultId) return;
   const pushToHistory = options?.pushToHistory ?? true;
 
-  // Handle history
-  if (pushToHistory) {
-    if (app.historyIndex < app.history.length - 1) {
-      app.history = app.history.slice(0, app.historyIndex + 1);
-    }
-    if (app.history[app.history.length - 1] !== uuid) {
-      app.history.push(uuid);
-      app.historyIndex = app.history.length - 1;
-    }
-  }
+  if (pushToHistory) pushHistory(uuid);
 
   // Opening any object closes the diff (change `agent-change-diff`).
   app.diff = null;
@@ -1168,28 +1167,27 @@ export function closeDiff(): void {
  */
 /** Whether `openCerboObject(uuid)` opens something (search lists only those). */
 export function canOpenObject(uuid: string): boolean {
-  return (
-    openTarget(uuid, {
-      pages: app.pages,
-      objects: app.vaultObjects,
-      views: app.views,
-      viewerFor: (object) => viewerFor(object)?.id ?? null,
-    }).kind !== 'missing'
-  );
+  return targetOf(uuid).kind !== 'missing';
 }
 
-export async function openCerboObject(uuid: string): Promise<void> {
-  const target = openTarget(uuid, {
+/** Where object `uuid` of the open vault opens. */
+function targetOf(uuid: string) {
+  return openTarget(uuid, {
     pages: app.pages,
     objects: app.vaultObjects,
     views: app.views,
     viewerFor: (object) => viewerFor(object)?.id ?? null,
   });
+}
+
+export async function openCerboObject(uuid: string): Promise<void> {
+  const target = targetOf(uuid);
   switch (target.kind) {
     case 'page':
       await openPage(target.uuid);
       break;
     case 'viewer':
+      pushHistory(target.uuid);
       app.diff = null;
       app.viewer = { uuid: target.uuid, viewer: target.viewer };
       break;
@@ -1964,18 +1962,33 @@ export function applySemanticProgress(progress: SemanticProgress): void {
   app.similar = progressReceived(app.similar, progress);
 }
 
+/**
+ * Go one step back (-1) or forward (+1) in the history (spec
+ * `navigation-history`): the nearest step whose object still opens in the
+ * main area, reopened as its kind opens, without adding a step.
+ */
+async function goToStep(dir: -1 | 1): Promise<void> {
+  const index = nextStep({ steps: app.history, index: app.historyIndex }, dir, (uuid) => {
+    const kind = targetOf(uuid).kind;
+    return kind === 'page' || kind === 'viewer';
+  });
+  if (index === null) return;
+  app.historyIndex = index;
+  const target = targetOf(app.history[index]);
+  if (target.kind === 'page') {
+    await openPage(target.uuid, { pushToHistory: false });
+  } else if (target.kind === 'viewer') {
+    app.diff = null;
+    app.viewer = { uuid: target.uuid, viewer: target.viewer };
+  }
+}
+
 export async function goBack(): Promise<void> {
-  if (app.historyIndex <= 0) return;
-  app.historyIndex--;
-  const slug = app.history[app.historyIndex];
-  if (slug) await openPage(slug, { pushToHistory: false });
+  await goToStep(-1);
 }
 
 export async function goForward(): Promise<void> {
-  if (app.historyIndex >= app.history.length - 1) return;
-  app.historyIndex++;
-  const slug = app.history[app.historyIndex];
-  if (slug) await openPage(slug, { pushToHistory: false });
+  await goToStep(1);
 }
 
 /** One attachment a page links to, as `attachment_list` returns it. */

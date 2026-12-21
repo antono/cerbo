@@ -117,11 +117,13 @@ describe('ontology viewer', () => {
     await openBySearch('Kitchen');
     await waitForRows(['0|my:Dish', '1|my:Soup', '0|my:Food', '0|schema:CreativeWork', '1|my:Idea']);
     // "Pie" is annotated as a Soup.
-    const count = await browser.execute(
-      (iri) => document.querySelector(`[data-testid="ontology-class-row"][data-iri="${iri}"] [data-testid="ontology-usage-count"]`)?.textContent?.trim(),
-      `${KITCHEN_NS}Soup`,
-    );
-    expect(count).toBe('1');
+    // The count comes from the index a moment after the rows.
+    const count = () =>
+      browser.execute(
+        (iri) => document.querySelector(`[data-testid="ontology-class-row"][data-iri="${iri}"] [data-testid="ontology-usage-count"]`)?.textContent?.trim(),
+        `${KITCHEN_NS}Soup`,
+      );
+    await browser.waitUntil(async () => (await count()) === '1', { timeout: 10_000, timeoutMsg: 'no usage count 1 on my:Soup' });
     await expect($(`[data-testid="ontology-property-row"][data-iri="${KITCHEN_NS}ingredient"]`)).toExist();
   });
 
