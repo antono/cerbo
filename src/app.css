@@ -22,6 +22,8 @@
   --color-primary-foreground: var(--primary-foreground);
   /* Text that reads as a link: the brand blue is too light for text (3.7:1). */
   --color-link: var(--link);
+  /* Red for text, darker than --destructive so it reaches 4.5:1. */
+  --color-danger: var(--danger);
   --color-secondary: var(--accent);
   --color-secondary-foreground: var(--fg);
   --color-muted: var(--accent);
@@ -53,6 +55,8 @@
   --primary-hover: #2563eb;
   /* Link text: darker than the brand blue to reach 4.5:1 on --bg. */
   --link: #2563eb;
+  /* Error text: darker than --destructive for the same reason. */
+  --danger: #dc2626;
   /* Text on a --primary or --primary-hover fill. */
   --primary-foreground: #ffffff;
   --muted-foreground: #64748b;
@@ -142,6 +146,7 @@ body {
   backdrop-filter: blur(2px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  animation: cerbo-fade-in 120ms ease-out;
 }
 
 html.window-maximized body,
@@ -163,6 +168,7 @@ html.mobile body {
   --primary: #60a5fa;
   --primary-hover: #93c5fd;
   --link: #93c5fd;
+  --danger: #f87171;
   /* Dark text: white on the light blues above is below 4.5:1. */
   --primary-foreground: #0f1117;
   --muted-foreground: #94a3b8;
@@ -184,6 +190,8 @@ html.mobile body {
     --primary-hover: #93c5fd;
     --primary-foreground: #0f1117;
     --muted-foreground: #94a3b8;
+    --link: #93c5fd;
+    --danger: #f87171;
   }
 }
 
@@ -554,22 +562,28 @@ html.mobile body {
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg, 12px);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
   font-size: 0.9rem;
+  animation: cerbo-dialog-in 140ms ease-out;
 }
 
 .dialog-modal > .header {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.6rem 0.9rem;
-  background: var(--sidebar-bg);
+  padding: 0.55rem 0.9rem;
   border-bottom: 1px solid var(--border);
+}
+
+.dialog-modal > .header .icon {
+  color: var(--muted-foreground);
+  flex: none;
 }
 
 .dialog-modal > .header .title {
   font-size: 0.9rem;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--fg);
 }
 
@@ -587,7 +601,8 @@ html.mobile body {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.6rem 0.9rem;
+  min-height: 48px;
+  padding: 0.5rem 0.9rem;
   border-top: 1px solid var(--border);
 }
 
@@ -605,12 +620,15 @@ html.mobile body {
 }
 
 .dialog-modal kbd {
+  display: inline-block;
+  min-width: 1.1em;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 3px;
   padding: 0 4px;
   font-family: inherit;
   font-size: 0.8em;
+  text-align: center;
 }
 
 .field {
@@ -661,7 +679,7 @@ html.mobile body {
 
 .dialog-modal .error-msg {
   font-size: 0.85rem;
-  color: #ef4444;
+  color: var(--danger);
   overflow-wrap: anywhere;
 }
 
@@ -675,6 +693,7 @@ html.mobile body {
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
 }
 
 .primary-btn {
@@ -697,6 +716,35 @@ html.mobile body {
   background: var(--accent);
 }
 
+.danger-btn {
+  height: 32px;
+  padding: 0 0.8rem;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
+  background: color-mix(in oklab, var(--danger) 8%, transparent);
+  color: var(--danger);
+  transition: background-color 120ms, border-color 120ms;
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+}
+
+.danger-btn:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--danger) 35%, transparent);
+  outline-offset: 1px;
+}
+
+.danger-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .primary-btn:focus-visible,
 .secondary-btn:focus-visible {
   outline: 2px solid color-mix(in oklab, var(--primary) 35%, transparent);
@@ -709,10 +757,31 @@ html.mobile body {
   cursor: not-allowed;
 }
 
+@keyframes cerbo-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cerbo-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .dialog-modal {
+    animation: none;
+  }
+}
+
 /* Touch screens keep finger-sized controls (same media pair as :root). */
 @media (pointer: coarse), (any-pointer: coarse) and (max-width: 768px) {
   .primary-btn,
-  .secondary-btn {
+  .secondary-btn,
+  .danger-btn {
     height: 44px;
     padding: 0 1rem;
     font-size: 0.95rem;
@@ -720,7 +789,8 @@ html.mobile body {
 
   .dialog-modal input,
   .dialog-modal textarea,
-  .dialog-modal select {
+  .dialog-modal select,
+  .dialog-modal [data-slot='select-trigger'] {
     min-height: 44px;
     font-size: 0.95rem;
   }

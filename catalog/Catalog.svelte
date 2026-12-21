@@ -31,10 +31,15 @@
 
   // The app's dark mode is the `.dark` class on <html>; `.light` pins the light
   // tokens when the system prefers dark. More themes can join this list later.
-  let theme = $state<'light' | 'dark'>('light');
+  const THEME_KEY = 'cerbo-design-theme';
+  let theme = $state<'light' | 'dark'>(
+    (localStorage.getItem(THEME_KEY) as 'light' | 'dark' | null) ??
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+  );
   $effect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     document.documentElement.classList.toggle('light', theme === 'light');
+    localStorage.setItem(THEME_KEY, theme);
   });
 
   const groups = [
@@ -46,7 +51,13 @@
     { id: 'brand', label: 'Brand' },
     { id: 'icons', label: 'Icons' },
   ] as const;
-  let group = $state<(typeof groups)[number]['id']>('buttons');
+  // The open tab lives in the URL hash, so a reload keeps it.
+  let group = $state<(typeof groups)[number]['id']>(
+    groups.find((g) => `#${g.id}` === location.hash)?.id ?? 'buttons',
+  );
+  $effect(() => {
+    history.replaceState(null, '', `#${group}`);
+  });
 
   const vaults = [
     { value: 'notes', label: 'Notes', hint: '~/notes.cerbo' },
@@ -298,6 +309,23 @@
             <div class="actions">
               <button type="button" class="secondary-btn">Cancel</button>
               <button type="button" class="primary-btn">Save</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- A destructive confirmation: red text, not a saturated red fill. -->
+        <div class="dialog-modal mx-0 max-w-md">
+          <div class="header"><span class="title">Delete page?</span></div>
+          <div class="body">
+            <p class="m-0">
+              “Lisbon trip” and its 3 backlinks will move to the vault's trash. You can restore it from there.
+            </p>
+          </div>
+          <div class="dialog-footer">
+            <div class="shortcuts"><span><kbd>esc</kbd> to close</span></div>
+            <div class="actions">
+              <button type="button" class="secondary-btn">Cancel</button>
+              <button type="button" class="danger-btn">Delete</button>
             </div>
           </div>
         </div>
