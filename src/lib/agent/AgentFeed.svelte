@@ -117,8 +117,10 @@
     {#each groupFeed(windowed.shown) as item (item.key)}
       {#if item.kind === 'user'}
         <div class="message user" data-testid="agent-message" data-role="user">
-          <p class="text"><MessageText text={shown(item.key, item.text)} /></p>
-          {@render more(item.key, item.text)}
+          {#if item.text.trim()}
+            <p class="text"><MessageText text={shown(item.key, item.text)} /></p>
+            {@render more(item.key, item.text)}
+          {/if}
           {#if item.context.length > 0}
             <ul class="context" aria-label="Context">
               {#each item.context as ref (contextKey(ref))}

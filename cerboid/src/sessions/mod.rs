@@ -1585,7 +1585,10 @@ fn build_prompt(
     if let Some(note) = note {
         blocks.push(ContentBlock::text(note));
     }
-    blocks.push(ContentBlock::text(text));
+    // A message can be its context alone (a comment chip): no empty text block then.
+    if !text.trim().is_empty() {
+        blocks.push(ContentBlock::text(text));
+    }
     for page in context {
         if let Some(quote) = &page.quote {
             blocks.push(ContentBlock::text(quote_block(vault, page, quote)));
@@ -1794,6 +1797,14 @@ mod tests {
         };
         assert_eq!(text(&blocks[1]), format!("Quoted from \"Vendor\" (cerbo://{VAULT}/{PAGE}):\n> net 137 days\n>\n> paid\n\nComment: too long"));
         assert_eq!(text(&blocks[2]), "Quoted from the agent chat:\n> as I said");
+    }
+
+    #[test]
+    fn a_comment_alone_is_sent_without_an_empty_text_block() {
+        let quote = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days".into()), comment: Some("too long".into()) };
+        let blocks = build_prompt("  ", VAULT, &[quote], &AgentCapabilities::default(), None, None, &|_| None);
+        assert_eq!(blocks.len(), 1);
+        assert!(matches!(&blocks[0], ContentBlock::Text { text } if text.starts_with("Quoted from \"Vendor\"")), "{blocks:?}");
     }
 
     #[test]

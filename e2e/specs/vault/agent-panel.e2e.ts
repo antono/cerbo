@@ -1123,6 +1123,27 @@ describe('adding context to the agent chat', () => {
     expect(await byTestId('agent-context-comment').getProperty('textContent')).toBe('Why 137?');
   });
 
+  it('sends a comment chip alone, with nothing typed', async () => {
+    await toMode('write');
+    await rightClickInTextarea(PAGE);
+    await choose('selection.comment');
+    await addComment('Why 137?');
+    expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
+    await startAndSend('');
+    await waitForAgentText('Comment: Why 137?');
+    expect(await chips()).toEqual([]);
+    expect((await sentContext()).at(-1)!.length).toBe(1);
+    // The sent message is its quote card alone: no empty text line.
+    const last = await browser.execute(() => {
+      const msg = Array.from(document.querySelectorAll('[data-testid="agent-message"][data-role="user"]')).at(-1)!;
+      return { text: msg.querySelector('.text') !== null, quote: msg.querySelector('[data-testid="agent-message-quote"]') !== null };
+    });
+    expect(last).toEqual({ text: false, quote: true });
+    // An empty field without a chip still sends nothing.
+    await clearComposer();
+    expect(await byTestId('agent-send').isEnabled()).toBe(false);
+  });
+
   it('quotes the agent chat', async () => {
     await startAndSend('Ctx chat 137');
     await waitForAgentText('Ctx chat 137');
@@ -1186,7 +1207,8 @@ describe('adding context to the agent chat', () => {
       await waitForSettled('[data-testid="right-panel-sheet"]');
       await expectOnScreen('[data-testid="agent-context-chip"]');
       await expectOnScreen('[data-testid="agent-send"]');
-      await send('Ctx phone 137');
+      // The chip alone is the message: Send works with nothing typed.
+      await send('');
       await waitForAgentText(`Quoted from "${PAGE}"`);
       // The quote card of the sent message fits the phone's width.
       await expectReachable('[data-testid="agent-message-quote"]');

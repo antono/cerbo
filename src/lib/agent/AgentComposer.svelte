@@ -116,8 +116,16 @@
     updateTrigger();
   }
 
+  /** A waiting message by its text, or by its first context entry when it has none. */
+  function queuedLabel(message: QueuedMessage): string {
+    const label = plainText(message.text).trim();
+    if (label) return label;
+    const first = message.context[0];
+    return first ? (first.comment ?? first.quote ?? first.title) : '';
+  }
+
   async function send() {
-    if (!canSend(text) || sending) return;
+    if (!canSend(text, context.length) || sending) return;
     sending = true;
     const sent = text;
     const ctx = context;
@@ -203,11 +211,13 @@
       {#each queued as message (message.id)}
         <li class="queued-item" data-testid="agent-queued-item">
           <Clock size={12} aria-hidden="true" />
-          <span class="queued-text" title={plainText(message.text)}><MessageText text={message.text} /></span>
+          <span class="queued-text" title={queuedLabel(message)}>
+            {#if message.text.trim()}<MessageText text={message.text} />{:else}{queuedLabel(message)}{/if}
+          </span>
           <button
             class="chip-remove"
             data-testid="agent-queued-remove"
-            aria-label="Do not send: {plainText(message.text)}"
+            aria-label="Do not send: {queuedLabel(message)}"
             title="Do not send"
             onclick={() => onUnqueue?.(message.id)}
           >
@@ -307,7 +317,7 @@
       data-testid="agent-send"
       aria-label={working ? 'Send when the agent is done' : 'Send'}
       title={working ? 'Send when the agent is done (Enter)' : 'Send (Enter)'}
-      disabled={!canSend(text) || sending}
+      disabled={!canSend(text, context.length) || sending}
       onclick={send}
     >
       <Send size={14} />

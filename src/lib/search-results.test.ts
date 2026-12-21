@@ -46,3 +46,56 @@ describe('searchHits', () => {
     expect(searchHits('', sources, 3)).toHaveLength(3);
   });
 });
+
+describe('searchHits ranking', () => {
+  const titled = (...titles: string[]) => ({
+    pages: titles.map((title, i) => ({ uuid: `p${i}`, title })),
+    objects: [],
+    views: [],
+  });
+  const titles = (hits: { title: string }[]) => hits.map((h) => h.title);
+
+  it('puts the whole title, then its start, then a word start, then the rest', () => {
+    const src = titled('My notes', 'Denoted', 'Notebook', 'Note');
+    expect(titles(searchHits('note', src))).toEqual(['Note', 'Notebook', 'My notes', 'Denoted']);
+  });
+
+  it('counts a word start after punctuation', () => {
+    expect(titles(searchHits('trip', titled('Atrip', 'Berlin-trip')))).toEqual(['Berlin-trip', 'Atrip']);
+  });
+
+  it('reads ё as е and ignores case', () => {
+    expect(titles(searchHits('елк', titled('Ёлка', 'Сосна')))).toEqual(['Ёлка']);
+    expect(titles(searchHits('ЁЛК', titled('елка')))).toEqual(['елка']);
+  });
+
+  it('breaks a tie by the search history', () => {
+    const src = { ...titled('Berlin trip', 'Berlin flat'), history: new Map([['p1', 100]]) };
+    expect(titles(searchHits('berl', src))).toEqual(['Berlin flat', 'Berlin trip']);
+  });
+
+  it('never lets the history beat a better match', () => {
+    const src = { ...titled('Old berlin', 'Berlin'), history: new Map([['p0', 1000]]) };
+    expect(titles(searchHits('berlin', src))).toEqual(['Berlin', 'Old berlin']);
+  });
+
+  it('lists the history first when nothing is typed, in its order', () => {
+    const history = new Map([
+      ['db', 300],
+      ['p1', 100],
+    ]);
+    expect(searchHits('', { ...sources, history }).map((h) => h.uuid)).toEqual([
+      'db', 'p1', 'p2', 'img', 'v2', 'odd', 'v1',
+    ]);
+  });
+
+  it('skips history entries that are gone or cannot be opened', () => {
+    const history = new Map([
+      ['gone', 500],
+      ['odd', 400],
+      ['p1', 100],
+    ]);
+    const hits = searchHits('', { ...sources, history, openable: (uuid) => uuid !== 'odd' });
+    expect(hits.map((h) => h.uuid)).toEqual(['p1', 'p2', 'img', 'db', 'v2', 'v1']);
+  });
+});

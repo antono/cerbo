@@ -156,4 +156,9 @@ describe('composerKey and canSend', () => {
     expect(canSend('  \n')).toBe(false);
     expect(canSend('hi')).toBe(true);
   });
+
+  it('sends context alone', () => {
+    expect(canSend('', 1)).toBe(true);
+    expect(canSend('  ', 0)).toBe(false);
+  });
 });

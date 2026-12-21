@@ -15,6 +15,7 @@ mod object;
 mod ontology;
 mod page;
 mod paths;
+mod search_history;
 mod semantic;
 mod storage;
 mod vault;
@@ -358,6 +359,10 @@ pub fn run_with_link(link: Option<String>) {
             index::outgoing_links_get,
             // semantic
             semantic::similar_get,
+            semantic::search_text_hybrid,
+            search_history::search_history_read,
+            search_history::search_history_record,
+            search_history::search_history_clear,
             semantic::embeddings_refresh,
             semantic::prefix_map_get,
             semantic::sparql_query,

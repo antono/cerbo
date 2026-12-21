@@ -21,13 +21,39 @@ export function commandTerm(query: string): string {
   return query.slice(COMMAND_PREFIX.length).trim().toLowerCase();
 }
 
+/** The prefix that switches the search box into Text mode (search the pages' text). */
+export const TEXT_PREFIX = '?';
+
+/** The three modes of the search box (change `page-search-text-mode-and-history`, design D1). */
+export type SearchMode = 'objects' | 'commands' | 'text';
+
+/** The mode the query asks for, by its prefix. */
+export function searchMode(query: string): SearchMode {
+  if (query.startsWith(COMMAND_PREFIX)) return 'commands';
+  if (query.startsWith(TEXT_PREFIX)) return 'text';
+  return 'objects';
+}
+
+/** True when the search input asks for a search of the pages' text. */
+export function isTextQuery(query: string): boolean {
+  return searchMode(query) === 'text';
+}
+
+/** The text to search after the `?`, trimmed. */
+export function textTerm(query: string): string {
+  return (isTextQuery(query) ? query.slice(TEXT_PREFIX.length) : query).trim();
+}
+
 /**
- * The query after the Pages / Commands switch of the search box (touch
- * screens have no `>` hotkey): the typed text is kept, only the prefix changes.
+ * The query after the mode switch of the search box (touch screens have no
+ * `>` or `?` hotkey): the typed text is kept, only the prefix changes.
  */
-export function withSearchMode(query: string, commands: boolean): string {
-  const text = isCommandQuery(query) ? query.slice(COMMAND_PREFIX.length).trimStart() : query;
-  return commands ? COMMAND_PREFIX + text : text;
+export function withSearchMode(query: string, mode: SearchMode): string {
+  const current = searchMode(query);
+  const text = current === 'objects' ? query : query.slice(1).trimStart();
+  if (mode === 'commands') return COMMAND_PREFIX + text;
+  if (mode === 'text') return TEXT_PREFIX + text;
+  return text;
 }
 
 // Most recent first. In memory only: design D5 does not persist it.
