@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///ef0baea4-b6b8-4511-bd35-d4d06666c2d2> a schema:NoteDigitalDocument ;
+	schema:name "1. Core Concepts" ;
+	schema:dateCreated "2026-12-18T22:54:12.769912512+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-21T20:24:57.090353908+00:00"^^xsd:dateTime ;
+	cerbo:slug "1-core-concepts" ;
+	cerbo:virtualPath "Cerbo Tutorial/1. Basic" .

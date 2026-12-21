@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176> a schema:NoteDigitalDocument ;
+	schema:name "Chat Context" ;
+	schema:dateCreated "2026-12-18T23:27:54.519002649+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-21T20:22:02.749434928+00:00"^^xsd:dateTime ;
+	cerbo:slug "chat-context" ;
+	cerbo:virtualPath "Concepts" .

@@ -1,0 +1,10 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix cerbo: <cerbo://system/ontology/> .
+@prefix schema: <https://schema.org/> .
+<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> a schema:NoteDigitalDocument ;
+	schema:name "3. AI Agents and MCP" ;
+	schema:dateCreated "2026-12-18T22:54:51.760612232+00:00"^^xsd:dateTime ;
+	schema:dateModified "2026-12-21T20:24:57.150461185+00:00"^^xsd:dateTime ;
+	cerbo:slug "9-working-with-ai-agents" ;
+	cerbo:virtualPath "Cerbo Tutorial/1. Basic" .
