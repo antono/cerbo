@@ -125,6 +125,14 @@ the app's own variables in `src/app.css` (`@theme inline`); do not let the CLI
 rewrite them. New UI uses these components (for a dropdown,
 `#lib/components/OptionSelect.svelte`); no native `<select>`.
 
+The widgets and their states are cataloged in the design system showcase:
+`bun run catalog` (dev shell) serves it at http://localhost:6100, and its
+sources live in `catalog/` (a standalone Vite page, not part of the app's
+build). A widget change is looked at there in both themes before it ships.
+Dialogs also share the global widget classes at the end of `src/app.css`
+(`.dialog-modal`, `.primary-btn`, `.secondary-btn`, `.field-label`); a dialog
+keeps only its own overrides instead of a second copy of them.
+
 ## Mobile e2e
 
 Every view and feature is tested e2e on a phone-sized window as well as on

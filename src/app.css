@@ -20,6 +20,8 @@
   --color-popover-foreground: var(--fg);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  /* Text that reads as a link: the brand blue is too light for text (3.7:1). */
+  --color-link: var(--link);
   --color-secondary: var(--accent);
   --color-secondary-foreground: var(--fg);
   --color-muted: var(--accent);
@@ -49,6 +51,8 @@
   --highlight-fg: var(--fg);
   --primary: #3b82f6;
   --primary-hover: #2563eb;
+  /* Link text: darker than the brand blue to reach 4.5:1 on --bg. */
+  --link: #2563eb;
   /* Text on a --primary or --primary-hover fill. */
   --primary-foreground: #ffffff;
   --muted-foreground: #64748b;
@@ -127,6 +131,15 @@ body {
    (large system text, a short phone screen), so the dialog's buttons stay
    reachable. Dialogs cap their own height and scroll their body first. */
 .modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 0;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(2px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -149,6 +162,7 @@ html.mobile body {
   --highlight-fg: var(--fg);
   --primary: #60a5fa;
   --primary-hover: #93c5fd;
+  --link: #93c5fd;
   /* Dark text: white on the light blues above is below 4.5:1. */
   --primary-foreground: #0f1117;
   --muted-foreground: #94a3b8;
@@ -185,7 +199,6 @@ html.mobile body {
 }
 
 /* Dual-theme tokens (the agent chat) switch based on app dark mode class */
-:global(.dark) .shiki span[style*="--shiki-dark"],
 .dark .shiki span[style*="--shiki-dark"] {
   color: var(--shiki-dark, inherit) !important;
 }
@@ -522,4 +535,193 @@ html.mobile body {
 
 .mermaid-diagram[data-mermaid-error] pre {
   margin: 0;
+}
+
+/* ── Shared dialog widgets ───────────────────────────────────────────────── */
+/* Every dialog takes its frame, fields, buttons and inputs from here, so a
+   tuning reaches them all; a dialog keeps only what genuinely differs.
+   Sizes are the compact desktop scale; a phone's touch targets are kept by
+   the coarse-pointer media queries. */
+
+.dialog-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  max-height: 80vh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+  font-size: 0.9rem;
+}
+
+.dialog-modal > .header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--sidebar-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-modal > .header .title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dialog-modal > .body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.dialog-footer .shortcuts {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+}
+
+.dialog-footer .actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.dialog-modal kbd {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-family: inherit;
+  font-size: 0.8em;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+}
+
+.dialog-modal input,
+.dialog-modal textarea,
+.dialog-modal select {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.6rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  outline: none;
+}
+
+.dialog-modal textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.dialog-modal input:focus-visible,
+.dialog-modal textarea:focus-visible,
+.dialog-modal select:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 35%, transparent);
+}
+
+.dialog-modal .hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted-foreground);
+}
+
+.dialog-modal .error-msg {
+  font-size: 0.85rem;
+  color: #ef4444;
+  overflow-wrap: anywhere;
+}
+
+.primary-btn,
+.secondary-btn {
+  height: 32px;
+  padding: 0 0.8rem;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.primary-btn {
+  border: none;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.primary-btn:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.secondary-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+}
+
+.secondary-btn:hover:not(:disabled) {
+  background: var(--accent);
+}
+
+.primary-btn:focus-visible,
+.secondary-btn:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--primary) 35%, transparent);
+  outline-offset: 1px;
+}
+
+.primary-btn:disabled,
+.secondary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Touch screens keep finger-sized controls (same media pair as :root). */
+@media (pointer: coarse), (any-pointer: coarse) and (max-width: 768px) {
+  .primary-btn,
+  .secondary-btn {
+    height: 44px;
+    padding: 0 1rem;
+    font-size: 0.95rem;
+  }
+
+  .dialog-modal input,
+  .dialog-modal textarea,
+  .dialog-modal select {
+    min-height: 44px;
+    font-size: 0.95rem;
+  }
 }

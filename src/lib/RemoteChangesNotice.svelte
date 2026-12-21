@@ -158,18 +158,4 @@
   .actions:empty {
     display: none;
   }
-  .primary-btn {
-    padding: 0.35rem 0.9rem;
-    border: none;
-    border-radius: var(--radius, 8px);
-    background: var(--primary);
-    color: var(--primary-foreground);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
 </style>

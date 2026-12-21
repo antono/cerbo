@@ -286,42 +286,6 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 12vh 16px 0;
-    z-index: 1000;
-  }
-  .dialog-modal {
-    width: 100%;
-    max-width: 640px;
-    max-height: 80vh;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
-  }
-  .header {
-    display: flex;
-    align-items: center;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    gap: 0.75rem;
-    background: var(--sidebar-bg);
-    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
-  }
-  .header .title {
-    font-size: 0.95rem;
-    font-weight: 600;
-    color: var(--fg);
-  }
   .status-line {
     margin-left: auto;
     font-size: 0.8rem;
@@ -335,61 +299,24 @@
   .why {
     font-size: 0.85rem;
     padding: 0.5rem 0.75rem;
-    border-left: 3px solid var(--primary);
-    background: var(--sidebar-bg);
-    border-radius: 0 var(--radius, 8px) var(--radius, 8px) 0;
+    border-left: 2px solid color-mix(in oklab, var(--primary) 45%, transparent);
+    background: var(--accent);
+    border-radius: 0 var(--radius) var(--radius) 0;
   }
   .link-btn {
     padding: 0;
     border: none;
     background: none;
-    color: var(--primary);
+    color: var(--link);
     cursor: pointer;
     font: inherit;
   }
   .link-btn:hover {
     text-decoration: underline;
   }
-  .body {
-    padding: 1.25rem 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    overflow-y: auto;
-    min-height: 0;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-  .field-label {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-  }
   .subject {
     font-weight: 600;
     overflow-wrap: anywhere;
-  }
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    resize: vertical;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-    font-size: 0.9rem;
-    line-height: 1.45;
-  }
-  .hint {
-    font-size: 0.85rem;
-    color: var(--muted-foreground);
-    margin: 0;
   }
   .hint.busy {
     font-style: italic;
@@ -398,51 +325,5 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
-  }
-  .error-msg {
-    font-size: 0.85rem;
-    color: #ef4444;
-    overflow-wrap: anywhere;
-  }
-  .dialog-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    border-top: 1px solid var(--border);
-  }
-  .shortcuts {
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
-  .actions {
-    display: flex;
-    gap: 0.5rem;
-  }
-  .secondary-btn {
-    padding: 0.4rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn {
-    padding: 0.4rem 1rem;
-    border: none;
-    border-radius: var(--radius, 8px);
-    background: var(--primary);
-    color: var(--primary-foreground);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn:disabled,
-  .secondary-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 </style>

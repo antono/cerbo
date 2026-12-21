@@ -83,30 +83,6 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    /* The dialog fits the visible screen (phones too): a capped top gap, room below. */
-    padding: min(15dvh, 6rem) 16px 16px;
-    z-index: 1000;
-  }
-  .dialog-modal {
-    width: 100%;
-    max-width: 480px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
-    max-height: 100%;
-    min-height: 0;
-  }
   .hero {
     display: flex;
     align-items: center;
@@ -131,12 +107,6 @@
     font-family: ui-monospace, monospace;
     user-select: text;
   }
-  .body {
-    padding: 1rem 1.5rem;
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-  }
   .rows {
     display: grid;
     grid-template-columns: max-content 1fr;
@@ -153,48 +123,10 @@
     overflow-wrap: anywhere;
     user-select: text;
   }
-  .hint {
-    font-size: 0.85rem;
-    color: var(--muted-foreground);
-    margin: 0;
-  }
-  .error-msg {
-    font-size: 0.85rem;
-    color: #ef4444;
-  }
-  .dialog-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.75rem 1rem;
-    border-top: 1px solid var(--border);
-  }
   .secondary-btn,
   .primary-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.4rem 0.8rem;
-    border-radius: var(--radius, 8px);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .secondary-btn {
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
-  }
-  .secondary-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .primary-btn {
-    border: 1px solid var(--primary);
-    background: var(--primary);
-    color: var(--primary-foreground);
-  }
-  .primary-btn:hover {
-    background: var(--primary-hover);
   }
 </style>

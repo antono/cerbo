@@ -140,110 +140,27 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 15vh 0.75rem 0.75rem;
-    z-index: 1000;
-    overflow-y: auto;
-  }
   .dialog-modal {
-    width: 100%;
     max-width: 460px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
-  }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--sidebar-bg);
-    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
   }
   .title {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
     text-transform: uppercase;
     letter-spacing: 0.05em;
-  }
-  .body {
-    padding: 1.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-  .field-label {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-  }
-  .dialog-input {
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0.6rem 0.8rem;
-    font-size: 1rem;
-    color: var(--fg);
-    outline: none;
-  }
-  textarea.dialog-input {
-    font: inherit;
-    resize: vertical;
-  }
-  .dialog-input:focus {
-    border-color: var(--primary);
   }
   .dialog-input.invalid {
     border-color: #ef4444;
   }
-  .error-msg {
-    color: #ef4444;
-    font-size: 0.85rem;
-  }
   .dialog-footer {
-    display: flex;
     justify-content: flex-end;
-    gap: 0.5rem;
-    padding: 0.75rem 1rem;
     background: var(--sidebar-bg);
-    border-top: 1px solid var(--border);
     border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px);
   }
-  .primary-btn,
   .ghost-btn {
     border-radius: var(--radius);
     padding: 0.4rem 0.9rem;
     font-size: 0.85rem;
     font-weight: 500;
     cursor: pointer;
-  }
-  .primary-btn {
-    background: var(--primary);
-    color: var(--primary-foreground);
-    border: none;
-  }
-  .primary-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .ghost-btn {
     background: none;
     color: var(--fg);
     border: 1px solid var(--border);

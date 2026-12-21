@@ -107,7 +107,7 @@
 
     <div class="dialog-footer">
       <div class="shortcuts"><span><kbd>esc</kbd> to cancel</span></div>
-      <div class="buttons">
+      <div class="actions">
         <button type="button" class="secondary-btn" onclick={cancel}>Cancel</button>
         <button type="button" class="primary-btn" onclick={save} disabled={!canSave} data-testid="git-identity-save">
           {asked ? `Save and ${identityState.action}` : 'Save'}
@@ -119,42 +119,10 @@
 
 <style>
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 15vh 16px 0;
     z-index: 1150;
-  }
-  .dialog-modal {
-    width: 100%;
-    max-width: 480px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
-  }
-  .header {
-    display: flex;
-    align-items: center;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    gap: 0.75rem;
-    background: var(--sidebar-bg);
-    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
   }
   .header .title {
     flex: 1;
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
   .close-btn {
     display: flex;
@@ -164,81 +132,8 @@
     color: var(--muted-foreground);
     cursor: pointer;
   }
-  .body {
-    padding: 1.25rem 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.9rem;
-  }
   .body p {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .hint {
-    font-size: 0.85rem;
-    color: var(--muted-foreground);
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .field-label {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-  }
-  input {
-    min-width: 0;
-    padding: 0.45rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-  }
-  .error-msg {
-    font-size: 0.85rem;
-    color: #ef4444;
-  }
-  .dialog-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.75rem 1rem;
-    border-top: 1px solid var(--border);
-  }
-  .buttons {
-    display: flex;
-    gap: 0.5rem;
-  }
-  .shortcuts {
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
-  .secondary-btn {
-    padding: 0.4rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn {
-    padding: 0.4rem 1rem;
-    border: none;
-    border-radius: var(--radius, 8px);
-    background: var(--primary);
-    color: var(--primary-foreground);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
 </style>

@@ -269,24 +269,16 @@
 </div>
 
 <style>
-  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding-top: 15vh; z-index: 1000; }
-  .dialog-modal { width: 100%; max-width: 560px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg, 12px); box-shadow: 0 10px 40px rgba(0,0,0,.2); display: flex; flex-direction: column; }
-  .header { display: flex; align-items: center; padding: .75rem 1rem; border-bottom: 1px solid var(--border); gap: .75rem; background: var(--sidebar-bg); border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0; }
-  .title { font-size: .9rem; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; }
   .steps { display: flex; gap: .75rem; margin: 0 0 0 auto; padding: 0; list-style: none; font-size: .75rem; color: var(--muted-foreground); }
   .steps .active { color: var(--foreground, inherit); font-weight: 600; }
   .steps .done { opacity: .7; }
-  .body { padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 1rem; max-height: 60vh; overflow: auto; }
   .cards { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
   .card { display: flex; flex-direction: column; gap: .25rem; text-align: left; padding: .9rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); cursor: pointer; color: inherit; }
   .card.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
   .card-title { font-weight: 600; }
-  .field { display: flex; flex-direction: column; gap: .6rem; }
-  .field-label { font-size: .8rem; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; }
   .row { display: flex; gap: .5rem; }
-  .text { flex: 1; padding: .4rem .6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: inherit; font: inherit; font-size: .85rem; }
+  .text { flex: 1; }
   .radio { display: flex; align-items: center; gap: .5rem; font-size: .85rem; }
-  .hint { font-size: .8rem; color: var(--muted-foreground); }
   .ok { font-size: .8rem; color: var(--muted-foreground); }
   .warn { font-size: .85rem; color: #d97706; }
   .link-btn { background: none; border: none; color: var(--primary); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
@@ -295,13 +287,5 @@
   .summary { font-size: .9rem; }
   details { font-size: .8rem; color: var(--muted-foreground); }
   details ul { margin: .4rem 0 0; padding-left: 1.2rem; }
-  .error-msg { color: #ef4444; font-size: .85rem; white-space: pre-wrap; }
-  .dialog-footer { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1rem; background: var(--sidebar-bg); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px); }
-  .actions { display: flex; gap: .5rem; }
-  .shortcuts { display: flex; gap: 1.5rem; font-size: .7rem; color: var(--muted-foreground); }
-  kbd { background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-family: inherit; font-size: .8em; }
-  .primary-btn { background: var(--primary); color: var(--primary-foreground); border: none; border-radius: var(--radius); padding: .4rem .9rem; font-size: .85rem; font-weight: 500; cursor: pointer; }
-  .primary-btn:hover:not(:disabled) { background: var(--primary-hover); }
-  .secondary-btn { background: var(--bg); color: inherit; border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .9rem; font-size: .85rem; cursor: pointer; }
-  .primary-btn:disabled, .secondary-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .error-msg { white-space: pre-wrap; }
 </style>

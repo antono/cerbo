@@ -1,0 +1,361 @@
+<script lang="ts">
+  /**
+   * The design system's showcase: the main widgets and patterns, grouped by
+   * tabs, in both themes. It reuses the app's real components and tokens, so
+   * what shows here is what the app draws. Add a section when a pattern
+   * settles, and a tab when a group grows.
+   */
+  import { Button } from '#lib/components/ui/button/index.js';
+  import { Badge } from '#lib/components/ui/badge/index.js';
+  import { Input } from '#lib/components/ui/input/index.js';
+  import { Textarea } from '#lib/components/ui/textarea/index.js';
+  import { Switch } from '#lib/components/ui/switch/index.js';
+  import { Toggle } from '#lib/components/ui/toggle/index.js';
+  import { Progress } from '#lib/components/ui/progress/index.js';
+  import { Spinner } from '#lib/components/ui/spinner/index.js';
+  import { Separator } from '#lib/components/ui/separator/index.js';
+  import * as Dialog from '#lib/components/ui/dialog/index.js';
+  import * as Select from '#lib/components/ui/select/index.js';
+  import * as Popover from '#lib/components/ui/popover/index.js';
+  import * as Command from '#lib/components/ui/command/index.js';
+  import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+  import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+  import * as InputGroup from '#lib/components/ui/input-group/index.js';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import { icons } from './icons';
+  import logo from '../src-tauri/icons/logo.svg';
+  import favicon from '../src/favicon.svg';
+  import appIcon from '../src-tauri/icons/icon.png';
+  import smallIcon from '../src-tauri/icons/32x32.png';
+  import productShot from '../docs/images/cerbo-desktop.png';
+
+  // The app's dark mode is the `.dark` class on <html>; `.light` pins the light
+  // tokens when the system prefers dark. More themes can join this list later.
+  let theme = $state<'light' | 'dark'>('light');
+  $effect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.classList.toggle('light', theme === 'light');
+  });
+
+  const groups = [
+    { id: 'buttons', label: 'Buttons & badges' },
+    { id: 'fields', label: 'Fields' },
+    { id: 'dropdowns', label: 'Dropdowns' },
+    { id: 'feedback', label: 'Feedback' },
+    { id: 'dialog', label: 'Dialog' },
+    { id: 'brand', label: 'Brand' },
+    { id: 'icons', label: 'Icons' },
+  ] as const;
+  let group = $state<(typeof groups)[number]['id']>('buttons');
+
+  const vaults = [
+    { value: 'notes', label: 'Notes', hint: '~/notes.cerbo' },
+    { value: 'work', label: 'Work', hint: '~/work.cerbo' },
+    { value: 'old', label: 'Old vault', disabled: true },
+  ];
+  let picked = $state('notes');
+  let chosen = $state('notes');
+
+  // The whole Lucide palette is here; draw a first slice and let the filter
+  // narrow it, so the page stays light.
+  const ICON_LIMIT = 240;
+  let iconFilter = $state('');
+  const matchingIcons = $derived(
+    Object.entries(icons).filter(([name]) => name.toLowerCase().includes(iconFilter.trim().toLowerCase())),
+  );
+</script>
+
+<svelte:head><title>Cerbo design system</title></svelte:head>
+
+<div class="h-screen overflow-y-auto">
+  <div class="mx-auto flex min-h-full max-w-3xl flex-col gap-6 px-6 py-8">
+    <header class="flex items-center justify-between gap-4">
+      <h1 class="text-xl font-semibold">Cerbo design system</h1>
+      <div class="flex rounded-md border border-border p-0.5 text-sm" role="group" aria-label="Theme">
+        {#each ['light', 'dark'] as const as name}
+          <button
+            type="button"
+            class="rounded px-3 py-1 capitalize"
+            class:bg-muted={theme === name}
+            aria-pressed={theme === name}
+            onclick={() => (theme = name)}
+          >
+            {name}
+          </button>
+        {/each}
+      </div>
+    </header>
+
+    <nav class="flex flex-wrap gap-1 border-b border-border pb-2" role="tablist" aria-label="Component groups">
+      {#each groups as g}
+        <button
+          type="button"
+          role="tab"
+          id="tab-{g.id}"
+          aria-selected={group === g.id}
+          aria-controls="panel-{g.id}"
+          class="rounded-md px-3 py-1.5 text-sm"
+          class:bg-muted={group === g.id}
+          onclick={() => (group = g.id)}
+        >
+          {g.label}
+        </button>
+      {/each}
+    </nav>
+
+    {#if group === 'buttons'}
+      <section id="panel-buttons" role="tabpanel" aria-labelledby="tab-buttons" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Buttons</h2>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button>Default</Button>
+          <Button variant="secondary">Secondary</Button>
+          <Button variant="outline">Outline</Button>
+          <Button variant="ghost">Ghost</Button>
+          <Button variant="destructive">Destructive</Button>
+          <Button variant="link">Link</Button>
+          <Button disabled>Disabled</Button>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button size="xs">Extra small</Button>
+          <Button size="sm">Small</Button>
+          <Button>Default</Button>
+          <Button size="lg">Large</Button>
+          <Button size="icon" aria-label="Icon">★</Button>
+        </div>
+        <Separator />
+        <h2 class="text-base font-semibold">Badges</h2>
+        <div class="flex flex-wrap items-center gap-3">
+          <Badge>Default</Badge>
+          <Badge variant="secondary">Secondary</Badge>
+          <Badge variant="outline">Outline</Badge>
+          <Badge variant="ghost">Ghost</Badge>
+          <Badge variant="destructive">Destructive</Badge>
+        </div>
+      </section>
+    {:else if group === 'fields'}
+      <section id="panel-fields" role="tabpanel" aria-labelledby="tab-fields" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Fields</h2>
+        <div class="grid max-w-md gap-3">
+          <Input placeholder="An input" />
+          <Input placeholder="Invalid" aria-invalid="true" />
+          <Input placeholder="Disabled" disabled />
+          <Textarea placeholder="A textarea" rows={3} />
+          <div class="flex items-center gap-6">
+            <label class="flex items-center gap-2 text-sm"><Switch /> Off</label>
+            <label class="flex items-center gap-2 text-sm"><Switch checked /> On</label>
+            <Toggle pressed>Pressed</Toggle>
+            <Toggle variant="outline">Outline</Toggle>
+          </div>
+          <InputGroup.Root>
+            <InputGroup.Input placeholder="Search the vault…" />
+            <InputGroup.Addon align="inline-end">
+              <InputGroup.Button>⌘K</InputGroup.Button>
+            </InputGroup.Addon>
+          </InputGroup.Root>
+        </div>
+      </section>
+    {:else if group === 'dropdowns'}
+      <section id="panel-dropdowns" role="tabpanel" aria-labelledby="tab-dropdowns" class="flex flex-col gap-6">
+        <h2 class="text-base font-semibold">Dropdowns</h2>
+        <div class="flex flex-wrap items-start gap-6">
+          <div class="grid w-64 gap-2">
+            <span class="text-xs font-medium text-muted-foreground">OptionSelect</span>
+            <OptionSelect label="Vault" value={picked} options={vaults} onChange={(v) => (picked = v)} />
+          </div>
+
+          <div class="grid w-56 gap-2">
+            <span class="text-xs font-medium text-muted-foreground">Select</span>
+            <Select.Root type="single" bind:value={chosen} items={vaults.map(({ value, label }) => ({ value, label }))}>
+              <Select.Trigger aria-label="Choose a vault">
+                <Select.Value placeholder="Choose…" />
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Group>
+                  <Select.GroupHeading>Vaults</Select.GroupHeading>
+                  {#each vaults as vault (vault.value)}
+                    <Select.Item value={vault.value} label={vault.label} disabled={vault.disabled}>
+                      {vault.label}
+                    </Select.Item>
+                  {/each}
+                </Select.Group>
+              </Select.Content>
+            </Select.Root>
+          </div>
+
+          <div class="grid w-64 gap-2">
+            <span class="text-xs font-medium text-muted-foreground">Popover</span>
+            <Popover.Root>
+              <Popover.Trigger class="h-8 rounded-md border border-border px-3 text-left text-sm">
+                Open popover
+              </Popover.Trigger>
+              <Popover.Content>
+                <Popover.Header>
+                  <Popover.Title>Popover title</Popover.Title>
+                  <Popover.Description>A short description of what this is.</Popover.Description>
+                </Popover.Header>
+              </Popover.Content>
+            </Popover.Root>
+          </div>
+        </div>
+
+        <div class="grid gap-2">
+          <span class="text-xs font-medium text-muted-foreground">Command</span>
+          <Command.Root class="h-56 max-w-sm border border-border">
+            <Command.Input placeholder="Type a command…" />
+            <Command.List>
+              <Command.Empty>No results.</Command.Empty>
+              <Command.Group heading="Vault">
+                <Command.Item>New page</Command.Item>
+                <Command.Item>New view</Command.Item>
+                <Command.Item>Search</Command.Item>
+              </Command.Group>
+            </Command.List>
+          </Command.Root>
+        </div>
+
+        <div class="grid gap-2">
+          <span class="text-xs font-medium text-muted-foreground">Collapsible</span>
+          <Collapsible.Root class="max-w-sm rounded-md border border-border p-3 text-sm">
+            <Collapsible.Trigger>Show details</Collapsible.Trigger>
+            <Collapsible.Content>
+              <p class="pt-2 text-muted-foreground">Hidden until the trigger is pressed.</p>
+            </Collapsible.Content>
+          </Collapsible.Root>
+        </div>
+
+        <div class="grid gap-2">
+          <span class="text-xs font-medium text-muted-foreground">Toggle group</span>
+          <ToggleGroup.Root type="single" variant="outline" value="center">
+            <ToggleGroup.Item value="left">Left</ToggleGroup.Item>
+            <ToggleGroup.Item value="center">Center</ToggleGroup.Item>
+            <ToggleGroup.Item value="right">Right</ToggleGroup.Item>
+          </ToggleGroup.Root>
+        </div>
+
+        <div class="grid w-56 gap-2 pb-48">
+          <span class="text-xs font-medium text-muted-foreground">Select, list open</span>
+          <Select.Root type="single" bind:value={chosen} open items={vaults.map(({ value, label }) => ({ value, label }))}>
+            <Select.Trigger aria-label="Choose a vault, open">
+              <Select.Value placeholder="Choose…" />
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Group>
+                <Select.GroupHeading>Vaults</Select.GroupHeading>
+                {#each vaults as vault (vault.value)}
+                  <Select.Item value={vault.value} label={vault.label} disabled={vault.disabled}>
+                    {vault.label}
+                  </Select.Item>
+                {/each}
+              </Select.Group>
+            </Select.Content>
+          </Select.Root>
+        </div>
+      </section>
+    {:else if group === 'feedback'}
+      <section id="panel-feedback" role="tabpanel" aria-labelledby="tab-feedback" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Feedback</h2>
+        <div class="grid max-w-md gap-3">
+          <Progress value={25} />
+          <Progress value={70} />
+          <div class="flex items-center gap-3 text-sm text-muted-foreground">
+            <Spinner /> Loading…
+          </div>
+        </div>
+      </section>
+    {:else if group === 'dialog'}
+      <section id="panel-dialog" role="tabpanel" aria-labelledby="tab-dialog" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Dialog</h2>
+        <div class="flex flex-wrap items-center gap-3">
+          <Dialog.Root>
+            <Dialog.Trigger class="rounded-md border border-border px-3 py-1.5 text-sm">Open dialog</Dialog.Trigger>
+            <Dialog.Content>
+              <Dialog.Header>
+                <Dialog.Title>Dialog title</Dialog.Title>
+                <Dialog.Description>The line under the title, in the muted color.</Dialog.Description>
+              </Dialog.Header>
+              <Input placeholder="A field inside the dialog" />
+              <Dialog.Footer>
+                <Button variant="outline">Cancel</Button>
+                <Button>Save</Button>
+              </Dialog.Footer>
+            </Dialog.Content>
+          </Dialog.Root>
+        </div>
+
+        <!-- The shared widget classes the app's own dialogs use. -->
+        <div class="dialog-modal mx-0">
+          <div class="header"><span class="title">Shared dialog widgets</span></div>
+          <div class="body">
+            <div class="field">
+              <label class="field-label" for="widget-name">Name</label>
+              <input id="widget-name" value="A value" />
+            </div>
+            <p class="hint">A hint under the fields.</p>
+            <p class="error-msg">An error message.</p>
+          </div>
+          <div class="dialog-footer">
+            <div class="shortcuts"><span><kbd>esc</kbd> to close</span></div>
+            <div class="actions">
+              <button type="button" class="secondary-btn">Cancel</button>
+              <button type="button" class="primary-btn">Save</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    {:else if group === 'brand'}
+      <section id="panel-brand" role="tabpanel" aria-labelledby="tab-brand" class="flex flex-col gap-6">
+        <h2 class="text-base font-semibold">Logo</h2>
+        <div class="flex flex-wrap items-end gap-8">
+          <figure class="flex flex-col items-center gap-2 text-xs text-muted-foreground">
+            <img src={logo} alt="Cerbo logo" class="h-32 w-32" />
+            <figcaption>logo.svg</figcaption>
+          </figure>
+          <figure class="flex flex-col items-center gap-2 text-xs text-muted-foreground">
+            <img src={favicon} alt="Cerbo favicon" class="h-12 w-12" />
+            <figcaption>favicon.svg</figcaption>
+          </figure>
+          <figure class="flex flex-col items-center gap-2 text-xs text-muted-foreground">
+            <img src={appIcon} alt="Cerbo app icon" class="h-16 w-16 rounded-lg" />
+            <figcaption>icon.png</figcaption>
+          </figure>
+          <figure class="flex flex-col items-center gap-2 text-xs text-muted-foreground">
+            <img src={smallIcon} alt="Cerbo small icon" class="h-8 w-8" />
+            <figcaption>32x32.png</figcaption>
+          </figure>
+        </div>
+        <p class="text-xs text-muted-foreground">
+          The mark is drawn once in <code>src-tauri/icons/logo.svg</code>; the favicon and the platform icons are generated from it.
+        </p>
+
+        <Separator />
+
+        <h2 class="text-base font-semibold">Product image</h2>
+        <figure class="flex flex-col gap-2 text-xs text-muted-foreground">
+          <img src={productShot} alt="Cerbo desktop window" class="w-full rounded-lg border border-border" />
+          <figcaption>docs/images/cerbo-desktop.png</figcaption>
+        </figure>
+      </section>
+    {:else if group === 'icons'}
+      <section id="panel-icons" role="tabpanel" aria-labelledby="tab-icons" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Icons</h2>
+        <div class="flex items-center gap-3">
+          <Input placeholder="Filter icons…" bind:value={iconFilter} class="max-w-xs" />
+          <span class="text-xs text-muted-foreground">{matchingIcons.length} icons</span>
+        </div>
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
+          {#each matchingIcons.slice(0, ICON_LIMIT) as [name, Icon]}
+            <div class="flex flex-col items-center gap-1.5 rounded-md border border-border p-3 text-xs text-muted-foreground">
+              <Icon size={20} />
+              <span class="w-full truncate text-center" title={name}>{name}</span>
+            </div>
+          {/each}
+        </div>
+        {#if matchingIcons.length > ICON_LIMIT}
+          <p class="text-xs text-muted-foreground">
+            Showing {ICON_LIMIT} of {matchingIcons.length} - filter to narrow the list.
+          </p>
+        {/if}
+      </section>
+    {/if}
+  </div>
+</div>

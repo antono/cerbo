@@ -1,0 +1,8 @@
+/* The app's tokens and global widget styles... */
+@import "../src/app.css";
+
+/* ...and the components the catalog shows. Tailwind scans from this project's
+   root (catalog/), so without these it would miss every class used only in
+   the UI kit. */
+@source "../src/lib/components/ui";
+@source "../src/lib/components";

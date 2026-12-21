@@ -197,59 +197,10 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 0.75rem;
-    z-index: 1000;
-    overflow-y: auto;
-  }
   .dialog-modal {
-    width: 100%;
     max-width: 460px;
     margin: auto 0;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
   }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--sidebar-bg);
-    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
-  }
-  .title {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-  }
-  .body {
-    padding: 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.9rem;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .field-label {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-  }
-  .dialog-input,
   .choice {
     background: transparent;
     border: 1px solid var(--border);
@@ -285,23 +236,13 @@
     width: 24px;
     height: 24px;
   }
-  .error-msg {
-    color: #ef4444;
-    font-size: 0.85rem;
-  }
   .dialog-footer {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.75rem 1rem;
     background: var(--sidebar-bg);
-    border-top: 1px solid var(--border);
     border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px);
   }
   .spacer {
     flex: 1;
   }
-  .primary-btn,
   .ghost-btn,
   .danger-btn {
     border-radius: var(--radius);
@@ -310,11 +251,6 @@
     font-weight: 500;
     cursor: pointer;
     min-height: 40px;
-  }
-  .primary-btn {
-    background: var(--primary);
-    color: var(--primary-foreground);
-    border: none;
   }
   .ghost-btn {
     background: none;

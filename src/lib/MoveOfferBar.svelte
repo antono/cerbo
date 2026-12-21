@@ -76,27 +76,4 @@
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  .primary-btn,
-  .secondary-btn {
-    padding: 0.35rem 0.8rem;
-    border-radius: var(--radius, 8px);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn {
-    border: none;
-    background: var(--primary);
-    color: var(--primary-foreground);
-  }
-  .secondary-btn {
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
-  }
-  .primary-btn:disabled,
-  .secondary-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
 </style>

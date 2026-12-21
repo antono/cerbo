@@ -237,51 +237,15 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 10vh 16px 0;
-    z-index: 1000;
-  }
   .dialog-modal {
-    width: 100%;
     max-width: 720px;
-    max-height: 80vh;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
   }
   .header {
-    display: flex;
-    align-items: center;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    gap: 0.75rem;
-    background: var(--sidebar-bg);
-    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
     color: var(--muted-foreground);
   }
-  .header .title {
-    font-size: 0.9rem;
-    font-weight: 600;
+  .title {
     text-transform: uppercase;
     letter-spacing: 0.05em;
-  }
-  .body {
-    padding: 1rem 1.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    overflow-y: auto;
-    min-height: 0;
   }
   .conflicts {
     list-style: none;
@@ -352,72 +316,32 @@
     max-height: 10rem;
     overflow-y: auto;
   }
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    resize: vertical;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
+  .edit textarea {
     font-family: var(--font-mono, monospace);
     font-size: 0.85rem;
-    line-height: 1.45;
-  }
-  .hint {
-    font-size: 0.85rem;
-    color: var(--muted-foreground);
-    margin: 0;
-  }
-  .error-msg {
-    font-size: 0.85rem;
-    color: #ef4444;
-    overflow-wrap: anywhere;
   }
   .dialog-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    border-top: 1px solid var(--border);
     flex-wrap: wrap;
   }
-  .left,
-  .actions {
+  .left {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
   }
-  .secondary-btn,
+  .actions {
+    flex-wrap: wrap;
+  }
   .danger-btn {
     padding: 0.35rem 0.75rem;
-    border: 1px solid var(--border);
+    border: 1px solid #ef4444;
     border-radius: var(--radius, 8px);
     background: var(--bg);
-    color: var(--fg);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .danger-btn {
-    border-color: #ef4444;
     color: #ef4444;
-  }
-  .primary-btn {
-    padding: 0.35rem 0.9rem;
-    border: none;
-    border-radius: var(--radius, 8px);
-    background: var(--primary);
-    color: var(--primary-foreground);
     cursor: pointer;
     font: inherit;
     font-size: 0.85rem;
   }
-  .primary-btn:disabled,
-  .secondary-btn:disabled,
   .danger-btn:disabled {
     opacity: 0.5;
     cursor: default;

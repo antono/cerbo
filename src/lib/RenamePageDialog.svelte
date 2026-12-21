@@ -62,7 +62,7 @@
       <span class="title">Rename Page</span>
     </div>
 
-    <div class="input-wrap">
+    <div class="body">
       <div class="current-meta">
         <div class="meta-item">
           <span class="label">Current Title:</span>
@@ -102,56 +102,8 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 20vh;
-    z-index: 1000;
-  }
-
-  .dialog-modal {
-    width: 100%;
-    max-width: 500px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    gap: 0.75rem;
-    background: var(--sidebar-bg);
-  }
-
   .header .icon {
     color: var(--primary);
-  }
-
-  .header .title {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .input-wrap {
-    padding: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
   }
 
   .current-meta {
@@ -177,67 +129,6 @@
 
   .meta-item .value {
     font-weight: 500;
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .field-label {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-  }
-
-  .dialog-input {
-    width: 100%;
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0.75rem 1rem;
-    font-size: 1.2rem;
-    color: var(--fg);
-    outline: none;
-    transition: border-color 0.2s;
-  }
-
-  .dialog-input:focus {
-    border-color: var(--primary);
-  }
-
-  .error-msg {
-    color: #ef4444;
-    font-size: 0.85rem;
-    margin-top: 0.25rem;
-  }
-
-  .dialog-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.75rem 1rem;
-    background: var(--sidebar-bg);
-    border-top: 1px solid var(--border);
-  }
-
-  .shortcuts {
-    display: flex;
-    gap: 1.5rem;
-    font-size: 0.7rem;
-    color: var(--muted-foreground);
-  }
-
-  kbd {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    padding: 0 4px;
-    font-family: inherit;
-    font-size: 0.8em;
-    box-shadow: 0 1px 0 rgba(0,0,0,0.1);
   }
 
   .loading {

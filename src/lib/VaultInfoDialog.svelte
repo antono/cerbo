@@ -387,34 +387,6 @@
 </div>
 
 <style>
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    /* The dialog fits the visible screen (phones too): a capped top gap, room below. */
-    padding: min(15dvh, 6rem) 16px 16px;
-    z-index: 1000;
-  }
-  .dialog-modal {
-    width: 100%;
-    max-width: 560px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    display: flex;
-    flex-direction: column;
-    max-height: 100%;
-    min-height: 0;
-  }
-  .header {
-    padding: 1rem 1.5rem 0.75rem;
-    border-bottom: 1px solid var(--border);
-  }
   .heading {
     min-width: 0;
   }
@@ -431,13 +403,7 @@
     margin-bottom: 0.4rem;
   }
   .rename-form input {
-    font: inherit;
     font-size: 1rem;
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--bg);
-    color: var(--fg);
   }
   .rename-actions {
     display: flex;
@@ -460,13 +426,7 @@
     white-space: nowrap;
   }
   .body {
-    padding: 1rem 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
     flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
   }
   h4 {
     margin: 0;
@@ -623,59 +583,12 @@
     font-size: 0.75rem;
     color: var(--muted-foreground);
   }
-  .hint {
-    font-size: 0.85rem;
-    color: var(--muted-foreground);
-    margin: 0;
-  }
-  .error-msg {
-    font-size: 0.85rem;
-    color: #ef4444;
-  }
-  .dialog-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.75rem 1rem;
-    border-top: 1px solid var(--border);
-  }
   .shortcuts {
     margin-right: auto;
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
   }
-  .primary-btn {
-    padding: 0.4rem 0.8rem;
-    border: 1px solid var(--primary);
-    border-radius: var(--radius, 8px);
-    background: var(--primary);
-    color: var(--primary-foreground);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .primary-btn:hover:not(:disabled) {
-    background: var(--primary-hover);
-  }
-  .primary-btn:disabled,
-  .secondary-btn:disabled,
   .link-btn:disabled {
     opacity: 0.5;
     cursor: default;
-  }
-  .secondary-btn {
-    padding: 0.4rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: none;
-    color: var(--fg);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-  }
-  .secondary-btn:hover:not(:disabled) {
-    background: var(--accent-hover);
   }
   .remote-row {
     display: flex;
