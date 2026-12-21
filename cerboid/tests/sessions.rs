@@ -115,7 +115,7 @@ impl Env {
     }
 
     fn add_vault(&self, name: &str) -> (String, PathBuf) {
-        let path = self.tmp.path().join("vaults").join(name);
+        let path = self.tmp.path().join("vaults").join(cerbo_core::vault_folder::folder_name(name).unwrap());
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, name.to_string(), false).unwrap();
         (vault.id, vault.path)
     }
@@ -306,7 +306,7 @@ fn a_message_makes_a_turn_and_the_feed_is_stored_and_listed() {
     collect(&mut viewer, &second.id, turn_ended);
     let list: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: Some(vault.clone()) }).unwrap()).unwrap();
     assert_eq!(list.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["later", "Plan the trip"]);
-    let other = env.tmp.path().join("vaults").join("Other");
+    let other = env.tmp.path().join("vaults").join("Other.cerbo");
     let (other_vault, _) = cerbo_core::vault::vault_create(&env.ctx, &other, "Other".to_string(), false).unwrap();
     let none: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: Some(other_vault.id) }).unwrap()).unwrap();
     assert!(none.is_empty());

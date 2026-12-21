@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  cloneFolderName,
   cloneNotice,
+  cloneUrlWarning,
   cloneVault,
   defaultCloneName,
   folderName,
@@ -22,6 +24,25 @@ describe('repoName', () => {
     expect(repoName('https://forge.example/u/notes/')).toBe('notes');
     expect(repoName('/srv/git/vault-137.git')).toBe('vault-137');
     expect(repoName('')).toBe('');
+  });
+});
+
+// Spec `vault-folder-name`, "Folder name of a clone" and "Warning for a
+// repository without the suffix".
+describe('clone folder names', () => {
+  it('drops .git and .cerbo from the repository name', () => {
+    expect(repoName('https://forge.example/u/braindump.cerbo.git')).toBe('braindump');
+    expect(cloneFolderName('https://forge.example/u/braindump.cerbo.git')).toBe('braindump.cerbo');
+    expect(cloneFolderName('https://forge.example/u/braindump.git')).toBe('braindump.cerbo');
+    expect(cloneFolderName('https://forge.example/u/braindump.git', 'My Notes')).toBe('my-notes.cerbo');
+    expect(folderName('/home/ann/notes.cerbo')).toBe('notes');
+  });
+
+  it('warns about a repository not named <slug>.cerbo.git', () => {
+    expect(cloneUrlWarning('https://forge.example/u/braindump.git')).toContain('braindump.cerbo.git');
+    expect(cloneUrlWarning('https://forge.example/u/braindump.cerbo.git')).toBeNull();
+    expect(cloneUrlWarning('/srv/git/braindump.cerbo')).toBeNull();
+    expect(cloneUrlWarning('')).toBeNull();
   });
 });
 

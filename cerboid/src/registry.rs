@@ -144,7 +144,11 @@ impl Registry {
                 None => {
                     // Skip a vault whose directory is gone, and look again at
                     // every check until it reappears (an unmounted disk).
-                    if let Err(why) = cerbo_core::layout::require_vault(&vault.path) {
+                    // Every vault folder is `<slug>.cerbo` (spec
+                    // `vault-folder-name`); one without is served once renamed.
+                    let usable = cerbo_core::layout::require_vault(&vault.path)
+                        .and_then(|()| cerbo_core::vault_folder::require(&vault.path, Some(&vault.name)));
+                    if let Err(why) = usable {
                         skipped = true;
                         let key = (vault.id.clone(), vault.path.clone());
                         if !inner.reported.contains(&key) {

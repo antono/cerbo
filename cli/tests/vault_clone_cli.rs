@@ -107,7 +107,7 @@ fn vault_bare(env: &Env, name: &str) -> String {
 fn vault_clone_checks_out_and_registers_the_vault_with_its_id() {
     let env = Env::new();
     let url = vault_bare(&env, "notes");
-    let target = env.path("notes");
+    let target = env.path("notes.cerbo");
 
     let out = env.run(&["vault", "clone", &url, target.to_str().unwrap()]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -131,7 +131,7 @@ fn vault_clone_checks_out_and_registers_the_vault_with_its_id() {
 fn vault_clone_with_a_name_and_json() {
     let env = Env::new();
     let url = vault_bare(&env, "notes");
-    let target = env.path("somewhere/notes");
+    let target = env.path("somewhere/notes.cerbo");
     let out = env.run(&["vault", "clone", &url, target.to_str().unwrap(), "--name", "My notes", "--json"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let report: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
@@ -146,7 +146,7 @@ fn vault_clone_with_a_name_and_json() {
 fn vault_clone_refuses_a_folder_that_is_not_empty() {
     let env = Env::new();
     let url = vault_bare(&env, "notes");
-    let target = env.path("notes");
+    let target = env.path("notes.cerbo");
     std::fs::create_dir_all(&target).unwrap();
     std::fs::write(target.join("todo.txt"), "137\n").unwrap();
 
@@ -162,11 +162,11 @@ fn vault_clone_refuses_a_folder_that_is_not_empty() {
 fn vault_clone_refuses_a_second_copy_naming_the_registered_folder() {
     let env = Env::new();
     let url = vault_bare(&env, "notes");
-    let first = env.path("notes");
+    let first = env.path("notes.cerbo");
     assert!(env.run(&["vault", "clone", &url, first.to_str().unwrap()]).status.success());
     let registry = std::fs::read_to_string(env.xdg.path().join("config/cerbo/vaults.toml")).unwrap();
 
-    let second = env.path("notes2");
+    let second = env.path("notes2.cerbo");
     let out = env.run(&["vault", "clone", &url, second.to_str().unwrap()]);
     assert!(!out.status.success());
     let err = stderr(&out);
@@ -179,7 +179,7 @@ fn vault_clone_refuses_a_second_copy_naming_the_registered_folder() {
 fn vault_clone_refuses_a_repository_that_is_not_a_vault() {
     let env = Env::new();
     let url = bare_with(&env, "code", &[("src/main.rs", "fn main() {}\n"), ("README.md", "# code\n")]);
-    let target = env.path("code");
+    let target = env.path("code.cerbo");
     let out = env.run(&["vault", "clone", &url, target.to_str().unwrap()]);
     assert!(!out.status.success());
     assert!(stderr(&out).contains("holds only vault data"), "{}", stderr(&out));
@@ -191,7 +191,7 @@ fn vault_clone_refuses_a_repository_that_is_not_a_vault() {
 fn vault_clone_of_an_empty_repository_initialises_a_new_vault() {
     let env = Env::new();
     let url = bare_with(&env, "fresh", &[]);
-    let target = env.path("fresh");
+    let target = env.path("fresh.cerbo");
     let out = env.run(&["vault", "clone", &url, target.to_str().unwrap(), "--json"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let report: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
@@ -211,7 +211,7 @@ fn vault_clone_keeps_an_old_layout_vault_and_points_at_the_migration() {
     let page = format!(".cerbo/objects/{PAGE}/page.md");
     let vault_toml = format!("id = \"{ID}\"\n");
     let url = bare_with(&env, "old", &[(".cerbo/vault.toml", vault_toml.as_str()), (page.as_str(), "# Berlin trip\n")]);
-    let target = env.path("old");
+    let target = env.path("old.cerbo");
 
     let out = env.run(&["vault", "clone", &url, target.to_str().unwrap()]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -230,7 +230,7 @@ fn vault_clone_keeps_an_old_layout_vault_and_points_at_the_migration() {
     let remote = repo.refname_to_id("refs/remotes/origin/main").unwrap();
     assert!(repo.graph_descendant_of(head.id(), remote).unwrap());
 
-    let out = env.run(&["vault", "clone", &url, env.path("old-json").to_str().unwrap(), "--json"]);
+    let out = env.run(&["vault", "clone", &url, env.path("old-json.cerbo").to_str().unwrap(), "--json"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let report: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
     assert_eq!(report["outcome"], "old_layout");

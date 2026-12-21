@@ -1,6 +1,6 @@
 //! The vault storage folder (spec `vault-storage`, "Storage folder"): the one
 //! place per machine where Cerbo puts vaults unless told otherwise. A vault
-//! there lives in `<storage>/<vault id>/`.
+//! there lives in `<storage>/<slug>.cerbo/` (see [`crate::vault_folder`]).
 //!
 //! The folder is `vaults_dir` of `storage.toml` in Cerbo's config folder (next
 //! to `vaults.toml` and `git.toml`) when set, else `cerbo/vaults` under the
@@ -122,9 +122,11 @@ pub fn storage_dir(ctx: &CerboContext) -> Result<PathBuf, String> {
     storage_dir_with(&ctx.config_dir, &Places::from_env())
 }
 
-/// `<storage>/<vault id>`, the folder of a vault Cerbo places in storage.
-pub fn vault_dir(storage: &Path, id: &str) -> PathBuf {
-    storage.join(id)
+/// The folder a vault named `name` gets in storage: the first free of
+/// `<storage>/<slug>.cerbo`, `<storage>/<slug>-2.cerbo`, … (spec
+/// `vault-storage`, "Vault folder in storage").
+pub fn vault_dir(storage: &Path, name: &str) -> Result<PathBuf, String> {
+    Ok(crate::vault_folder::free_folder(storage, &crate::vault_folder::slug(name)?))
 }
 
 #[cfg(test)]
@@ -252,7 +254,11 @@ mod tests {
     }
 
     #[test]
-    fn vault_dir_is_named_by_id() {
-        assert_eq!(vault_dir(Path::new("/s"), "137"), PathBuf::from("/s/137"));
+    fn vault_dir_is_named_by_slug() {
+        let tmp = TempDir::new().unwrap();
+        assert_eq!(vault_dir(tmp.path(), "My Notes").unwrap(), tmp.path().join("my-notes.cerbo"));
+        std::fs::create_dir(tmp.path().join("my-notes.cerbo")).unwrap();
+        assert_eq!(vault_dir(tmp.path(), "My Notes").unwrap(), tmp.path().join("my-notes-2.cerbo"));
+        assert!(vault_dir(tmp.path(), "!!!").is_err());
     }
 }

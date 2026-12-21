@@ -9,9 +9,9 @@ use tempfile::TempDir;
 
 use cerbo_core::layout::{self, Layout};
 
-/// The id `test-vault/cerbo.toml` carries (the e2e suite registers it).
+/// The id `test-vault.cerbo/cerbo.toml` carries (the e2e suite registers it).
 const FIXTURE_ID: &str = "00000000-0000-4000-8000-000000000137";
-/// The one page object of `test-vault/`, "Index".
+/// The one page object of `test-vault.cerbo/`, "Index".
 const INDEX_UUID: &str = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
 
 fn repo_root() -> PathBuf {
@@ -19,7 +19,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn fixture() -> PathBuf {
-    repo_root().join("test-vault")
+    repo_root().join("test-vault.cerbo")
 }
 
 fn read(path: &Path) -> String {
@@ -63,7 +63,7 @@ fn stdout(out: &Output) -> String {
 fn fixture_vault_has_the_flat_layout() {
     let root = fixture();
     assert_eq!(layout::detect(&root), Layout::Flat);
-    assert!(!layout::old::cerbo_dir(&root).exists(), "test-vault/ still has .cerbo/");
+    assert!(!layout::old::cerbo_dir(&root).exists(), "test-vault.cerbo/ still has .cerbo/");
     assert!(layout::object_dir(&root, INDEX_UUID).join("page.md").is_file());
     assert!(layout::object_dir(&root, INDEX_UUID).join("meta.ttl").is_file());
     assert_eq!(cerbo_core::vault_identity::read(&root).unwrap().as_deref(), Some(FIXTURE_ID));
@@ -79,7 +79,7 @@ fn fixture_vault_has_the_flat_layout() {
 fn fixture_vault_opens_and_needs_no_migration() {
     let xdg = TempDir::new().unwrap();
     let tmp = TempDir::new().unwrap();
-    let vault = tmp.path().join("test-vault");
+    let vault = tmp.path().join("test-vault.cerbo");
     copy_dir(&fixture(), &vault);
 
     let listed = stdout(&cerbo(xdg.path(), &vault, &["page", "list", "--json"]));

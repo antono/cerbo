@@ -13,7 +13,7 @@ const ID: &str = "00000000-0000-4000-8000-000000000137";
 
 struct Env {
     xdg: TempDir,
-    /// The vault root, `<tmp>/vault-137`.
+    /// The vault root, `<tmp>/vault-137.cerbo`.
     root: PathBuf,
     _tmp: TempDir,
 }
@@ -21,7 +21,7 @@ struct Env {
 impl Env {
     fn new() -> Self {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("vault-137");
+        let root = tmp.path().join("vault-137.cerbo");
         std::fs::create_dir_all(&root).unwrap();
         Self { xdg: TempDir::new().unwrap(), root, _tmp: tmp }
     }

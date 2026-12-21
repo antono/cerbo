@@ -70,7 +70,7 @@ impl Env {
     /// A vault made by hand (no network-bound `cerbo init`), registered as
     /// `name`. Returns its id and path.
     fn offline_vault(&self, name: &str) -> (String, PathBuf) {
-        let root = self.work.path().join(name);
+        let root = self.work.path().join(cerbo_core::vault_folder::folder_name(name).unwrap());
         // `vault add` writes the missing `cerbo.toml` with the new id.
         std::fs::create_dir_all(cerbo_core::layout::objects_dir(&root)).unwrap();
         let out = self.run(&["vault", "add", name, root.to_str().unwrap(), "--json"]);
@@ -165,7 +165,7 @@ fn vault_and_new_are_exclusive() {
     let env = Env::new();
     let (id, vault) = env.offline_vault("Main");
     let before = (env.registry(), snapshot(&vault));
-    let new = env.work.path().join("fresh");
+    let new = env.work.path().join("fresh.cerbo");
     let out = env.import("tolaria", &["--vault", &id, "--new", new.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
     assert!(
@@ -261,19 +261,19 @@ fn target_inside_the_source_is_refused() {
     let src = env.work.path().join("src");
     copy_tree(&fixture("obsidian"), &src);
     // A registered vault that lives inside the source.
-    std::fs::create_dir_all(cerbo_core::layout::objects_dir(&src.join("vault"))).unwrap();
+    std::fs::create_dir_all(cerbo_core::layout::objects_dir(&src.join("vault.cerbo"))).unwrap();
     let out = env.run(&[
         "vault",
         "add",
         "Inside",
-        src.join("vault").to_str().unwrap(),
+        src.join("vault.cerbo").to_str().unwrap(),
         "--json",
     ]);
     assert!(out.status.success(), "{}", stderr(&out));
     let id = json(&out)["id"].as_str().unwrap().to_string();
     let before = (env.registry(), snapshot(&src));
 
-    let inner = src.join("inner");
+    let inner = src.join("inner.cerbo");
     for args in [vec!["--new", inner.to_str().unwrap()], vec!["--vault", &id]] {
         let mut all = vec!["import-vault", src.to_str().unwrap()];
         all.extend(args.iter().copied());
@@ -319,7 +319,7 @@ fn undetectable_folder_is_refused() {
 #[test]
 fn new_vault_in_a_non_empty_folder_is_refused() {
     let env = Env::new();
-    let target = env.work.path().join("busy");
+    let target = env.work.path().join("busy.cerbo");
     std::fs::create_dir_all(&target).unwrap();
     std::fs::write(target.join("notes.txt"), "mine").unwrap();
     let before = env.registry();
@@ -499,7 +499,7 @@ fn obsidian_import_prints_the_human_report() {
 #[test]
 fn new_creates_registers_and_imports() {
     let env = Env::new();
-    let target = env.work.path().join("cerbo/notes");
+    let target = env.work.path().join("cerbo/notes.cerbo");
 
     let out = env.import(
         "tolaria",
@@ -541,7 +541,7 @@ fn new_creates_registers_and_imports() {
 fn new_is_not_created_when_planning_fails() {
     let env = Env::new();
     let empty = TempDir::new().unwrap();
-    let target = env.work.path().join("never");
+    let target = env.work.path().join("never.cerbo");
     let before = env.registry();
     let out = env.run(&[
         "import-vault",

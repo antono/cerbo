@@ -261,6 +261,24 @@ async fn serve(
         .await
         .map_err(|e| e.to_string())??;
 
+    // Vault folders an earlier build named by their id in the vault storage
+    // become `<slug>.cerbo` before any is served (spec `vault-storage`,
+    // "Vault folder in storage"); nothing serves them yet, so none is closed.
+    {
+        let ctx = config.ctx.clone();
+        let (renamed, warnings) = tokio::task::spawn_blocking(move || {
+            cerbo_core::vault_move::rename_id_folders(&ctx, |_: &str, _: &std::path::Path| Ok::<(), String>(()))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        for line in renamed {
+            eprintln!("cerboid: renamed the vault folder {line}");
+        }
+        for warning in warnings {
+            eprintln!("cerboid: {warning}");
+        }
+    }
+
     let (events, _) = broadcast::channel(1024);
     let tracker = Arc::new(WriteTracker::default());
     let registry = Registry::new(

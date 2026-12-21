@@ -130,8 +130,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize a new vault in the current directory (creates cerbo.toml and vault/, bundles Schema.org and FOAF)
+    /// Create a new vault NAME in ./<slug>.cerbo (cerbo.toml, vault/, trash/, Schema.org and FOAF); without NAME, bring the vault around the current directory up to date
     Init {
+        /// Name of the new vault; its folder is <slug>.cerbo in the current directory ("My Notes" -> my-notes.cerbo)
+        name: Option<String>,
         /// Output the result as JSON
         #[arg(long)]
         json: bool,
@@ -467,6 +469,12 @@ fn vault_clone(ctx: &CerboContext, url: &str, path: Option<&str>, name: Option<S
         eprintln!("Note: {note}");
     }
     let shown_url = git::redact_credentials(url.trim());
+    // A repository not named `<slug>.cerbo.git` still clones (spec
+    // `vault-folder-name`, "Warning for a repository without the suffix").
+    let warning = cerbo_core::vault_folder::url_warning(url);
+    if let (Some(warning), false) = (&warning, json) {
+        eprintln!("Warning: {warning}");
+    }
     match outcome.map_err(String::from)? {
         CloneOutcome::Cloned { vault, initialised, lfs, .. } => {
             if let Some(error) = &lfs.error
@@ -485,6 +493,7 @@ fn vault_clone(ctx: &CerboContext, url: &str, path: Option<&str>, name: Option<S
                     "path": vault.path.to_string_lossy(),
                     "initialised": initialised,
                     "not_downloaded": lfs.not_downloaded,
+                    "warning": warning,
                 }));
             } else {
                 if initialised {
@@ -505,6 +514,7 @@ fn vault_clone(ctx: &CerboContext, url: &str, path: Option<&str>, name: Option<S
                     "outcome": "old_layout",
                     "path": path.to_string_lossy(),
                     "migrate": migrate,
+                    "warning": warning,
                 }));
             } else {
                 println!("Cloned {shown_url} into {}", path.display());
@@ -563,6 +573,72 @@ fn vault_create(ctx: &CerboContext, name: String, path: Option<&std::path::Path>
 /// the move ends; this is done even with `CERBO_NO_DAEMON`, since moving the
 /// folder behind a running daemon's back would break its write queue.
 fn vault_move(ctx: &CerboContext, selector: &str, path: Option<&std::path::Path>, json: bool) -> Result<(), String> {
+    let paths = daemon::paths(ctx);
+    #[cfg(unix)]
+    let close = |id: &str, _from: &std::path::Path| cerbo_core::vault_move::close_in_daemon(&paths, id);
+    #[cfg(not(unix))]
+    let close = |_id: &str, _from: &std::path::Path| {
+        let _ = &paths;
+        Ok::<(), String>(())
+    };
+    let (report, name) = match daemon::find_vault_unique(ctx, selector) {
+        Ok(vault) => (cerbo_core::vault_move::move_vault(ctx, &vault.id, path, close)?, vault.name),
+        // A vault folder that is not registered because it lacks `.cerbo`
+        // (spec `vault-storage`, scenario "Rename in place").
+        Err(e) => {
+            let folder = std::path::Path::new(selector);
+            if cerbo_core::layout::detect(folder) != cerbo_core::layout::Layout::Flat {
+                return Err(e.to_string());
+            }
+            cerbo_core::vault_move::move_unregistered(ctx, folder, path, close)?
+        }
+    };
+    let vault = cerbo_core::vault::Vault { id: report.id.clone(), name, path: report.to.clone(), is_auto: false };
+    if json {
+        let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        value["name"] = serde_json::Value::String(vault.name);
+        print_json(&value);
+    } else {
+        let how = if report.resumed { "Finished moving" } else { "Moved" };
+        println!("{how} {} from {} to {}", vault.name, report.from.display(), report.to.display());
+        println!("{}: {}", report.id, vault.name);
+    }
+    Ok(())
+}
+
+/// [`cerbo_core::vault_move::rename_id_folders`], asking a running daemon to
+/// close each vault first; what was renamed is said on stderr.
+fn rename_id_folders(ctx: &CerboContext) {
+    let paths = daemon::paths(ctx);
+    #[cfg(unix)]
+    let close = |id: &str, _from: &std::path::Path| cerbo_core::vault_move::close_in_daemon(&paths, id);
+    #[cfg(not(unix))]
+    let close = |_id: &str, _from: &std::path::Path| {
+        let _ = &paths;
+        Ok::<(), String>(())
+    };
+    let (renamed, warnings) = cerbo_core::vault_move::rename_id_folders(ctx, close);
+    for line in renamed {
+        eprintln!("Note: renamed the vault folder {line}");
+    }
+    for warning in warnings {
+        eprintln!("Warning: {warning}");
+    }
+}
+
+/// After `cerbo migrate`: a vault folder without `.cerbo` is not opened
+/// until it is renamed (spec `vault-folder-name`); say how.
+fn print_suffix_hint(ctx: &CerboContext, root: &std::path::Path) {
+    let name = cerbo_core::vault::registered_name(ctx, root);
+    if let Err(why) = cerbo_core::vault_folder::require(root, name.as_deref()) {
+        println!("Note: {why}");
+    }
+}
+
+/// `cerbo vault rename VAULT NAME` (spec `vault-folder-name`, "Rename a
+/// vault with its folder"). Like a move, a running daemon is asked to close
+/// the vault while its folder is renamed.
+fn vault_rename(ctx: &CerboContext, selector: &str, name: &str, json: bool) -> Result<(), String> {
     let vault = daemon::find_vault_unique(ctx, selector).map_err(|e| e.to_string())?;
     let paths = daemon::paths(ctx);
     #[cfg(unix)]
@@ -572,15 +648,16 @@ fn vault_move(ctx: &CerboContext, selector: &str, path: Option<&std::path::Path>
         let _ = &paths;
         Ok::<(), String>(())
     };
-    let report = cerbo_core::vault_move::move_vault(ctx, &vault.id, path, close)?;
+    let report = cerbo_core::vault_move::rename_vault(ctx, &vault.id, name, close)?;
     if json {
-        let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
-        value["name"] = serde_json::Value::String(vault.name);
-        print_json(&value);
+        print_json(&report);
     } else {
-        let how = if report.resumed { "Finished moving" } else { "Moved" };
-        println!("{how} {} from {} to {}", vault.name, report.from.display(), report.to.display());
-        println!("{}: {}", report.id, vault.name);
+        if report.from == report.to {
+            println!("Renamed {} to {}; its folder stays {}", report.previous_name, report.name, report.to.display());
+        } else {
+            println!("Renamed {} to {}, folder {} to {}", report.previous_name, report.name, report.from.display(), report.to.display());
+        }
+        println!("{}: {}", report.id, report.name);
     }
     Ok(())
 }
@@ -945,11 +1022,11 @@ enum VaultCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Create a new vault, in the vault storage (<storage>/<id>) unless --path is given, and register it under NAME
+    /// Create a new vault, in the vault storage (<storage>/<slug>.cerbo) unless --path is given, and register it under NAME
     Create {
         /// Display name of the vault
         name: String,
-        /// Create the vault in this folder (missing or empty) instead of the vault storage
+        /// Create the vault in this folder (missing or empty, ending in .cerbo) instead of the vault storage
         #[arg(long)]
         path: Option<std::path::PathBuf>,
         /// Output the result as JSON ({"id", "name", "path", "is_auto"})
@@ -960,22 +1037,32 @@ enum VaultCommands {
     Clone {
         /// The repository URL (https://… or SSH like git@host:owner/repo.git) or a local repository path
         url: String,
-        /// The folder to clone into: missing or empty (default: <storage>/<vault id>)
+        /// The folder to clone into: missing or empty, ending in .cerbo (default: <storage>/<slug>.cerbo, named after the URL)
         path: Option<String>,
-        /// Display name of the vault (default: the folder name; without PATH, the URL's last path segment without .git)
+        /// Display name of the vault (default: the URL's last path segment without .git and .cerbo)
         #[arg(long)]
         name: Option<String>,
-        /// Output the result as JSON ({"outcome": "cloned", "id", "name", "path", "initialised", "not_downloaded"} or {"outcome": "old_layout", "path", "migrate"})
+        /// Output the result as JSON ({"outcome": "cloned", "id", "name", "path", "initialised", "not_downloaded", "warning"} or {"outcome": "old_layout", "path", "migrate", "warning"})
         #[arg(long)]
         json: bool,
     },
-    /// Move a registered vault's folder, with its git repository, to PATH (default: <storage>/<id>) and update the registry; rerun it to finish an interrupted move
+    /// Move a vault's folder, with its git repository, to PATH (default: <storage>/<slug>.cerbo) and update the registry; also renames a vault folder that lacks .cerbo; rerun it to finish an interrupted move
     Move {
-        /// The vault: an ID or name from `cerbo vault list`, or its path
+        /// The vault: an ID or name from `cerbo vault list`, or its path (also a vault folder not registered because it lacks .cerbo)
         vault: String,
-        /// The new folder: missing or empty (default: <storage>/<vault id>)
+        /// The new folder: missing or empty, ending in .cerbo (default: <storage>/<slug>.cerbo)
         path: Option<std::path::PathBuf>,
         /// Output the result as JSON ({"id", "name", "from", "to", "method", "resumed", "active"})
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a vault: its registry name, its README heading and its folder (<new slug>.cerbo, same parent folder)
+    Rename {
+        /// The vault: an ID or name from `cerbo vault list`, or its path
+        vault: String,
+        /// The new name
+        name: String,
+        /// Output the result as JSON ({"id", "name", "previousName", "from", "to"})
         #[arg(long)]
         json: bool,
     },
@@ -2053,6 +2140,8 @@ fn resolve_vault_ctx(
         // the file, never silently skipped (a missing one is written by the
         // registry on listing).
         cerbo_core::vault_identity::read(&path)?;
+        // Every vault folder is `<slug>.cerbo` (spec `vault-folder-name`).
+        cerbo_core::vault_folder::require(&path, cerbo_core::vault::registered_name(global_ctx, &path).as_deref())?;
         let vault_ctx = cerbo_core::VaultContext { vault_path: path, global: global_ctx.clone() };
         finish_interrupted_import(&vault_ctx);
         let page_ctx = vault_ctx.page_ctx();
@@ -2128,6 +2217,13 @@ async fn main() -> Result<(), String> {
     let cli = Cli::parse();
     let ctx = get_context()?;
 
+    // Vault folders an earlier build named by their id in the vault storage
+    // become `<slug>.cerbo` (spec `vault-storage`, "Vault folder in
+    // storage"). The daemon does this itself when it starts.
+    if !matches!(cli.command, Commands::Daemon { .. }) {
+        rename_id_folders(&ctx);
+    }
+
     // CWD vault discovery — runs once, results propagated to all commands.
     let cwd = std::env::current_dir()
         .map_err(|e| format!("Failed to get current directory: {}", e))?;
@@ -2186,12 +2282,33 @@ async fn main() -> Result<(), String> {
     }
 
     match cli.command {
-        Commands::Init { json } => {
-            let current_dir = std::env::current_dir()
-                .map_err(|e| format!("Failed to get current directory: {}", e))?;
-            // Also runs on an already-initialised vault, so an existing one
-            // picks up any newly required ignore rule.
-            let init = cerbo_core::vault::vault_init(&ctx.cache_dir, &current_dir, true)?;
+        Commands::Init { name, json } => {
+            // With NAME, a new vault in `./<slug>.cerbo/`; without it, the
+            // vault around the current directory is brought up to date
+            // (spec `vault-init`).
+            let (current_dir, init) = match name {
+                Some(name) => {
+                    if let Some(around) = &cwd_vault_root {
+                        exit_with_error(
+                            &format!("cannot create a vault inside the vault at {}; run `cerbo init {name:?}` outside it", around.display()),
+                            json,
+                        );
+                    }
+                    match cerbo_core::vault::vault_init_named(&ctx.cache_dir, &cwd, &name, true) {
+                        Ok(made) => made,
+                        Err(why) => exit_with_error(&why, json),
+                    }
+                }
+                None => {
+                    let Some(root) = cwd_vault_root.clone() else {
+                        exit_with_error("no vault here: run `cerbo init NAME` to create one in ./<name>.cerbo", json);
+                    };
+                    // Also runs on an already-initialised vault, so an
+                    // existing one picks up any newly required ignore rule.
+                    let init = cerbo_core::vault::vault_init(&ctx.cache_dir, &root, true)?;
+                    (root, init)
+                }
+            };
             for warning in &init.guide_warnings {
                 eprintln!("Warning: {warning}");
             }
@@ -2273,6 +2390,7 @@ async fn main() -> Result<(), String> {
                         if let Some(commit) = &git.migration_commit {
                             println!("Committed the migration: {}", &commit[..commit.len().min(7)]);
                         }
+                        print_suffix_hint(&ctx, &root);
                     }
                 }
                 Ok(cerbo_core::git::migrate::GitMigrationOutcome::Committed(git)) => {
@@ -2346,6 +2464,7 @@ async fn main() -> Result<(), String> {
                             cerbo_core::layout::TRASH_DIR,
                             if report.resumed { " (finished an interrupted migration)" } else { "" },
                         );
+                        print_suffix_hint(&ctx, &root);
                     }
                 }
                 Err(why) => {
@@ -2403,6 +2522,11 @@ async fn main() -> Result<(), String> {
             }
             VaultCommands::Move { vault, path, json } => {
                 if let Err(why) = vault_move(&ctx, &vault, path.as_deref(), json) {
+                    exit_with_error(&why, json);
+                }
+            }
+            VaultCommands::Rename { vault, name, json } => {
+                if let Err(why) = vault_rename(&ctx, &vault, &name, json) {
                     exit_with_error(&why, json);
                 }
             }

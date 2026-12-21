@@ -144,7 +144,7 @@ impl Env {
     }
 
     fn add_vault(&self) -> (String, PathBuf) {
-        let path = self.tmp.path().join("vaults").join("notes");
+        let path = self.tmp.path().join("vaults").join("notes.cerbo");
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, "notes".to_string(), false).unwrap();
         (vault.id, vault.path)
     }

@@ -33,7 +33,7 @@ fn env() -> Env {
     for dir in [&inbox, &out, &elsewhere] {
         std::fs::create_dir_all(dir).unwrap();
     }
-    let vault_path = root.join("vaults/main");
+    let vault_path = root.join("vaults/main.cerbo");
     let (vault, _) = cerbo_core::vault::vault_create(&ctx, &vault_path, "main".to_string(), false).unwrap();
     Env { tmp, ctx, paths, vault: vault.id, inbox, out, elsewhere }
 }
@@ -203,9 +203,9 @@ fn the_vault_and_other_vaults_are_refused_before_any_card_is_shown() {
     env.host_on();
     // A write entry that covers everything, vaults included.
     agent::add_host_path(&env.ctx, &env.vault, env.tmp.path().canonicalize().unwrap(), true).unwrap();
-    let other_path = env.tmp.path().canonicalize().unwrap().join("vaults/other");
+    let other_path = env.tmp.path().canonicalize().unwrap().join("vaults/other.cerbo");
     cerbo_core::vault::vault_create(&env.ctx, &other_path, "other".to_string(), false).unwrap();
-    let own = env.tmp.path().canonicalize().unwrap().join("vaults/main/note.md");
+    let own = env.tmp.path().canonicalize().unwrap().join("vaults/main.cerbo/note.md");
     std::fs::write(&own, "x").unwrap();
     let _daemon = env.start(None);
     let mut agent = env.agent();
@@ -231,7 +231,7 @@ fn an_unmigrated_other_vault_is_refused_too() {
     env.host_on();
     let root = env.tmp.path().canonicalize().unwrap();
     agent::add_host_path(&env.ctx, &env.vault, root.clone(), true).unwrap();
-    let other = root.join("vaults/old");
+    let other = root.join("vaults/old.cerbo");
     let (made, _) = cerbo_core::vault::vault_create(&env.ctx, &other, "old".to_string(), false).unwrap();
     // Turn it back into the old layout.
     let objects = cerbo_core::layout::old::objects_dir(&other);

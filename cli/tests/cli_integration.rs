@@ -1,11 +1,39 @@
 use std::process::Command;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use cerbo_core::prefix_map::{PrefixMap, MAP_FILE};
 
+/// The registry name of a test's vault; its folder is `vault.cerbo`.
+const VAULT_NAME: &str = "vault";
+
+/// The folder of a test's vault: `<temp>/vault.cerbo`, made empty, inside a
+/// temporary folder that is removed with it. Every vault folder must end in
+/// `.cerbo` (spec `vault-folder-name`).
+struct VaultDir {
+    parent: TempDir,
+    root: PathBuf,
+}
+
+impl VaultDir {
+    fn new(parent: TempDir) -> Self {
+        let root = parent.path().join(format!("{VAULT_NAME}.cerbo"));
+        std::fs::create_dir_all(&root).unwrap();
+        Self { parent, root }
+    }
+
+    fn path(&self) -> &Path {
+        &self.root
+    }
+
+    /// The folder holding the vault folder.
+    fn parent(&self) -> &Path {
+        self.parent.path()
+    }
+}
+
 struct TestContext {
     #[allow(dead_code)]
-    tmp_dir: TempDir,
+    tmp_dir: VaultDir,
     #[allow(dead_code)]
     xdg_dir: TempDir,
     config_dir: std::path::PathBuf,
@@ -16,6 +44,47 @@ impl TestContext {
     fn cmd(&self) -> Command {
         cerbo_cmd(&self.bin_path, self.xdg_dir.path())
     }
+}
+
+/// `cerbo init` for the test's vault: the first time `cerbo init vault` in
+/// the folder around it (which makes `vault.cerbo`), after that a plain
+/// `cerbo init` inside the vault, which brings it up to date.
+///
+/// `target/tmp` lies in the checkout, which is a vault itself, and `cerbo
+/// init NAME` refuses to make a vault inside another one (spec
+/// `vault-init`). There the vault is made with the call `cerbo init NAME`
+/// runs, `vault_init_named`, and the command is the plain `cerbo init` that
+/// tops it up.
+fn init_cmd(ctx: &TestContext) -> Command {
+    init_cmd_in(ctx, ctx.tmp_dir.path())
+}
+
+/// [`init_cmd`] for any vault folder `root` named `<slug>.cerbo`.
+fn init_cmd_in(ctx: &TestContext, root: &Path) -> Command {
+    init_with(ctx.cmd(), root)
+}
+
+/// [`init_cmd`] for the vault folder `root` on the command `cmd`.
+fn init_with(mut cmd: Command, root: &Path) -> Command {
+    if cerbo_core::layout::config_file(root).is_file() {
+        cmd.arg("init").current_dir(root);
+        return cmd;
+    }
+    let name = cerbo_core::vault_folder::stem(root).expect("a vault folder named <slug>.cerbo").to_string();
+    let parent = root.parent().unwrap();
+    if cerbo_core::vault::find_vault_root(parent).is_some() {
+        let cache = cmd
+            .get_envs()
+            .find(|(key, _)| *key == "XDG_CACHE_HOME")
+            .and_then(|(_, value)| value)
+            .map(|value| PathBuf::from(value).join("cerbo"))
+            .expect("cerbo_cmd sets XDG_CACHE_HOME");
+        cerbo_core::vault::vault_init_named(&cache, parent, &name, true).unwrap();
+        cmd.arg("init").current_dir(root);
+    } else {
+        cmd.args(["init", name.as_str()]).current_dir(parent);
+    }
+    cmd
 }
 
 /// Make `root` a vault by hand: `vault/` and a `cerbo.toml` with a fresh id
@@ -35,8 +104,13 @@ fn vault_tmp_dir() -> TempDir {
     TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
 }
 
+/// [`vault_tmp_dir`] holding an empty `vault.cerbo` folder for a vault.
+fn vault_dir() -> VaultDir {
+    VaultDir::new(vault_tmp_dir())
+}
+
 fn setup() -> TestContext {
-    let tmp_dir = vault_tmp_dir();
+    let tmp_dir = vault_dir();
     let xdg_dir = TempDir::new().unwrap();
     // The vault root: the folder holding `cerbo.toml`, `vault/` and `trash/`.
     let config_dir = tmp_dir.path().to_path_buf();
@@ -57,9 +131,7 @@ fn setup() -> TestContext {
 fn test_init_creates_cerbo_directory() {
     let ctx = setup();
 
-    let output = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let output = init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -81,10 +153,13 @@ fn test_init_creates_cerbo_directory() {
 #[test]
 fn test_init_warns_about_broken_guide_markers_and_leaves_the_file() {
     let ctx = setup();
+    // `cerbo init NAME` wants an empty folder; a plain `cerbo init` tops up
+    // the vault around it, here one with a README whose markers are broken.
+    write_vault(ctx.tmp_dir.path(), "");
     let broken = "My notes\n<!-- cerbo:begin -->\nno end\n";
     std::fs::write(ctx.config_dir.join("README.md"), broken).unwrap();
 
-    let output = ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap();
+    let output = init_cmd(&ctx).output().unwrap();
 
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -98,18 +173,14 @@ fn test_init_idempotent() {
     let ctx = setup();
 
     // First init
-    let output1 = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let output1 = init_cmd(&ctx)
         .output()
         .unwrap();
 
     assert!(output1.status.success());
 
     // Second init should succeed (idempotent)
-    let output2 = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let output2 = init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -121,9 +192,7 @@ fn test_page_create_and_read() {
     let ctx = setup();
 
     // Init vault
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let _ = init_cmd(&ctx)
         .output();
 
     // Create page
@@ -162,9 +231,7 @@ fn test_page_write_and_read() {
     let ctx = setup();
 
     // Init and create
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let _ = init_cmd(&ctx)
         .output();
 
     let output = ctx.cmd()
@@ -207,9 +274,7 @@ fn test_page_delete() {
     let ctx = setup();
 
     // Init and create
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let _ = init_cmd(&ctx)
         .output();
 
     let output = ctx.cmd()
@@ -242,9 +307,7 @@ fn test_page_list() {
     let ctx = setup();
 
     // Init and create several pages
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let _ = init_cmd(&ctx)
         .output();
 
     for i in 1..=3 {
@@ -269,7 +332,7 @@ fn test_page_list() {
 }
 
 fn vp_init(ctx: &TestContext, root: &Path) {
-    let output = ctx.cmd().arg("init").current_dir(root).output().unwrap();
+    let output = init_cmd_in(ctx, root).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -444,9 +507,7 @@ fn test_resolve_command() {
     let ctx = setup();
 
     // Init and create
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let _ = init_cmd(&ctx)
         .output();
 
     let output = ctx.cmd()
@@ -482,9 +543,7 @@ fn test_import_ontology() {
     let ctx = setup();
 
     // Init vault (this bundles Schema.org and FOAF)
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    let _ = init_cmd(&ctx)
         .output();
 
     // Verify ontologies were bundled and registered with their namespaces
@@ -633,16 +692,13 @@ fn test_import_ontology_rejects_an_invalid_namespace_before_creating_anything() 
 fn test_old_vault_not_compatible() {
     let ctx = setup();
 
-    // Create a fake old-style vault (with slug-based storage)
+    // Init the vault, then put a fake old-style page (with slug-based
+    // storage) next to `vault/`: it is NOT recognised as a page.
+    let _ = init_cmd(&ctx)
+        .output();
     let old_slug_dir = ctx.tmp_dir.path().join("old-style-page");
     std::fs::create_dir_all(&old_slug_dir).unwrap();
     std::fs::write(old_slug_dir.join("page.md"), "# Old Style Page\n\nThis is old.\n").unwrap();
-
-    // Try to init in the same directory - should create the vault but NOT recognize old pages
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
-        .output();
 
     // List pages - should NOT find "old-style-page"
     let output = ctx.cmd()
@@ -665,9 +721,7 @@ fn test_index_full_vault_rebuild() {
     let ctx = setup();
 
     // Init vault
-    ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -824,9 +878,7 @@ fn test_index_single_page_incremental() {
     let ctx = setup();
 
     // Init vault
-    ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -866,9 +918,7 @@ fn test_index_with_explicit_vault_path() {
     let ctx = setup();
 
     // Init vault
-    ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -897,9 +947,7 @@ fn test_index_git_style_discovery_from_subdirectory() {
     let ctx = setup();
 
     // Init vault
-    ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -932,9 +980,7 @@ fn test_index_json_output() {
     let ctx = setup();
 
     // Init vault
-    ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_cmd(&ctx)
         .output()
         .unwrap();
 
@@ -1006,9 +1052,7 @@ fn test_cwd_vault_registered_auto_discovery() {
     let xdg = TempDir::new().unwrap();
 
     // Init vault
-    cerbo_cmd(&ctx.bin_path, xdg.path())
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), ctx.tmp_dir.path())
         .output()
         .unwrap();
 
@@ -1049,13 +1093,11 @@ fn test_explicit_vault_flag_overrides_cwd() {
     let xdg = TempDir::new().unwrap();
 
     // Create two vaults
-    let vault_a = TempDir::new().unwrap();
-    let vault_b = TempDir::new().unwrap();
+    let vault_a = VaultDir::new(TempDir::new().unwrap());
+    let vault_b = VaultDir::new(TempDir::new().unwrap());
 
     for v in &[vault_a.path(), vault_b.path()] {
-        cerbo_cmd(&ctx.bin_path, xdg.path())
-            .arg("init")
-            .current_dir(v)
+        init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), v)
             .output()
             .unwrap();
     }
@@ -1107,9 +1149,7 @@ fn test_unregistered_cwd_vault_auto_registers_silently() {
     let xdg = TempDir::new().unwrap();
 
     // Init vault but do NOT register it manually
-    cerbo_cmd(&ctx.bin_path, xdg.path())
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), ctx.tmp_dir.path())
         .output()
         .unwrap();
 
@@ -1133,9 +1173,7 @@ fn test_auto_registration_appears_in_vault_list() {
     let xdg = TempDir::new().unwrap();
 
     // Init vault without manually registering it
-    cerbo_cmd(&ctx.bin_path, xdg.path())
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), ctx.tmp_dir.path())
         .output()
         .unwrap();
 
@@ -1160,22 +1198,23 @@ fn test_auto_registration_appears_in_vault_list() {
 }
 
 #[test]
-fn init_inside_another_vault_registers_only_the_new_one() {
+fn init_inside_another_vault_is_refused_and_registers_nothing() {
+    // Spec `vault-init`: `cerbo init NAME` fails, writing nothing, when the
+    // current directory is inside a vault.
     let ctx = setup();
     write_vault(ctx.tmp_dir.path(), "");
-    let inner = ctx.tmp_dir.path().join("inner");
-    std::fs::create_dir_all(&inner).unwrap();
+    let inside = ctx.tmp_dir.path().join("inside");
+    std::fs::create_dir_all(&inside).unwrap();
 
-    let out = ctx.cmd().arg("init").current_dir(&inner).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    // The next command in the new vault registers it, as in any vault.
-    ctx.cmd().args(["page", "list", "--json"]).current_dir(&inner).output().unwrap();
+    let out = ctx.cmd().args(["init", "inner"]).current_dir(&inside).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cannot create a vault inside the vault"), "{stderr}");
+    assert!(!inside.join("inner.cerbo").exists(), "nothing written");
 
     let list = ctx.cmd().args(["vault", "list", "--json"]).output().unwrap();
     let vaults: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
-    let paths: Vec<&str> = vaults.as_array().unwrap().iter().map(|v| v["path"].as_str().unwrap()).collect();
-    let inner = std::fs::canonicalize(&inner).unwrap();
-    assert_eq!(paths, [inner.to_str().unwrap()], "only the new vault is registered");
+    assert_eq!(vaults.as_array().unwrap().len(), 0, "nothing registered: {vaults}");
 }
 
 #[test]
@@ -1183,9 +1222,7 @@ fn test_auto_registration_is_idempotent() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
 
-    cerbo_cmd(&ctx.bin_path, xdg.path())
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), ctx.tmp_dir.path())
         .output()
         .unwrap();
 
@@ -1212,9 +1249,7 @@ fn test_vault_approve_promotes_auto_to_manual() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
 
-    cerbo_cmd(&ctx.bin_path, xdg.path())
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), ctx.tmp_dir.path())
         .output()
         .unwrap();
 
@@ -1258,9 +1293,7 @@ fn test_vault_remove_works_on_auto_vault() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
 
-    cerbo_cmd(&ctx.bin_path, xdg.path())
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
+    init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), ctx.tmp_dir.path())
         .output()
         .unwrap();
 
@@ -1306,14 +1339,14 @@ fn test_vault_remove_missing() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
     let scratch = vault_tmp_dir();
-    let vault = scratch.path().join("v");
-    std::fs::create_dir_all(&vault).unwrap();
+    let vault = scratch.path().join("v.cerbo");
     let run = |args: &[&str], dir: &std::path::Path| {
         let out = cerbo_cmd(&ctx.bin_path, xdg.path()).args(args).current_dir(dir).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap()
     };
-    run(&["init"], &vault);
+    let init = init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), &vault).output().unwrap();
+    assert!(init.status.success(), "{}", String::from_utf8_lossy(&init.stderr));
     run(&["page", "list"], &vault); // auto-registers it
     drop(scratch);
 
@@ -1336,13 +1369,14 @@ fn test_vault_remove_missing() {
 fn test_vault_in_temp_folder_is_not_auto_registered() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
-    let scratch = TempDir::new_in("/tmp").unwrap();
+    let tmp = TempDir::new_in("/tmp").unwrap();
     let run = |args: &[&str], dir: &std::path::Path| {
         let out = cerbo_cmd(&ctx.bin_path, xdg.path()).args(args).current_dir(dir).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
-    run(&["init"], scratch.path());
+    run(&["init", "scratch"], tmp.path());
+    let scratch = VaultDir { root: tmp.path().join("scratch.cerbo"), parent: tmp };
     run(&["page", "create", "Scratch 137"], scratch.path());
     let (pages, warnings) = run(&["page", "list"], scratch.path());
     assert!(pages.contains("Scratch 137"), "{pages}");
@@ -1401,7 +1435,7 @@ fn stdout_json(output: &std::process::Output) -> serde_json::Value {
 fn test_a_pre_turtle_meta_is_an_error_naming_the_object() {
     let ctx = setup();
     let root = ctx.tmp_dir.path();
-    ctx.cmd().arg("init").current_dir(root).output().unwrap();
+    init_cmd(&ctx).output().unwrap();
     let legacy = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
     let dir = cerbo_core::layout::objects_dir(root).join(legacy);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1427,7 +1461,7 @@ fn test_a_pre_turtle_meta_is_an_error_naming_the_object() {
 #[test]
 fn page_write_refreshes_annotations_without_an_index_run() {
     let ctx = setup();
-    ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap();
+    init_cmd(&ctx).output().unwrap();
     let output = ctx.cmd()
         .args(["page", "create", "Trip"])
         .current_dir(ctx.tmp_dir.path())
@@ -1456,7 +1490,7 @@ fn page_write_refreshes_annotations_without_an_index_run() {
 #[test]
 fn index_names_an_object_with_two_classes_and_fails() {
     let ctx = setup();
-    ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap();
+    init_cmd(&ctx).output().unwrap();
     let mut uuids = Vec::new();
     for title in ["Fine", "Both"] {
         let output = ctx.cmd()
@@ -2370,7 +2404,7 @@ fn test_index_vault_by_id() {
 fn test_index_without_arguments_indexes_every_vault() {
     let ctx = setup_empty_vault();
     let first = create_page(&ctx, "First");
-    let other = vault_tmp_dir();
+    let other = vault_dir();
     write_vault(other.path(), "");
     let output = ctx.cmd().args(["page", "create", "Second"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -2400,7 +2434,7 @@ fn test_index_without_arguments_indexes_every_vault() {
 fn test_index_continues_past_a_failing_vault() {
     let ctx = setup_empty_vault();
     create_page(&ctx, "Held");
-    let other = vault_tmp_dir();
+    let other = vault_dir();
     write_vault(other.path(), "");
     let output = ctx.cmd().args(["page", "create", "Free"]).current_dir(other.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -2654,8 +2688,8 @@ fn test_old_layout_cwd_does_not_fall_through_to_another_vault() {
     let ctx = setup();
     let xdg = TempDir::new().unwrap();
 
-    let flat = TempDir::new().unwrap();
-    let init = cerbo_cmd(&ctx.bin_path, xdg.path()).arg("init").current_dir(flat.path()).output().unwrap();
+    let flat = VaultDir::new(TempDir::new().unwrap());
+    let init = init_with(cerbo_cmd(&ctx.bin_path, xdg.path()), flat.path()).output().unwrap();
     assert!(init.status.success(), "init failed: {}", String::from_utf8_lossy(&init.stderr));
     let add = cerbo_cmd(&ctx.bin_path, xdg.path())
         .args(["vault", "add", "Flat", flat.path().to_str().unwrap()])
@@ -2717,7 +2751,7 @@ fn tree_of(root: &Path) -> Vec<std::path::PathBuf> {
 #[test]
 fn test_init_writes_the_flat_layout_and_gitignore() {
     let ctx = setup();
-    let out = ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap();
+    let out = init_cmd(&ctx).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let root = ctx.tmp_dir.path();
     let id = cerbo_core::vault_identity::read(root).unwrap().expect("init writes an id");
@@ -2743,7 +2777,7 @@ fn test_init_on_the_old_layout_points_to_migrate_and_changes_nothing() {
 #[test]
 fn test_vault_add_of_the_old_layout_points_to_migrate() {
     let ctx = setup();
-    let old = TempDir::new().unwrap();
+    let old = VaultDir::new(TempDir::new().unwrap());
     write_old_vault(old.path());
     let out = ctx.cmd().args(["vault", "add", "Old", old.path().to_str().unwrap()]).output().unwrap();
     assert!(!out.status.success());
@@ -2798,8 +2832,8 @@ fn test_a_broken_cerbo_toml_is_an_error_naming_it() {
 #[test]
 fn test_a_copy_of_a_registered_vault_is_not_auto_registered() {
     let ctx = setup();
-    let original = ctx.tmp_dir.path().join("original");
-    let copy = ctx.tmp_dir.path().join("copy");
+    let original = ctx.tmp_dir.path().join("original.cerbo");
+    let copy = ctx.tmp_dir.path().join("copy.cerbo");
     write_vault(&original, "");
     std::fs::create_dir_all(cerbo_core::layout::objects_dir(&copy)).unwrap();
     std::fs::copy(cerbo_core::layout::config_file(&original), cerbo_core::layout::config_file(&copy)).unwrap();
@@ -2845,7 +2879,7 @@ fn test_symlink_outside_any_vault_fails() {
 #[test]
 fn test_symlink_from_nested_dir_links_into_vault_dir() {
     let ctx = setup();
-    assert!(ctx.cmd().arg("init").current_dir(ctx.tmp_dir.path()).output().unwrap().status.success());
+    assert!(init_cmd(&ctx).output().unwrap().status.success());
     let created = ctx.cmd().args(["page", "create", "Note 137"]).current_dir(ctx.tmp_dir.path()).output().unwrap();
     assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
 

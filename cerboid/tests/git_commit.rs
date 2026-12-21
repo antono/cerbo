@@ -54,7 +54,7 @@ impl Env {
     /// A git-backed vault holding one committed page, with an identity in the
     /// repository's own config; `(vault id, root, page id)`.
     fn git_vault(&self) -> (String, PathBuf, String) {
-        let path = self.tmp.path().join("vaults").join("notes");
+        let path = self.tmp.path().join("vaults").join("notes.cerbo");
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, "notes".to_string(), false).unwrap();
         let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: self.ctx.cache_dir.clone() };
         let page = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();
@@ -136,7 +136,7 @@ fn agent_writes_are_journaled_across_a_restart_and_named_by_the_next_commit() {
 #[test]
 fn agent_writes_in_a_vault_without_git_are_not_journaled() {
     let env = env();
-    let path = env.tmp.path().join("vaults").join("plain");
+    let path = env.tmp.path().join("vaults").join("plain.cerbo");
     let (vault, _) = cerbo_core::vault::vault_create(&env.ctx, &path, "plain".to_string(), false).unwrap();
     agent::set_permission(&env.ctx, &vault.id, AgentPermission::Auto).unwrap();
     let _daemon = env.start();

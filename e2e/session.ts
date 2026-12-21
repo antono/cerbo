@@ -1,5 +1,5 @@
 // Per-session isolation: every spec file gets its own temp XDG dirs and, for
-// specs under specs/vault/ and specs/editor/, its own copy of test-vault/
+// specs under specs/vault/ and specs/editor/, its own copy of test-vault.cerbo/
 // (specs/editor/ also gets the generated 137 KB page from fixtures/). The app is launched
 // through a wrapper script because WebKitWebDriver starts the binary itself
 // and its environment is shared by all sessions.
@@ -22,7 +22,7 @@ export const FIXTURE_VAULT_NAME = 'E2E Vault';
 // A second vault with the same name as the fixture vault, at a path too long
 // for its selector row (spec `vault-selector`: same name, long path).
 export const LONG_PATH_VAULT_ID = '00000000-0000-4000-8000-000000000138';
-export const LONG_PATH_VAULT_DIR = 'vault-137-long';
+export const LONG_PATH_VAULT_DIR = 'vault-137-long.cerbo';
 
 export function desktopBinary(): string {
   const bin = resolve(repoRoot, process.env.CERBO_DESKTOP_BIN ?? 'result/bin/cerbo-desktop');
@@ -118,10 +118,10 @@ function usableBwrap(): string | undefined {
 
 /**
  * Write the fixture vault's objects in the old `.cerbo/` layout at `vaultDir`,
- * whichever layout `test-vault/` itself has.
+ * whichever layout `test-vault.cerbo/` itself has.
  */
 export function writeOldLayoutVault(vaultDir: string): void {
-  const fixture = join(repoRoot, 'test-vault');
+  const fixture = join(repoRoot, 'test-vault.cerbo');
   const objects = firstExisting([join(fixture, 'vault'), join(fixture, '.cerbo', 'objects')]);
   if (!objects) throw new Error(`no objects in ${fixture}`);
   const cerboDir = join(vaultDir, '.cerbo');
@@ -155,9 +155,9 @@ export function sessionSandboxed(): boolean {
   return process.env.CERBO_E2E_SANDBOXED === '1';
 }
 
-/** The vault the fixture copies to `<root>/vault`. */
+/** The vault the fixture copies to `<root>/vault.cerbo` (spec `vault-folder-name`). */
 export function sessionVaultDir(): string {
-  return join(sessionRoot(), 'vault');
+  return join(sessionRoot(), 'vault.cerbo');
 }
 
 /**
@@ -239,7 +239,7 @@ function projectWithUnfetchedSubmodule(root: string): string {
       stdio: 'ignore',
     });
   const src = join(root, 'notes-src');
-  cpSync(join(repoRoot, 'test-vault'), src, { recursive: true });
+  cpSync(join(repoRoot, 'test-vault.cerbo'), src, { recursive: true });
   const toml = join(src, 'cerbo.toml');
   writeFileSync(toml, readFileSync(toml, 'utf8').replace(FIXTURE_VAULT_ID, SUBMODULE_VAULT_ID));
   committedRepository(src);
@@ -261,8 +261,20 @@ function projectWithUnfetchedSubmodule(root: string): string {
   return notes;
 }
 
-/** `*vault-storage*` specs (change `add-vault-storage`): the desktop offers to move the fixture vault. */
+
+/**
+ * `*vault-storage*` specs (spec `vault-folder-name`): a second copy of the
+ * fixture vault, registered at `<root>/elsewhere/Old Notes`, a folder without
+ * `.cerbo`, so the desktop asks to rename it before it opens.
+ */
 export const VAULT_STORAGE_SPEC = 'vault-storage';
+export const UNSUFFIXED_VAULT_ID = '00000000-0000-4000-8000-000000000141';
+export const UNSUFFIXED_VAULT_NAME = 'Old Notes';
+
+/** The folder of the `*vault-storage*` specs' vault without `.cerbo`. */
+export function unsuffixedVaultDir(): string {
+  return join(sessionRoot(), 'elsewhere', UNSUFFIXED_VAULT_NAME);
+}
 
 /** Cerbo's vault storage in a session: `$XDG_DATA_HOME/cerbo/vaults`. */
 export function sessionStorageDir(): string {
@@ -281,21 +293,14 @@ export function createSession(specs: string[]): Session {
   // 1000px and up), where the specs expect docked panels and the full toolbar.
   // The desktop restores this size at start; specs for the medium and narrow
   // layouts resize the window themselves.
-  // The fixture vaults live outside Cerbo's vault storage, so the desktop
-  // would offer to move them (spec `vault-storage`, "Desktop move offer"):
-  // they were answered "Never", except in the `*vault-storage*` specs.
-  const moveOffer = specs.some((s) => basename(s).includes(VAULT_STORAGE_SPEC));
-  const never = moveOffer
-    ? ''
-    : `moveOfferNever = [${[FIXTURE_VAULT_ID, LONG_PATH_VAULT_ID, SUBMODULE_VAULT_ID].map((id) => `"${id}"`).join(', ')}]\n`;
-  writeFileSync(join(configDir, 'cerbo', 'ui.toml'), `${never}[windowBounds]\nwidth = 1200.0\nheight = 760.0\n`);
+  writeFileSync(join(configDir, 'cerbo', 'ui.toml'), `[windowBounds]\nwidth = 1200.0\nheight = 760.0\n`);
 
   const inDir = (dir: string) => specs.some((s) => s.includes(`${sep}specs${sep}${dir}${sep}`));
   const vaultGit = specs.some((s) => basename(s).startsWith(VAULT_GIT_SPEC));
   if (inDir('migration')) {
     // An old-layout copy of the fixture vault (spec `vault-layout-migration`):
     // its objects under `.cerbo/objects/`, its id in `.cerbo/vault.toml`.
-    const vaultDir = join(root, 'vault');
+    const vaultDir = join(root, 'vault.cerbo');
     writeOldLayoutVault(vaultDir);
     // `*shared*` specs: a vault that shares its folder with other files.
     if (specs.some((s) => basename(s).includes('shared'))) writeFileSync(join(vaultDir, 'notes.txt'), 'not a vault file\n');
@@ -317,8 +322,8 @@ export function createSession(specs: string[]): Session {
     );
   }
   if (inDir('vault') || inDir('editor')) {
-    const vaultDir = join(root, 'vault');
-    cpSync(join(repoRoot, 'test-vault'), vaultDir, { recursive: true });
+    const vaultDir = join(root, 'vault.cerbo');
+    cpSync(join(repoRoot, 'test-vault.cerbo'), vaultDir, { recursive: true });
     if (inDir('editor')) writeLargePage(vaultDir);
     // `*leftover-tree*` specs (change `tree-layout-as-view`, task 3.2): a flat
     // vault from an earlier build, its sidebar layout still in `<root>/tree.toml`.
@@ -346,9 +351,17 @@ export function createSession(specs: string[]): Session {
     const submodule = vaultGit && specs.some((s) => basename(s).includes('submodule'))
       ? `[[vaults]]\nid = "${SUBMODULE_VAULT_ID}"\nname = "${SUBMODULE_VAULT_NAME}"\npath = "${projectWithUnfetchedSubmodule(root)}"\nisAuto = false\n\n`
       : '';
+    let unsuffixed = '';
+    if (specs.some((s) => basename(s).includes(VAULT_STORAGE_SPEC))) {
+      const dir = join(root, 'elsewhere', UNSUFFIXED_VAULT_NAME);
+      cpSync(join(repoRoot, 'test-vault.cerbo'), dir, { recursive: true });
+      const config = join(dir, 'cerbo.toml');
+      writeFileSync(config, readFileSync(config, 'utf8').replace(/^id = ".*"$/m, `id = "${UNSUFFIXED_VAULT_ID}"`));
+      unsuffixed = `\n[[vaults]]\nid = "${UNSUFFIXED_VAULT_ID}"\nname = "${UNSUFFIXED_VAULT_NAME}"\npath = "${dir}"\nisAuto = false\n`;
+    }
     writeFileSync(
       join(configDir, 'cerbo', 'vaults.toml'),
-      submodule + entry(FIXTURE_VAULT_ID, vaultDir) + '\n' + entry(LONG_PATH_VAULT_ID, longVaultDir),
+      submodule + entry(FIXTURE_VAULT_ID, vaultDir) + '\n' + entry(LONG_PATH_VAULT_ID, longVaultDir) + unsuffixed,
     );
   }
 

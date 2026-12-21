@@ -52,7 +52,7 @@ fn url(path: &Path) -> String {
 /// A flat vault with one page, made git-backed and pushed to `bare`. Returns
 /// the source vault's root.
 fn pushed_vault(tmp: &Path, bare: &Path) -> PathBuf {
-    let root = tmp.join("source");
+    let root = tmp.join("source.cerbo");
     let object = layout::object_dir(&root, PAGE);
     std::fs::create_dir_all(&object).unwrap();
     std::fs::create_dir_all(layout::trash_dir(&root)).unwrap();
@@ -113,7 +113,7 @@ fn clone_checks_out_the_vault_and_registers_it_with_its_id() {
     let ctx = machine(tmp.path());
     let bare = bare(tmp.path(), "notes");
     pushed_vault(tmp.path(), &bare);
-    let target = tmp.path().join("home").join("notes");
+    let target = tmp.path().join("home").join("notes.cerbo");
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::Cloned { vault, initialised, gitattributes_written, .. } = outcome else {
@@ -147,7 +147,7 @@ fn clone_downloads_the_attachments_lfs_objects() {
     git::open(&source).unwrap().push(None).unwrap();
     let rel = object::attachment_file_path(&source_ctx, &id).unwrap().strip_prefix(&source).unwrap().to_path_buf();
 
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::Cloned { lfs: report, .. } = outcome else { panic!("not cloned: {outcome:?}") };
     assert_eq!(report.downloaded.len(), 1, "{report:?}");
@@ -182,7 +182,7 @@ fn clone_reports_its_stages_in_order_and_counts_that_never_go_back() {
     git::open(&source).unwrap().push(None).unwrap();
 
     let (options, seen) = recorder();
-    let outcome = git::clone_vault(&ctx, &url(&bare), &tmp.path().join("notes"), &options, &mut no_prompt()).unwrap();
+    let outcome = git::clone_vault(&ctx, &url(&bare), &tmp.path().join("notes.cerbo"), &options, &mut no_prompt()).unwrap();
     assert!(matches!(outcome, CloneOutcome::Cloned { .. }), "{outcome:?}");
 
     let seen = seen.lock().unwrap().clone();
@@ -207,7 +207,7 @@ fn clone_into_an_existing_empty_folder_works() {
     let ctx = machine(tmp.path());
     let bare = bare(tmp.path(), "notes");
     pushed_vault(tmp.path(), &bare);
-    let target = tmp.path().join("empty");
+    let target = tmp.path().join("empty.cerbo");
     std::fs::create_dir_all(&target).unwrap();
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
     assert!(matches!(outcome, CloneOutcome::Cloned { .. }), "{outcome:?}");
@@ -219,7 +219,7 @@ fn clone_into_a_folder_that_is_not_empty_fails_before_contacting_the_remote() {
     let tmp = TempDir::new().unwrap();
     let ctx = machine(tmp.path());
     let server = MockGitHttp::start(&tmp.path().join("srv"));
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
     std::fs::create_dir_all(&target).unwrap();
     std::fs::write(target.join("todo.txt"), "137\n").unwrap();
 
@@ -235,7 +235,7 @@ fn clone_of_an_empty_repository_initialises_a_new_vault_left_uncommitted() {
     let tmp = TempDir::new().unwrap();
     let ctx = machine(tmp.path());
     let bare = bare(tmp.path(), "fresh");
-    let target = tmp.path().join("fresh");
+    let target = tmp.path().join("fresh.cerbo");
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::Cloned { vault, initialised, gitattributes_written, .. } = outcome else {
@@ -271,7 +271,7 @@ fn empty_repository_can_be_left_for_the_person_to_confirm() {
     let tmp = TempDir::new().unwrap();
     let ctx = machine(tmp.path());
     let bare = bare(tmp.path(), "fresh");
-    let target = tmp.path().join("deep").join("fresh");
+    let target = tmp.path().join("deep").join("fresh.cerbo");
     let ask_first = CloneOptions { init_empty: false, ..options() };
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &ask_first, &mut no_prompt()).unwrap();
@@ -290,14 +290,14 @@ fn repository_that_is_not_a_vault_is_refused_and_the_target_left_as_before() {
     push_files(tmp.path(), &bare, &[("src/main.rs", "fn main() {}\n"), ("README.md", "# code\n")]);
 
     // A missing target is missing again.
-    let missing = tmp.path().join("code");
+    let missing = tmp.path().join("code.cerbo");
     let err = git::clone_vault(&ctx, &url(&bare), &missing, &options(), &mut no_prompt()).unwrap_err();
     assert!(matches!(err, GitError::NotAVault(_)), "{err:?}");
     assert!(err.to_string().contains("holds only vault data"), "{err}");
     assert!(!missing.exists());
 
     // An empty target stays empty.
-    let empty = tmp.path().join("empty");
+    let empty = tmp.path().join("empty.cerbo");
     std::fs::create_dir_all(&empty).unwrap();
     git::clone_vault(&ctx, &url(&bare), &empty, &options(), &mut no_prompt()).unwrap_err();
     assert!(empty.is_dir());
@@ -314,7 +314,7 @@ fn vault_already_registered_is_refused_naming_its_folder() {
     vault::vault_add(&ctx, "Notes".to_string(), source.to_string_lossy().into_owned()).unwrap();
     let before = std::fs::read_to_string(ctx.config_dir.join("vaults.toml")).unwrap();
 
-    let target = tmp.path().join("notes2");
+    let target = tmp.path().join("notes2.cerbo");
     let err = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap_err();
     let message = err.to_string();
     assert!(message.contains(&source.display().to_string()), "{message}");
@@ -347,7 +347,7 @@ fn old_layout_clone_is_kept_unregistered_and_can_be_migrated_with_git() {
     let ctx = machine(tmp.path());
     let bare = bare(tmp.path(), "old");
     push_old_layout(tmp.path(), &bare);
-    let target = tmp.path().join("old");
+    let target = tmp.path().join("old.cerbo");
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::OldLayout { path, vault, .. } = outcome else { panic!("{outcome:?}") };
@@ -388,7 +388,7 @@ fn old_layout_clone_is_registered_under_its_old_id_for_the_desktop_dialog() {
     let ctx = machine(tmp.path());
     let bare = bare(tmp.path(), "old");
     push_old_layout(tmp.path(), &bare);
-    let target = tmp.path().join("old");
+    let target = tmp.path().join("old.cerbo");
     let desktop = CloneOptions { name: Some("Old notes".to_string()), init_empty: false, register_old_layout: true, progress: None };
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &desktop, &mut no_prompt()).unwrap();
@@ -430,7 +430,7 @@ fn private_clone_asks_once_and_stores_the_credentials_after_success() {
     let asked = Arc::new(Mutex::new(0));
     let mut creds = Credentials::new(Ok(store.clone() as Arc<dyn CredentialStore>))
         .with_prompt(Box::new(Scripted { answers: vec![auth("ann", "tok137")], asked: asked.clone() }));
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
 
     let outcome = git::clone_vault(&ctx, &server.url("notes.git"), &target, &options(), &mut creds).unwrap();
     assert!(matches!(outcome, CloneOutcome::Cloned { .. }), "{outcome:?}");
@@ -455,7 +455,7 @@ fn wrong_token_fails_stores_nothing_and_leaves_the_target_as_before() {
         answers: vec![auth("ann", "wrong-secret")],
         asked: Arc::new(Mutex::new(0)),
     }));
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
 
     let err = git::clone_vault(&ctx, &server.url("notes.git"), &target, &options(), &mut creds).unwrap_err();
     assert!(err.is_auth(), "{err:?}");
@@ -470,7 +470,7 @@ fn wrong_token_fails_stores_nothing_and_leaves_the_target_as_before() {
 fn ssh_and_token_urls_are_refused_before_anything_changes() {
     let tmp = TempDir::new().unwrap();
     let ctx = machine(tmp.path());
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
     let mut bad_urls = vec!["https://ann:tok137@forge.example/u/notes.git", "ssh://git:tok137@forge.example/u/notes.git"];
     if !git::ssh::SUPPORTED {
         bad_urls.push("git@forge.example:u/notes.git");
@@ -495,7 +495,7 @@ fn refused_clone_does_not_store_the_credentials_asked_for() {
     let asked = Arc::new(Mutex::new(0));
     let mut creds = Credentials::new(Ok(store.clone() as Arc<dyn CredentialStore>))
         .with_prompt(Box::new(Scripted { answers: vec![auth("ann", "tok137")], asked: asked.clone() }));
-    let target = tmp.path().join("code");
+    let target = tmp.path().join("code.cerbo");
 
     let err = git::clone_vault(&ctx, &server.url("code.git"), &target, &options(), &mut creds).unwrap_err();
     assert!(matches!(err, GitError::NotAVault(_)), "{err:?}");
@@ -517,7 +517,7 @@ fn clone_checks_out_main_when_the_remote_head_names_another_branch() {
     // `git init --bare` with the default branch `master`: HEAD names a
     // branch the remote does not have.
     Repository::open_bare(&bare).unwrap().set_head("refs/heads/master").unwrap();
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
 
     let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::Cloned { vault, initialised, .. } = outcome else { panic!("not cloned: {outcome:?}") };
@@ -543,7 +543,7 @@ fn a_failure_to_set_the_active_vault_leaves_the_registry_unchanged() {
     // An unreadable state file makes the step after saving the registry fail.
     std::fs::create_dir_all(&ctx.cache_dir).unwrap();
     std::fs::write(ctx.cache_dir.join("state.toml"), "this is = = not toml\n").unwrap();
-    let target = tmp.path().join("notes");
+    let target = tmp.path().join("notes.cerbo");
 
     let err = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap_err();
     assert!(err.to_string().contains("load_state"), "{err}");
@@ -566,7 +566,7 @@ fn machine_with_storage(tmp: &Path) -> (CerboContext, PathBuf) {
 }
 
 #[test]
-fn clone_without_a_path_lands_in_storage_named_by_its_id() {
+fn clone_without_a_path_lands_in_storage_named_after_the_url() {
     // Scenario "Clone without a path".
     let tmp = TempDir::new().unwrap();
     let (ctx, storage) = machine_with_storage(tmp.path());
@@ -576,12 +576,12 @@ fn clone_without_a_path_lands_in_storage_named_by_its_id() {
     let outcome = git::clone_vault_to_storage(&ctx, &url(&bare), &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::Cloned { vault, initialised, .. } = outcome else { panic!("not cloned: {outcome:?}") };
     assert!(!initialised);
-    let root = storage.canonicalize().unwrap().join(VAULT_ID);
+    let root = storage.canonicalize().unwrap().join("braindump.cerbo");
     assert_eq!(vault.id, VAULT_ID);
     assert_eq!(vault.name, "braindump", "the URL's last segment without .git");
     assert_eq!(vault.path, root);
     assert_eq!(registry(&ctx), vec![(VAULT_ID.to_string(), root.clone())]);
-    assert_eq!(listing(&storage).into_iter().filter(|p| !p.contains('/')).collect::<Vec<_>>(), [VAULT_ID]);
+    assert_eq!(listing(&storage).into_iter().filter(|p| !p.contains('/')).collect::<Vec<_>>(), ["braindump.cerbo"]);
 
     assert_eq!(std::fs::read_to_string(layout::object_dir(&root, PAGE).join(layout::PAGE_FILE)).unwrap(), "# Berlin trip\n");
     let repo = git::open(&root).unwrap();
@@ -602,7 +602,7 @@ fn clone_into_storage_takes_the_given_name() {
     let outcome = git::clone_vault_to_storage(&ctx, &url(&bare), &named, &mut no_prompt()).unwrap();
     let CloneOutcome::Cloned { vault, .. } = outcome else { panic!("{outcome:?}") };
     assert_eq!(vault.name, "My notes");
-    assert_eq!(vault.path, storage.canonicalize().unwrap().join(VAULT_ID));
+    assert_eq!(vault.path, storage.canonicalize().unwrap().join("my-notes.cerbo"), "the folder is named after the given name");
 }
 
 #[test]
@@ -624,19 +624,23 @@ fn duplicate_id_in_storage_clone_names_the_existing_folder_and_leaves_nothing() 
 }
 
 #[test]
-fn an_unregistered_folder_with_the_id_in_storage_is_never_replaced() {
+fn an_existing_folder_with_the_slug_in_storage_is_never_replaced() {
+    // Spec `vault-storage`, "Vault folder in storage": a taken `<slug>.cerbo`
+    // makes the clone go to `<slug>-2.cerbo`; the existing folder is untouched.
     let tmp = TempDir::new().unwrap();
     let (ctx, storage) = machine_with_storage(tmp.path());
     let bare = bare(tmp.path(), "notes");
     pushed_vault(tmp.path(), &bare);
-    let existing = storage.join(VAULT_ID);
+    let existing = storage.join("notes.cerbo");
     std::fs::create_dir_all(&existing).unwrap();
     std::fs::write(existing.join("keep.md"), "137\n").unwrap();
 
-    let err = git::clone_vault_to_storage(&ctx, &url(&bare), &options(), &mut no_prompt()).unwrap_err();
-    assert!(err.to_string().contains(&existing.canonicalize().unwrap().display().to_string()), "{err}");
-    assert_eq!(listing(&storage), [VAULT_ID.to_string(), format!("{VAULT_ID}/keep.md")]);
-    assert!(registry(&ctx).is_empty());
+    let outcome = git::clone_vault_to_storage(&ctx, &url(&bare), &options(), &mut no_prompt()).unwrap();
+    let CloneOutcome::Cloned { vault, .. } = outcome else { panic!("not cloned: {outcome:?}") };
+    let second = storage.canonicalize().unwrap().join("notes-2.cerbo");
+    assert_eq!(vault.path, second);
+    assert_eq!(listing(&existing), ["keep.md"]);
+    assert_eq!(registry(&ctx), vec![(VAULT_ID.to_string(), second)]);
 }
 
 #[test]
@@ -656,7 +660,7 @@ fn every_failed_clone_into_storage_leaves_storage_empty() {
     git::clone_vault_to_storage(&ctx, &url(&missing), &options(), &mut no_prompt()).unwrap_err();
     assert!(listing(&storage).is_empty(), "{:?}", listing(&storage));
 
-    // Registration fails after the rename to `<storage>/<id>`.
+    // Registration fails after the rename to `<storage>/<slug>.cerbo`.
     let notes = bare(tmp.path(), "notes");
     pushed_vault(tmp.path(), &notes);
     std::fs::create_dir_all(&ctx.cache_dir).unwrap();
@@ -694,7 +698,7 @@ fn empty_repository_cloned_into_storage_gets_a_new_id_and_its_name() {
     let CloneOutcome::Cloned { vault, initialised, .. } = outcome else { panic!("{outcome:?}") };
     assert!(initialised);
     assert_eq!(vault.name, "fresh");
-    let root = storage.canonicalize().unwrap().join(&vault.id);
+    let root = storage.canonicalize().unwrap().join("fresh.cerbo");
     assert_eq!(vault.path, root);
     assert_eq!(cerbo_core::vault_identity::read(&root).unwrap().as_deref(), Some(vault.id.as_str()));
     let readme = std::fs::read_to_string(root.join(layout::README_FILE)).unwrap();
@@ -704,7 +708,7 @@ fn empty_repository_cloned_into_storage_gets_a_new_id_and_its_name() {
 }
 
 #[test]
-fn old_layout_cloned_into_storage_is_kept_in_a_folder_named_by_its_old_id() {
+fn old_layout_cloned_into_storage_is_kept_in_a_folder_named_after_the_url() {
     let tmp = TempDir::new().unwrap();
     let (ctx, storage) = machine_with_storage(tmp.path());
     let bare = bare(tmp.path(), "old");
@@ -712,14 +716,14 @@ fn old_layout_cloned_into_storage_is_kept_in_a_folder_named_by_its_old_id() {
 
     let outcome = git::clone_vault_to_storage(&ctx, &url(&bare), &options(), &mut no_prompt()).unwrap();
     let CloneOutcome::OldLayout { path, vault, .. } = outcome else { panic!("{outcome:?}") };
-    assert_eq!(path, storage.canonicalize().unwrap().join(VAULT_ID));
+    assert_eq!(path, storage.canonicalize().unwrap().join("old.cerbo"));
     assert!(vault.is_none());
     assert_eq!(layout::detect(&path), layout::Layout::Old);
     assert!(registry(&ctx).is_empty());
 }
 
 #[test]
-fn old_layout_without_id_cloned_into_storage_keeps_its_folder_name_as_id_after_migration() {
+fn old_layout_without_id_cloned_into_storage_keeps_the_id_the_clone_gave_it_after_migration() {
     let tmp = TempDir::new().unwrap();
     let (ctx, storage) = machine_with_storage(tmp.path());
     let bare = bare(tmp.path(), "old");
@@ -733,11 +737,13 @@ fn old_layout_without_id_cloned_into_storage_keeps_its_folder_name_as_id_after_m
     assert!(registry(&ctx).is_empty());
     assert_eq!(layout::detect(&path), layout::Layout::Old);
     assert_eq!(path.parent(), Some(storage.canonicalize().unwrap().as_path()));
-    let folder = path.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(!folder.starts_with(".clone-"), "{folder}");
+    assert_eq!(path.file_name().unwrap(), "old.cerbo");
+    // The clone wrote a new id into the old layout's `.cerbo/vault.toml`.
+    let written = std::fs::read_to_string(old::vault_file(&path)).unwrap();
+    let id = written.trim().strip_prefix("id = \"").and_then(|s| s.strip_suffix('"')).unwrap().to_string();
 
     // `cerbo migrate --git` with no registry entry: the fallback id is never
-    // used, the vault keeps the id its folder is named by.
+    // used, the vault keeps the id the clone gave it.
     let outcome = git::migrate::migrate(
         &ctx.cache_dir,
         &path,
@@ -746,11 +752,11 @@ fn old_layout_without_id_cloned_into_storage_keeps_its_folder_name_as_id_after_m
     )
     .unwrap();
     assert!(matches!(outcome, git::migrate::GitMigrationOutcome::Migrated { .. }), "{outcome:?}");
-    assert_eq!(cerbo_core::vault_identity::read(&path).unwrap().as_deref(), Some(folder.as_str()));
+    assert_eq!(cerbo_core::vault_identity::read(&path).unwrap().as_deref(), Some(id.as_str()));
 }
 
 #[test]
-fn name_from_url_is_the_last_segment_without_dot_git() {
+fn name_from_url_is_the_last_segment_without_dot_git_and_dot_cerbo() {
     for (url, name) in [
         ("https://forge.example/antono/braindump.git", "braindump"),
         ("https://forge.example/antono/braindump", "braindump"),
@@ -760,9 +766,39 @@ fn name_from_url_is_the_last_segment_without_dot_git() {
         ("ssh://git@forge.example:2222/antono/notes-137.git", "notes-137"),
         ("/srv/git/notes.git", "notes"),
         ("https://forge.example/a/b.git?ref=main", "b"),
+        ("https://forge.example/antono/braindump.cerbo.git", "braindump"),
+        ("https://forge.example/antono/braindump.cerbo", "braindump"),
         (".git", "Vault"),
         ("", "Vault"),
     ] {
         assert_eq!(git::name_from_url(url), name, "{url}");
     }
+}
+
+#[test]
+fn clone_into_a_folder_without_the_cerbo_suffix_is_refused_before_anything_changes() {
+    let tmp = TempDir::new().unwrap();
+    let ctx = machine(tmp.path());
+    let bare = bare(tmp.path(), "notes");
+    pushed_vault(tmp.path(), &bare);
+    let target = tmp.path().join("notes");
+
+    let err = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap_err();
+    assert!(err.to_string().contains("must end in .cerbo"), "{err}");
+    assert!(err.to_string().contains("notes.cerbo"), "names the folder to use: {err}");
+    assert!(!target.exists());
+    assert!(registry(&ctx).is_empty());
+}
+
+#[test]
+fn clone_into_a_given_folder_takes_the_folder_name_without_the_suffix() {
+    let tmp = TempDir::new().unwrap();
+    let ctx = machine(tmp.path());
+    let bare = bare(tmp.path(), "braindump");
+    pushed_vault(tmp.path(), &bare);
+    let target = tmp.path().join("my-notes.cerbo");
+
+    let outcome = git::clone_vault(&ctx, &url(&bare), &target, &options(), &mut no_prompt()).unwrap();
+    let CloneOutcome::Cloned { vault, .. } = outcome else { panic!("not cloned: {outcome:?}") };
+    assert_eq!(vault.name, "my-notes");
 }

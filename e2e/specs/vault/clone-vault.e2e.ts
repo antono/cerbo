@@ -40,7 +40,7 @@ function bareRepository(name: string, withVault: boolean, vaultId = CLONED_ID): 
   if (withVault) {
     const work = join(root, `work-${name}`);
     mkdirSync(work, { recursive: true });
-    const fixture = join(repoRoot, 'test-vault');
+    const fixture = join(repoRoot, 'test-vault.cerbo');
     for (const entry of ['vault', 'README.md', 'AGENTS.md', '.gitignore']) {
       if (existsSync(join(fixture, entry))) cpSync(join(fixture, entry), join(work, entry), { recursive: true });
     }
@@ -83,7 +83,7 @@ describe('add vault from git', () => {
 
   it('clones a vault repository, registers it with its id and opens it', async () => {
     const bare = bareRepository('notes', true);
-    const target = join(sessionRoot(), 'cloned', 'notes');
+    const target = join(sessionRoot(), 'cloned', 'notes.cerbo');
     await openCloneDialog();
     await fill(bare, target);
     // The name defaults to the folder's.
@@ -107,8 +107,8 @@ describe('add vault from git', () => {
 
   it('refuses a second copy of the same vault, naming the folder it is registered at', async () => {
     const bare = join(sessionRoot(), 'srv', 'notes.git');
-    const first = join(sessionRoot(), 'cloned', 'notes');
-    const second = join(sessionRoot(), 'cloned', 'notes2');
+    const first = join(sessionRoot(), 'cloned', 'notes.cerbo');
+    const second = join(sessionRoot(), 'cloned', 'notes2.cerbo');
     const before = registry();
     await openCloneDialog();
     await fill(bare, second);
@@ -126,7 +126,7 @@ describe('add vault from git', () => {
 
   it('asks before making a new vault in an empty repository', async () => {
     const bare = bareRepository('fresh', false);
-    const target = join(sessionRoot(), 'cloned', 'fresh');
+    const target = join(sessionRoot(), 'cloned', 'fresh.cerbo');
     await openCloneDialog();
     await fill(bare, target);
     await field('clone-submit').click();
@@ -149,7 +149,7 @@ describe('add vault from git', () => {
   for (const size of ['desktop', 'phone'] as const) {
     it(`shows a spinner, then a bar with counts, while it clones (${size})`, async () => {
       const bare = bareRepository(`progress-${size}`, true, `00000000-0000-4000-8000-00000000014${size === 'phone' ? 2 : 1}`);
-      const target = join(sessionRoot(), 'cloned', `progress-${size}`);
+      const target = join(sessionRoot(), 'cloned', `progress-${size}.cerbo`);
       if (size === 'phone') await asPhone();
       try {
         await openCloneDialog();
@@ -211,7 +211,7 @@ describe('add vault from git', () => {
       server.newClientKey('id_ed25519');
       const id = '00000000-0000-4000-8000-000000000140';
       const bare = bareRepository('over-ssh', true, id);
-      const target = join(sessionRoot(), 'cloned', 'over-ssh');
+      const target = join(sessionRoot(), 'cloned', 'over-ssh.cerbo');
       await openCloneDialog();
       await fill(server.url(bare), target);
       await expect(field('clone-url-kind-ssh')).toHaveAttribute('data-state', 'on');

@@ -98,7 +98,7 @@ fn logout_refuses_what_is_not_a_host_without_echoing_it() {
 #[test]
 fn status_shows_the_remote_without_user_info() {
     let env = Env::new();
-    let root = env.tmp.path().join("notes");
+    let root = env.tmp.path().join("notes.cerbo");
     make_vault(&root);
     let out = env.run_in(&root, &["git", "init", "--remote", "https://forge.example/u/notes.git"]);
     assert!(out.status.success(), "{out:?}");
@@ -119,7 +119,7 @@ fn status_shows_the_remote_without_user_info() {
 #[test]
 fn status_of_a_vault_without_remote_has_null_remote() {
     let env = Env::new();
-    let root = env.tmp.path().join("notes");
+    let root = env.tmp.path().join("notes.cerbo");
     make_vault(&root);
     assert!(env.run_in(&root, &["git", "init"]).status.success());
     let out = env.run_in(&root, &["git", "status", "--json"]);

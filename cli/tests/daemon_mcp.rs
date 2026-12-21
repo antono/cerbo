@@ -73,7 +73,7 @@ impl Env {
     }
 
     fn add_vault(&self, name: &str) -> (String, PathBuf) {
-        let path = self.xdg.path().join("vaults").join(name);
+        let path = self.xdg.path().join("vaults").join(cerbo_core::vault_folder::folder_name(name).unwrap());
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, name.to_string(), false).unwrap();
         (vault.id, vault.path)
     }

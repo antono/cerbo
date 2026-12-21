@@ -11,12 +11,17 @@
    * one without `origin`, Change next to `origin`. After a remote is set the
    * vault syncs at once (`runSync`, with its sign-in prompt and notices), and
    * the dialog and the git indicator read the new state.
+   *
+   * Rename next to the vault's name changes the name, the README heading and
+   * the folder, which becomes `<new slug>.cerbo` (spec `vault-folder-name`,
+   * "Rename a vault with its folder").
    */
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
-  import { Copy, FolderOpen } from 'lucide-svelte';
-  import { app, askRemoveVaults } from './stores.svelte';
+  import { Copy, FolderOpen, Pencil } from 'lucide-svelte';
+  import { app, askRemoveVaults, renameVault } from './stores.svelte';
+  import { vaultFolderName, vaultSlug } from './vault-storage';
   import { ensureGitIdentity } from './git-identity.svelte';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { runSync } from './git-sync.svelte';
@@ -58,6 +63,42 @@
   let setupError = $state('');
   let busy = $state(false);
   let urlInput = $state<HTMLInputElement | null>(null);
+
+  /** The name typed in Rename, or `null` while it is closed. */
+  let renaming = $state<string | null>(null);
+  let renameError = $state('');
+  let renameBusy = $state(false);
+  let renameInput = $state<HTMLInputElement | null>(null);
+  const renameFolder = $derived(renaming === null ? null : vaultFolderName(renaming));
+
+  function startRename() {
+    renaming = vault?.name ?? '';
+    renameError = '';
+    void tick().then(() => {
+      renameInput?.focus();
+      renameInput?.select();
+    });
+  }
+
+  async function saveRename() {
+    if (!vault || renaming === null || renameBusy) return;
+    const id = vault.id;
+    if (!vaultSlug(renaming)) {
+      renameError = 'The name needs a letter or a digit.';
+      return;
+    }
+    renameBusy = true;
+    renameError = '';
+    try {
+      await renameVault(id, renaming.trim());
+      renaming = null;
+    } catch (e) {
+      renameError = errorText(e);
+    } finally {
+      renameBusy = false;
+    }
+    await loadStats(id);
+  }
 
   function loadStats(vaultId: string): Promise<void> {
     return invoke<VaultStats>('vault_info', { vaultId })
@@ -138,9 +179,11 @@
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        // Esc in the URL field cancels the edit, not the dialog.
+        // Esc in the URL field or the name field cancels the edit, not the dialog.
         if (editing) cancelSetup();
-        else onClose();
+        else if (renaming !== null) {
+          if (!renameBusy) renaming = null;
+        } else onClose();
       }
     }
     window.addEventListener('keydown', handleWindowKeydown, true);
@@ -154,7 +197,36 @@
   <div class="dialog-modal" onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Vault info" tabindex="-1" data-testid="vault-info-dialog">
     <div class="header">
       <div class="heading">
-        <h3 class="vault-name" data-testid="vault-info-name">{vault?.name ?? 'Vault'}</h3>
+        {#if renaming === null}
+          <div class="name-row">
+            <h3 class="vault-name" data-testid="vault-info-name">{vault?.name ?? 'Vault'}</h3>
+            {#if vault}
+              <button type="button" class="icon-btn" title="Rename vault" aria-label="Rename vault" onclick={startRename} data-testid="vault-info-rename"><Pencil size={14} /></button>
+            {/if}
+          </div>
+        {:else}
+          <form class="rename-form" onsubmit={(e) => { e.preventDefault(); void saveRename(); }}>
+            <input
+              type="text"
+              bind:value={renaming}
+              bind:this={renameInput}
+              disabled={renameBusy}
+              aria-label="Vault name"
+              autocomplete="off"
+              data-testid="vault-info-rename-input"
+            />
+            <div class="rename-actions">
+              <button type="button" class="secondary-btn" onclick={() => (renaming = null)} disabled={renameBusy}>Cancel</button>
+              <button type="submit" class="primary-btn" disabled={renameBusy} data-testid="vault-info-rename-save">{renameBusy ? 'Renaming…' : 'Rename'}</button>
+            </div>
+            {#if renameFolder}
+              <p class="sub" data-testid="vault-info-rename-folder">Its folder becomes <code>{renameFolder}</code> (a vault inside a code project keeps its folder).</p>
+            {/if}
+            {#if renameError}
+              <p class="rename-error" role="alert" data-testid="vault-info-rename-error">{renameError}</p>
+            {/if}
+          </form>
+        {/if}
         {#if stats}
           <div class="path-row">
             <code class="path" data-testid="vault-info-path" title={vault ? `ID ${vault.id}` : undefined}>{stats.path}</code>
@@ -345,6 +417,38 @@
   }
   .heading {
     min-width: 0;
+  }
+  .name-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+  .rename-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-bottom: 0.4rem;
+  }
+  .rename-form input {
+    font: inherit;
+    font-size: 1rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .rename-error {
+    margin: 0;
+    color: #dc2626;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
   }
   .vault-name {
     margin: 0 0 0.2rem;

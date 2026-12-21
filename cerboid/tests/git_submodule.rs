@@ -67,7 +67,7 @@ impl Env {
     /// without `--recursive`, whose empty `notes/` is registered. Answers
     /// (the registered id, the vault's own id, the registered folder).
     fn unfetched_vault(&self) -> (String, String, PathBuf) {
-        let src = self.tmp.path().join("vault-src");
+        let src = self.tmp.path().join("vault-src.cerbo");
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &src, "src".to_string(), false).unwrap();
         let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: self.ctx.cache_dir.clone() };
         let page = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();
@@ -142,7 +142,7 @@ fn agents_cannot_fetch_a_vault() {
     let env = env();
     let (registered, _, root) = env.unfetched_vault();
     // A served vault the agent is bound to.
-    let other = env.tmp.path().join("other");
+    let other = env.tmp.path().join("other.cerbo");
     let (vault, _) = cerbo_core::vault::vault_create(&env.ctx, &other, "other".to_string(), false).unwrap();
     let _daemon = env.start();
     let mut agent = Client::connect_bound(&env.paths.socket, ClientKind::Agent, Some("claude"), &vault.id).unwrap();

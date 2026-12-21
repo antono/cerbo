@@ -1070,7 +1070,7 @@ pub(crate) mod tests {
             config_dir: tmp.path().join("config"),
             cache_dir: tmp.path().join("cache"),
         };
-        let path = tmp.path().join("notes");
+        let path = tmp.path().join("notes.cerbo");
         let (vault, init) = crate::vault::vault_create(&ctx, &path, "Notes".into(), false).unwrap();
         assert!(init.created);
         assert_eq!(vault.name, "Notes");

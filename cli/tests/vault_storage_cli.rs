@@ -1,6 +1,8 @@
 //! `cerbo vault create`, `cerbo vault clone URL` without PATH, `cerbo vault
 //! move` and `cerbo vault path` (change `add-vault-storage`, task 2.1; spec
-//! `vault-storage`). Remotes are local bare repositories made with libgit2;
+//! `vault-storage`), and the `.cerbo` folder names (change
+//! `cerbo-vault-folder-suffix`: `cerbo init NAME`, `cerbo vault rename`,
+//! spec `vault-folder-name`). Remotes are local bare repositories made with libgit2;
 //! no `git` program and no network. Every run gets its own HOME and XDG
 //! folders, so the real vault storage is never touched.
 #![allow(clippy::disallowed_methods)]
@@ -49,6 +51,11 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.run_in(self.tmp.path(), args)
+    }
+
+    /// [`Env::run`] in the folder `dir`.
+    fn run_in(&self, dir: &Path, args: &[&str]) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cerbo"));
         cmd.env("HOME", self.home.path())
             .env("XDG_CONFIG_HOME", self.xdg.path().join("config"))
@@ -58,7 +65,7 @@ impl Env {
             .env("PATH", self.bin.path())
             .env_remove("CERBO_GIT_USERNAME")
             .env_remove("CERBO_GIT_TOKEN")
-            .current_dir(self.tmp.path())
+            .current_dir(dir)
             .args(args);
         match &self.data_home {
             Some(dir) => cmd.env("XDG_DATA_HOME", dir),
@@ -157,7 +164,7 @@ fn vault_bare(env: &Env, name: &str) -> String {
 // ── vault create ─────────────────────────────────────────────────────────────
 
 #[test]
-fn create_puts_the_vault_in_storage_under_its_id() {
+fn create_puts_the_vault_in_storage_under_its_slug() {
     // Scenario "Create" and "Path".
     let env = Env::new();
     let created = env.run(&["vault", "create", "Braindump"]);
@@ -168,16 +175,16 @@ fn create_puts_the_vault_in_storage_under_its_id() {
     let id = vaults[0]["id"].as_str().unwrap();
     assert_eq!(vaults[0]["name"], "Braindump");
     assert!(out.contains(&format!("{id}: Braindump")), "{out}");
-    let root = canon(&env.storage()).join(id);
+    let root = canon(&env.storage()).join("braindump.cerbo");
     assert_eq!(Path::new(vaults[0]["path"].as_str().unwrap()), root);
     assert_eq!(cerbo_core::vault_identity::read(&root).unwrap().as_deref(), Some(id));
     assert!(env.ok(&["vault", "list"]).contains(&format!("{id}: Braindump")));
     // The bundled ontologies (Schema.org, FOAF) are parsed into their
     // `ontology.ttl`; they are not pages. Each refreshes the README: its
-    // heading is the registry name all the same, never the id folder.
+    // heading is the registry name all the same, never the folder name.
     let readme = std::fs::read_to_string(root.join(layout::README_FILE)).unwrap();
     assert!(readme.contains("\n# Braindump\n"), "{readme}");
-    assert!(!readme.contains(&format!("# {id}")), "{readme}");
+    assert!(!readme.contains("# braindump"), "{readme}");
     // They are downloaded: without a network (the Nix build sandbox) the
     // create warns and goes on, and this part skips itself with a message.
     let warnings = stderr(&created);
@@ -193,7 +200,7 @@ fn create_puts_the_vault_in_storage_under_its_id() {
         assert!(vocabularies.iter().any(|v| v.contains("<http://xmlns.com/foaf/0.1/Person>")), "FOAF parsed");
     }
 
-    // `cerbo vault path Braindump` prints `<storage>/<id>`, by name, id or path.
+    // `cerbo vault path Braindump` prints `<storage>/braindump.cerbo`, by name, id or path.
     assert_eq!(env.ok(&["vault", "path", "Braindump"]).trim_end(), root.to_str().unwrap());
     assert_eq!(env.ok(&["vault", "path", id]).trim_end(), root.to_str().unwrap());
     let json = env.json(&["vault", "path", "Braindump", "--json"]);
@@ -210,16 +217,15 @@ fn create_with_json_and_two_vaults_with_one_name() {
     let second = env.json(&["vault", "create", "Notes", "--json"]);
     assert_ne!(first["id"], second["id"]);
     assert_eq!(first["is_auto"], false);
-    for vault in [&first, &second] {
+    // The second gets the next free folder (spec `vault-storage`, "Vault
+    // folder in storage").
+    for (vault, folder) in [(&first, "notes.cerbo"), (&second, "notes-2.cerbo")] {
         assert_eq!(vault["name"], "Notes");
-        let id = vault["id"].as_str().unwrap();
-        assert_eq!(Path::new(vault["path"].as_str().unwrap()), canon(&env.storage()).join(id));
+        assert_eq!(Path::new(vault["path"].as_str().unwrap()), canon(&env.storage()).join(folder));
     }
     let mut folders = entries(&env.storage());
     folders.sort();
-    let mut ids = vec![first["id"].as_str().unwrap().to_string(), second["id"].as_str().unwrap().to_string()];
-    ids.sort();
-    assert_eq!(folders, ids);
+    assert_eq!(folders, ["notes-2.cerbo", "notes.cerbo"]);
     let list = env.ok(&["vault", "list"]);
     assert_eq!(list.matches(": Notes").count(), 2, "{list}");
 }
@@ -233,7 +239,7 @@ fn move_and_path_refuse_a_name_two_vaults_share() {
     let second = env.json(&["vault", "create", "Notes", "--json"]);
     let ids = [first["id"].as_str().unwrap(), second["id"].as_str().unwrap()];
     let before = env.vaults();
-    let target = env.path("moved/Notes");
+    let target = env.path("moved/notes.cerbo");
 
     let out = env.run(&["vault", "move", "Notes", target.to_str().unwrap(), "--json"]);
     assert!(!out.status.success());
@@ -266,13 +272,13 @@ fn move_and_path_refuse_a_name_two_vaults_share() {
 #[test]
 fn create_with_a_path_uses_that_folder_and_refuses_one_that_is_not_empty() {
     let env = Env::new();
-    let target = env.path("elsewhere/Braindump");
+    let target = env.path("elsewhere/braindump.cerbo");
     let vault = env.json(&["vault", "create", "Braindump", "--path", target.to_str().unwrap(), "--json"]);
     assert_eq!(Path::new(vault["path"].as_str().unwrap()), canon(&target));
     assert!(target.join(layout::CONFIG_FILE).is_file());
     assert!(entries(&env.storage()).is_empty(), "nothing in storage");
 
-    let full = env.path("full");
+    let full = env.path("full.cerbo");
     std::fs::create_dir_all(&full).unwrap();
     std::fs::write(full.join("keep.txt"), "mine").unwrap();
     let out = env.run(&["vault", "create", "Other", "--path", full.to_str().unwrap(), "--json"]);
@@ -289,14 +295,12 @@ fn storage_defaults_to_local_share_and_follows_storage_toml() {
     // Scenarios "Default folder on Linux" and "Override".
     let env = Env::without_data_home();
     let vault = env.json(&["vault", "create", "Default", "--json"]);
-    let id = vault["id"].as_str().unwrap();
-    let expected = canon(env.home.path()).join(".local/share/cerbo/vaults").join(id);
+    let expected = canon(env.home.path()).join(".local/share/cerbo/vaults/default.cerbo");
     assert_eq!(Path::new(vault["path"].as_str().unwrap()), expected);
 
     std::fs::write(env.config_dir().join("storage.toml"), "vaults_dir = \"~/vaults\"\n").unwrap();
     let vault = env.json(&["vault", "create", "Moved", "--json"]);
-    let id = vault["id"].as_str().unwrap();
-    assert_eq!(Path::new(vault["path"].as_str().unwrap()), canon(env.home.path()).join("vaults").join(id));
+    assert_eq!(Path::new(vault["path"].as_str().unwrap()), canon(env.home.path()).join("vaults/moved.cerbo"));
 
     // A storage.toml that does not parse is an error naming the file.
     std::fs::write(env.config_dir().join("storage.toml"), "vaults_dir = [\n").unwrap();
@@ -313,11 +317,11 @@ fn clone_without_a_path_goes_into_storage_named_from_the_url() {
     let env = Env::new();
     let url = vault_bare(&env, "braindump");
     let out = env.ok(&["vault", "clone", &url]);
-    let root = canon(&env.storage()).join(ID);
+    let root = canon(&env.storage()).join("braindump.cerbo");
     assert!(out.contains(&format!("{ID}: braindump")), "{out}");
     assert!(out.contains(&root.display().to_string()), "{out}");
     assert!(layout::object_dir(&root, PAGE).join(layout::PAGE_FILE).is_file());
-    assert_eq!(entries(&env.storage()), vec![ID.to_string()], "no staging folder is left");
+    assert_eq!(entries(&env.storage()), vec!["braindump.cerbo".to_string()], "no staging folder is left");
     let vaults = env.vaults();
     assert_eq!(vaults.len(), 1);
     assert_eq!((vaults[0]["id"].as_str(), vaults[0]["name"].as_str()), (Some(ID), Some("braindump")));
@@ -332,7 +336,7 @@ fn clone_without_a_path_takes_name_and_prints_json() {
     assert_eq!(json["outcome"], "cloned");
     assert_eq!(json["id"], ID);
     assert_eq!(json["name"], "Brain");
-    assert_eq!(Path::new(json["path"].as_str().unwrap()), canon(&env.storage()).join(ID));
+    assert_eq!(Path::new(json["path"].as_str().unwrap()), canon(&env.storage()).join("brain.cerbo"));
 }
 
 #[test]
@@ -340,7 +344,7 @@ fn clone_of_a_registered_id_names_the_folder_and_leaves_nothing_in_storage() {
     // Scenario "Duplicate id".
     let env = Env::new();
     let url = vault_bare(&env, "braindump");
-    let first = env.path("mine");
+    let first = env.path("mine.cerbo");
     env.ok(&["vault", "clone", &url, first.to_str().unwrap()]);
 
     let out = env.run(&["vault", "clone", &url]);
@@ -352,10 +356,10 @@ fn clone_of_a_registered_id_names_the_folder_and_leaves_nothing_in_storage() {
 
 // ── vault move ───────────────────────────────────────────────────────────────
 
-/// `Braindump` in `<tmp>/Sync/Cerbo/Braindump` with a git repository and one
-/// commit; its id and the commit.
+/// `Braindump` in `<tmp>/Sync/Cerbo/braindump.cerbo` with a git repository
+/// and one commit; its id and the commit.
 fn synced_vault(env: &Env) -> (String, PathBuf, git2::Oid) {
-    let root = env.path("Sync/Cerbo/Braindump");
+    let root = env.path("Sync/Cerbo/braindump.cerbo");
     let vault = env.json(&["vault", "create", "Braindump", "--path", root.to_str().unwrap(), "--json"]);
     let repo = Repository::init(&root).unwrap();
     let head = commit_all(&repo, "Braindump");
@@ -368,7 +372,7 @@ fn move_puts_the_vault_and_its_history_into_storage() {
     let env = Env::new();
     let (id, old, head) = synced_vault(&env);
     let out = env.ok(&["vault", "move", "Braindump"]);
-    let new = canon(&env.storage()).join(&id);
+    let new = canon(&env.storage()).join("braindump.cerbo");
     assert!(out.contains(&new.display().to_string()), "{out}");
     assert!(!old.exists(), "the old folder is gone");
     let repo = Repository::open(&new).unwrap();
@@ -384,7 +388,7 @@ fn move_puts_the_vault_and_its_history_into_storage() {
 fn move_to_a_path_with_json() {
     let env = Env::new();
     let (id, old, _) = synced_vault(&env);
-    let target = env.path("Other/Braindump");
+    let target = env.path("Other/braindump.cerbo");
     let json = env.json(&["vault", "move", old.to_str().unwrap(), target.to_str().unwrap(), "--json"]);
     assert_eq!(json["id"], id);
     assert_eq!(json["name"], "Braindump");
@@ -400,7 +404,7 @@ fn move_to_a_path_with_json() {
 fn move_refuses_a_target_that_is_not_empty_and_changes_nothing() {
     let env = Env::new();
     let (id, old, _) = synced_vault(&env);
-    let target = env.path("full");
+    let target = env.path("full.cerbo");
     std::fs::create_dir_all(&target).unwrap();
     std::fs::write(target.join("keep.txt"), "mine").unwrap();
     let out = env.run(&["vault", "move", &id, target.to_str().unwrap()]);
@@ -444,7 +448,7 @@ fn an_interrupted_copy_is_finished_by_a_rerun() {
     let env = Env::new();
     let (id, old, head) = synced_vault(&env);
     std::fs::create_dir_all(env.storage()).unwrap();
-    let to = canon(&env.storage()).join(&id);
+    let to = canon(&env.storage()).join("braindump.cerbo");
     let staging = cerbo_core::vault_move::staging_path(&to);
     std::fs::create_dir_all(&staging).unwrap();
     std::fs::write(staging.join(layout::CONFIG_FILE), "partial").unwrap();
@@ -453,7 +457,7 @@ fn an_interrupted_copy_is_finished_by_a_rerun() {
 
     // Another vault cannot be moved meanwhile.
     env.ok(&["vault", "create", "Other"]);
-    let out = env.run(&["vault", "move", "Other", env.path("x").to_str().unwrap()]);
+    let out = env.run(&["vault", "move", "Other", env.path("x.cerbo").to_str().unwrap()]);
     assert!(!out.status.success());
     assert!(stderr(&out).contains("another move is not finished"), "{}", stderr(&out));
 
@@ -477,4 +481,153 @@ fn path_and_move_of_an_unknown_vault_fail() {
         assert!(!out.status.success());
         assert!(stderr(&out).contains("vault not found: Nope"), "{args:?}: {}", stderr(&out));
     }
+}
+
+// ── vault folder names (spec `vault-folder-name`, `vault-init`) ──────────────
+
+#[test]
+fn init_with_a_name_makes_its_slug_folder_and_registers_nothing() {
+    // Scenario "Initialize new vault".
+    let env = Env::new();
+    let out = env.ok(&["init", "My Notes"]);
+    let root = env.path("my-notes.cerbo");
+    assert!(out.contains(&format!("Vault initialized in {}", root.display())), "{out}");
+    assert!(root.join(layout::CONFIG_FILE).is_file());
+    assert!(layout::objects_dir(&root).is_dir());
+    let readme = std::fs::read_to_string(root.join(layout::README_FILE)).unwrap();
+    assert!(readme.contains("\n# My Notes\n"), "headed by the name: {readme}");
+    assert!(env.vaults().is_empty(), "init registers nothing");
+
+    // Run again, the folder holds a vault now: nothing is overwritten.
+    let out = env.run(&["init", "My Notes"]);
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("not empty"), "{}", stderr(&out));
+
+    // Inside the vault, `cerbo init` without a name tops it up.
+    let out = env.run_in(&root, &["init"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("Vault already initialized"), "{}", stdout(&out));
+}
+
+#[test]
+fn init_without_a_name_outside_a_vault_fails_and_writes_nothing() {
+    // Scenario "Init without a name outside a vault".
+    let env = Env::new();
+    let out = env.run(&["init"]);
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("no vault here"), "{}", stderr(&out));
+    assert!(stderr(&out).contains("cerbo init NAME"), "{}", stderr(&out));
+    assert!(entries(env.tmp.path()).is_empty(), "{:?}", entries(env.tmp.path()));
+}
+
+#[test]
+fn a_command_in_a_vault_folder_without_the_suffix_fails_naming_the_rename() {
+    let env = Env::new();
+    let root = env.path("notes");
+    std::fs::create_dir_all(layout::objects_dir(&root)).unwrap();
+    std::fs::write(root.join(layout::CONFIG_FILE), format!("id = \"{ID}\"\n")).unwrap();
+
+    let out = env.run_in(&root, &["page", "list"]);
+    assert!(!out.status.success());
+    let err = stderr(&out);
+    assert!(err.contains("must end in .cerbo"), "{err}");
+    assert!(err.contains("cerbo vault move"), "{err}");
+    assert!(err.contains(&env.path("notes.cerbo").display().to_string()), "names the new folder: {err}");
+    assert!(env.vaults().is_empty(), "not auto-registered");
+
+    // `vault add` refuses it too.
+    let out = env.run(&["vault", "add", "Notes", root.to_str().unwrap()]);
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("must end in .cerbo"), "{}", stderr(&out));
+    assert!(env.vaults().is_empty());
+}
+
+#[test]
+fn move_registers_an_unsuffixed_folder_at_its_new_path() {
+    let env = Env::new();
+    let root = env.path("notes");
+    std::fs::create_dir_all(layout::objects_dir(&root)).unwrap();
+    std::fs::write(root.join(layout::CONFIG_FILE), format!("id = \"{ID}\"\n")).unwrap();
+    let target = env.path("notes.cerbo");
+
+    let json = env.json(&["vault", "move", root.to_str().unwrap(), target.to_str().unwrap(), "--json"]);
+    assert_eq!(json["id"], ID);
+    assert_eq!(Path::new(json["to"].as_str().unwrap()), canon(&target));
+    assert!(!root.exists());
+    let vaults = env.vaults();
+    assert_eq!(vaults.len(), 1, "{vaults:?}");
+    assert_eq!(vaults[0]["id"], ID);
+    assert_eq!(vaults[0]["name"], "notes", "registered under its folder name");
+    assert_eq!(Path::new(vaults[0]["path"].as_str().unwrap()), canon(&target));
+    assert!(env.run_in(&target, &["page", "list"]).status.success());
+}
+
+#[test]
+fn rename_changes_name_heading_and_folder() {
+    let env = Env::new();
+    let vault = env.json(&["vault", "create", "Braindump", "--json"]);
+    let id = vault["id"].as_str().unwrap();
+    let old = canon(&env.storage()).join("braindump.cerbo");
+    assert_eq!(Path::new(vault["path"].as_str().unwrap()), old);
+
+    let json = env.json(&["vault", "rename", "Braindump", "Second Brain", "--json"]);
+    let new = canon(&env.storage()).join("second-brain.cerbo");
+    assert_eq!(json["id"], id);
+    assert_eq!(json["name"], "Second Brain");
+    assert_eq!(json["previousName"], "Braindump");
+    assert_eq!(Path::new(json["from"].as_str().unwrap()), old);
+    assert_eq!(Path::new(json["to"].as_str().unwrap()), new);
+    assert!(!old.exists());
+    assert_eq!(cerbo_core::vault_identity::read(&new).unwrap().as_deref(), Some(id));
+    let readme = std::fs::read_to_string(new.join(layout::README_FILE)).unwrap();
+    assert!(readme.contains("\n# Second Brain\n"), "{readme}");
+    assert!(!readme.contains("# Braindump"), "{readme}");
+    let vaults = env.vaults();
+    assert_eq!(vaults.len(), 1);
+    assert_eq!(vaults[0]["name"], "Second Brain");
+    assert_eq!(Path::new(vaults[0]["path"].as_str().unwrap()), new);
+    assert_eq!(env.ok(&["vault", "path", "Second Brain"]).trim_end(), new.to_str().unwrap());
+
+    // The plain output names both folders.
+    let out = env.ok(&["vault", "rename", id, "Notes"]);
+    let notes = canon(&env.storage()).join("notes.cerbo");
+    assert!(out.contains("Renamed Second Brain to Notes"), "{out}");
+    assert!(out.contains(&notes.display().to_string()), "{out}");
+    assert!(notes.join(layout::CONFIG_FILE).is_file());
+}
+
+#[test]
+fn clone_of_a_url_not_named_like_a_vault_warns_and_lands_in_its_slug_folder() {
+    // Scenario "Folder name of a clone": `…/braindump.git` → `braindump.cerbo`.
+    let env = Env::new();
+    let url = vault_bare(&env, "braindump");
+    let out = env.run(&["vault", "clone", &url]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.contains("Warning: the repository is not named like a Cerbo vault"), "{err}");
+    assert!(err.contains("braindump.cerbo.git"), "{err}");
+    let root = canon(&env.storage()).join("braindump.cerbo");
+    assert!(layout::object_dir(&root, PAGE).join(layout::PAGE_FILE).is_file());
+    assert_eq!(env.vaults()[0]["name"], "braindump");
+}
+
+#[test]
+fn clone_json_has_a_warning_only_for_a_url_not_named_like_a_vault() {
+    let env = Env::new();
+    let plain = vault_bare(&env, "braindump");
+    let json = env.json(&["vault", "clone", &plain, env.path("one.cerbo").to_str().unwrap(), "--json"]);
+    assert!(json["warning"].as_str().unwrap().contains("braindump.cerbo.git"), "{json}");
+    assert_eq!(Path::new(json["path"].as_str().unwrap()), canon(&env.path("one.cerbo")));
+    env.ok(&["vault", "remove", ID]);
+
+    // `…/braindump.cerbo.git` follows the convention: no warning, and the
+    // name and folder drop both `.git` and `.cerbo`.
+    let named = vault_bare(&env, "braindump.cerbo");
+    let out = env.run(&["vault", "clone", &named, "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(!stderr(&out).contains("not named like a Cerbo vault"), "{}", stderr(&out));
+    let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(json["warning"], Value::Null, "{json}");
+    assert_eq!(json["name"], "braindump");
+    assert_eq!(Path::new(json["path"].as_str().unwrap()), canon(&env.storage()).join("braindump.cerbo"));
 }

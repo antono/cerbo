@@ -11,7 +11,7 @@ describe('launch with the fixture vault', () => {
   });
 
   it('lists the vault pages', async () => {
-    // test-vault/ holds a single page object, "Index". Its row is a tree
+    // test-vault.cerbo/ holds a single page object, "Index". Its row is a tree
     // row whose title sits in `.label`; read the DOM text as above.
     const page = $('.page-list .page-btn');
     await page.waitForDisplayed({ timeout: 30_000 });
@@ -21,15 +21,15 @@ describe('launch with the fixture vault', () => {
   it('shows the vault path in the selector', async () => {
     // Spec `vault-selector`: each row shows the absolute path beside the
     // name, with the full path as the row tooltip. session.ts copies the
-    // fixture vault to `<tmp>/vault`.
+    // fixture vault to `<tmp>/vault.cerbo`.
     await $('[data-testid="toolbar-vault"]').click();
     const row = $$('.vault-selector-modal .vault-item')[0];
     await row.waitForExist({ timeout: 10_000 });
     await expect(row.$('.vault-item-name')).toHaveElementProperty('textContent', FIXTURE_VAULT_NAME);
     const path = await row.$('.vault-item-path').getProperty('textContent');
-    expect(path).toMatch(/^\/.+\/vault$/);
+    expect(path).toMatch(/^\/.+\/vault\.cerbo$/);
     await expect(row).toHaveAttribute('title', path as string);
-    await expect(row.$('.vault-item-path-tail')).toHaveElementProperty('textContent', '/vault');
+    await expect(row.$('.vault-item-path-tail')).toHaveElementProperty('textContent', '/vault.cerbo');
     await browser.keys('Escape');
     // The selector fades out; until it is gone its backdrop covers the sidebar.
     await $('.vault-selector-modal').waitForExist({ reverse: true, timeout: 10_000 });

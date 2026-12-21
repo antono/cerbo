@@ -48,6 +48,7 @@
   import VaultRemoveDialog from '#lib/VaultRemoveDialog.svelte';
   import MigrationDialog from '#lib/MigrationDialog.svelte';
   import NotFetchedDialog from '#lib/NotFetchedDialog.svelte';
+  import FolderRenameDialog from '#lib/FolderRenameDialog.svelte';
   import WindowToolbar from '#lib/WindowToolbar.svelte';
   import PanelOverlay from '#lib/PanelOverlay.svelte';
   import { agentStore, initAgentStore } from '#lib/agent/store.svelte.js';
@@ -189,7 +190,7 @@
       }
 
       // Confirmation dialogs and the migration dialog own their own keyboard handling.
-      if (confirmationOpen(app) || app.migration || app.notFetched) return;
+      if (confirmationOpen(app) || app.migration || app.notFetched || app.folderRename) return;
 
       const inputFocused = isInputFocused();
       if (dispatchHotkey(e, { dialogOpen: anyDialogOpen(), inputFocused, editorTab: app.editorTab }, appActions)) return;
@@ -350,7 +351,7 @@
 
 <WindowToolbar />
 
-<!-- A vault outside Cerbo's storage is offered the move (spec `vault-storage`). -->
+<!-- A move or folder rename cut short is offered to finish (spec `vault-storage`). -->
 <MoveOfferBar />
 
 <div class="app-shell" class:is-resizing={isResizingSidebar}>
@@ -458,6 +459,11 @@
 <!-- An empty submodule of a code project asks to be fetched before it opens. -->
 {#if app.notFetched}
   <NotFetchedDialog />
+{/if}
+
+<!-- A vault folder without `.cerbo` is renamed before it opens (spec `vault-folder-name`). -->
+{#if app.folderRename}
+  <FolderRenameDialog />
 {/if}
 
 {#if app.moveUuid}

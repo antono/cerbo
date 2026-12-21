@@ -119,7 +119,7 @@ mod fetch_check_tests {
     fn an_empty_submodule_vault_is_offered_the_fetch_and_a_fetched_one_opens() {
         let tmp = TempDir::new().unwrap();
         let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
-        let src = tmp.path().join("src");
+        let src = tmp.path().join("src.cerbo");
         vault::vault_create(&ctx, &src, "src".into(), false).unwrap();
         let sig = Signature::now("T", "t@example.com").unwrap();
         cerbo_core::git::init(&src, None, &sig).unwrap();
@@ -434,7 +434,7 @@ mod import_tests {
     }
 
     fn new_target(tmp: &TempDir, dir: &str) -> ImportTarget {
-        ImportTarget::New { path: tmp.path().join(dir).to_string_lossy().into_owned(), name: dir.into() }
+        ImportTarget::New { path: tmp.path().join(format!("{dir}.cerbo")).to_string_lossy().into_owned(), name: dir.into() }
     }
 
     #[test]
@@ -514,7 +514,7 @@ mod import_tests {
         let err = import_run(&ctx, &fixture("obsidian"), Format::Obsidian, ImportTarget::Existing { id: "nope".into() }, false, &mut |_| {})
             .unwrap_err();
         assert!(err.contains("Vault not found"), "{err}");
-        let full = tmp.path().join("full");
+        let full = tmp.path().join("full.cerbo");
         std::fs::create_dir_all(&full).unwrap();
         std::fs::write(full.join("x"), "").unwrap();
         let err = import_run(&ctx, &fixture("obsidian"), Format::Obsidian, new_target(&tmp, "full"), false, &mut |_| {}).unwrap_err();

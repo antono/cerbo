@@ -137,6 +137,7 @@ pub mod view;
 pub mod vocabulary;
 pub mod vault_import;
 pub mod vault_move;
+pub mod vault_folder;
 pub mod vault_symlink;
 pub mod uri;
 

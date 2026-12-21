@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Screenshot the desktop app for UI reviews, without touching your own vaults
-# or your screen: a copy of test-vault/ and a throwaway XDG config, run on a
+# or your screen: a copy of test-vault.cerbo/ and a throwaway XDG config, run on a
 # virtual X display (Xvfb). Tools come from nixpkgs, nothing to install.
 #
 #   scripts/screenshot.sh                      # -> target/screenshots/cerbo.png
@@ -11,7 +11,7 @@
 #                                              # (scripts/demo-vault.sh makes one)
 #
 # Or build everything in one go: `nix run .#screenshot -- -s 800x600` (run it
-# from the repo; it uses ./test-vault). From the repo the binary is
+# from the repo; it uses ./test-vault.cerbo). From the repo the binary is
 # result/bin/cerbo-desktop (`nix build .#cerbo-desktop`; new files must be
 # `git add -N`'d first or the build leaves them out), or CERBO_DESKTOP_BIN.
 # Xvfb runs at 96 DPI so a WxH shot is WxH CSS pixels (its default 100 DPI
@@ -22,13 +22,13 @@ set -euo pipefail
 
 # From the Nix store (nix run .#screenshot) the repo is the current directory.
 repo=$(cd "$(dirname "$0")/.." && pwd)
-[ -d "$repo/test-vault" ] || repo=$PWD
-[ -d "$repo/test-vault" ] || { echo "no test-vault/ in $repo; run from the cerbo repo" >&2; exit 1; }
+[ -d "$repo/test-vault.cerbo" ] || repo=$PWD
+[ -d "$repo/test-vault.cerbo" ] || { echo "no test-vault.cerbo/ in $repo; run from the cerbo repo" >&2; exit 1; }
 out="$repo/target/screenshots/cerbo.png"
 size=1200x760
 click=""
 settle=4
-vault="$repo/test-vault"
+vault="$repo/test-vault.cerbo"
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while getopts "o:s:c:w:v:h" opt; do
@@ -52,9 +52,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/cerbo-shot-XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/config/cerbo" "$(dirname "$out")"
 [ -f "$vault/cerbo.toml" ] || { echo "no vault at $vault (no cerbo.toml; run cerbo migrate on an old .cerbo/ vault)" >&2; exit 1; }
-# In Cerbo's own storage folder, so the app does not offer to move it there.
+# In Cerbo's own storage folder, named `<slug>.cerbo` like every vault folder.
 vault_id=$(sed -n 's/^id = "\(.*\)"$/\1/p' "$vault/cerbo.toml" | head -1)
-copy="$work/data/cerbo/vaults/${vault_id:-00000000-0000-4000-8000-000000000137}"
+copy="$work/data/cerbo/vaults/notes.cerbo"
 mkdir -p "$(dirname "$copy")"
 cp -rf "$vault" "$copy"
 cat > "$work/config/cerbo/vaults.toml" <<EOF

@@ -44,11 +44,6 @@ pub struct UiSettings {
     /// which means 100%.
     #[serde(default)]
     pub zoom: Option<f64>,
-    /// Vault ids whose offer to move into Cerbo's storage the user answered
-    /// with "Never" (spec `vault-storage`, "Desktop move offer"). Absent in a
-    /// `ui.toml` written before the offer existed.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub move_offer_never: BTreeSet<String>,
     /// Object types the sidebar tree hides, per vault id (spec `object-tree`,
     /// "Type filter"). A vault with no entry hides [`DEFAULT_HIDDEN_TYPES`];
     /// an empty list shows every type. Absent in a `ui.toml` written before
@@ -113,19 +108,8 @@ pub fn merge_ui_settings(
         collapsed_folders: base.collapsed_folders.clone(),
         active_views: base.active_views.clone(),
         zoom: base.zoom,
-        move_offer_never: base.move_offer_never.clone(),
         tree_hidden_types: base.tree_hidden_types.clone(),
     }
-}
-
-/// Never offer again to move `vault_id` into Cerbo's storage ("Never" in the
-/// desktop move offer).
-pub fn set_move_offer_never(ctx: &CerboContext, vault_id: &str) -> Result<(), String> {
-    let mut settings = load_ui_settings(ctx)?;
-    if settings.move_offer_never.insert(vault_id.to_string()) {
-        save_ui_settings(ctx, &settings)?;
-    }
-    Ok(())
 }
 
 /// Remember which folders of `vault_id`'s sidebar tree are collapsed. An
@@ -214,7 +198,6 @@ mod tests {
             collapsed_folders: BTreeMap::new(),
             active_views: BTreeMap::new(),
             zoom: None,
-            move_offer_never: BTreeSet::new(),
             tree_hidden_types: BTreeMap::new(),
         };
         save_ui_settings(&ctx, &settings).unwrap();
@@ -259,29 +242,18 @@ mod tests {
     }
 
     #[test]
-    fn move_offer_never_is_remembered_per_vault_and_survives_other_saves() {
-        // Spec `vault-storage`, "Desktop move offer", scenario "Never".
+    fn a_move_offer_never_list_of_earlier_builds_is_ignored() {
+        // The move offer is gone (change `cerbo-vault-folder-suffix`); a
+        // `ui.toml` that still lists its "Never" answers loads, and the key is
+        // dropped on the next save.
         let tmp = TempDir::new().unwrap();
         let config_dir = tmp.path().join("config");
         let ctx = CerboContext { config_dir: config_dir.clone(), cache_dir: tmp.path().join("cache") };
         std::fs::create_dir_all(&config_dir).unwrap();
-        // A file written before the offer existed.
-        std::fs::write(config_dir.join("ui.toml"), "theme = \"dark\"\n[windowBounds]\nwidth = 137.0\nheight = 137.0\n").unwrap();
-        assert!(load_ui_settings(&ctx).unwrap().move_offer_never.is_empty());
-
-        set_move_offer_never(&ctx, "vault-a").unwrap();
-        set_move_offer_never(&ctx, "vault-a").unwrap();
+        std::fs::write(config_dir.join("ui.toml"), "theme = \"dark\"\nmoveOfferNever = [\"vault-a\"]\n").unwrap();
         let loaded = load_ui_settings(&ctx).unwrap();
-        assert_eq!(loaded.move_offer_never.iter().collect::<Vec<_>>(), ["vault-a"]);
-        assert_eq!(loaded.theme.as_deref(), Some("dark"), "other settings survive");
-        assert!(loaded.window_bounds.is_some());
-
-        // Saving other settings through the merge keeps the answer.
-        let merged = merge_ui_settings(&loaded, Some("light".into()), None, None, None, None, None, None, None);
-        save_ui_settings(&ctx, &merged).unwrap();
-        assert!(load_ui_settings(&ctx).unwrap().move_offer_never.contains("vault-a"));
-        // An empty set is not written.
-        save_ui_settings(&ctx, &UiSettings::default()).unwrap();
+        assert_eq!(loaded.theme.as_deref(), Some("dark"));
+        save_ui_settings(&ctx, &loaded).unwrap();
         assert!(!std::fs::read_to_string(config_dir.join("ui.toml")).unwrap().contains("moveOfferNever"));
     }
 

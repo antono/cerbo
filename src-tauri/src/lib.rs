@@ -253,6 +253,13 @@ pub fn run_with_link(link: Option<String>) {
             android::use_app_dirs(app.handle());
             #[cfg(target_os = "android")]
             android::start_daemon(app.handle());
+            // Vault folders an earlier build named by their id in the vault
+            // storage become `<slug>.cerbo` before a vault opens (spec
+            // `vault-storage`). On Android the in-process daemon does it.
+            #[cfg(desktop)]
+            if let Ok(ctx) = get_context(app.handle()) {
+                storage::rename_id_folders(&ctx);
+            }
             // Links from other applications (spec `os-link-handler`).
             #[cfg(all(unix, desktop))]
             if let Ok(core) = CoreContext::new() {
@@ -346,9 +353,10 @@ pub fn run_with_link(link: Option<String>) {
             vault::vault_objects_list,
             storage::vault_storage_dir,
             storage::vault_create,
-            storage::vault_move_offer,
+            storage::vault_folder_check,
+            storage::vault_folder_rename,
+            storage::vault_rename,
             storage::vault_move_pending,
-            storage::vault_move_never,
             storage::vault_move,
             storage::vault_show_folder,
             vault::vault_import_detect,

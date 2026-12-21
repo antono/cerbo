@@ -32,6 +32,35 @@ pub fn progress_path(config_dir: &Path) -> PathBuf {
     config_dir.join(PROGRESS_FILE)
 }
 
+/// `<config_dir>/move.lock`: held (`flock`) by the one process moving or
+/// renaming a vault folder, so two processes starting at once (the desktop
+/// and `cerboid`) never move the same folder twice.
+pub fn lock_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("move.lock")
+}
+
+/// Take the move lock: wait for it, or with `wait` false return `None` when
+/// another process holds it. The lock lasts as long as the returned file.
+fn take_lock(ctx: &CerboContext, wait: bool) -> Result<Option<std::fs::File>, String> {
+    std::fs::create_dir_all(&ctx.config_dir).map_err(|e| format!("Cannot create {}: {e}", ctx.config_dir.display()))?;
+    let path = lock_path(&ctx.config_dir);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
+    if wait {
+        file.lock().map_err(|e| format!("Cannot lock {}: {e}", path.display()))?;
+        return Ok(Some(file));
+    }
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("Cannot lock {}: {e}", path.display())),
+    }
+}
+
 /// `PATH.cerbo-move`, next to `to`.
 pub fn staging_path(to: &Path) -> PathBuf {
     let mut name = to.file_name().map(|n| n.to_os_string()).unwrap_or_default();
@@ -133,7 +162,7 @@ pub(crate) struct Hooks {
 const INTERRUPTED: &str = "interrupted (test hook)";
 
 /// `cerbo vault move` (spec `vault-storage`, "Move a vault"): move the
-/// registered vault `id` to `to`, by default `<storage>/<id>/`, and point the
+/// registered vault `id` to `to`, by default `<storage>/<slug>.cerbo/`, and point the
 /// registry at it. `close` is called once every check passed and before
 /// anything changes: it asks a running daemon to stop serving the vault and
 /// returns what keeps it closed (dropped when the move ends); its error
@@ -154,6 +183,18 @@ pub fn move_vault<L>(
 }
 
 pub(crate) fn move_vault_with<L>(
+    ctx: &CerboContext,
+    id: &str,
+    to: Option<&Path>,
+    close: impl FnOnce(&str, &Path) -> Result<L, String>,
+    hooks: Hooks,
+) -> Result<MoveReport, String> {
+    let _lock = take_lock(ctx, true)?;
+    move_locked(ctx, id, to, close, hooks)
+}
+
+/// [`move_vault_with`] for a caller that holds the move lock.
+fn move_locked<L>(
     ctx: &CerboContext,
     id: &str,
     to: Option<&Path>,
@@ -197,8 +238,16 @@ pub(crate) fn move_vault_with<L>(
     crate::layout::require_vault(&from)?;
     let to = match to {
         Some(to) => to,
-        None => crate::storage::vault_dir(&crate::storage::storage_dir(ctx)?, id),
+        None => crate::storage::vault_dir(&crate::storage::storage_dir(ctx)?, &vault.name)?,
     };
+    if !crate::vault_folder::has_suffix(&to) {
+        return Err(format!(
+            "cannot move the vault to {}: a vault folder must end in {}, for example {}",
+            to.display(),
+            crate::vault_folder::SUFFIX,
+            crate::vault_folder::suggested_path(&to, None)?.display()
+        ));
+    }
     let to = resolve_existing_parent(&to);
     refuse(&from, &to)?;
 
@@ -257,10 +306,149 @@ fn refuse(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Move the vault folder `from`, which is not registered because its name
+/// lacks `.cerbo` (spec `vault-storage`, "Move a vault", scenario "Rename in
+/// place"), to `to` (default: `<storage>/<slug of its folder name>.cerbo`),
+/// and register it there under its folder name. It is registered first, so
+/// the move is the resumable [`move_vault`]; a refused move unregisters it
+/// again.
+pub fn move_unregistered<L>(
+    ctx: &CerboContext,
+    from: &Path,
+    to: Option<&Path>,
+    close: impl FnOnce(&str, &Path) -> Result<L, String>,
+) -> Result<(MoveReport, String), String> {
+    let from = std::fs::canonicalize(from).map_err(|e| format!("Cannot find the vault folder {}: {e}", from.display()))?;
+    crate::layout::require_vault(&from)?;
+    let name = from
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{} has no folder name", from.display()))?;
+    let id = crate::vault_identity::ensure(&from, crate::vault_identity::new_id)?
+        .ok_or_else(|| format!("{} has no vault id", from.display()))?;
+    if let Some(existing) = crate::vault::registered_with_id(ctx, &id)? {
+        return Err(format!(
+            "{} has the vault id {id} of the registered vault {} in {}; it looks like a copy of that vault",
+            from.display(),
+            existing.name,
+            existing.path.display()
+        ));
+    }
+    crate::vault::register_with_id(ctx, name.clone(), from.clone(), id.clone())?;
+    match move_vault(ctx, &id, to, close) {
+        Ok(report) => Ok((report, name)),
+        Err(e) => {
+            let _ = crate::vault::vault_remove(ctx, id);
+            Err(e)
+        }
+    }
+}
+
+/// What [`rename_vault`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameReport {
+    pub id: String,
+    pub name: String,
+    pub previous_name: String,
+    /// The folder before and after; equal when it was kept.
+    pub from: PathBuf,
+    pub to: PathBuf,
+}
+
+/// Rename the registered vault `id` to `name` (spec `vault-folder-name`,
+/// "Rename a vault with its folder"): its folder becomes `<new slug>.cerbo`
+/// in the same parent (in storage, the first free one), with the resumable
+/// [`move_vault`], then the registry name and the README heading change.
+/// A vault inside another repository, or one whose slug stays the same,
+/// keeps its folder. Outside storage an existing folder of that name is
+/// refused, changing nothing.
+pub fn rename_vault<L>(
+    ctx: &CerboContext,
+    id: &str,
+    name: &str,
+    close: impl FnOnce(&str, &Path) -> Result<L, String>,
+) -> Result<RenameReport, String> {
+    let name = name.trim();
+    let slug = crate::vault_folder::slug(name)?;
+    let vault = crate::vault::registered_with_id(ctx, id)?.ok_or_else(|| format!("no registered vault has the id {id}"))?;
+    let from = std::fs::canonicalize(&vault.path)
+        .map_err(|e| format!("Cannot find the vault folder {}: {e}", vault.path.display()))?;
+    crate::layout::require_vault(&from)?;
+    let keeps_folder =
+        crate::vault_folder::stem(&from) == Some(slug.as_str()) || crate::vault_folder::is_exempt(&from);
+    let to = if keeps_folder {
+        from.clone()
+    } else {
+        let parent = from.parent().ok_or_else(|| format!("{} has no parent folder", from.display()))?;
+        let storage = crate::storage::resolve(&ctx.config_dir, &crate::storage::Places::from_env())
+            .ok()
+            .and_then(|s| std::fs::canonicalize(s).ok());
+        let to = if storage.as_deref() == Some(parent) {
+            crate::vault_folder::free_folder(parent, &slug)
+        } else {
+            parent.join(format!("{slug}{}", crate::vault_folder::SUFFIX))
+        };
+        if to.symlink_metadata().is_ok() {
+            return Err(format!("cannot rename the vault to {name:?}: the folder {} exists already", to.display()));
+        }
+        move_vault(ctx, id, Some(&to), close)?.to
+    };
+    crate::vault::set_vault_name(ctx, id, name)?;
+    if let Err(e) = crate::guide::rename_readme(&to, name) {
+        eprintln!("Warning: {e}");
+    }
+    Ok(RenameReport { id: id.to_string(), name: name.to_string(), previous_name: vault.name, from, to })
+}
+
+/// Rename every registered vault folder in storage that is named by its id
+/// (as earlier builds placed them) to `<storage>/<slug of its name>.cerbo`
+/// (spec `vault-storage`, "Vault folder in storage"; design D4 of
+/// `cerbo-vault-folder-suffix`), each with the resumable [`move_vault`].
+/// Returns one line per vault renamed (`old -> new`) and one warning per
+/// vault that could not be, for the caller to print; nothing fails the
+/// caller. Does nothing while another move is unfinished, or when the
+/// storage folder cannot be resolved.
+pub fn rename_id_folders<L>(
+    ctx: &CerboContext,
+    mut close: impl FnMut(&str, &Path) -> Result<L, String>,
+) -> (Vec<String>, Vec<String>) {
+    let (mut renamed, mut warnings) = (Vec::new(), Vec::new());
+    // Another process runs the pass (or a move) now: it renames them.
+    let Ok(Some(_lock)) = take_lock(ctx, false) else {
+        return (renamed, warnings);
+    };
+    let Ok(storage) = crate::storage::resolve(&ctx.config_dir, &crate::storage::Places::from_env()) else {
+        return (renamed, warnings);
+    };
+    let Ok(storage) = std::fs::canonicalize(&storage) else {
+        return (renamed, warnings);
+    };
+    if !matches!(pending(ctx), Ok(None)) {
+        return (renamed, warnings);
+    }
+    let Ok(listed) = crate::vault::list_all_vaults(ctx) else {
+        return (renamed, warnings);
+    };
+    for vault in listed {
+        let Ok(path) = std::fs::canonicalize(&vault.path) else { continue };
+        let named_by_id = path.parent() == Some(storage.as_path())
+            && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| uuid::Uuid::parse_str(n).is_ok());
+        if !named_by_id {
+            continue;
+        }
+        match move_locked(ctx, &vault.id, None, &mut close, Hooks::default()) {
+            Ok(report) => renamed.push(format!("{} -> {}", report.from.display(), report.to.display())),
+            Err(e) => warnings.push(format!("the vault {} stays in {}: {e}", vault.name, path.display())),
+        }
+    }
+    (renamed, warnings)
+}
+
 /// The repository the vault at `root` is part of, when it is inside another
 /// one (a submodule, a nested repository, or tracked by an outer one), with
-/// how it is part of it: such a vault is never moved (design D4 step 1) nor
-/// offered the move (design D5). `None` for a vault that is its own
+/// how it is part of it: such a vault is never moved (design D4 step 1) and
+/// keeps any folder name (spec `vault-folder-name`). `None` for a vault that is its own
 /// repository or not in git.
 pub fn outer_repository(root: &Path) -> Result<Option<(&'static str, PathBuf)>, String> {
     use crate::git::{GitState, RepoKind};
@@ -272,43 +460,6 @@ pub fn outer_repository(root: &Path) -> Result<Option<(&'static str, PathBuf)>, 
         GitState::Backed(RepoKind::Nested { outer }) => Some(("a repository nested in", outer)),
         GitState::OuterTracked { outer } => Some(("tracked by", outer)),
     })
-}
-
-/// What the desktop's offer to move a vault into storage shows (spec
-/// `vault-storage`, "Desktop move offer"; design D5).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MoveOffer {
-    pub id: String,
-    /// The vault's folder now.
-    pub from: PathBuf,
-    /// Where the move puts it: `<storage>/<id>`.
-    pub to: PathBuf,
-}
-
-/// The move offer for the registered vault `id`, or `None` when it is not
-/// offered: the vault is in storage already, is inside another repository,
-/// its folder is gone, or the user answered "Never" (`ui.toml`).
-pub fn move_offer(ctx: &CerboContext, id: &str) -> Result<Option<MoveOffer>, String> {
-    if crate::ui_settings::load_ui_settings(ctx)?.move_offer_never.contains(id) {
-        return Ok(None);
-    }
-    let Some(vault) = crate::vault::registered_with_id(ctx, id)? else {
-        return Ok(None);
-    };
-    let Ok(from) = std::fs::canonicalize(&vault.path) else {
-        return Ok(None);
-    };
-    let storage = crate::storage::storage_dir(ctx)?;
-    let storage = std::fs::canonicalize(&storage).unwrap_or(storage);
-    if from.starts_with(&storage) {
-        return Ok(None);
-    }
-    // A vault git cannot read is not offered either: the move would refuse it.
-    if !matches!(outer_repository(&from), Ok(None)) {
-        return Ok(None);
-    }
-    Ok(Some(MoveOffer { id: id.to_string(), to: crate::storage::vault_dir(&storage, id), from }))
 }
 
 /// Whether a sync of the vault at `root` stopped on conflicts
@@ -662,7 +813,7 @@ mod tests {
         /// A registered vault `Braindump` in `<tmp>/Sync/Cerbo/Braindump`
         /// with a page, a symlink tree and (with `git`) a repository.
         fn vault(&self, git: bool) -> Vault {
-            let root = self.tmp.path().join("Sync/Cerbo/Braindump");
+            let root = self.tmp.path().join("Sync/Cerbo/braindump.cerbo");
             let (vault, _) =
                 crate::vault::vault_create_named(&self.ctx, "Braindump".into(), Some(&root), false).unwrap();
             let obj = crate::layout::object_dir(&vault.path, "11111111-1111-1111-1111-111111111111");
@@ -688,7 +839,10 @@ mod tests {
         }
 
         fn default_target(&self, id: &str) -> PathBuf {
-            crate::storage::storage_dir(&self.ctx).unwrap().canonicalize().unwrap().join(id)
+            {
+            let _ = id;
+            crate::storage::storage_dir(&self.ctx).unwrap().canonicalize().unwrap().join("braindump.cerbo")
+        }
         }
 
         fn registered_path(&self, id: &str) -> PathBuf {
@@ -772,7 +926,7 @@ mod tests {
     fn move_to_an_explicit_path_and_into_an_empty_folder() {
         let env = env();
         let vault = env.vault(false);
-        let to = env.tmp.path().join("elsewhere/notes");
+        let to = env.tmp.path().join("elsewhere/notes.cerbo");
         fs::create_dir_all(&to).unwrap();
         let report = move_vault(&env.ctx, &vault.id, Some(&to), no_daemon).unwrap();
         assert_eq!(report.to, to.canonicalize().unwrap());
@@ -782,7 +936,7 @@ mod tests {
     #[test]
     fn an_auto_registered_vault_is_moved_in_the_auto_list() {
         let env = env();
-        let root = env.tmp.path().join("auto-vault");
+        let root = env.tmp.path().join("auto-vault.cerbo");
         crate::vault::vault_init(&env.ctx.cache_dir, &root, false).unwrap();
         let id = crate::vault_identity::read(&root).unwrap().unwrap();
         save_auto_vaults(
@@ -806,7 +960,7 @@ mod tests {
     fn refuses_a_target_that_is_not_empty() {
         let env = env();
         let vault = env.vault(false);
-        let to = env.tmp.path().join("full");
+        let to = env.tmp.path().join("full.cerbo");
         fs::create_dir_all(&to).unwrap();
         fs::write(to.join("x"), "137").unwrap();
         let err = move_vault(&env.ctx, &vault.id, Some(&to), no_daemon).unwrap_err();
@@ -950,9 +1104,9 @@ mod tests {
             assert_eq!(registered, vault.path, "{state:?}: the source is still the vault");
         }
         // Another vault cannot start a move meanwhile.
-        let other_root = env.tmp.path().join("other");
+        let other_root = env.tmp.path().join("other.cerbo");
         let other = crate::vault::vault_create_named(&env.ctx, "Other".into(), Some(&other_root), false).unwrap().0;
-        let err = move_vault(&env.ctx, &other.id, Some(&env.tmp.path().join("o")), no_daemon).unwrap_err();
+        let err = move_vault(&env.ctx, &other.id, Some(&env.tmp.path().join("o.cerbo")), no_daemon).unwrap_err();
         assert!(err.contains("another move is not finished"), "{err}");
         // The rerun finishes it.
         let report = move_vault(&env.ctx, &vault.id, None, no_daemon).unwrap();
@@ -1056,7 +1210,7 @@ mod tests {
         move_vault_with(&env.ctx, &vault.id, None, no_daemon, hooks).unwrap_err();
         let first = env.default_target(&vault.id);
         assert!(staging_path(&first).exists());
-        let elsewhere = env.tmp.path().join("elsewhere");
+        let elsewhere = env.tmp.path().join("elsewhere.cerbo");
         let report = move_vault(&env.ctx, &vault.id, Some(&elsewhere), no_daemon).unwrap();
         assert!(!staging_path(&first).exists(), "the partial copy is gone");
         assert_moved(&env, &vault, &report.to);
@@ -1068,64 +1222,176 @@ mod tests {
         let vault = env.vault(false);
         let hooks = Hooks { stop_at: Some(State::Placed), ..Hooks::default() };
         move_vault_with(&env.ctx, &vault.id, None, no_daemon, hooks).unwrap_err();
-        let err = move_vault(&env.ctx, &vault.id, Some(&env.tmp.path().join("x")), no_daemon).unwrap_err();
+        let err = move_vault(&env.ctx, &vault.id, Some(&env.tmp.path().join("x.cerbo")), no_daemon).unwrap_err();
         assert!(err.contains("not finished"), "{err}");
         move_vault(&env.ctx, &vault.id, None, no_daemon).unwrap();
-    }
-
-    #[test]
-    fn offers_the_move_for_a_vault_outside_storage_until_never() {
-        // Spec "Desktop move offer": offered with the target in storage;
-        // scenario "Never": not offered again for that vault.
-        let env = env();
-        let vault = env.vault(true);
-        let offer = move_offer(&env.ctx, &vault.id).unwrap().expect("offered");
-        assert_eq!(offer.id, vault.id);
-        assert_eq!(offer.from, vault.path);
-        assert_eq!(offer.to, env.default_target(&vault.id));
-        let json = serde_json::to_value(&offer).unwrap();
-        assert!(json.get("from").is_some() && json.get("to").is_some(), "{json}");
-
-        crate::ui_settings::set_move_offer_never(&env.ctx, &vault.id).unwrap();
-        assert_eq!(move_offer(&env.ctx, &vault.id).unwrap(), None);
-        // Another vault is still offered.
-        let other = env.tmp.path().join("Other");
-        let (other, _) = crate::vault::vault_create_named(&env.ctx, "Other".into(), Some(&other), false).unwrap();
-        assert!(move_offer(&env.ctx, &other.id).unwrap().is_some());
-    }
-
-    #[test]
-    fn does_not_offer_the_move_for_a_vault_in_storage_or_after_it_moved() {
-        let env = env();
-        let (stored, _) = crate::vault::vault_create_named(&env.ctx, "Stored".into(), None, false).unwrap();
-        assert_eq!(move_offer(&env.ctx, &stored.id).unwrap(), None);
-        let vault = env.vault(false);
-        assert!(move_offer(&env.ctx, &vault.id).unwrap().is_some());
-        move_vault(&env.ctx, &vault.id, None, no_daemon).unwrap();
-        assert_eq!(move_offer(&env.ctx, &vault.id).unwrap(), None);
-        assert_eq!(move_offer(&env.ctx, "not-registered").unwrap(), None);
-    }
-
-    #[test]
-    fn does_not_offer_the_move_for_a_vault_inside_another_repository() {
-        let env = env();
-        // Tracked by an outer repository.
-        let outer = git2::Repository::init(env.tmp.path().join("Sync")).unwrap();
-        let vault = env.vault(false);
-        assert!(move_offer(&env.ctx, &vault.id).unwrap().is_some(), "an untracked folder in a repository is offered");
-        let mut index = outer.index().unwrap();
-        index.add_all(["Cerbo"], git2::IndexAddOption::DEFAULT, None).unwrap();
-        index.write().unwrap();
-        assert_eq!(move_offer(&env.ctx, &vault.id).unwrap(), None);
-        // A repository nested in another one.
-        let nested = env.tmp.path().join("Sync/Nested");
-        let (nested, _) = crate::vault::vault_create_named(&env.ctx, "Nested".into(), Some(&nested), false).unwrap();
-        git2::Repository::init(&nested.path).unwrap();
-        assert_eq!(move_offer(&env.ctx, &nested.id).unwrap(), None);
     }
 
     #[test]
     fn staging_is_next_to_the_target() {
         assert_eq!(staging_path(Path::new("/s/137")), PathBuf::from("/s/137.cerbo-move"));
     }
+
+    /// Scenario "Id-named folder" (spec `vault-storage`): a vault an earlier
+    /// build placed in `<storage>/<id>/` is renamed to its slug on start,
+    /// keeping its id and history; one outside storage is left alone.
+    #[test]
+    fn id_named_folders_in_storage_are_renamed_to_their_slug() {
+        let env = env();
+        let id = crate::vault_identity::new_id();
+        let storage = crate::storage::storage_dir(&env.ctx).unwrap().canonicalize().unwrap();
+        let old = storage.join(&id);
+        fs::create_dir_all(&old).unwrap();
+        crate::vault::vault_init_with(&env.ctx.cache_dir, &old, false, Some("Second Brain"), Some(&id)).unwrap();
+        crate::vault::register_with_id(&env.ctx, "Second Brain".into(), old.clone(), id.clone()).unwrap();
+        let outside = env.vault(false);
+
+        let (renamed, warnings) = rename_id_folders(&env.ctx, no_daemon);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(renamed.len(), 1, "{renamed:?}");
+        let new = storage.join("second-brain.cerbo");
+        assert!(!old.exists());
+        assert_eq!(crate::vault_identity::read(&new).unwrap().as_deref(), Some(id.as_str()));
+        assert_eq!(env.registered_path(&id), new);
+        assert_eq!(env.registered_path(&outside.id), outside.path);
+
+        // A second start has nothing to do.
+        let (renamed, warnings) = rename_id_folders(&env.ctx, no_daemon);
+        assert!(renamed.is_empty() && warnings.is_empty());
+    }
+
+    /// An id-named storage folder with its vault, registered under `name`.
+    fn id_named_vault(env: &Env, name: &str) -> (String, PathBuf) {
+        let id = crate::vault_identity::new_id();
+        let storage = crate::storage::storage_dir(&env.ctx).unwrap().canonicalize().unwrap();
+        let old = storage.join(&id);
+        fs::create_dir_all(&old).unwrap();
+        crate::vault::vault_init_with(&env.ctx.cache_dir, &old, false, Some(name), Some(&id)).unwrap();
+        crate::vault::register_with_id(&env.ctx, name.into(), old.clone(), id.clone()).unwrap();
+        (id, old)
+    }
+
+    #[test]
+    fn a_rename_pass_cut_short_is_finished_and_the_next_pass_goes_on() {
+        let env = env();
+        let (first, first_old) = id_named_vault(&env, "First");
+        let (second, second_old) = id_named_vault(&env, "Second");
+        let storage = first_old.parent().unwrap().to_path_buf();
+        // The pass was cut off half-way through the first rename.
+        let hooks = Hooks { stop_at: Some(State::Placed), ..Hooks::default() };
+        assert_eq!(move_vault_with(&env.ctx, &first, None, no_daemon, hooks).unwrap_err(), INTERRUPTED);
+        // The next start leaves everything to the move that is not finished.
+        let (renamed, warnings) = rename_id_folders(&env.ctx, no_daemon);
+        assert!(renamed.is_empty() && warnings.is_empty(), "{renamed:?} {warnings:?}");
+        assert!(second_old.exists());
+        // Finishing it (`cerbo vault move`, the desktop's Finish move) lets the next pass go on.
+        move_vault(&env.ctx, &first, None, no_daemon).unwrap();
+        assert_eq!(env.registered_path(&first), storage.join("first.cerbo"));
+        let (renamed, warnings) = rename_id_folders(&env.ctx, no_daemon);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(renamed.len(), 1, "{renamed:?}");
+        assert_eq!(env.registered_path(&second), storage.join("second.cerbo"));
+        assert!(!first_old.exists() && !second_old.exists());
+    }
+
+    #[test]
+    fn a_second_process_skips_the_pass_while_another_holds_the_move_lock() {
+        let env = env();
+        let (id, old) = id_named_vault(&env, "Notes");
+        // Another process (the desktop while `cerboid` starts) holds the lock.
+        let held = take_lock(&env.ctx, false).unwrap().expect("the lock is free");
+        let (renamed, warnings) = rename_id_folders(&env.ctx, no_daemon);
+        assert!(renamed.is_empty() && warnings.is_empty(), "{renamed:?} {warnings:?}");
+        assert!(old.exists());
+        assert!(take_lock(&env.ctx, false).unwrap().is_none(), "a second handle does not get it");
+        drop(held);
+        let (renamed, _) = rename_id_folders(&env.ctx, no_daemon);
+        assert_eq!(renamed.len(), 1);
+        assert_eq!(env.registered_path(&id), old.parent().unwrap().join("notes.cerbo"));
+        // Two passes in parallel threads rename it once, never to `notes-2.cerbo`.
+        let (other, other_old) = id_named_vault(&env, "Other");
+        std::thread::scope(|scope| {
+            let a = scope.spawn(|| rename_id_folders(&env.ctx, no_daemon));
+            let b = scope.spawn(|| rename_id_folders(&env.ctx, no_daemon));
+            let (a, b) = (a.join().unwrap(), b.join().unwrap());
+            assert_eq!(a.0.len() + b.0.len(), 1, "{a:?} {b:?}");
+            assert!(a.1.is_empty() && b.1.is_empty(), "{a:?} {b:?}");
+        });
+        assert_eq!(env.registered_path(&other), other_old.parent().unwrap().join("other.cerbo"));
+        assert!(!other_old.parent().unwrap().join("other-2.cerbo").exists());
+    }
+
+    #[test]
+    fn refuses_a_target_without_the_suffix() {
+        let env = env();
+        let vault = env.vault(false);
+        let err = move_vault(&env.ctx, &vault.id, Some(&env.tmp.path().join("plain")), no_daemon).unwrap_err();
+        assert!(err.contains("must end in .cerbo") && err.contains("plain.cerbo"), "{err}");
+        assert!(vault.path.exists());
+    }
+
+
+    /// Scenario "Rename" (spec `vault-folder-name`).
+    #[test]
+    fn rename_moves_the_folder_and_heads_the_readme() {
+        let env = env();
+        let vault = env.vault(true);
+        let report = rename_vault(&env.ctx, &vault.id, "Second Brain", no_daemon).unwrap();
+        let to = env.tmp.path().canonicalize().unwrap().join("Sync/Cerbo/second-brain.cerbo");
+        assert_eq!(report.to, to);
+        assert!(!vault.path.exists());
+        assert_eq!(env.registered_path(&vault.id), to);
+        let listed = vault_list(&env.ctx).unwrap().vaults;
+        assert_eq!(listed.iter().find(|v| v.id == vault.id).unwrap().name, "Second Brain");
+        let readme = fs::read_to_string(to.join("README.md")).unwrap();
+        assert!(readme.contains("\n# Second Brain\n"), "{readme}");
+
+        // Same slug: only the name changes.
+        let report = rename_vault(&env.ctx, &vault.id, "second brain", no_daemon).unwrap();
+        assert_eq!(report.from, report.to);
+    }
+
+    /// Scenario "Rename outside storage onto an existing folder".
+    #[test]
+    fn rename_onto_an_existing_folder_is_refused() {
+        let env = env();
+        let vault = env.vault(false);
+        fs::create_dir_all(env.tmp.path().join("Sync/Cerbo/ideas.cerbo")).unwrap();
+        let err = rename_vault(&env.ctx, &vault.id, "Ideas", no_daemon).unwrap_err();
+        assert!(err.contains("ideas.cerbo") && err.contains("exists already"), "{err}");
+        assert!(vault.path.exists());
+        assert_eq!(vault_list(&env.ctx).unwrap().vaults[0].name, "Braindump");
+    }
+
+    /// Scenario "Rename a submodule vault": a vault inside another
+    /// repository keeps its folder.
+    #[test]
+    fn rename_keeps_the_folder_of_a_vault_inside_another_repository() {
+        let env = env();
+        let outer = git2::Repository::init(env.tmp.path().join("Sync")).unwrap();
+        let vault = env.vault(false);
+        let mut index = outer.index().unwrap();
+        index.add_all(["Cerbo"], git2::IndexAddOption::DEFAULT, None).unwrap();
+        index.write().unwrap();
+        let report = rename_vault(&env.ctx, &vault.id, "Ideas", no_daemon).unwrap();
+        assert_eq!(report.from, report.to);
+        assert!(vault.path.exists());
+        assert_eq!(vault_list(&env.ctx).unwrap().vaults[0].name, "Ideas");
+    }
+
+
+    /// Scenario "Rename in place": `cerbo vault move ~/notes ~/notes.cerbo`.
+    #[test]
+    fn an_unregistered_folder_without_the_suffix_is_moved_and_registered() {
+        let env = env();
+        let from = env.tmp.path().join("notes");
+        fs::create_dir_all(&from).unwrap();
+        crate::vault::vault_init(&env.ctx.cache_dir, &from, false).unwrap();
+        let to = env.tmp.path().join("notes.cerbo");
+        let (report, name) = move_unregistered(&env.ctx, &from, Some(&to), no_daemon).unwrap();
+        assert_eq!(name, "notes");
+        assert!(!from.exists());
+        assert_eq!(env.registered_path(&report.id), to.canonicalize().unwrap());
+    }
+
 }

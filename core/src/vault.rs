@@ -242,6 +242,7 @@ pub fn vault_add(ctx: &CerboContext, name: String, path: String) -> Result<Vault
     if !path_buf.exists() {
         return Err(format!("vault_add: path does not exist: {path}"));
     }
+    crate::vault_folder::require(&path_buf, Some(&name))?;
     let id = registration_id(ctx, &path_buf)?;
     let vault = register_with_id(ctx, name, path_buf, id)?;
     // A vault whose README block is not written yet gets it now, headed by
@@ -450,6 +451,21 @@ pub fn vault_relocate(ctx: &CerboContext, id: String, new_path: String) -> Resul
     save_vaults(ctx, &reg)
 }
 
+/// Set the registry name of the vault `id` (manual or auto entry).
+pub fn set_vault_name(ctx: &CerboContext, id: &str, name: &str) -> Result<(), String> {
+    let mut manual = load_vaults(ctx)?;
+    if let Some(v) = manual.vaults.iter_mut().find(|v| v.id == id) {
+        v.name = name.to_string();
+        return save_vaults(ctx, &manual);
+    }
+    let mut auto = load_auto_vaults(ctx)?;
+    if let Some(v) = auto.vaults.iter_mut().find(|v| v.id == id) {
+        v.name = name.to_string();
+        return save_auto_vaults(ctx, &auto);
+    }
+    Err(format!("no registered vault has the id {id}"))
+}
+
 /// Helper used by the watcher and rename cascade: look up the filesystem path
 /// for a vault by its ID.
 pub fn get_vault_path(ctx: &CerboContext, vault_id: &str) -> Option<PathBuf> {
@@ -625,6 +641,32 @@ pub fn ensure_gitignore(root: &Path) -> Result<(), String> {
     crate::fsio::write_atomic(&gitignore_path, &content).map_err(|e| format!("Failed to write .gitignore: {}", e))
 }
 
+/// `cerbo init NAME` (spec `vault-init`, "Init Command"): a new vault in
+/// `<dir>/<slug>.cerbo/`, initialised as [`vault_init`] does, with `name` as
+/// its README heading. It is not registered here: the first command run in
+/// it auto-registers it. A folder that exists and holds anything but `.git`
+/// is refused, writing nothing; a failure removes the folder it made.
+pub fn vault_init_named(
+    cache_dir: &Path,
+    dir: &Path,
+    name: &str,
+    bundle_ontologies: bool,
+) -> Result<(PathBuf, VaultInit), String> {
+    let root = dir.join(crate::vault_folder::folder_name(name)?);
+    check_new_vault_dir(&root)?;
+    let made = !root.exists();
+    std::fs::create_dir_all(&root).map_err(|e| format!("Failed to create {}: {e}", root.display()))?;
+    match vault_init_with(cache_dir, &root, bundle_ontologies, Some(name), None) {
+        Ok(init) => Ok((root, init)),
+        Err(e) => {
+            if made {
+                let _ = std::fs::remove_dir_all(&root);
+            }
+            Err(e)
+        }
+    }
+}
+
 /// Refuse `path` as the home of a new vault when it holds anything but `.git`.
 /// A missing folder is fine; it is created.
 pub fn check_new_vault_dir(path: &Path) -> Result<(), String> {
@@ -652,6 +694,14 @@ pub fn vault_create(
     bundle_ontologies: bool,
 ) -> Result<(Vault, VaultInit), String> {
     check_new_vault_dir(path)?;
+    if !crate::vault_folder::has_suffix(path) {
+        return Err(format!(
+            "the vault folder {} must end in {}, for example {}",
+            path.display(),
+            crate::vault_folder::SUFFIX,
+            crate::vault_folder::suggested_path(path, Some(&name))?.display()
+        ));
+    }
     std::fs::create_dir_all(path).map_err(|e| format!("Failed to create {}: {e}", path.display()))?;
     let root = path.canonicalize().map_err(|e| format!("Cannot resolve {}: {e}", path.display()))?;
     let init = vault_init_with(&ctx.cache_dir, &root, bundle_ontologies, Some(&name), None)?;
@@ -661,7 +711,8 @@ pub fn vault_create(
 
 /// `cerbo vault create NAME [--path PATH]` (spec `vault-storage`, "Create a
 /// vault in storage"): a flat-layout vault with a new id, in `PATH` when given
-/// (missing or empty; see [`vault_create`]), else in `<storage>/<id>/`,
+/// (missing or empty, ending in `.cerbo`; see [`vault_create`]), else in
+/// `<storage>/<slug>.cerbo/` (the first free one),
 /// registered as `name`. A failure in storage removes the new folder again.
 pub fn vault_create_named(
     ctx: &CerboContext,
@@ -674,8 +725,9 @@ pub fn vault_create_named(
     }
     let storage = crate::storage::storage_dir(ctx)?;
     let id = crate::vault_identity::new_id();
-    let root = crate::storage::vault_dir(&storage, &id);
-    // A fresh UUID: an existing folder of that name would be someone's data.
+    let root = crate::storage::vault_dir(&storage, &name)?;
+    // `create_dir`, not `create_dir_all`: a folder that appeared meanwhile
+    // would be someone's data.
     std::fs::create_dir(&root).map_err(|e| format!("Failed to create {}: {e}", root.display()))?;
     let made = (|| {
         let root = root.canonicalize().map_err(|e| format!("Cannot resolve {}: {e}", root.display()))?;
@@ -733,7 +785,7 @@ mod tests {
     #[test]
     fn list_vault_objects_gives_attachment_files_under_vault_dir() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         crate::layout::make_test_vault(&root);
         let ctx = CerboContext { config_dir: root.clone(), cache_dir: tmp.path().join("cache") };
         let page = crate::page::page_create(&ctx, "Notes".to_string()).unwrap();
@@ -783,7 +835,7 @@ mod tests {
     fn remove_missing_drops_only_vaults_without_a_folder() {
         let tmp = TempDir::new().unwrap();
         let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
-        let here = tmp.path().join("here");
+        let here = tmp.path().join("here.cerbo");
         crate::layout::make_test_vault(&here);
         let id_here = crate::vault_identity::read(&here).unwrap().unwrap();
         let gone = |id: &str, name: &str| Vault {
@@ -817,7 +869,7 @@ mod tests {
     #[test]
     fn vault_set_active_persists_to_state() {
         let tmp = TempDir::new().unwrap();
-        let vault_dir = tmp.path().join("vault");
+        let vault_dir = tmp.path().join("vault.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
         let ctx = CerboContext {
             config_dir: tmp.path().join("config"),
@@ -835,7 +887,7 @@ mod tests {
     #[test]
     fn vault_update_last_page_persists_to_state() {
         let tmp = TempDir::new().unwrap();
-        let vault_dir = tmp.path().join("vault");
+        let vault_dir = tmp.path().join("vault.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
         let ctx = CerboContext {
             config_dir: tmp.path().join("config"),
@@ -859,7 +911,7 @@ mod tests {
     #[test]
     fn vault_add_persists_active_vault_to_state() {
         let tmp = TempDir::new().unwrap();
-        let vault_dir = tmp.path().join("vault");
+        let vault_dir = tmp.path().join("vault.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
         let ctx = CerboContext {
             config_dir: tmp.path().join("config"),
@@ -886,8 +938,8 @@ mod tests {
     fn vault_list_merges_manual_and_auto() {
         let tmp = TempDir::new().unwrap();
         let ctx = make_ctx(&tmp);
-        let manual_dir = tmp.path().join("manual");
-        let auto_dir = tmp.path().join("auto");
+        let manual_dir = tmp.path().join("manual.cerbo");
+        let auto_dir = tmp.path().join("auto.cerbo");
         fs::create_dir_all(&manual_dir).unwrap();
         fs::create_dir_all(&auto_dir).unwrap();
 
@@ -915,7 +967,7 @@ mod tests {
     fn vault_list_deduplicates_same_path() {
         let tmp = TempDir::new().unwrap();
         let ctx = make_ctx(&tmp);
-        let shared_dir = tmp.path().join("shared");
+        let shared_dir = tmp.path().join("shared.cerbo");
         fs::create_dir_all(&shared_dir).unwrap();
 
         vault_add(&ctx, "Manual".into(), shared_dir.to_string_lossy().to_string()).unwrap();
@@ -939,7 +991,7 @@ mod tests {
     fn vault_list_no_auto_file_returns_only_manual() {
         let tmp = TempDir::new().unwrap();
         let ctx = make_ctx(&tmp);
-        let vault_dir = tmp.path().join("v");
+        let vault_dir = tmp.path().join("v.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
 
         vault_add(&ctx, "Manual".into(), vault_dir.to_string_lossy().to_string()).unwrap();
@@ -953,7 +1005,7 @@ mod tests {
     fn auto_vault_register_adds_entry() {
         let tmp = TempDir::new().unwrap();
         let ctx = make_ctx(&tmp);
-        let vault_dir = tmp.path().join("v");
+        let vault_dir = tmp.path().join("v.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
 
         auto_vault_register(&ctx, &vault_dir).unwrap();
@@ -967,7 +1019,7 @@ mod tests {
     fn auto_vault_register_is_idempotent() {
         let tmp = TempDir::new().unwrap();
         let ctx = make_ctx(&tmp);
-        let vault_dir = tmp.path().join("v");
+        let vault_dir = tmp.path().join("v.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
 
         auto_vault_register(&ctx, &vault_dir).unwrap();
@@ -981,7 +1033,7 @@ mod tests {
     fn auto_vault_register_skips_when_manually_registered() {
         let tmp = TempDir::new().unwrap();
         let ctx = make_ctx(&tmp);
-        let vault_dir = tmp.path().join("v");
+        let vault_dir = tmp.path().join("v.cerbo");
         fs::create_dir_all(&vault_dir).unwrap();
 
         vault_add(&ctx, "Manual".into(), vault_dir.to_string_lossy().to_string()).unwrap();
@@ -999,7 +1051,7 @@ mod tests {
 
     /// A folder with `vault/` and, when given, a `cerbo.toml` id.
     fn vault_folder(tmp: &TempDir, name: &str, id: Option<&str>) -> PathBuf {
-        let dir = tmp.path().join(name);
+        let dir = tmp.path().join(format!("{name}.cerbo"));
         fs::create_dir_all(crate::layout::objects_dir(&dir)).unwrap();
         if let Some(id) = id {
             vault_identity::write(&dir, id).unwrap();
@@ -1010,7 +1062,7 @@ mod tests {
     #[test]
     fn init_writes_the_flat_layout() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
         assert!(crate::layout::config_file(&root).is_file());
         assert!(crate::layout::objects_dir(&root).is_dir());
@@ -1026,7 +1078,7 @@ mod tests {
     #[test]
     fn init_keeps_existing_prefixes() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
         crate::prefix_map::register_prefix(&root, "ex", "https://example.org/#", None).unwrap();
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
@@ -1037,7 +1089,7 @@ mod tests {
     #[test]
     fn init_refuses_the_old_layout_and_changes_nothing() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(crate::layout::old::objects_dir(&root)).unwrap();
         fs::write(crate::layout::old::vault_file(&root), format!("id = \"{ID}\"\n")).unwrap();
         let err = vault_init(&tmp.path().join("cache"), &root, false).unwrap_err();
@@ -1050,7 +1102,7 @@ mod tests {
     #[test]
     fn init_writes_a_vault_id_and_keeps_it() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
         let id = vault_identity::read(&root).unwrap().expect("init writes cerbo.toml");
@@ -1085,7 +1137,7 @@ mod tests {
         // A cloned vault: git keeps no empty `vault/`, and the file has its own
         // `[prefixes.schema]` that bundling would overwrite.
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         let text = format!("id = \"{ID}\"\n\n[prefixes.schema]\nnamespace = \"https://example.org/schema#\"\n");
         fs::write(crate::layout::config_file(&root), &text).unwrap();
@@ -1099,7 +1151,7 @@ mod tests {
     #[test]
     fn init_on_a_broken_cerbo_toml_without_vault_dir_creates_nothing() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         fs::write(crate::layout::config_file(&root), "id = [\n").unwrap();
         let err = vault_init(&tmp.path().join("cache"), &root, true).unwrap_err();
@@ -1111,7 +1163,7 @@ mod tests {
     #[test]
     fn init_keeps_a_non_utf8_gitignore_and_appends_to_it() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         let bytes: &[u8] = b"target/\n\xff\xfe-latin1\n";
         fs::write(root.join(".gitignore"), bytes).unwrap();
@@ -1126,7 +1178,7 @@ mod tests {
     fn init_refuses_an_unreadable_gitignore_and_keeps_it() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         let path = root.join(".gitignore");
         fs::write(&path, "target/\n").unwrap();
@@ -1143,7 +1195,7 @@ mod tests {
     #[test]
     fn init_appends_a_commented_section_to_an_existing_gitignore() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join(".gitignore"), "target/\n*.log").unwrap();
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
@@ -1158,7 +1210,7 @@ mod tests {
     #[test]
     fn init_leaves_a_gitignore_with_the_entry_alone() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join(".gitignore"), "/cerbo/\nnode_modules/\n").unwrap();
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
@@ -1168,7 +1220,7 @@ mod tests {
     #[test]
     fn init_leaves_a_legacy_index_json_untouched() {
         let tmp = TempDir::new().unwrap();
-        let root = tmp.path().join("v");
+        let root = tmp.path().join("v.cerbo");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("index.json"), "{\"legacy\": 137}").unwrap();
         vault_init(&tmp.path().join("cache"), &root, false).unwrap();
@@ -1177,7 +1229,7 @@ mod tests {
 
     /// A folder with the old `.cerbo/` layout and no `cerbo.toml`.
     fn old_vault_folder(tmp: &TempDir, name: &str) -> PathBuf {
-        let dir = tmp.path().join(name);
+        let dir = tmp.path().join(format!("{name}.cerbo"));
         fs::create_dir_all(crate::layout::old::objects_dir(&dir)).unwrap();
         fs::write(crate::layout::old::vault_file(&dir), format!("id = \"{ID}\"\n")).unwrap();
         dir
@@ -1391,6 +1443,7 @@ pub fn auto_vault_register(ctx: &CerboContext, root: &Path) -> Result<(), String
     if crate::layout::detect(root) == crate::layout::Layout::Old {
         return Err(crate::layout::needs_migration_message(root));
     }
+    crate::vault_folder::require(root, None)?;
     let canon = std::fs::canonicalize(root)
         .map_err(|e| format!("auto_vault_register canonicalize: {e}"))?;
 
@@ -1404,9 +1457,10 @@ pub fn auto_vault_register(ctx: &CerboContext, root: &Path) -> Result<(), String
         return Ok(());
     }
 
-    let name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+    // The folder name without `.cerbo` (a submodule's folder as it is).
+    let name = crate::vault_folder::stem(root)
+        .map(str::to_string)
+        .or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "vault".to_string());
 
     let id = crate::vault_identity::ensure(root, crate::vault_identity::new_id)?
@@ -1624,7 +1678,7 @@ mod path_tests {
     #[test]
     fn vault_id_from_path_match() {
         let tmp = TempDir::new().unwrap();
-        let vault_dir = tmp.path().join("vault");
+        let vault_dir = tmp.path().join("vault.cerbo");
         std::fs::create_dir_all(&vault_dir).unwrap();
         let ctx = make_ctx_with_vault(&tmp.path().join("cfg"), &vault_dir);
         assert_eq!(vault_id_from_path(&ctx, &vault_dir), Some("test-id".into()));
@@ -1633,7 +1687,7 @@ mod path_tests {
     #[test]
     fn vault_id_from_path_no_match() {
         let tmp = TempDir::new().unwrap();
-        let vault_dir = tmp.path().join("vault");
+        let vault_dir = tmp.path().join("vault.cerbo");
         std::fs::create_dir_all(&vault_dir).unwrap();
         let ctx = make_ctx_with_vault(&tmp.path().join("cfg"), &vault_dir);
         let other = tmp.path().join("other");
@@ -1644,7 +1698,7 @@ mod path_tests {
     #[test]
     fn vault_id_from_path_via_symlink() {
         let tmp = TempDir::new().unwrap();
-        let vault_dir = tmp.path().join("real_vault");
+        let vault_dir = tmp.path().join("real_vault.cerbo");
         std::fs::create_dir_all(&vault_dir).unwrap();
         let link = tmp.path().join("link_vault");
         std::os::unix::fs::symlink(&vault_dir, &link).unwrap();
@@ -1681,13 +1735,28 @@ mod storage_tests {
         fs::read_to_string(root.join(crate::layout::README_FILE)).unwrap()
     }
 
+    /// Scenarios "Initialize new vault" and "Folder exists" (spec `vault-init`).
     #[test]
-    fn create_puts_a_flat_vault_in_storage_named_by_its_id() {
+    fn init_named_creates_a_slug_folder_and_refuses_a_full_one() {
+        let tmp = TempDir::new().unwrap();
+        let (root, init) = vault_init_named(&tmp.path().join("cache"), tmp.path(), "My Notes", false).unwrap();
+        assert!(init.created);
+        assert_eq!(root, tmp.path().join("my-notes.cerbo"));
+        assert!(crate::vault_identity::read(&root).unwrap().is_some());
+        assert!(readme(&root).contains("\n# My Notes\n"));
+        let err = vault_init_named(&tmp.path().join("cache"), tmp.path(), "My Notes", false).unwrap_err();
+        assert!(err.contains("not empty") && err.contains("my-notes.cerbo"), "{err}");
+        assert!(vault_init_named(&tmp.path().join("cache"), tmp.path(), "???", false).is_err());
+        assert!(!tmp.path().join(".cerbo").exists());
+    }
+
+    #[test]
+    fn create_puts_a_flat_vault_in_storage_named_by_its_slug() {
         // Scenario "Create": `cerbo vault create Braindump`.
         let (_tmp, ctx, storage) = env();
         let (vault, init) = vault_create_named(&ctx, "Braindump".into(), None, false).unwrap();
         assert!(init.created);
-        let root = storage.canonicalize().unwrap().join(&vault.id);
+        let root = storage.canonicalize().unwrap().join("braindump.cerbo");
         assert_eq!(vault.path, root);
         assert_eq!(crate::vault_identity::read(&root).unwrap().as_deref(), Some(vault.id.as_str()));
         assert!(crate::layout::is_vault(&root));
@@ -1710,8 +1779,8 @@ mod storage_tests {
         let (b, _) = vault_create_named(&ctx, "Notes".into(), None, false).unwrap();
         assert_ne!(a.id, b.id);
         let storage = storage.canonicalize().unwrap();
-        assert_eq!(a.path, storage.join(&a.id));
-        assert_eq!(b.path, storage.join(&b.id));
+        assert_eq!(a.path, storage.join("notes.cerbo"));
+        assert_eq!(b.path, storage.join("notes-2.cerbo"));
         let names: Vec<_> = vault_list(&ctx).unwrap().vaults.into_iter().map(|v| v.name).collect();
         assert_eq!(names, ["Notes", "Notes"]);
     }
@@ -1719,7 +1788,7 @@ mod storage_tests {
     #[test]
     fn create_with_a_path_uses_it_and_the_name_heads_the_readme() {
         let (tmp, ctx, storage) = env();
-        let path = tmp.path().join("elsewhere").join("my-folder");
+        let path = tmp.path().join("elsewhere").join("my-folder.cerbo");
         let (vault, _) = vault_create_named(&ctx, "Braindump".into(), Some(&path), false).unwrap();
         assert_eq!(vault.path, path.canonicalize().unwrap());
         assert!(readme(&path).contains("\n# Braindump\n"));
@@ -1756,7 +1825,7 @@ mod storage_tests {
         // `cerbo vault add Braindump folder` on a flat vault with no README
         // block, then a page: the heading is the registry name (design D3).
         let (tmp, ctx, _storage) = env();
-        let root = tmp.path().join("folder");
+        let root = tmp.path().join("folder.cerbo");
         crate::layout::make_test_vault(&root);
         let _ = fs::remove_file(root.join(crate::layout::README_FILE));
         vault_add(&ctx, "Braindump".into(), root.to_string_lossy().into_owned()).unwrap();
@@ -1771,7 +1840,7 @@ mod storage_tests {
     #[test]
     fn registering_keeps_an_existing_readme_heading() {
         let (tmp, ctx, _storage) = env();
-        let root = tmp.path().join("folder");
+        let root = tmp.path().join("folder.cerbo");
         vault_init(&ctx.cache_dir, &root, false).unwrap();
         vault_add(&ctx, "Braindump".into(), root.to_string_lossy().into_owned()).unwrap();
         assert!(readme(&root).contains("\n# folder\n"));

@@ -29,7 +29,9 @@ pub const AGENTS_BLOCK: &str = "\
 # Working in this Cerbo vault
 
 This folder is a Cerbo vault: Markdown pages with RDF metadata, each page
-stored under its UUID.
+stored under its UUID. A vault folder is always named `<name>.cerbo` and its
+git repository `<name>.cerbo.git`; `cerbo vault rename` renames the vault and
+its folder together.
 
 ## Layout
 
@@ -321,12 +323,15 @@ fn readme_body_headed(heading: &str, pages: &[PageMeta]) -> String {
 }
 
 /// The vault's name in the README when no registry name is given: the name
-/// of its root folder (as for `cerbo init` in a folder of the user's choice).
-/// A folder named by the vault's id, as in the vault storage, names nothing
-/// (spec `vault-storage`, "Vault folder is its id"), so it gives a generic
-/// name instead.
+/// of its root folder without `.cerbo` (spec `vault-folder-name`). A folder
+/// named by the vault's id, as in the vault storage of earlier builds, names
+/// nothing, so it gives a generic name instead.
 fn vault_name(root: &Path) -> String {
-    let named = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let named = |p: &Path| {
+        crate::vault_folder::stem(p)
+            .map(str::to_string)
+            .or_else(|| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+    };
     let id = crate::vault_identity::read(root).ok().flatten();
     named(root)
         .or_else(|| root.canonicalize().ok().as_deref().and_then(named))
@@ -345,7 +350,7 @@ pub fn refresh_readme(root: &Path) -> Result<bool, String> {
 }
 
 /// [`refresh_readme`], with `name` (the vault's registry name) as the heading
-/// when the block is first written. Without it, the folder name is used
+/// when the block is first written. Without it, the folder name without `.cerbo` is used
 /// (spec `vault-storage`, design D3).
 pub fn refresh_readme_named(root: &Path, name: Option<&str>) -> Result<bool, String> {
     let ctx = crate::CerboContext { config_dir: root.to_path_buf(), cache_dir: root.to_path_buf() };
@@ -356,6 +361,15 @@ pub fn refresh_readme_named(root: &Path, name: Option<&str>) -> Result<bool, Str
         .and_then(|bytes| block_heading(&bytes))
         .unwrap_or_else(|| escape_markdown(&name.map_or_else(|| vault_name(root), str::to_string)));
     update_file(&path, &readme_body_headed(&heading, &pages))
+}
+
+/// Head the README block of the vault at `root` with `name`, replacing the
+/// heading it has (spec `vault-folder-name`, "Rename a vault with its
+/// folder"). Returns whether `README.md` was written.
+pub fn rename_readme(root: &Path, name: &str) -> Result<bool, String> {
+    let ctx = crate::CerboContext { config_dir: root.to_path_buf(), cache_dir: root.to_path_buf() };
+    let pages = crate::page::page_list(&ctx).map_err(|e| format!("README.md was not updated: {e}"))?;
+    update_file(&root.join(layout::README_FILE), &readme_body(name, &pages))
 }
 
 /// Bring the AGENTS block of the vault at `root` up to the text of this Cerbo.
@@ -842,7 +856,7 @@ mod tests {
 
     #[test]
     fn a_folder_named_by_the_vault_id_never_names_the_vault() {
-        // Spec `vault-storage`, "Vault folder is its id".
+        // An id-named storage folder of earlier builds (spec `vault-storage`).
         let tmp = TempDir::new().unwrap();
         let id = crate::vault_identity::new_id();
         let root = tmp.path().join(&id);

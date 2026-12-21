@@ -8,6 +8,7 @@
  */
 
 import { Channel } from '@tauri-apps/api/core';
+import { vaultFolderName } from './vault-storage';
 import { remoteKind, SSH_SUPPORTED } from './remote-url';
 
 /** A registered vault, as `vault_clone` answers it. */
@@ -61,22 +62,40 @@ export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Pro
 export function repoName(url: string): string {
   const path = url.trim().replace(/[?#].*$/, '').replace(/[/\\]+$/, '');
   const last = path.split(/[/\\:]/).pop() ?? '';
-  return last.replace(/\.git$/i, '');
+  return last.replace(/\.git$/i, '').replace(/\.cerbo$/, '');
+}
+
+/**
+ * The warning a clone of `url` gets when its repository is not named
+ * `<slug>.cerbo.git` (spec `vault-folder-name`, "Warning for a repository
+ * without the suffix"), or `null`. The clone goes ahead all the same.
+ */
+export function cloneUrlWarning(url: string): string | null {
+  const path = url.trim().replace(/[?#].*$/, '').replace(/[/\\]+$/, '');
+  const last = (path.split(/[/\\:]/).pop() ?? '').replace(/\.git$/i, '');
+  if (!last || /.\.cerbo$/.test(last)) return null;
+  const folder = vaultFolderName(last);
+  return folder ? `The repository is not named like a Cerbo vault; rename it to ${folder}.git so a plain git clone gives the folder ${folder}.` : null;
+}
+
+/** The folder a clone of `url` gets in the vault storage: `<slug>.cerbo`, or `null`. */
+export function cloneFolderName(url: string, name = ''): string | null {
+  return vaultFolderName(name.trim() || repoName(url));
 }
 
 /**
  * The name a clone gets when the person does not type one: the folder's
- * last segment, or with no folder (into storage, where folders are ids) the
- * repository's name from the URL (design D3 of `add-vault-storage`).
+ * last segment without `.cerbo`, or with no folder (into storage) the
+ * repository's name from the URL without `.git` and `.cerbo`.
  */
 export function defaultCloneName(url: string, path: string): string {
   return path.trim() ? folderName(path) : repoName(url);
 }
 
-/** The default vault name for a target folder: its last segment. */
+/** The default vault name for a target folder: its last segment without `.cerbo`. */
 export function folderName(path: string): string {
   const parts = path.trim().split(/[/\\]/).filter((p) => p !== '');
-  return parts.pop() ?? '';
+  return (parts.pop() ?? '').replace(/(.)\.cerbo$/, '$1');
 }
 
 /** `folder` joined with `name`, with the separator the folder uses. */

@@ -179,7 +179,7 @@ fn clone_answer(
     let rejected = given.auth.is_some();
     let mut creds = Credentials::new(store).with_prompt(Box::new(given));
     let options = CloneOptions { name, init_empty, register_old_layout: true, progress };
-    // No folder: into the vault storage, `<storage>/<id>`, named from the
+    // No folder: into the vault storage, `<storage>/<slug>.cerbo`, named from the
     // URL (spec `vault-storage`, "Clone into storage").
     let cloned = match path.trim() {
         "" => core_git::clone_vault_to_storage(ctx, url, &options, &mut creds),
@@ -227,7 +227,7 @@ mod clone_tests {
     }
 
     fn bare(tmp: &std::path::Path, files: &[(&str, &str)]) -> String {
-        let bare = tmp.join("srv.git");
+        let bare = tmp.join("srv.cerbo.git");
         Repository::init_bare(&bare).unwrap().set_head("refs/heads/main").unwrap();
         if !files.is_empty() {
             let work = tmp.join("work");
@@ -256,7 +256,7 @@ mod clone_tests {
         let tmp = TempDir::new().unwrap();
         let ctx = machine(tmp.path());
         let url = bare(tmp.path(), &[]);
-        let target = tmp.path().join("notes");
+        let target = tmp.path().join("notes.cerbo");
         let path = target.to_string_lossy().into_owned();
         let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store(), None).unwrap();
         assert!(matches!(answer, CloneAnswer::EmptyRepository), "{answer:?}");
@@ -275,7 +275,7 @@ mod clone_tests {
         let ctx = machine(tmp.path());
         let vault_toml = format!("id = \"{ID}\"\n");
         let url = bare(tmp.path(), &[(".cerbo/vault.toml", vault_toml.as_str()), (".cerbo/objects/x/page.md", "# X\n")]);
-        let path = tmp.path().join("old").to_string_lossy().into_owned();
+        let path = tmp.path().join("old.cerbo").to_string_lossy().into_owned();
         let answer = clone_answer(&ctx, &url, &path, None, false, Given::default(), store(), None).unwrap();
         let CloneAnswer::OldLayout { vault } = answer else { panic!("{answer:?}") };
         assert_eq!(vault.id, ID);
@@ -296,7 +296,7 @@ mod clone_tests {
     }
 
     #[test]
-    fn no_folder_clones_into_storage_named_by_the_id_and_the_url() {
+    fn no_folder_clones_into_storage_named_after_the_url() {
         // Spec `vault-storage`, "Clone into storage", scenario "Clone without a path".
         let tmp = TempDir::new().unwrap();
         let (ctx, storage) = machine_with_storage(tmp.path());
@@ -304,13 +304,13 @@ mod clone_tests {
         let url = bare(tmp.path(), &[("cerbo.toml", toml.as_str()), ("vault/.keep", "")]);
         let answer = clone_answer(&ctx, &url, "  ", None, false, Given::default(), store(), None).unwrap();
         let CloneAnswer::Cloned { vault, .. } = answer else { panic!("{answer:?}") };
-        assert_eq!(vault.path, storage.canonicalize().unwrap().join(ID));
+        assert_eq!(vault.path, storage.canonicalize().unwrap().join("srv.cerbo"));
         assert_eq!(vault.name, "srv", "the name comes from the URL");
         // Scenario "Duplicate id": refused, nothing left in storage.
         let err = clone_answer(&ctx, &url, "", None, false, Given::default(), store(), None).unwrap_err();
         assert!(err.contains(&vault.path.display().to_string()), "{err}");
         let left: Vec<_> = std::fs::read_dir(&storage).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, [std::ffi::OsString::from(ID)]);
+        assert_eq!(left, [std::ffi::OsString::from("srv.cerbo")]);
     }
 
     #[test]
@@ -318,7 +318,7 @@ mod clone_tests {
         let tmp = TempDir::new().unwrap();
         let ctx = machine(tmp.path());
         let url = bare(tmp.path(), &[("src/main.rs", "fn main() {}\n")]);
-        let target = tmp.path().join("code");
+        let target = tmp.path().join("code.cerbo");
         let err = clone_answer(&ctx, &url, &target.to_string_lossy(), None, true, Given::default(), store(), None).unwrap_err();
         assert!(err.contains("holds only vault data"), "{err}");
         assert!(!target.exists());

@@ -53,7 +53,7 @@ impl Env {
 
     /// A registered, initialised vault. Returns its id and root.
     fn add_vault(&self, name: &str) -> (String, PathBuf) {
-        let path = self._tmp.path().join("vaults").join(name);
+        let path = self._tmp.path().join("vaults").join(cerbo_core::vault_folder::folder_name(name).unwrap());
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, name.to_string(), false).unwrap();
         (vault.id, vault.path)
     }
@@ -340,6 +340,36 @@ fn a_vault_added_or_removed_while_running_is_picked_up() {
     let err = client.call(Call::PageList { vault: "late".into() }).unwrap_err();
     assert_eq!(err.code, CODE_UNKNOWN_VAULT);
     daemon.stop().unwrap();
+}
+
+/// Spec `vault-folder-name`: a registered vault whose folder does not end in
+/// `.cerbo` is not served; once its folder has the suffix (and the registry
+/// points there) it is.
+#[test]
+#[allow(clippy::disallowed_methods)] // the fixture rewrites the registry directly
+fn a_vault_folder_without_the_cerbo_suffix_is_not_served() {
+    let env = env();
+    let (served_id, _) = env.add_vault("served");
+    let (id, root) = env.add_vault("plain");
+    let bare = root.with_file_name("plain");
+    std::fs::rename(&root, &bare).unwrap();
+    let registry = env.ctx.config_dir.join("vaults.toml");
+    let text = std::fs::read_to_string(&registry).unwrap();
+    let root_text = root.display().to_string();
+    let bare_text = bare.display().to_string();
+    assert!(text.contains(&root_text), "{text}");
+    std::fs::write(&registry, text.replace(&root_text, &bare_text)).unwrap();
+
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    assert_eq!(client.call(Call::PageList { vault: served_id }).unwrap(), json!([]));
+    let err = client.call(Call::PageList { vault: id.clone() }).unwrap_err();
+    assert_eq!(err.code, CODE_UNKNOWN_VAULT, "{}", err.message);
+
+    // Renamed to `<slug>.cerbo`: served at the next registry check.
+    std::fs::rename(&bare, &root).unwrap();
+    std::fs::write(&registry, text).unwrap();
+    wait_until("the renamed vault to be served", || client.call(Call::PageList { vault: id.clone() }).is_ok());
 }
 
 /// Spec `vault-tree-view`, "No tree.toml": a flat vault from an earlier

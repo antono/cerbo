@@ -2,8 +2,11 @@
   /**
    * "Add vault from git" (spec `vault-git`, "Add a vault by cloning"): the
    * repository URL, a missing or empty folder and a name. Without a folder
-   * the vault goes into Cerbo's vault storage, named from the URL (spec
-   * `vault-storage`, "Clone into storage"); the dialog shows that folder. A private
+   * the vault goes into Cerbo's vault storage, as `<slug>.cerbo` named from
+   * the URL or the name (specs `vault-storage`, "Clone into storage", and
+   * `vault-folder-name`); the dialog shows that folder, and warns when the
+   * repository is not named `<slug>.cerbo.git`. A folder given must end in
+   * `.cerbo`. A private
    * repository asks for a user name and token in the dialog (spec
    * `vault-git-credentials`, "Asking for credentials"); they are stored once
    * the clone worked. An empty repository asks before a new vault is made in
@@ -20,8 +23,11 @@
   import RemoteUrlField from './RemoteUrlField.svelte';
   import { Progress } from '#lib/components/ui/progress/index.js';
   import { Spinner } from '#lib/components/ui/spinner/index.js';
+  import { hasVaultSuffix, VAULT_SUFFIX } from './vault-storage';
   import {
+    cloneFolderName,
     cloneNotice,
+    cloneUrlWarning,
     cloneVault,
     defaultCloneName,
     formProblem,
@@ -56,8 +62,12 @@
   let storage = $state('');
   let usernameInput = $state<HTMLInputElement | null>(null);
 
-  const problem = $derived(formProblem(url));
   const shownName = $derived(nameEdited ? name : defaultCloneName(url, path));
+  const folder = $derived(cloneFolderName(url, shownName));
+  const urlWarning = $derived(url.trim() && formProblem(url) === null ? cloneUrlWarning(url) : null);
+  const problem = $derived(
+    formProblem(url) ?? (path.trim() && !hasVaultSuffix(path) ? `The folder name must end in ${VAULT_SUFFIX}.` : null),
+  );
   const canSubmit = $derived(
     !busy && problem === null && (step !== 'credentials' || (username.trim() !== '' && token !== '')),
   );
@@ -65,7 +75,7 @@
   async function chooseFolder() {
     const selected = await open({ directory: true, multiple: false, defaultPath: await homeDir() });
     if (!selected || typeof selected !== 'string') return;
-    path = joinPath(selected, repoName(url));
+    path = joinPath(selected, cloneFolderName(url) ?? repoName(url));
   }
 
   async function run(initEmpty = false, ssh: { passphrase?: string; trustHost?: string } = {}) {
@@ -191,6 +201,9 @@
         <div class="field">
           <label class="field-label" for="clone-url">Repository URL</label>
           <RemoteUrlField id="clone-url" bind:value={url} bind:input={urlInput} disabled={busy || step === 'credentials'} testid="clone-url" />
+          {#if urlWarning}
+            <span class="hint" data-testid="clone-url-warning">{urlWarning}</span>
+          {/if}
         </div>
         <!-- A phone clones into Cerbo's storage, inside the app's own storage. -->
         {#if !IS_MOBILE}
@@ -209,7 +222,12 @@
               <button type="button" class="secondary-btn" onclick={chooseFolder} disabled={busy || step === 'credentials'}>Choose…</button>
             </div>
             {#if !path.trim() && storage}
-              <span class="hint" data-testid="clone-storage">Leave empty to keep the vault in <code>{storage}</code></span>
+              <span class="hint" data-testid="clone-storage">
+                Leave empty to keep the vault in <code>{storage}</code>{#if folder}, as <code data-testid="clone-folder">{folder}</code>{/if}
+              </span>
+            {/if}
+            {#if path.trim() && !hasVaultSuffix(path)}
+              <span class="hint" data-testid="clone-path-problem">The folder name must end in <code>{VAULT_SUFFIX}</code>.</span>
             {/if}
           </label>
         {/if}

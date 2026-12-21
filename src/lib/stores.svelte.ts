@@ -46,7 +46,7 @@ import { parseZoom } from './zoom';
 // Mobile builds have no folder picker; their vaults live in the app's own storage.
 import { IS_MOBILE } from './platform';
 import { applyZoom } from './zoom-host';
-import { createVaultArgs, type MoveOffer, type MoveOfferAnswer, type MoveReport, type PendingMove } from './vault-storage';
+import { createVaultArgs, type FolderRename, type MoveReport, type PendingMove, type RenameReport } from './vault-storage';
 import {
   changeWidthClass,
   dockedWidths,
@@ -319,13 +319,10 @@ export const app = $state({
   showCloneVault: false,
   // "New vault" (spec `vault-storage`, "Create a vault in storage").
   showNewVault: false,
-  // The offer to move the open vault into Cerbo's storage (spec
-  // `vault-storage`, "Desktop move offer"): the offer, whether the move
-  // runs, why it failed, and the vaults answered "Not now" since launch.
-  moveOffer: null as MoveOffer | null,
-  moveOfferBusy: false,
-  moveOfferError: null as string | null,
-  moveOfferNotNow: [] as string[],
+  // The required rename of a vault folder that lacks `.cerbo` (spec
+  // `vault-folder-name`, "Required rename in the desktop app"), asked before
+  // the vault opens.
+  folderRename: null as FolderRename | null,
   pendingMove: null as PendingMove | null,
   pendingMoveBusy: false,
   pendingMoveError: null as string | null,
@@ -669,11 +666,16 @@ export async function openVault(vaultId: string): Promise<void> {
       app.notFetched = { vaultId, check: notFetched };
       return;
     }
+    // A vault folder without `.cerbo` is not opened: the rename dialog asks
+    // to rename it first (spec `vault-folder-name`).
+    const rename = await invoke<FolderRename | null>('vault_folder_check', { vaultId });
+    if (rename) {
+      app.folderRename = rename;
+      return;
+    }
     await invoke('vault_open', { vaultId: vaultId });
     app.activeVaultId = vaultId;
     await invoke('vault_set_active', { id: vaultId });
-    // A vault outside Cerbo's storage is offered the move (design D5).
-    void checkMoveOffer(vaultId);
     await loadHiddenTypes(vaultId);
     await loadPages();
     app.collapsedFolders = pruneCollapsed(app.uiCollapsedFolders[vaultId] ?? [], treeEntries(), app.layout);
@@ -716,69 +718,64 @@ export async function openVault(vaultId: string): Promise<void> {
 // ── Vault storage (spec `vault-storage`) ─────────────────────────────────────
 
 /**
- * Ask whether the vault `vaultId`, just opened, is offered the move into
- * storage. An answer for a vault that is no longer the open one is dropped.
+ * Cancel in the folder rename dialog: nothing changes and the vault stays
+ * closed, as Cancel in the migration dialog leaves it.
  */
-export async function checkMoveOffer(vaultId: string): Promise<void> {
-  try {
-    const offer = await invoke<MoveOffer | null>('vault_move_offer', { vaultId });
-    if (app.activeVaultId !== vaultId) return;
-    if (offer?.id !== app.moveOffer?.id) app.moveOfferError = null;
-    app.moveOffer = offer;
-  } catch (e) {
-    console.error('Failed to check the move offer:', e);
+export function cancelFolderRename(): void {
+  const pending = app.folderRename;
+  app.folderRename = null;
+  if (pending && app.activeVaultId === pending.id) {
+    app.activeVaultId = null;
+    app.pages = [];
+    app.treeObjects = null;
+    app.currentUuid = null;
+    app.viewer = null;
+    app.diff = null;
+    app.currentContent = '';
   }
 }
 
 /**
- * The person's answer to the move offer. "Not now" hides it until the next
- * launch; "Never" is remembered for the vault in `ui.toml`; "Move" moves the
- * vault into `<storage>/<id>` and opens it there (it is opened again after a
- * failed move too, since the window let go of it for the move).
+ * "Rename folder" in the folder rename dialog: the vault's folder becomes
+ * `<slug>.cerbo` next to it, then the vault opens. Rejects with the reason
+ * when the rename fails (the dialog stays open and shows it); a rename cut
+ * short is offered to finish.
  */
-export async function answerMoveOffer(answer: MoveOfferAnswer): Promise<void> {
-  const offer = app.moveOffer;
-  if (!offer || app.moveOfferBusy) return;
-  if (answer === 'notNow') {
-    app.moveOfferNotNow = [...app.moveOfferNotNow, offer.id];
-    return;
-  }
-  if (answer === 'never') {
-    try {
-      await invoke('vault_move_never', { vaultId: offer.id });
-      app.moveOffer = null;
-    } catch (e) {
-      app.moveOfferError = String(e);
-    }
-    return;
-  }
-  app.moveOfferBusy = true;
-  app.moveOfferError = null;
-  let failure: string | null = null;
+export async function runFolderRename(): Promise<void> {
+  const pending = app.folderRename;
+  if (!pending) return;
   try {
-    // Edits still waiting for their save are written while the vault is open.
-    await runEditorLeaveHooks();
-    // The move lets go of the vault first (`release_vault`), so a save typed
-    // while it runs would fail and the reopen would drop the text: the page
-    // view stays hidden (no editor, no autosave) until the vault is open
-    // again. `openVault` below clears `loading` once it has opened it.
-    app.loading = true;
-    app.loadingMessage = 'Moving vault…';
-    try {
-      await invoke<MoveReport>('vault_move', { vaultId: offer.id });
-      app.moveOffer = null;
-    } catch (e) {
-      failure = String(e);
-      // A move cut short leaves its record: offer to finish it.
-      await checkPendingMove();
-    }
-    await loadVaults();
-    await openVault(offer.id);
-  } finally {
-    app.loading = false;
-    app.moveOfferBusy = false;
+    await invoke<MoveReport>('vault_folder_rename', { vaultId: pending.id });
+  } catch (e) {
+    await checkPendingMove();
+    throw e;
   }
-  if (failure) app.moveOfferError = failure;
+  app.folderRename = null;
+  await loadVaults();
+  await openVault(pending.id);
+}
+
+/**
+ * Rename in Vault info: the vault's name, README heading and folder (spec
+ * `vault-folder-name`, "Rename a vault with its folder"). The window lets go
+ * of the vault for the rename and opens it again afterwards, whatever the
+ * outcome; a failure is thrown for the dialog to show.
+ */
+export async function renameVault(vaultId: string, name: string): Promise<RenameReport> {
+  await runEditorLeaveHooks();
+  const open = app.activeVaultId === vaultId;
+  let report: RenameReport;
+  try {
+    report = await invoke<RenameReport>('vault_rename', { vaultId, name });
+  } catch (e) {
+    await checkPendingMove();
+    await loadVaults();
+    if (open) await openVault(vaultId);
+    throw e;
+  }
+  await loadVaults();
+  if (open) await openVault(vaultId);
+  return report;
 }
 
 /** Look for a move that was cut short (`move.toml`), to offer finishing it. */

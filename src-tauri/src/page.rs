@@ -486,7 +486,7 @@ mod tests {
     fn cursor_positions_round_trip_and_drop_deleted_pages() {
         let tmp = TempDir::new().unwrap();
         let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
-        let vault = tmp.path().join("vault");
+        let vault = tmp.path().join("vault.cerbo");
         std::fs::create_dir_all(cerbo_core::layout::objects_dir(&vault).join("page-a")).unwrap();
         std::fs::create_dir_all(cerbo_core::layout::objects_dir(&vault).join("page-b")).unwrap();
         let vault_id = cerbo_core::vault::vault_add(&ctx, "Vault".into(), vault.to_string_lossy().into_owned()).unwrap().id;

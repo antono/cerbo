@@ -86,7 +86,7 @@ impl Env {
     }
 
     fn add_vault(&self, name: &str) -> (String, PathBuf) {
-        let path = self.tmp.path().join("Sync").join(name);
+        let path = self.tmp.path().join("Sync").join(cerbo_core::vault_folder::folder_name(name).unwrap());
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, name.to_string(), false).unwrap();
         (vault.id, vault.path)
     }
@@ -221,7 +221,7 @@ fn move_with_a_running_daemon_closes_the_vault_and_serves_the_new_folder() {
         Ok(lease)
     })
     .unwrap();
-    let to = cerbo_core::storage::storage_dir(&env.ctx).unwrap().canonicalize().unwrap().join(&id);
+    let to = cerbo_core::storage::storage_dir(&env.ctx).unwrap().canonicalize().unwrap().join("braindump.cerbo");
     assert_eq!(report.to, to);
     assert!(!root.exists());
 

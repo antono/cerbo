@@ -1,15 +1,56 @@
 /**
- * Cerbo's vault storage in the desktop app (spec `vault-storage`; change
- * `add-vault-storage`, group 3): the New vault form, and the offer to move a
- * vault that lives outside storage into it (design D5), as plain functions
- * the components and the store share, so they can be tested without a window.
+ * Cerbo's vault storage and vault folder names in the desktop app (specs
+ * `vault-storage` and `vault-folder-name`): the New vault form, the required
+ * rename of a folder without `.cerbo`, and a move cut short, as plain
+ * functions the components and the store share, so they can be tested
+ * without a window.
  */
 
-/** `vault_move_offer`: the vault's folder now and where the move puts it. */
-export interface MoveOffer {
+/** The suffix of every vault folder (spec `vault-folder-name`). */
+export const VAULT_SUFFIX = '.cerbo';
+
+/**
+ * The slug of a vault name, as `cerbo_core::vault_folder::slug` makes it:
+ * lowercase, every run of characters that are not letters or digits (of any
+ * script) becomes one `-`, none at either end. `null` when nothing is left.
+ */
+export function vaultSlug(name: string): string | null {
+  const slug = name
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((part) => part !== '')
+    .join('-');
+  return slug || null;
+}
+
+/** `<slug>.cerbo`, or `null` for a name without letters or digits. */
+export function vaultFolderName(name: string): string | null {
+  const slug = vaultSlug(name);
+  return slug ? slug + VAULT_SUFFIX : null;
+}
+
+/** Whether the last segment of `path` is `<something>.cerbo`. */
+export function hasVaultSuffix(path: string): boolean {
+  const last = path.trim().replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? '';
+  return last.length > VAULT_SUFFIX.length && last.endsWith(VAULT_SUFFIX);
+}
+
+/**
+ * `vault_folder_check`: a registered vault whose folder lacks `.cerbo`, the
+ * folder now and the one "Rename folder" moves it to.
+ */
+export interface FolderRename {
   id: string;
   from: string;
-  /** `<storage>/<id>`. */
+  to: string;
+}
+
+/** `vault_rename`: what the rename did. */
+export interface RenameReport {
+  id: string;
+  name: string;
+  previousName: string;
+  from: string;
   to: string;
 }
 
@@ -35,20 +76,12 @@ export interface PendingMove {
   state: 'renaming' | 'copying' | 'copied' | 'placed' | 'registered';
 }
 
-export type MoveOfferAnswer = 'move' | 'notNow' | 'never';
-
-/**
- * Whether the move offer shows: there is one for the open vault, and "Not
- * now" was not answered for it since this launch ("Never" is remembered by
- * the backend, which then makes no offer).
- */
-export function moveOfferShown(offer: MoveOffer | null, activeVaultId: string | null, notNow: ReadonlySet<string>): boolean {
-  return offer !== null && offer.id === activeVaultId && !notNow.has(offer.id);
-}
-
 /** Why the New vault form cannot be sent yet, or `null`. The folder is optional. */
-export function newVaultProblem(name: string): string | null {
-  return name.trim() ? null : 'Enter a name for the vault.';
+export function newVaultProblem(name: string, path = ''): string | null {
+  if (!name.trim()) return 'Enter a name for the vault.';
+  if (!vaultSlug(name)) return 'The name needs a letter or a digit.';
+  if (path.trim() && !hasVaultSuffix(path)) return `The folder name must end in ${VAULT_SUFFIX}.`;
+  return null;
 }
 
 /** What `vault_create` gets: a trimmed name, and `null` for "into storage". */

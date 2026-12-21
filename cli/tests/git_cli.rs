@@ -89,7 +89,7 @@ fn commit_all(repo: &Repository, message: &str) -> Oid {
 #[test]
 fn git_init_with_a_remote_makes_one_commit_of_vault_data() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_vault(&root);
     std::fs::write(root.join("notes.txt"), "scratch\n").unwrap();
 
@@ -120,7 +120,7 @@ fn git_init_with_a_remote_makes_one_commit_of_vault_data() {
     assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index);
 
     // The human-readable form names the file left out.
-    let other = env.path("other");
+    let other = env.path("other.cerbo");
     make_vault(&other);
     std::fs::write(other.join("cerbo.toml"), "id = \"00000000-0000-4000-8000-000000000138\"\n").unwrap();
     std::fs::write(other.join("notes.txt"), "scratch\n").unwrap();
@@ -156,7 +156,7 @@ fn git_init_refuses_a_vault_tracked_by_an_outer_repository() {
 fn git_init_takes_ssh_remotes() {
     // The CLI is built with SSH (change `add-ssh-remotes`).
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_vault(&root);
     let out = env.run_in(&root, &["git", "init", "--remote", "git@forge.example:u/notes.git"]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -213,7 +213,7 @@ fn git_init_fetches_a_registered_vault_that_is_an_uninitialised_submodule() {
     assert!(out.status.success(), "{}", stderr(&out));
 }
 
-/// The repository's fixture vault (`test-vault/`) copied to `to`, without a
+/// The repository's fixture vault (`test-vault.cerbo/`) copied to `to`, without a
 /// local `cerbo/` symlink tree a developer may have built.
 fn copy_fixture(to: &Path) {
     fn copy_dir(from: &Path, to: &Path) {
@@ -229,18 +229,18 @@ fn copy_fixture(to: &Path) {
             }
         }
     }
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("test-vault");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("test-vault.cerbo");
     copy_dir(&fixture, to);
 }
 
-/// The one page of `test-vault/`, "Index".
+/// The one page of `test-vault.cerbo/`, "Index".
 const INDEX_UUID: &str = "ba079793-b2ff-4ca6-ba88-8764ce6668c3";
 
 #[test]
 fn git_status_lists_changes_as_objects_on_the_fixture_vault() {
     // Task 2.3: `cerbo git status [--json]` on the fixture vault.
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     copy_fixture(&root);
     let out = env.run_in(&root, &["git", "init"]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -291,7 +291,7 @@ fn git_status_lists_changes_as_objects_on_the_fixture_vault() {
 #[test]
 fn git_status_refuses_a_vault_without_git() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_vault(&root);
     let out = env.run_in(&root, &["git", "status", "--json"]);
     assert!(!out.status.success());
@@ -341,7 +341,7 @@ impl Env {
 #[test]
 fn git_commit_writes_cerbo_trailers_that_git_reads() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     let berlin = make_page_vault(&root);
     let out = env.run_in(&root, &["git", "init"]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -403,7 +403,7 @@ fn git_commit_writes_cerbo_trailers_that_git_reads() {
 #[test]
 fn git_log_lists_commits_with_their_objects_and_filters_by_object() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     let berlin = make_page_vault(&root);
     assert!(env.run_in(&root, &["git", "init"]).status.success());
     let visa = page(&root, "Visa", "apply\n");
@@ -444,7 +444,7 @@ fn git_log_lists_commits_with_their_objects_and_filters_by_object() {
 #[test]
 fn git_commit_without_identity_fails_until_one_is_set() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_page_vault(&root);
     assert!(env.run_in(&root, &["git", "init"]).status.success());
     std::fs::remove_file(env.home.path().join(".gitconfig")).unwrap();
@@ -468,7 +468,7 @@ fn git_commit_without_identity_fails_until_one_is_set() {
 #[test]
 fn git_commit_in_a_vault_without_git_says_so() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_page_vault(&root);
     let out = env.run_in(&root, &["git", "commit"]);
     assert!(!out.status.success());
@@ -484,7 +484,7 @@ fn git_commit_in_a_vault_without_git_says_so() {
 #[test]
 fn git_remote_shows_adds_and_replaces_origin_without_pushing() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_vault(&root);
 
     // Not git-backed: told to enable git first, nothing created.
@@ -532,7 +532,7 @@ fn git_remote_shows_adds_and_replaces_origin_without_pushing() {
 #[test]
 fn git_remote_refuses_token_urls_like_git_init_and_takes_ssh() {
     let env = Env::new();
-    let root = env.path("notes");
+    let root = env.path("notes.cerbo");
     make_vault(&root);
     assert!(env.run_in(&root, &["git", "init", "--remote", "https://forge.example/u/notes.git"]).status.success());
 

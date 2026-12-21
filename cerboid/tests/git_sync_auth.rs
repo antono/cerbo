@@ -63,7 +63,7 @@ fn a_person_s_sync_asks_for_credentials_and_stores_them_after_it_worked() {
     // that demands basic auth; one local commit waits to be pushed.
     let bare = tmp.path().join("srv").join("notes.git");
     git2::Repository::init_bare(&bare).unwrap().set_head("refs/heads/main").unwrap();
-    let path = tmp.path().join("vaults").join("desktop");
+    let path = tmp.path().join("vaults").join("desktop.cerbo");
     let (vault, _) = cerbo_core::vault::vault_create(&ctx, &path, "notes".to_string(), false).unwrap();
     let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: ctx.cache_dir.clone() };
     let page = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();

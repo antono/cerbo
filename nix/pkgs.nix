@@ -55,7 +55,7 @@ let
       cerboMcpSkills
       # A cli test (docs_fixtures) checks the fixture vault and the CLI skill
       # guide follow the flat vault layout.
-      ../test-vault
+      ../test-vault.cerbo
       ../.agents/skills/cerbo-cli/SKILL.md
     ];
   };
@@ -219,7 +219,7 @@ let
       ../docs
       ../openspec
       ../e2e
-      ../test-vault
+      ../test-vault.cerbo
       ../nix
       ../flake.nix
       ../flake.lock

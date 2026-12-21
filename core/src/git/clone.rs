@@ -24,7 +24,7 @@
 //! Without a target ([`clone_vault_to_storage`], spec `vault-storage`, "Clone
 //! into storage", design D2) the clone goes into a staging folder
 //! `<storage>/.clone-<random>/`; once the checks above pass, and before the
-//! vault is registered, it is renamed to `<storage>/<vault id>/` (one rename,
+//! vault is registered, it is renamed to `<storage>/<slug>.cerbo/` (one rename,
 //! the same filesystem). Undo then removes the staging folder, or the renamed
 //! one, so a failed clone leaves nothing in storage.
 
@@ -96,9 +96,10 @@ struct Target {
     path: PathBuf,
     /// The topmost folder this clone created, when the target was missing.
     created: Option<PathBuf>,
-    /// A staging folder in storage: the vault is renamed to `<storage>/<id>`
-    /// before it is registered (design D2).
-    staging: bool,
+    /// For a staging folder in storage, the slug of the folder the vault is
+    /// renamed to, `<storage>/<slug>.cerbo` (the first free one), before it
+    /// is registered (design D2; spec `vault-folder-name`).
+    staging: Option<String>,
     /// Where [`Target::place`] renamed the staging folder to.
     placed: RefCell<Option<PathBuf>>,
 }
@@ -118,7 +119,7 @@ impl Target {
                     path.display()
                 )));
             }
-            return Ok(Target { path: path.to_path_buf(), created: None, staging: false, placed: RefCell::default() });
+            return Ok(Target { path: path.to_path_buf(), created: None, staging: None, placed: RefCell::default() });
         }
         let mut created = path.to_path_buf();
         while let Some(parent) = created.parent() {
@@ -128,37 +129,30 @@ impl Target {
             created = parent.to_path_buf();
         }
         std::fs::create_dir_all(path).map_err(io)?;
-        Ok(Target { path: path.to_path_buf(), created: Some(created), staging: false, placed: RefCell::default() })
+        Ok(Target { path: path.to_path_buf(), created: Some(created), staging: None, placed: RefCell::default() })
     }
 
     /// A new staging folder `<storage>/.clone-<random>/` (design D2).
-    fn staging(storage: &Path) -> Result<Target, GitError> {
+    fn staging(storage: &Path, slug: String) -> Result<Target, GitError> {
         let path = storage.join(format!("{STAGING_PREFIX}{}", crate::vault_identity::new_id()));
         // A fresh random name: `create_dir`, never reuse a folder that is there.
         std::fs::create_dir(&path)
             .map_err(|e| GitError::Other(format!("cannot create {}: {e}", path.display())))?;
-        Ok(Target { created: Some(path.clone()), path, staging: true, placed: RefCell::default() })
+        Ok(Target { created: Some(path.clone()), path, staging: Some(slug), placed: RefCell::default() })
     }
 
-    /// The folder the vault with `id`, checked out at `root` (the target,
-    /// resolved), is registered at: `root` itself, or for a staging folder
-    /// `<storage>/<id>`, which it is renamed to. An existing `<storage>/<id>`
+    /// The folder the vault checked out at `root` (the target, resolved) is
+    /// registered at: `root` itself, or for a staging folder the first free
+    /// `<storage>/<slug>.cerbo`, which it is renamed to. An existing folder
     /// is never replaced.
-    fn place(&self, root: &Path, id: &str) -> Result<PathBuf, GitError> {
-        if !self.staging {
+    fn place(&self, root: &Path) -> Result<PathBuf, GitError> {
+        let Some(slug) = &self.staging else {
             return Ok(root.to_path_buf());
-        }
+        };
         let storage = root
             .parent()
             .ok_or_else(|| GitError::Other(format!("{} has no parent folder", root.display())))?;
-        let dest = crate::storage::vault_dir(storage, id);
-        if dest.symlink_metadata().is_ok() {
-            return Err(GitError::Other(format!(
-                "cannot put the cloned vault (id {id}) into {}: that folder already exists in the vault storage. \
-                 Register it with `cerbo vault add`, or move it away first; nothing was cloned",
-                dest.display()
-            )));
-        }
+        let dest = crate::vault_folder::free_folder(storage, slug);
         std::fs::rename(root, &dest).map_err(|e| {
             GitError::Other(format!("cannot rename {} to {}: {e}", root.display(), dest.display()))
         })?;
@@ -200,7 +194,7 @@ impl Target {
         let busy = std::fs::read_dir(&self.path).map(|mut d| d.next().is_some()).unwrap_or(true);
         if busy {
             let only_contents =
-                Target { path: self.path.clone(), created: None, staging: false, placed: RefCell::default() };
+                Target { path: self.path.clone(), created: None, staging: None, placed: RefCell::default() };
             only_contents.restore();
         }
         Ok(())
@@ -322,6 +316,14 @@ pub fn clone_vault(
 ) -> Result<CloneOutcome, GitError> {
     let url = url.trim();
     super::check_remote_url(url)?;
+    if !crate::vault_folder::has_suffix(target) {
+        return Err(GitError::Other(format!(
+            "cannot clone into {}: a vault folder must end in {}; give {}",
+            target.display(),
+            crate::vault_folder::SUFFIX,
+            crate::vault_folder::suggested_path(target, None).map_err(GitError::Other)?.display()
+        )));
+    }
     let target = Target::prepare(target)?;
     clone_into_target(ctx, url, target, None, options, creds)
 }
@@ -329,10 +331,10 @@ pub fn clone_vault(
 /// Add a vault by cloning `url` into the vault storage (spec `vault-storage`,
 /// "Clone into storage", design D2): the clone is made in a staging folder
 /// `<storage>/.clone-<random>/` and, after the checks of [`clone_vault`]
-/// pass, renamed to `<storage>/<vault id>/` and registered. Without
+/// pass, renamed to the first free `<storage>/<slug>.cerbo/` and registered. Without
 /// [`CloneOptions::name`] the vault is registered under [`name_from_url`].
 /// On every failure the staging folder (or the renamed one) is removed and
-/// the registry is unchanged; an existing `<storage>/<id>/` is never touched.
+/// the registry is unchanged; an existing folder is never touched.
 pub fn clone_vault_to_storage(
     ctx: &CerboContext,
     url: &str,
@@ -342,22 +344,21 @@ pub fn clone_vault_to_storage(
     let url = url.trim();
     super::check_remote_url(url)?;
     let storage = crate::storage::storage_dir(ctx).map_err(GitError::Other)?;
-    let target = Target::staging(&storage)?;
+    let slug = match options.name.as_deref().filter(|n| !n.trim().is_empty()) {
+        Some(name) => crate::vault_folder::slug(name),
+        None => crate::vault_folder::slug_from_url(url),
+    }
+    .map_err(GitError::Other)?;
+    let target = Target::staging(&storage, slug)?;
     clone_into_target(ctx, url, target, Some(name_from_url(url)), options, creds)
 }
 
 /// The default name of a vault cloned from `url`: its last path segment
-/// without `.git` (`https://forge.example/antono/braindump.git` →
-/// `braindump`; also scp-like `git@host:braindump.git` and local paths), or
+/// without `.git` and `.cerbo` (`https://forge.example/antono/braindump.cerbo.git`
+/// → `braindump`; also scp-like `git@host:braindump.git` and local paths), or
 /// `Vault` when there is none.
 pub fn name_from_url(url: &str) -> String {
-    let url = url.trim();
-    // Query and fragment are not part of the path.
-    let path = url.split(['?', '#']).next().unwrap_or_default();
-    let path = path.trim_end_matches(['/', '\\']);
-    let segment = path.rsplit(['/', '\\', ':']).next().unwrap_or_default();
-    let name = segment.strip_suffix(".git").unwrap_or(segment).trim();
-    if name.is_empty() { "Vault".to_string() } else { name.to_string() }
+    crate::vault_folder::name_from_url(url)
 }
 
 /// Clone into a prepared `target`, then [`finish`]; undo on every failure.
@@ -418,7 +419,7 @@ fn finish(
         .canonicalize()
         .map_err(|e| GitError::Other(format!("cannot resolve {}: {e}", target.path.display())))?;
     let name = options.name.clone().filter(|n| !n.trim().is_empty()).or(default_name).unwrap_or_else(|| {
-        root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Vault".to_string())
+        crate::vault_folder::stem(&root).map(str::to_string).unwrap_or_else(|| "Vault".to_string())
     });
 
     let sink = options.progress.as_ref();
@@ -440,7 +441,7 @@ fn finish(
         let id = crate::vault_identity::read(&root)
             .map_err(GitError::Other)?
             .ok_or_else(|| GitError::Other("the new vault has no id".to_string()))?;
-        let root = target.place(&root, &id)?;
+        let root = target.place(&root)?;
         registering();
         let vault = crate::vault::register_with_id(ctx, name, root, id).map_err(GitError::Other)?;
         return Ok(CloneOutcome::Cloned { vault, initialised: true, gitattributes_written, lfs: SmudgeReport::default() });
@@ -457,7 +458,7 @@ fn finish(
             }
             let gitattributes_written = super::ensure_gitattributes(&root)?;
             let lfs = download_attachments(&root, url, creds, sink)?;
-            let root = target.place(&root, &id)?;
+            let root = target.place(&root)?;
             registering();
             let vault = crate::vault::register_with_id(ctx, name, root, id).map_err(GitError::Other)?;
             Ok(CloneOutcome::Cloned { vault, initialised: false, gitattributes_written, lfs })
@@ -470,14 +471,13 @@ fn finish(
                 return Err(already_registered(&existing, id, &target.path));
             }
             let lfs = download_attachments(&root, url, creds, sink)?;
-            // In storage the folder is named by the old id, or, for an old
-            // vault without one, by a new id. That id is written into the old
-            // layout's `.cerbo/vault.toml`, which the migration reads first,
-            // so the migrated vault keeps it whether or not it is registered:
-            // the folder name stays the vault's id.
+            // An old vault without an id gets a new one, written into the
+            // old layout's `.cerbo/vault.toml`, which the migration reads
+            // first, so the migrated vault keeps it whether or not it is
+            // registered.
             let id = match id {
                 Some(id) => Some(id),
-                None if options.register_old_layout || target.staging => {
+                None if options.register_old_layout || target.staging.is_some() => {
                     let id = crate::vault_identity::new_id();
                     let file = layout::old::vault_file(&root);
                     crate::fsio::write_atomic_str(&file, &format!("id = \"{id}\"\n"))
@@ -487,7 +487,7 @@ fn finish(
                 None => None,
             };
             let root = match &id {
-                Some(id) => target.place(&root, id)?,
+                Some(_) => target.place(&root)?,
                 None => root,
             };
             let vault = match id.filter(|_| options.register_old_layout) {

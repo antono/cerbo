@@ -86,7 +86,7 @@ and the frontend package does not see the crates.
 
 Each spec file gets temporary XDG config, cache, data and runtime
 directories, and its own daemon (`cerboid`) on a socket in them; specs under
-`e2e/specs/vault/` also get a fresh copy of `test-vault/`, and specs under
+`e2e/specs/vault/` also get a fresh copy of `test-vault.cerbo/`, and specs under
 `e2e/specs/migration/` an old-layout (`.cerbo/`) copy of it. Your own vaults,
 settings and daemon are never touched. Set `CERBO_DESKTOP_BIN` to test another
 binary, `CERBOID_BIN` and `CERBO_E2E_FAKE_AGENT` for the daemon and the fake
@@ -177,7 +177,7 @@ cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
 src-tauri/   cerbo-desktop: Tauri commands, window, icons
 src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
-test-vault/  fixture vault (flat layout) copied by the e2e suite
+test-vault.cerbo/  fixture vault (flat layout) copied by the e2e suite
 nix/         packages, dev shell, bun manifest
 docs/        this documentation
 openspec/    feature proposals, designs and specs (archived once shipped)

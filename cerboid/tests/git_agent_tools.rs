@@ -71,7 +71,7 @@ impl Env {
     /// A vault holding the page `Berlin trip`; git-backed (one commit, an
     /// identity in the repository config) when `git` is set.
     fn vault(&self, name: &str, git: bool) -> Vault {
-        let path = self.tmp.path().join("vaults").join(name);
+        let path = self.tmp.path().join("vaults").join(cerbo_core::vault_folder::folder_name(name).unwrap());
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, name.to_string(), false).unwrap();
         let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: self.ctx.cache_dir.clone() };
         let berlin = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();

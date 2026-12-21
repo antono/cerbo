@@ -1,7 +1,7 @@
 /**
  * Golden test of the markdown-it renderer (editor-replacement change,
  * tasks 2.4 and 6.1). While the old renderer was still in the tree, its output
- * was compared with this one on the fixture page, every `test-vault` page and a
+ * was compared with this one on the fixture page, every `test-vault.cerbo` page and a
  * page that uses each GFM feature, and they matched (apart from the footnotes
  * below). With it gone, the element structure of the feature page is kept as a
  * snapshot, and the fixture page and every vault page must still render.
@@ -76,7 +76,7 @@ function normalise(html: string): string[] {
 
 const structure = (markdown: string) => normalise(renderer.render(markdown));
 
-function vaultPages(dir = 'test-vault'): string[] {
+function vaultPages(dir = 'test-vault.cerbo'): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name);
     if (e.isDirectory()) return vaultPages(path);

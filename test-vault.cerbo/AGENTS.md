@@ -2,7 +2,9 @@
 # Working in this Cerbo vault
 
 This folder is a Cerbo vault: Markdown pages with RDF metadata, each page
-stored under its UUID.
+stored under its UUID. A vault folder is always named `<name>.cerbo` and its
+git repository `<name>.cerbo.git`; `cerbo vault rename` renames the vault and
+its folder together.
 
 ## Layout
 
@@ -18,6 +20,13 @@ stored under its UUID.
   `cerbo symlink`; it is not part of the vault data.
 - `README.md` and `AGENTS.md` - guides. Cerbo rewrites only the text between
   its `cerbo:begin` and `cerbo:end` markers.
+
+## Memory
+
+What an agent remembers about this vault is kept here too, as Memory
+objects (`rdf:type cerbo:AgentMemory`, in the folder `Agent memory`), so it
+travels with the vault. Read and change them with the Cerbo MCP memory tools
+(`memory_list`, `memory_read`, `memory_create`, `memory_update`, `memory_delete`), not by hand.
 
 ## Links
 

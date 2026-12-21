@@ -2,27 +2,34 @@ import { $, browser, expect } from '@wdio/globals';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { FIXTURE_VAULT_ID, sessionRoot, sessionStorageDir, sessionVaultDir } from '../../session.ts';
+import {
+  FIXTURE_VAULT_ID,
+  sessionRoot,
+  sessionStorageDir,
+  UNSUFFIXED_VAULT_ID,
+  UNSUFFIXED_VAULT_NAME,
+  unsuffixedVaultDir,
+} from '../../session.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 
-// Spec `vault-storage` in the desktop app (change `add-vault-storage`, group
-// 3): the move offer for a vault outside Cerbo's storage (Move, Not now,
-// Never), "New vault" and "Add vault from git" into storage by default, and
-// where the storage and a vault's folder are shown. The session's storage is
-// `<root>/data/cerbo/vaults` (XDG_DATA_HOME); the fixture vault is at
-// `<root>/vault`, outside it, and is not answered "Never" in this spec.
+// Specs `vault-storage` and `vault-folder-name` in the desktop app (change
+// `cerbo-vault-folder-suffix`): a vault folder without `.cerbo` is renamed
+// before it opens (Rename folder / Cancel), "New vault" and "Add vault from
+// git" go into storage as `<slug>.cerbo` and show that folder, a clone of a
+// repository not named `<slug>.cerbo.git` is warned about, Rename in Vault
+// info renames the folder too, and the storage and a vault's folder are
+// shown. The session's storage is `<root>/data/cerbo/vaults`
+// (XDG_DATA_HOME); `<root>/elsewhere/Old Notes` is a registered vault whose
+// folder lacks `.cerbo`.
 
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
 const CLONED_ID = '00000000-0000-4000-8000-000000000140';
 
 const byTestId = (id: string) => $(`[data-testid="${id}"]`);
-const offerBar = () => byTestId('move-offer');
+const renameDialog = () => byTestId('folder-rename-dialog');
 
 function registry(): string {
   return readFileSync(join(sessionRoot(), 'config', 'cerbo', 'vaults.toml'), 'utf8');
-}
-
-function uiToml(): string {
-  return readFileSync(join(sessionRoot(), 'config', 'cerbo', 'ui.toml'), 'utf8');
 }
 
 function activeVaultId(): string | undefined {
@@ -45,10 +52,17 @@ async function waitForPages() {
   await $('.page-list .page-btn').waitForDisplayed({ timeout: 60_000 });
 }
 
-/** The offer bar does not show within a while. */
-async function expectNoOffer() {
-  await browser.pause(2_000);
-  expect(await offerBar().isExisting()).toBe(false);
+/** Pick the vault `id` in the vault switcher (command mode works at any size). */
+async function switchTo(id: string) {
+  await runCommand('switch vault', 'vault.switch');
+  const row = $(`[data-testid="vault-row"][data-vault-id="${id}"] .vault-item`);
+  await row.waitForDisplayed({ timeout: 10_000 });
+  await row.click();
+}
+
+async function openVaultInfo() {
+  await runCommand('vault info', 'vault.info');
+  await byTestId('vault-info-dialog').waitForDisplayed({ timeout: 10_000 });
 }
 
 async function runCommand(query: string, id: string) {
@@ -72,6 +86,7 @@ async function createVault(name: string, path: string) {
   await openNewVaultFromSelector();
   await byTestId('new-vault-name').setValue(name);
   if (path) await byTestId('new-vault-path').setValue(path);
+  await browser.waitUntil(async () => byTestId('new-vault-submit').isEnabled(), { timeout: 5_000, timeoutMsg: 'Create stays disabled' });
   await byTestId('new-vault-submit').click();
   await byTestId('new-vault-dialog').waitForExist({ reverse: true, timeout: 60_000 });
   await browser.waitUntil(() => registry().includes(`name = "${name}"`), { timeout: 10_000, timeoutMsg: `${name} was not registered` });
@@ -95,7 +110,7 @@ function bareRepository(): string {
   execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', bare]);
   const work = join(root, 'work-braindump');
   mkdirSync(work, { recursive: true });
-  const fixture = join(repoRoot, 'test-vault');
+  const fixture = join(repoRoot, 'test-vault.cerbo');
   for (const entry of ['vault', 'README.md', 'AGENTS.md', '.gitignore']) {
     if (existsSync(join(fixture, entry))) cpSync(join(fixture, entry), join(work, entry), { recursive: true });
   }
@@ -109,102 +124,159 @@ function bareRepository(): string {
 }
 
 describe('vault storage', () => {
-  let fixtureFrom: string;
   let storage: string;
+  const oldFolder = () => realpathSync(unsuffixedVaultDir());
+  const renamedFolder = () => join(sessionRoot(), 'elsewhere', 'old-notes.cerbo');
 
-  before(async () => {
-    await waitForPages();
-    fixtureFrom = realpathSync(sessionVaultDir());
-  });
+  before(waitForPages);
 
-  it('offers to move a vault outside storage, and "Not now" asks again next launch', async () => {
-    await offerBar().waitForDisplayed({ timeout: 30_000 });
-    await expect(offerBar()).toHaveAttribute('data-vault', FIXTURE_VAULT_ID);
-    // The storage folder is made on first use.
-    storage = realpathSync(sessionStorageDir());
-    await expect(byTestId('move-offer-from')).toHaveElementProperty('textContent', fixtureFrom);
-    await expect(byTestId('move-offer-to')).toHaveElementProperty('textContent', join(storage, FIXTURE_VAULT_ID));
+  it('asks to rename a vault folder without .cerbo before it opens, and Cancel leaves it closed', async () => {
+    // Spec `vault-folder-name`, "Required rename in the desktop app".
+    const from = oldFolder();
+    await switchTo(UNSUFFIXED_VAULT_ID);
+    await renameDialog().waitForDisplayed({ timeout: 30_000 });
+    await expect(renameDialog()).toHaveAttribute('data-vault', UNSUFFIXED_VAULT_ID);
+    await expect(byTestId('folder-rename-from')).toHaveElementProperty('textContent', from);
+    await expect(byTestId('folder-rename-to')).toHaveElementProperty('textContent', join(realpathSync(join(sessionRoot(), 'elsewhere')), 'old-notes.cerbo'));
+    expect(await byTestId('folder-rename-text').getText()).toContain(UNSUFFIXED_VAULT_NAME);
 
-    await byTestId('move-offer-not-now').click();
-    await offerBar().waitForExist({ reverse: true, timeout: 5_000 });
-    expect(uiToml()).not.toContain('moveOfferNever');
-
-    // The next launch of the window asks again.
-    await browser.refresh();
-    await waitForPages();
-    await offerBar().waitForDisplayed({ timeout: 30_000 });
-  });
-
-  it('moves the vault into storage and opens it there', async () => {
-    // Scenario "Move into storage".
-    await byTestId('move-offer-move').click();
-    await offerBar().waitForExist({ reverse: true, timeout: 60_000 });
-    const target = join(storage, FIXTURE_VAULT_ID);
-    await browser.waitUntil(() => registry().includes(target), { timeout: 30_000, timeoutMsg: 'the registry does not name the new folder' });
-    expect(readFileSync(join(target, 'cerbo.toml'), 'utf8')).toContain(FIXTURE_VAULT_ID);
-    expect(existsSync(fixtureFrom)).toBe(false);
-    expect(registry()).not.toContain(`path = "${fixtureFrom}"`);
-    await waitForPages();
+    await byTestId('folder-rename-cancel').click();
+    await renameDialog().waitForExist({ reverse: true, timeout: 5_000 });
+    expect(existsSync(join(from, 'cerbo.toml'))).toBe(true);
     expect(activeVaultId()).toBe(FIXTURE_VAULT_ID);
-    // A vault in storage is not offered the move.
-    await expectNoOffer();
   });
 
-  it('creates a new vault in storage by default', async () => {
-    // Spec "Create a vault in storage": the folder is optional and the dialog shows the storage.
+  it('on a phone, reaches Rename folder and Cancel, also when the dialog is taller than the screen', async () => {
+    await asPhone();
+    try {
+      await switchTo(UNSUFFIXED_VAULT_ID);
+      await renameDialog().waitForDisplayed({ timeout: 30_000 });
+      await expectOnScreen('[data-testid="folder-rename-rename"]');
+      await expectOnScreen('[data-testid="folder-rename-cancel"]');
+      const undo = await enlarge('[data-testid="folder-rename-dialog"]');
+      try {
+        await expectReachable('[data-testid="folder-rename-rename"]');
+        await expectReachable('[data-testid="folder-rename-cancel"]');
+      } finally {
+        await undo();
+      }
+      await byTestId('folder-rename-cancel').click();
+      await renameDialog().waitForExist({ reverse: true, timeout: 5_000 });
+    } finally {
+      await asDesktop();
+    }
+  });
+
+  it('renames the folder to <slug>.cerbo and opens the vault', async () => {
+    const from = oldFolder();
+    await switchTo(UNSUFFIXED_VAULT_ID);
+    await renameDialog().waitForDisplayed({ timeout: 30_000 });
+    await byTestId('folder-rename-rename').click();
+    await renameDialog().waitForExist({ reverse: true, timeout: 60_000 });
+    await browser.waitUntil(() => activeVaultId() === UNSUFFIXED_VAULT_ID, { timeout: 30_000, timeoutMsg: 'the renamed vault was not opened' });
+    await waitForPages();
+    expect(existsSync(from)).toBe(false);
+    expect(readFileSync(join(renamedFolder(), 'cerbo.toml'), 'utf8')).toContain(UNSUFFIXED_VAULT_ID);
+    expect(registry()).toContain(realpathSync(renamedFolder()));
+    expect(registry()).toContain(`name = "${UNSUFFIXED_VAULT_NAME}"`);
+  });
+
+  it('creates a new vault in storage as <slug>.cerbo, and shows that folder', async () => {
+    // Spec `vault-storage`, "Create a vault in storage"; `vault-folder-name`, "Slug from the vault name".
     await openNewVaultFromSelector();
+    await byTestId('new-vault-name').setValue('My Braindump');
     await byTestId('new-vault-storage').waitForDisplayed({ timeout: 10_000 });
-    expect(await byTestId('new-vault-storage').getText()).toContain(storage);
+    await expect(byTestId('new-vault-folder')).toHaveElementProperty('textContent', 'my-braindump.cerbo');
     await browser.keys('Escape');
     await byTestId('new-vault-dialog').waitForExist({ reverse: true, timeout: 5_000 });
 
-    const id = await createVault('Braindump', '');
-    const root = join(storage, id);
+    const id = await createVault('My Braindump', '');
+    storage = realpathSync(sessionStorageDir());
+    const root = join(storage, 'my-braindump.cerbo');
     expect(readFileSync(join(root, 'cerbo.toml'), 'utf8')).toContain(id);
     expect(registry()).toContain(root);
-    // The README block is headed by the registry name, not by the id folder.
-    expect(readFileSync(join(root, 'README.md'), 'utf8')).toContain('\n# Braindump\n');
-    await expectNoOffer();
+    // The README block is headed by the vault's name, not by its folder.
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toContain('\n# My Braindump\n');
   });
 
-  it('creates a vault in a chosen folder, which is offered the move until "Never"', async () => {
-    // Scenario "Never".
-    const folder = join(sessionRoot(), 'elsewhere', 'notes');
+  it('wants a chosen folder to end in .cerbo', async () => {
+    await openNewVaultFromSelector();
+    await byTestId('new-vault-name').setValue('Elsewhere');
+    await byTestId('new-vault-path').setValue(join(sessionRoot(), 'elsewhere', 'notes'));
+    await byTestId('new-vault-problem').waitForDisplayed({ timeout: 5_000 });
+    expect(await byTestId('new-vault-problem').getText()).toContain('.cerbo');
+    expect(await byTestId('new-vault-submit').isEnabled()).toBe(false);
+    await browser.keys('Escape');
+    await byTestId('new-vault-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+
+    const folder = join(sessionRoot(), 'elsewhere', 'notes.cerbo');
     const id = await createVault('Elsewhere', folder);
     expect(readFileSync(join(folder, 'cerbo.toml'), 'utf8')).toContain(id);
-    await offerBar().waitForDisplayed({ timeout: 30_000 });
-    await expect(offerBar()).toHaveAttribute('data-vault', id);
-
-    await byTestId('move-offer-never').click();
-    await offerBar().waitForExist({ reverse: true, timeout: 5_000 });
-    await browser.waitUntil(() => uiToml().includes(id), { timeout: 10_000, timeoutMsg: 'Never was not remembered in ui.toml' });
-    expect(uiToml()).toMatch(/^moveOfferNever = \[/m);
-
-    await browser.refresh();
-    await browser.waitUntil(() => activeVaultId() === id, { timeout: 30_000 });
-    await byTestId('toolbar-vault').waitForDisplayed({ timeout: 30_000 });
-    await expectNoOffer();
-    expect(existsSync(join(folder, 'cerbo.toml'))).toBe(true);
   });
 
-  it('clones into storage when no folder is given, named from the URL', async () => {
-    // Spec "Clone into storage", scenario "Clone without a path".
+  it('clones into storage as <slug>.cerbo and warns about a repository without .cerbo.git', async () => {
+    // Spec `vault-storage`, "Clone into storage"; `vault-folder-name`, "Folder name of a clone" and
+    // "Warning for a repository without the suffix".
     const bare = bareRepository();
     await runCommand('clone', 'vault.clone');
     await byTestId('clone-vault-dialog').waitForDisplayed({ timeout: 10_000 });
     await byTestId('clone-url').setValue(bare);
     await byTestId('clone-storage').waitForDisplayed({ timeout: 10_000 });
     expect(await byTestId('clone-storage').getText()).toContain(storage);
+    await expect(byTestId('clone-folder')).toHaveElementProperty('textContent', 'braindump.cerbo');
+    await byTestId('clone-url-warning').waitForDisplayed({ timeout: 5_000 });
+    expect(await byTestId('clone-url-warning').getText()).toContain('braindump.cerbo.git');
     await expect(byTestId('clone-name')).toHaveValue('braindump');
     await byTestId('clone-submit').click();
 
     await byTestId('clone-vault-dialog').waitForExist({ reverse: true, timeout: 60_000 });
-    const root = join(storage, CLONED_ID);
+    const root = join(storage, 'braindump.cerbo');
     await browser.waitUntil(() => registry().includes(root), { timeout: 10_000, timeoutMsg: 'the clone is not registered in storage' });
     expect(existsSync(join(root, '.git'))).toBe(true);
     expect(registeredId('braindump')).toBe(CLONED_ID);
     await browser.waitUntil(() => activeVaultId() === CLONED_ID, { timeout: 30_000, timeoutMsg: 'the clone was not opened' });
-    await expectNoOffer();
+  });
+
+  it('renames the open vault and its folder from Vault info', async () => {
+    // Spec `vault-folder-name`, "Rename a vault with its folder".
+    await waitForPages();
+    await openVaultInfo();
+    await byTestId('vault-info-rename').click();
+    const input = byTestId('vault-info-rename-input');
+    await input.waitForDisplayed({ timeout: 5_000 });
+    await input.clearValue();
+    await input.setValue('Second Brain');
+    await expect(byTestId('vault-info-rename-folder')).toHaveText(expect.stringContaining('second-brain.cerbo'));
+    await byTestId('vault-info-rename-save').click();
+    const root = join(storage, 'second-brain.cerbo');
+    await browser.waitUntil(() => registry().includes(root), { timeout: 60_000, timeoutMsg: 'the registry does not name the renamed folder' });
+    await byTestId('vault-info-name').waitForDisplayed({ timeout: 30_000 });
+    await expect(byTestId('vault-info-name')).toHaveElementProperty('textContent', 'Second Brain');
+    expect(existsSync(join(storage, 'braindump.cerbo'))).toBe(false);
+    expect(registeredId('Second Brain')).toBe(CLONED_ID);
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toContain('\n# Second Brain\n');
+    await expect(byTestId('vault-info-path')).toHaveText(expect.stringContaining('second-brain.cerbo'));
+    await browser.waitUntil(() => activeVaultId() === CLONED_ID, { timeout: 30_000, timeoutMsg: 'the renamed vault is not open' });
+    await browser.keys('Escape');
+    await byTestId('vault-info-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
+  it('on a phone, reaches the vault name field and its buttons in Vault info', async () => {
+    await asPhone();
+    try {
+      await openVaultInfo();
+      await expectOnScreen('[data-testid="vault-info-rename"]');
+      await byTestId('vault-info-rename').click();
+      await byTestId('vault-info-rename-input').waitForDisplayed({ timeout: 5_000 });
+      await expectOnScreen('[data-testid="vault-info-rename-input"]');
+      await expectOnScreen('[data-testid="vault-info-rename-save"]');
+      await browser.keys('Escape');
+      await byTestId('vault-info-rename').waitForDisplayed({ timeout: 5_000 });
+      await browser.keys('Escape');
+      await byTestId('vault-info-dialog').waitForExist({ reverse: true, timeout: 5_000 });
+    } finally {
+      await asDesktop();
+    }
   });
 
   it('shows the folder of the open vault in the vault menu and the storage in About', async () => {

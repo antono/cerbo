@@ -77,7 +77,7 @@ impl Env {
         let bare = self.tmp.path().join("srv").join("notes.git");
         git2::Repository::init_bare(&bare).unwrap().set_head("refs/heads/main").unwrap();
         let url = bare.to_string_lossy().into_owned();
-        let path = self.tmp.path().join("vaults").join("desktop");
+        let path = self.tmp.path().join("vaults").join("desktop.cerbo");
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, "notes".to_string(), false).unwrap();
         let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: self.ctx.cache_dir.clone() };
         let berlin = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();

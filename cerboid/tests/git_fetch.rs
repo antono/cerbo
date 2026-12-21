@@ -73,7 +73,7 @@ impl Env {
         git2::Repository::init_bare(&bare).unwrap().set_head("refs/heads/main").unwrap();
         let url = bare.to_string_lossy().into_owned();
 
-        let path = self.tmp.path().join("vaults").join("desktop");
+        let path = self.tmp.path().join("vaults").join("desktop.cerbo");
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, "notes".to_string(), false).unwrap();
         let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: self.ctx.cache_dir.clone() };
         let page = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();
@@ -209,7 +209,7 @@ fn new_remote_commits_are_announced_once_per_remote_head_and_leave_the_vault_alo
 fn a_remote_head_is_not_used_up_by_clients_that_do_not_show_it() {
     let env = env();
     let vaults = env.vaults();
-    let other = env.tmp.path().join("vaults").join("other");
+    let other = env.tmp.path().join("vaults").join("other.cerbo");
     let (other, _) = cerbo_core::vault::vault_create(&env.ctx, &other, "other".to_string(), false).unwrap();
     let head = vaults.push_from_laptop("day two\n", "Edit \"Berlin trip\"");
 
@@ -288,7 +288,7 @@ fn the_vault_is_fetched_when_it_opens_and_not_at_all_with_interval_zero() {
 #[test]
 fn a_vault_without_git_is_served_without_fetching() {
     let env = env();
-    let path = env.tmp.path().join("vaults").join("plain");
+    let path = env.tmp.path().join("vaults").join("plain.cerbo");
     let (vault, _) = cerbo_core::vault::vault_create(&env.ctx, &path, "plain".to_string(), false).unwrap();
     let _daemon = env.start(Interval::Every(Duration::from_millis(50)));
     let mut app = env.app();

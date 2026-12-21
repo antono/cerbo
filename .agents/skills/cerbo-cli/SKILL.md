@@ -39,11 +39,17 @@ Resolution order: `--vault` flag, vault around the cwd, `cerbo vault active`,
 the single registered vault, else an error. An unregistered vault around the
 cwd is auto-registered silently and shows as `(auto)` in `cerbo vault list`.
 
+A vault folder is always named `<slug>.cerbo` (`My Notes` → `my-notes.cerbo`),
+and its git repository `<slug>.cerbo.git`. A vault whose folder lacks the
+suffix is not opened or registered: rename it with `cerbo vault move <PATH>
+<NEW>.cerbo` (ask the user first). Vaults inside another repository
+(submodules) are exempt.
+
 ## Command reference
 
 | Command | What it does |
 | --- | --- |
-| `cerbo init` | Create `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md` in the cwd, bundle Schema.org and FOAF, add `/cerbo/` to `.gitignore` |
+| `cerbo init <NAME>` | Create the vault folder `./<slug>.cerbo` (`My Notes` → `my-notes.cerbo`) with `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md`, bundle Schema.org and FOAF, add `/cerbo/` to `.gitignore`. `cerbo init` without a name, inside a vault, only adds what is missing |
 | `cerbo migrate [PATH] [--git]` | Convert an old `.cerbo/` vault to the flat layout (resumable; `Nothing to migrate` on a flat vault); `--git` commits the old state first and the migration after, creating the vault's repository if needed |
 | `cerbo git init [--remote URL]` | Make the vault folder its own git repository on `main` and commit the vault data (other root files stay out); fails, changing nothing, when already a repo or when a repository around it tracks the vault. On a registered vault that is an uninitialised submodule it fetches only that submodule |
 | `cerbo git status [--json]` | Uncommitted changes as objects: kind, title, uuid and changes (`created`, `edited`, `renamed` with the old title, `moved`, `retyped`, `annotated`, `trashed`, `restored`, `deleted`); root files by path; other files listed as not vault data; the `origin` URL without any user name or token. Reads only |
@@ -55,10 +61,11 @@ cwd is auto-registered silently and shows as `(auto)` in `cerbo vault list`.
 | `cerbo git merge-ttl <BASE> <OURS> <THEIRS>` | Git merge driver for Cerbo's Turtle files (`git config merge.cerbo-ttl.driver "cerbo git merge-ttl %O %A %B"`); exit 0 clean, 1 conflict, 2 unreadable |
 | `cerbo git logout <HOST> [--json]` | Forget the user name and token stored for a git host (`forge.example`); the next push or fetch asks again. Tokens live in the system credential store only; headless runs give them with `CERBO_GIT_USERNAME` and `CERBO_GIT_TOKEN`. Never put a token in a remote URL |
 | `cerbo vault list\|add\|remove\|active\|approve` | Manage the vault registry (`add <NAME> <PATH>`, the others take a vault ID) |
-| `cerbo vault create <NAME> [--path PATH]` | Create a new vault with a new id and register it under `NAME`: in the vault storage, `<storage>/<id>/` (`~/.local/share/cerbo/vaults/` unless `vaults_dir` in `storage.toml` says otherwise), or in `PATH` (missing or empty). Prints `<id>: <name>` |
-| `cerbo vault clone <URL> [PATH] [--name NAME]` | Clone a vault repository (https or a local path) into a missing or empty folder, or without `PATH` into `<storage>/<id>/` (name: the URL's last segment without `.git`), download its LFS attachments and register it with the id from its `cerbo.toml`. An empty repository becomes a new, uncommitted vault; a repository without `cerbo.toml` or a vault already registered is refused and the folder left as it was (nothing is left in storage); an old-layout clone is kept and needs `cerbo migrate --git <PATH>` |
-| `cerbo vault move <VAULT> [PATH]` | Move a registered vault (id, name or path) with its git repository to `PATH` or into `<storage>/<id>/` and update the registry. Refused for a vault inside another repository (submodule), a non-empty `PATH`, a sync stopped on conflicts, or an agent session / pending approval on it. Interrupted? Run it again to finish |
-| `cerbo vault path <VAULT>` | Print a registered vault's folder (storage folders are named by id) |
+| `cerbo vault create <NAME> [--path PATH]` | Create a new vault with a new id and register it under `NAME`: in the vault storage, `<storage>/<slug>.cerbo/` (`-2`, `-3`… when taken; `~/.local/share/cerbo/vaults/` unless `vaults_dir` in `storage.toml` says otherwise), or in `PATH` (missing or empty, ending in `.cerbo`). Prints `<id>: <name>` |
+| `cerbo vault clone <URL> [PATH] [--name NAME]` | Clone a vault repository (https or a local path) into a missing or empty folder, or without `PATH` into `<storage>/<slug>.cerbo/` (name: the URL's last segment without `.git` and `.cerbo`); a `PATH` must end in `.cerbo`. A repository not named `<slug>.cerbo.git` is cloned with a warning to rename it. It downloads its LFS attachments and registers it with the id from its `cerbo.toml`. An empty repository becomes a new, uncommitted vault; a repository without `cerbo.toml` or a vault already registered is refused and the folder left as it was (nothing is left in storage); an old-layout clone is kept and needs `cerbo migrate --git <PATH>` |
+| `cerbo vault move <VAULT> [PATH]` | Move a registered vault (id, name or path) with its git repository to `PATH` (ending in `.cerbo`) or into `<storage>/<slug>.cerbo/` and update the registry; a folder that is not registered yet (one without `.cerbo`) is registered and moved. Refused for a vault inside another repository (submodule), a non-empty `PATH`, a sync stopped on conflicts, or an agent session / pending approval on it. Interrupted? Run it again to finish |
+| `cerbo vault rename <VAULT> <NAME>` | Rename a vault: its name, its README heading and its folder (`<new slug>.cerbo`); a vault inside another repository keeps its folder |
+| `cerbo vault path <VAULT>` | Print a registered vault's folder |
 | `cerbo page list` | Header line, then `<uuid>: <title> [<virtual path>]` per page (`--json`: `uuid`, `title`, `virtualPath` or null); the bundled ontology objects (`Ontology: …`) are listed too |
 | `cerbo page create <TITLE>` | New page; prints `Created page with UUID: <uuid>` |
 | `cerbo page read <UUID>` | Print the page's markdown |
@@ -142,8 +149,7 @@ exact string; `hybrid` falls back to words, with a note on stderr, until
 ### New vault and first page
 
 ```bash
-mkdir notes && cd notes
-cerbo init
+cerbo init Notes && cd notes.cerbo
 cerbo page create "Trip to Berlin" --json          # {"uuid":"<A>"}
 cerbo page create "Alice" --json                   # {"uuid":"<B>"}
 cerbo page write <A> "# Trip to Berlin
@@ -151,7 +157,7 @@ cerbo page write <A> "# Trip to Berlin
 Went with [Alice](cerbo:///<B>) to [Berlin]{schema:Place} in May."
 cerbo page backlinks <B>                           # <A>: Trip to Berlin
 cerbo page move <A> travel/2026                    # folder in the tree; Moved <A> to travel/2026
-cerbo symlink                                      # notes/cerbo/travel/2026/trip-to-berlin.md -> ../../../vault/<A>/page.md
+cerbo symlink                                      # notes.cerbo/cerbo/travel/2026/trip-to-berlin.md -> ../../../vault/<A>/page.md
 ```
 
 ### Edit an existing page

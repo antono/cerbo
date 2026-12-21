@@ -56,7 +56,7 @@ impl Env {
 
     /// A registered vault with one page, not git-backed: its id and root.
     fn vault(&self) -> (String, PathBuf) {
-        let path = self.tmp.path().join("vaults").join("notes");
+        let path = self.tmp.path().join("vaults").join("notes.cerbo");
         let (vault, _) = cerbo_core::vault::vault_create(&self.ctx, &path, "notes".to_string(), false).unwrap();
         let page_ctx = CerboContext { config_dir: vault.path.clone(), cache_dir: self.ctx.cache_dir.clone() };
         let berlin = cerbo_core::page::page_create(&page_ctx, "Berlin trip".to_string()).unwrap();

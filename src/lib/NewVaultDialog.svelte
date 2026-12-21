@@ -2,8 +2,9 @@
   /**
    * "New vault" (spec `vault-storage`, "Create a vault in storage"): a name
    * and an optional folder. Without a folder the vault goes into Cerbo's
-   * vault storage, `<storage>/<id>`, which the dialog shows; a folder must
-   * be missing or empty. The new vault is registered and opened.
+   * vault storage, `<storage>/<slug>.cerbo` (spec `vault-folder-name`), which
+   * the dialog shows as the name is typed; a folder must be missing or empty
+   * and end in `.cerbo`. The new vault is registered and opened.
    */
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
@@ -12,7 +13,7 @@
   import { PackagePlus } from 'lucide-svelte';
   import { createVault } from './stores.svelte';
   import { joinPath } from './clone-vault';
-  import { newVaultProblem } from './vault-storage';
+  import { newVaultProblem, vaultFolderName } from './vault-storage';
   import { IS_MOBILE } from './platform';
 
   let { onClose }: { onClose: () => void } = $props();
@@ -24,13 +25,14 @@
   let error = $state('');
   let nameInput = $state<HTMLInputElement | null>(null);
 
-  const problem = $derived(newVaultProblem(name));
+  const problem = $derived(newVaultProblem(name, path));
+  const folder = $derived(vaultFolderName(name));
   const canSubmit = $derived(!busy && problem === null);
 
   async function chooseFolder() {
     const selected = await open({ directory: true, multiple: false, defaultPath: await homeDir() });
     if (!selected || typeof selected !== 'string') return;
-    path = joinPath(selected, name.trim());
+    path = joinPath(selected, folder ?? '');
   }
 
   async function run() {
@@ -113,13 +115,21 @@
             <button type="button" class="secondary-btn" onclick={chooseFolder} disabled={busy}>Choose…</button>
           </div>
           {#if path.trim()}
-            <span class="hint">The folder must be missing or empty.</span>
+            <span class="hint">The folder must be missing or empty, and its name must end in <code>.cerbo</code>.</span>
           {:else if storage}
-            <span class="hint" data-testid="new-vault-storage">Leave empty to keep the vault in <code>{storage}</code></span>
+            <span class="hint" data-testid="new-vault-storage">
+              Leave empty to keep the vault in <code>{storage}</code>{#if folder}, as <code data-testid="new-vault-folder">{folder}</code>{/if}
+            </span>
           {/if}
         </label>
       {/if}
 
+      {#if IS_MOBILE && folder}
+        <span class="hint" data-testid="new-vault-folder">Its folder: <code>{folder}</code></span>
+      {/if}
+      {#if name.trim() && problem}
+        <div class="hint" data-testid="new-vault-problem">{problem}</div>
+      {/if}
       {#if busy}
         <div class="message" role="status">Creating…</div>
       {/if}
