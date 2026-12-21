@@ -8,8 +8,10 @@ Other guides: {{tool:guide}} with `topic` set to `management` (changing the vaul
 
 Pick the search that fits the question. Do not read every page.
 
-- You know the words or the title: {{tool:search_text}} (case-insensitive substring of title and text).
-- You know the meaning but not the words, or the notes may be in another language: {{tool:search_semantic}}. Write the query as a short sentence about the topic, not one keyword. Scores only compare results of one query: a clear gap between the first hits and the rest means good matches; if all scores are close, or the hits look wrong, make the query more specific, or fall back to {{tool:search_text}}. If the tool says embeddings are not enabled for this vault, it cannot be used: use {{tool:search_text}} and {{tool:sparql_query}}, and tell the user that `cerbo index --embeddings` turns it on. {{tool:index_status}} says how many pages have embeddings.
+- Start with {{tool:search_hybrid}}: it finds pages both by their words and by meaning, and merges the two. Use it whether you know the exact name ("ESP32-C3") or only describe what you need ("a scale for weighing flour"), in any language. Each hit says in `matched` which search found it (`words`, `meaning` or both); `section` names the part of a long page that matched, and `snippet` shows the words around a word match. The `score` (0 to 1) only compares hits of one query. If embeddings are off in the vault, it still answers with word matches and says so in `note`: tell the user that `cerbo index --embeddings` adds the search by meaning.
+- You need an exact string, such as code, a URL or a `cerbo:///` link: {{tool:search_text}} with the whole query in double quotes. Without quotes it ranks pages by their words alone, in any form (Russian and English), title first; any word of the query matches, so pages with more of them rank higher.
+- You want meaning only, for example to find notes in another language than the query: {{tool:search_semantic}}. Write the query as a short sentence about the topic, not one keyword. A clear gap between the first scores and the rest means good matches; if all scores are close, or the hits look wrong, make the query more specific. If the tool says embeddings are not enabled for this vault, use {{tool:search_hybrid}} or {{tool:search_text}}, and tell the user that `cerbo index --embeddings` turns it on. {{tool:index_status}} says how many pages have embeddings.
+- All three searches take `type` (keep pages of one type, such as `schema:Recipe`) and `annotated` (keep pages that carry an annotation of one type, such as `schema:Place`); the filters apply before `limit`, and agent memories are never among the hits.
 - You need a structured answer ("all people mentioned", "pages about places"): {{tool:sparql_query}}. Page titles are `schema:name`. An annotation is stored as `?page schema:mentions [ a <Type> ; schema:name "Text" ]`. Example: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`. The query is read-only. Pages come back as `cerbo://<vault>/<uuid>`: the UUID is the last part, and it is what the page tools take. In a page, link to it as `cerbo:///<uuid>`; a pasted `cerbo://<vault>/<uuid>` of this vault is rewritten to that form when the page is saved. The `ontology` guide has more recipes.
 - You have one page and want its neighbourhood: {{tool:page_backlinks}} (who links here), {{tool:page_links}} (what it links to).
 - You want to see what exists: {{tool:page_list}} gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. {{tool:attachment_list}} lists files attached to a page or to the whole vault.
@@ -17,7 +19,7 @@ Pick the search that fits the question. Do not read every page.
 - An attachment marked `"state": "not downloaded"` has not been fetched from the git LFS server yet: its file holds only a pointer, not the content. Say so instead of guessing what it holds; a later sync downloads it.
 <!--end-->
 
-A good order: meaning search to find candidates, {{tool:page_read}} on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
+A good order: {{tool:search_hybrid}} to find candidates, {{tool:page_read}} on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
 
 ## Read a page
 

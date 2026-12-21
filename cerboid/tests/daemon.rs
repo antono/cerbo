@@ -436,11 +436,11 @@ fn read_endpoints_answer_from_the_vault() {
     assert_eq!(backlinks, json!([{"uuid": berlin, "title": "Berlin", "objectType": "Product"}]));
 
     // Text search: title matches first, with a snippet from the body.
-    let hits = client.call(Call::SearchText { vault: id.clone(), query: "BEARS".into(), limit: 10 }).unwrap();
+    let hits = client.call(Call::SearchText { vault: id.clone(), query: "BEARS".into(), limit: 10, types: vec![], annotated: vec![] }).unwrap();
     assert_eq!(hits.as_array().unwrap().len(), 1);
     assert_eq!(hits[0]["uuid"], json!(berlin));
     assert!(text(&hits[0], "snippet").contains("bears"));
-    assert!(client.call(Call::SearchText { vault: id.clone(), query: "  ".into(), limit: 10 }).is_err());
+    assert!(client.call(Call::SearchText { vault: id.clone(), query: "  ".into(), limit: 10, types: vec![], annotated: vec![] }).is_err());
 
     // SPARQL over the index the daemon builds on demand.
     let result = client
@@ -489,6 +489,164 @@ fn semantic_search_and_similar_use_the_embeddings_of_the_vault() {
     assert!(similar.as_array().unwrap().iter().all(|h| h["uuid"] != json!(a)), "the page itself is left out");
 }
 
+/// Change `improve-search`, task 4.1: a memory that matches best never takes
+/// one of the result slots, in search or in similar.
+#[test]
+fn a_matching_memory_never_takes_a_result_slot() {
+    let env = env();
+    let (id, root) = env.add_vault("memories");
+    let ctx = env.page_ctx(&root);
+    let mut pages = Vec::new();
+    for i in 0..6 {
+        let page = cerbo_core::page::page_create(&ctx, format!("Bread {i}")).unwrap();
+        cerbo_core::page::page_write(&ctx, page.clone(), format!("sourdough loaf number {i} with rye\n")).unwrap();
+        pages.push(page);
+    }
+    let memory = cerbo_core::memory::memory_write(
+        &ctx,
+        &cerbo_core::memory::MemoryInput {
+            title: "Sourdough".into(),
+            description: "sourdough".into(),
+            kind: "project".into(),
+            body: "sourdough sourdough sourdough\n".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let vault_ctx = cerbo_core::VaultContext { vault_path: root.clone(), global: env.ctx.clone() };
+    let mut mock = MockEmbedder::default();
+    cerbo_core::semantic::refresh_embeddings(&vault_ctx, &mut mock, Default::default()).unwrap();
+    // The memory is embedded and would come first without the filter.
+    let all = cerbo_core::semantic::SearchOptions { limit: 5, exclude_memories: false, ..Default::default() };
+    let unfiltered = cerbo_core::semantic::search(&vault_ctx, "sourdough", &all, &mut mock, Default::default()).unwrap();
+    assert_eq!(unfiltered[0].uuid, memory, "{unfiltered:?}");
+
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    let hits = client
+        .call(Call::SearchSemantic { vault: id.clone(), query: "sourdough".into(), limit: 5, types: vec![], annotated: vec![] })
+        .unwrap();
+    let hits = hits.as_array().unwrap();
+    assert_eq!(hits.len(), 5, "{hits:?}");
+    assert!(hits.iter().all(|h| h["uuid"] != json!(memory) && pages.contains(&text(h, "uuid").to_string())), "{hits:?}");
+
+    let similar = client
+        .call(Call::Similar { vault: id.clone(), page: pages[0].clone(), limit: 5, types: vec![], annotated: vec![] })
+        .unwrap();
+    let similar = similar.as_array().unwrap();
+    assert_eq!(similar.len(), 5, "{similar:?}");
+    assert!(similar.iter().all(|h| h["uuid"] != json!(memory)), "{similar:?}");
+}
+
+/// Change `improve-search`, task 4.2: `index_status` counts pages and
+/// memories apart, and a page saved after the last embedding makes it stale.
+#[test]
+fn index_status_counts_pages_and_memories_apart() {
+    let env = env();
+    let (id, root) = env.add_vault("status");
+    let ctx = env.page_ctx(&root);
+    for title in ["Cats", "Dogs", "Birds"] {
+        let page = cerbo_core::page::page_create(&ctx, title.into()).unwrap();
+        cerbo_core::page::page_write(&ctx, page, format!("# {title}\n\nabout {title}\n")).unwrap();
+    }
+    for title in ["Rule one", "Rule two"] {
+        let input = cerbo_core::memory::MemoryInput {
+            title: title.into(),
+            description: title.into(),
+            kind: "feedback".into(),
+            body: format!("{title} body\n"),
+            ..Default::default()
+        };
+        cerbo_core::memory::memory_write(&ctx, &input).unwrap();
+    }
+
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    let status = client.call(Call::IndexStatus { vault: id.clone() }).unwrap();
+    assert_eq!(status["pages"], json!(3), "{status}");
+
+    let vault_ctx = cerbo_core::VaultContext { vault_path: root.clone(), global: env.ctx.clone() };
+    cerbo_core::semantic::refresh_embeddings(&vault_ctx, &mut MockEmbedder::default(), Default::default()).unwrap();
+    let status = client.call(Call::IndexStatus { vault: id.clone() }).unwrap();
+    assert_eq!(status["built"], json!(true), "{status}");
+    assert_eq!(status["usable"], json!(true), "{status}");
+    assert_eq!(status["pages"], json!(3), "{status}");
+    assert_eq!(status["embeddedPages"], json!(3), "{status}");
+    assert_eq!(status["embeddedMemories"], json!(2), "{status}");
+    assert_eq!(status["stalePages"], json!(0), "{status}");
+    assert_eq!(status["stale"], json!(false), "{status}");
+    assert_eq!(status["graphStale"], json!(false), "{status}");
+
+    let fresh = client
+        .call(Call::PageCreate { vault: id.clone(), title: "Fish".into(), content: Some("# Fish\n\nswim\n".into()), path: None })
+        .unwrap();
+    assert!(fresh["uuid"].is_string(), "{fresh}");
+    let status = client.call(Call::IndexStatus { vault: id.clone() }).unwrap();
+    assert_eq!(status["pages"], json!(4), "{status}");
+    assert_eq!(status["embeddedPages"], json!(3), "{status}");
+    assert_eq!(status["stalePages"], json!(1), "{status}");
+    assert_eq!(status["stale"], json!(true), "{status}");
+    assert_eq!(status["graphStale"], json!(false), "{status}");
+    assert_eq!(status["wordIndex"], json!("current"), "{status}");
+}
+
+/// Change `improve-search`, task 6.3 (spec `full-text-search`): `search_text`
+/// ranks by the word index, with `score` and `snippet`, title above text, and
+/// a quoted query matching literal text only.
+#[test]
+fn search_text_ranks_pages_by_their_words() {
+    let env = env();
+    let (id, root) = env.add_vault("words");
+    let ctx = env.page_ctx(&root);
+    let page = |title: &str, body: &str| {
+        let uuid = cerbo_core::page::page_create(&ctx, title.into()).unwrap();
+        cerbo_core::page::page_write(&ctx, uuid.clone(), format!("# {title}\n\n{body}\n")).unwrap();
+        uuid
+    };
+    let sourdough = page("Sourdough", "Flour, water and time.");
+    let weekend = page("Weekend", "Baked rye bread and fed the sourdough.");
+    let bench = page("Bench", "An analyzer for logic signals sits here.");
+    let shopping = page("Shopping", "A new logic board.");
+    let links = page("Links", &format!("See [the bench](cerbo:///{bench}) today."));
+    let diary = page("Дневник", "Купил логического анализатора.");
+
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    let search = |client: &mut Client, query: &str| {
+        client.call(Call::SearchText { vault: id.clone(), query: query.into(), limit: 10, types: vec![], annotated: vec![] }).unwrap()
+    };
+    let uuids = |hits: &Value| -> Vec<String> {
+        hits.as_array().unwrap().iter().map(|h| text(h, "uuid").to_string()).collect()
+    };
+
+    // Title beats text; every hit has a score and a snippet.
+    let hits = search(&mut client, "sourdough");
+    assert_eq!(uuids(&hits), [sourdough.clone(), weekend.clone()], "{hits}");
+    assert!(hits[0]["score"].as_f64().unwrap() > hits[1]["score"].as_f64().unwrap(), "{hits}");
+    assert!(text(&hits[1], "snippet").contains("fed the sourdough"), "{hits}");
+
+    // Words in any order, any word matching; more words rank higher.
+    let hits = search(&mut client, "logic analyzer");
+    assert_eq!(uuids(&hits), [bench.clone(), shopping.clone()], "{hits}");
+    let scores: Vec<f64> = hits.as_array().unwrap().iter().map(|h| h["score"].as_f64().unwrap()).collect();
+    assert!(scores.windows(2).all(|w| w[0] >= w[1]), "{hits}");
+
+    // Russian word forms.
+    assert_eq!(uuids(&search(&mut client, "логический анализатор")), std::slice::from_ref(&diary));
+
+    // A quoted literal: only the page holding it, a link target included.
+    let hits = search(&mut client, &format!("\"cerbo:///{}\"", &bench[..8]));
+    assert_eq!(uuids(&hits), std::slice::from_ref(&links), "{hits}");
+    assert!(text(&hits[0], "snippet").contains(&format!("cerbo:///{bench}")), "{hits}");
+    assert!(client.call(Call::SearchText { vault: id.clone(), query: "\"\"".into(), limit: 10, types: vec![], annotated: vec![] }).is_err());
+
+    // A page created a moment ago is found.
+    let fresh = client
+        .call(Call::PageCreate { vault: id.clone(), title: "Oscilloscope".into(), content: Some("# Oscilloscope\n\nprobes\n".into()), path: None })
+        .unwrap();
+    assert_eq!(uuids(&search(&mut client, "oscilloscope probe")), [text(&fresh, "uuid").to_string()]);
+}
+
 #[test]
 fn semantic_search_without_embeddings_says_so() {
     let env = env();
@@ -499,6 +657,133 @@ fn semantic_search_without_embeddings_says_so() {
         .call(Call::SearchSemantic { vault: id, query: "x".into(), limit: 5, types: vec![], annotated: vec![] })
         .unwrap_err();
     assert!(err.message.contains("embeddings"), "{}", err.message);
+}
+
+/// Change `improve-search`, task 7.2: hybrid search fuses both rankings, and
+/// every search call applies `types`, `annotated` and the memory filter
+/// before the limit.
+#[test]
+fn search_hybrid_fuses_both_rankings_and_filters_before_the_limit() {
+    let env = env();
+    let (id, root) = env.add_vault("hybrid");
+    let ctx = env.page_ctx(&root);
+    let page = |title: &str, body: &str| {
+        let uuid = cerbo_core::page::page_create(&ctx, title.into()).unwrap();
+        cerbo_core::page::page_write(&ctx, uuid.clone(), format!("{body}\n")).unwrap();
+        uuid
+    };
+    let widget = page("Widget 137", "A small blue part.");
+    for i in 0..12 {
+        page(&format!("City {i}"), "city city city");
+    }
+    let places: Vec<String> = (0..3)
+        .map(|i| page(&format!("Town {i}"), "A [city]{schema:Place} far away, named once among many other words."))
+        .collect();
+    cerbo_core::memory::memory_write(
+        &ctx,
+        &cerbo_core::memory::MemoryInput {
+            title: "City".into(),
+            description: "city".into(),
+            kind: "project".into(),
+            body: "[city]{schema:Place} city city city\n".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let vault_ctx = cerbo_core::VaultContext { vault_path: root.clone(), global: env.ctx.clone() };
+    cerbo_core::semantic::refresh_embeddings(&vault_ctx, &mut MockEmbedder::default(), Default::default()).unwrap();
+
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    let hybrid = |client: &mut Client, query: &str, limit: usize, annotated: &[&str]| {
+        client
+            .call(Call::SearchHybrid {
+                vault: id.clone(),
+                query: query.into(),
+                limit,
+                types: vec![],
+                annotated: annotated.iter().map(|a| a.to_string()).collect(),
+            })
+            .unwrap()
+    };
+
+    // An exact name comes first, found by both rankings, with every field.
+    let results = hybrid(&mut client, "Widget 137", 5, &[]);
+    assert!(results.get("note").is_none(), "{results}");
+    let first = &results["hits"][0];
+    assert_eq!(first["uuid"], json!(widget), "{results}");
+    assert_eq!(first["title"], json!("Widget 137"));
+    assert_eq!(first["matched"], json!(["words", "meaning"]), "{results}");
+    assert!((0.0..=1.0).contains(&first["score"].as_f64().unwrap()), "{results}");
+
+    // Filters before the limit: the place pages rank below every city page,
+    // and the matching memory is left out.
+    let results = hybrid(&mut client, "city", 2, &["schema:Place"]);
+    let hits = results["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 2, "{results}");
+    assert!(hits.iter().all(|h| places.contains(&text(h, "uuid").to_string())), "{results}");
+
+    let words = client
+        .call(Call::SearchText {
+            vault: id.clone(),
+            query: "city".into(),
+            limit: 2,
+            types: vec![],
+            annotated: vec!["schema:Place".into()],
+        })
+        .unwrap();
+    let words = words.as_array().unwrap();
+    assert_eq!(words.len(), 2, "{words:?}");
+    assert!(words.iter().all(|h| places.contains(&text(h, "uuid").to_string())), "{words:?}");
+
+    let meaning = client
+        .call(Call::SearchSemantic {
+            vault: id.clone(),
+            query: "city".into(),
+            limit: 2,
+            types: vec![],
+            annotated: vec!["schema:Place".into()],
+        })
+        .unwrap();
+    let meaning = meaning.as_array().unwrap();
+    assert_eq!(meaning.len(), 2, "{meaning:?}");
+    assert!(meaning.iter().all(|h| places.contains(&text(h, "uuid").to_string())), "{meaning:?}");
+
+    // A type filter: no page is a Person.
+    let none = client
+        .call(Call::SearchHybrid {
+            vault: id.clone(),
+            query: "city".into(),
+            limit: 5,
+            types: vec!["schema:Person".into()],
+            annotated: vec![],
+        })
+        .unwrap();
+    assert_eq!(none["hits"], json!([]), "{none}");
+
+    assert!(client
+        .call(Call::SearchHybrid { vault: id.clone(), query: " ".into(), limit: 5, types: vec![], annotated: vec![] })
+        .is_err());
+}
+
+/// Spec `hybrid-search`, "Vault without embeddings": word hits and a note.
+#[test]
+fn search_hybrid_without_embeddings_falls_back_to_words() {
+    let env = env();
+    let (id, root) = env.add_vault("hybrid-plain");
+    let ctx = env.page_ctx(&root);
+    let bread = cerbo_core::page::page_create(&ctx, "Sourdough".into()).unwrap();
+    cerbo_core::page::page_write(&ctx, bread.clone(), "Bread from flour and water.\n".into()).unwrap();
+
+    let _daemon = env.start();
+    let mut client = env.connect(ClientKind::Cli);
+    let results = client
+        .call(Call::SearchHybrid { vault: id, query: "bread".into(), limit: 5, types: vec![], annotated: vec![] })
+        .unwrap();
+    assert_eq!(results["hits"].as_array().unwrap().len(), 1, "{results}");
+    assert_eq!(results["hits"][0]["uuid"], json!(bread));
+    assert_eq!(results["hits"][0]["matched"], json!(["words"]));
+    assert!(text(&results, "note").contains("cerbo index --embeddings"), "{results}");
 }
 
 // ── Write endpoints ──────────────────────────────────────────────────────────

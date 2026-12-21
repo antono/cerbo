@@ -1,0 +1,191 @@
+# Queries for the search quality check (core/tests/search_quality.rs).
+#
+# Each query lists the pages a good search returns, best first. recall@5
+# counts how many of them are in the top 5; MRR uses the rank of the first.
+# `kind` says what the query tests:
+#   name        an exact product or page name
+#   form        another word form, or Russian inflection
+#   describe    a description of the page, without its words
+#   cross       the query and the page are in different languages
+#   deep        the answer is in the last section of a long page
+#   near        one of two near-duplicate pages is right
+
+[[query]]
+text = "ESP32-C3"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000001"]
+
+[[query]]
+text = "анализатор спектра"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000002"]
+
+[[query]]
+text = "анализатора спектра"
+kind = "form"
+expected = ["5ea7c4e0-0000-4000-8000-000000000002"]
+
+[[query]]
+text = "spectrum analyzer"
+kind = "cross"
+expected = ["5ea7c4e0-0000-4000-8000-000000000002"]
+
+[[query]]
+text = "весы, чтобы взвесить муку"
+kind = "cross"
+expected = ["5ea7c4e0-0000-4000-8000-000000000003"]
+
+[[query]]
+text = "soldering iron powered over USB-C"
+kind = "cross"
+expected = ["5ea7c4e0-0000-4000-8000-000000000004"]
+
+[[query]]
+text = "паяльники"
+kind = "form"
+expected = ["5ea7c4e0-0000-4000-8000-000000000004"]
+
+[[query]]
+text = "home server"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000014", "5ea7c4e0-0000-4000-8000-000000000005"]
+
+[[query]]
+text = "Raspberry Pi"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000005", "5ea7c4e0-0000-4000-8000-000000000014"]
+
+[[query]]
+text = "измерить ток зарядки телефона"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000006"]
+
+[[query]]
+text = "датчик температуры в спальне"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000007"]
+
+[[query]]
+text = "when to replace the vacuum brush"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000008"]
+
+[[query]]
+text = "читалка с экраном E Ink"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000009"]
+
+[[query]]
+text = "multimeter"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000010"]
+
+[[query]]
+text = "осциллограф"
+kind = "cross"
+expected = ["5ea7c4e0-0000-4000-8000-000000000011"]
+
+[[query]]
+text = "3D printer filament"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000012"]
+
+[[query]]
+text = "влажность почвы в теплице"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000013", "5ea7c4e0-0000-4000-8000-000000000031"]
+
+[[query]]
+text = "restic backup schedule"
+kind = "cross"
+expected = ["5ea7c4e0-0000-4000-8000-000000000015"]
+
+[[query]]
+text = "sourdough bread"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000016"]
+
+[[query]]
+text = "борщ без мяса"
+kind = "near"
+expected = ["5ea7c4e0-0000-4000-8000-000000000018"]
+
+[[query]]
+text = "борщ на говяжьем бульоне"
+kind = "near"
+expected = ["5ea7c4e0-0000-4000-8000-000000000017"]
+
+[[query]]
+text = "when did we postpone the Android release"
+kind = "near"
+expected = ["5ea7c4e0-0000-4000-8000-000000000020"]
+
+[[query]]
+text = "Булгаков"
+kind = "form"
+expected = ["5ea7c4e0-0000-4000-8000-000000000021"]
+
+[[query]]
+text = "tram 28 and pastéis de nata"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000023"]
+
+[[query]]
+text = "поездка в Казань"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000024"]
+
+[[query]]
+text = "anyhow or thiserror"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000025"]
+
+[[query]]
+text = "nix flake inputs follows"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000026"]
+
+[[query]]
+text = "смазка цепи велосипеда"
+kind = "cross"
+expected = ["5ea7c4e0-0000-4000-8000-000000000027"]
+
+[[query]]
+text = "adjusting the rear derailleur limit screws"
+kind = "deep"
+expected = ["5ea7c4e0-0000-4000-8000-000000000036"]
+
+[[query]]
+text = "помеха на 433 МГц от блока питания"
+kind = "deep"
+expected = ["5ea7c4e0-0000-4000-8000-000000000037"]
+
+[[query]]
+text = "the sourdough starter died"
+kind = "deep"
+expected = ["5ea7c4e0-0000-4000-8000-000000000038"]
+
+[[query]]
+text = "результаты анализа крови"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000030"]
+
+[[query]]
+text = "у кошки отит"
+kind = "deep"
+expected = ["5ea7c4e0-0000-4000-8000-000000000040", "5ea7c4e0-0000-4000-8000-000000000039"]
+
+[[query]]
+text = "V60 coffee ratio"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000032"]
+
+[[query]]
+text = "кофемолка"
+kind = "name"
+expected = ["5ea7c4e0-0000-4000-8000-000000000033"]
+
+[[query]]
+text = "leaking water heater"
+kind = "describe"
+expected = ["5ea7c4e0-0000-4000-8000-000000000035"]

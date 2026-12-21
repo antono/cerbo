@@ -1528,20 +1528,23 @@ fn drain_updates(events: &mut AcpEvents) -> Option<Arc<crate::acp::ExitInfo>> {
 }
 
 /// Whether a tool call title names one of the cerbo search tools (OpenCode
-/// `cerbo_search_text`, Claude `mcp__cerbo__search_semantic`, `cerbo/search_text`).
+/// `cerbo_search_text`, Claude `mcp__cerbo__search_semantic`, `cerbo/search_text`,
+/// `cerbo__search_hybrid`).
 fn is_cerbo_search(title: &str) -> bool {
     let title = title.to_ascii_lowercase();
-    title.contains("cerbo") && (title.contains("search_text") || title.contains("search_semantic"))
+    title.contains("cerbo")
+        && ["search_text", "search_semantic", "search_hybrid"].iter().any(|tool| title.contains(tool))
 }
 
 /// How many results a cerbo search returned, from the text of its MCP result
-/// (a JSON list, as the tool prints it) or from the raw output.
+/// (a JSON list, as the tool prints it, or `search_hybrid`'s `{hits, note?}`)
+/// or from the raw output.
 fn result_count(text: Option<&str>, raw: Option<&Value>) -> Option<usize> {
     fn count_in(value: &Value) -> Option<usize> {
         match value {
             Value::Array(items) => Some(items.len()),
             Value::Object(map) => {
-                if let Some(Value::Array(items)) = map.get("results") {
+                if let Some(Value::Array(items)) = map.get("results").or_else(|| map.get("hits")) {
                     return Some(items.len());
                 }
                 // An MCP result: {"content": [{"type": "text", "text": "[...]"}]}
@@ -1719,9 +1722,11 @@ mod tests {
         assert_eq!(result_count(None, Some(&raw)), Some(3));
         assert_eq!(result_count(Some("nope"), Some(&json!([1]))), Some(1));
         assert_eq!(result_count(Some("{\"results\": [1, 2]}"), None), Some(2));
+        assert_eq!(result_count(Some("{\"hits\": [1, 2, 3], \"note\": \"words only\"}"), None), Some(3));
         assert_eq!(count_summary(1), "1 result");
         assert_eq!(count_summary(12), "12 results");
         assert!(is_cerbo_search("cerbo_search_text") && is_cerbo_search("mcp__cerbo__search_semantic") && is_cerbo_search("cerbo/search_text"));
+        assert!(is_cerbo_search("cerbo__search_hybrid") && is_cerbo_search("mcp__cerbo__search_hybrid"));
         assert!(!is_cerbo_search("cerbo_read_page") && !is_cerbo_search("grep search_text"));
     }
 

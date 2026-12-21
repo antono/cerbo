@@ -66,11 +66,13 @@ Queries are read-only. `cerbo:`, `schema:` (schema.org), `rdf:`, `rdfs:`,
 `PREFIX` line. SELECT prints a table, ASK prints `true`/`false`, CONSTRUCT
 prints Turtle; `--json` prints SPARQL Results JSON or JSON-LD.
 
-## Search by meaning
+## Search by words and meaning
 
 ```bash
 cerbo index --embeddings                       # once per vault: compute embeddings
 cerbo search "поездка в Берлин"                # pages about a trip to Berlin, in any language
+cerbo search "ESP32-C3" --mode words           # the word index only, no embeddings needed
+cerbo search "weighing ingredients" --mode meaning   # closest in meaning only
 cerbo similar <uuid> --limit 5
 cerbo search "museums" --annotated schema:Place --json
 ```
@@ -79,8 +81,11 @@ Embeddings are computed on this machine with `intfloat/multilingual-e5-small`,
 pinned to one revision and checked by SHA-256. The model (about 490 MB) is
 downloaded on first use into `$XDG_CACHE_HOME/cerbo/models/`; set
 `CERBO_MODEL_DIR` to use a local copy without network access. Pages changed
-since their last embedding are embedded again before each search. Pages whose
-similarity is at least 0.80 are also linked with `cerbo:similarTo` inside the
+since their last embedding are embedded again before each search. The default
+`hybrid` mode merges the word ranking with the meaning ranking; until
+`cerbo index --embeddings` has run it uses words alone and says so on stderr.
+Pages whose similarity stands out from the vault's usual score (μ + 3σ, in
+vaults of 20 pages or more) are also linked with `cerbo:similarTo` inside the
 index (never in vault files), so SPARQL can query them.
 
 ## Rebuild the index

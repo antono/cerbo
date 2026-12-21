@@ -46,6 +46,10 @@ keyring-core = "1.1"
 ssh2 = { version = "0.9", optional = true }
 # OpenSSH key files and known_hosts lines (`git::ssh`).
 base64 = "0.22"
+# The word index (change `improve-search`, design D3): Unicode word
+# boundaries and the Snowball Russian and English stemmers, both pure Rust.
+unicode-segmentation = "1"
+rust-stemmers = "1"
 
 [target.'cfg(unix)'.dependencies]
 # Signalling a stale daemon and checking who owns its socket (`rpc::launch`).

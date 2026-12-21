@@ -148,7 +148,7 @@ fn a_vault_nobody_configured_is_read_only_for_an_agent() {
 
     // Reads work.
     assert_eq!(content_of(&mut agent, &id, &page), "original\n");
-    assert!(agent.call(Call::SearchText { vault: id.clone(), query: "orig".into(), limit: 5 }).is_ok());
+    assert!(agent.call(Call::SearchText { vault: id.clone(), query: "orig".into(), limit: 5, types: vec![], annotated: vec![] }).is_ok());
 
     // Every kind of write is refused with a message that says why.
     let writes = [
@@ -724,7 +724,7 @@ fn an_agent_cannot_reach_a_vault_it_is_not_bound_to() {
         for call in [
             Call::PageList { vault: selector.clone() },
             Call::PageRead { vault: selector.clone(), page: page_b.clone() },
-            Call::SearchText { vault: selector.clone(), query: "b".into(), limit: 5 },
+            Call::SearchText { vault: selector.clone(), query: "b".into(), limit: 5, types: vec![], annotated: vec![] },
             Call::Permission { vault: selector.clone() },
             edit_call(&selector, &page_b, "overwritten\n"),
             Call::PageCreate { vault: selector.clone(), title: "Planted".into(), content: None, path: None },

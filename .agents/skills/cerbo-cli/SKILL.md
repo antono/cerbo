@@ -80,13 +80,17 @@ cwd is auto-registered silently and shows as `(auto)` in `cerbo vault list`.
 | `cerbo import-vault <DIR> [--from obsidian\|tolaria] [--vault ID \| --new PATH [--name N]] [--force] [--dry-run]` | Import an Obsidian or Tolaria vault as pages; the source folder is only read |
 | `cerbo index [--vault ID\|PATH] [--page UUID] [--embeddings]` | Rebuild `annotations.ttl` and the semantic index, report broken links; `--embeddings` also computes vectors for search |
 | `cerbo sparql '<QUERY>'` / `--file q.rq` / `-` | Read-only SPARQL 1.1 against the vault's graph |
-| `cerbo search "<TEXT>"` | Pages closest in meaning to the text, any language |
+| `cerbo search "<TEXT>" [--mode hybrid\|meaning\|words]` | Pages for the text, by words and meaning (default `hybrid`), any language |
 | `cerbo similar <UUID>` | Pages closest in meaning to a page |
 | `cerbo symlink` | Rebuild `<vault>/cerbo/<slug>.md` symlinks into the object store |
 | `cerbo migrate vocabulary [--dry-run] [--if-needed]` | Rewrite `meta.ttl` / `annotations.ttl` into the current schema.org vocabulary |
 
 Every command above takes `--json`. `search`, `similar` take `--limit N`,
 `--type prefix:Class`, `--annotated prefix:Type` (repeatable).
+`search --mode words` needs no embeddings, and a text in double quotes is an
+exact string; `hybrid` falls back to words, with a note on stderr, until
+`cerbo index --embeddings` has run. `--json` hits may carry `section` and
+`matched`.
 
 ## Rules for agents
 
@@ -167,6 +171,7 @@ cerbo sparql 'SELECT ?page WHERE { ?page schema:mentions ?m . ?m a schema:Place 
 cerbo sparql 'ASK { ?p schema:citation <cerbo://<VAULT>/<UUID>> }'   # graph IRIs are absolute; <VAULT> is the id in cerbo.toml
 cerbo index --embeddings                   # once per vault
 cerbo search "поездка в Берлин" --limit 5 --json
+cerbo search '"ESP32-C3"' --mode words      # an exact string
 cerbo search "city" --annotated schema:Place --type schema:NoteDigitalDocument
 cerbo similar <UUID>
 cerbo sparql 'SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }'

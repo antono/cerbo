@@ -265,10 +265,13 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Find pages by meaning (needs `cerbo index --embeddings` once)
+    /// Find pages by their words and by meaning (meaning needs `cerbo index --embeddings` once)
     Search {
-        /// What to look for, in any language
+        /// What to look for, in any language; in double quotes, an exact string (words mode)
         text: String,
+        /// How to rank the pages: hybrid fuses words and meaning, meaning and words use one ranking
+        #[arg(long, value_enum, default_value_t = SearchMode::Hybrid)]
+        mode: SearchMode,
         #[command(flatten)]
         filters: SearchArgs,
     },
@@ -916,9 +919,20 @@ struct SearchArgs {
     /// Explicit vault path (default: discover from CWD like Git)
     #[arg(long)]
     vault: Option<String>,
-    /// Print a JSON array of {uuid, title, score}
+    /// Print a JSON array of {uuid, title, score}, with section and matched when known
     #[arg(long)]
     json: bool,
+}
+
+/// How `cerbo search` ranks pages (spec `hybrid-search`).
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum SearchMode {
+    /// The word ranking and the meaning ranking, fused (words alone without embeddings)
+    Hybrid,
+    /// Closest in meaning only (needs `cerbo index --embeddings` once)
+    Meaning,
+    /// The word index only; needs no embeddings
+    Words,
 }
 
 #[derive(Subcommand)]
@@ -1599,7 +1613,43 @@ fn finish_interrupted_import(vault: &cerbo_core::VaultContext) {
     }
 }
 
-/// Run `cerbo search` or `cerbo similar` and print the pages found.
+/// What `cerbo search` or `cerbo similar` found: the hits as JSON, and the
+/// note of a hybrid search that used only one ranking.
+struct Found {
+    hits: serde_json::Value,
+    note: Option<String>,
+}
+
+impl Found {
+    fn hits<T: Serialize>(hits: &T) -> Result<Found, String> {
+        Ok(Found { hits: serde_json::to_value(hits).map_err(|e| e.to_string())?, note: None })
+    }
+
+    /// A daemon answer: a list of hits, or `{hits, note?}` from `search_hybrid`.
+    fn from_answer(answer: serde_json::Value) -> Found {
+        match answer {
+            serde_json::Value::Object(mut object) if object.contains_key("hits") => Found {
+                note: object.get("note").and_then(|n| n.as_str()).map(str::to_string),
+                hits: object.remove("hits").unwrap_or_default(),
+            },
+            hits => Found { hits, note: None },
+        }
+    }
+}
+
+/// An error for a search text that is empty, or empty between its double
+/// quotes (as the daemon's search tools answer).
+fn non_empty_search_text(text: &str) -> Result<(), String> {
+    let literal = text.trim().strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+    if text.trim().is_empty() || literal.is_some_and(|l| l.trim().is_empty()) {
+        return Err("the search text is empty".to_string());
+    }
+    Ok(())
+}
+
+/// Run `cerbo search` or `cerbo similar` and print the pages found: one line
+/// per hit (score, UUID, title and the matching section), or with `--json`
+/// only the array of hits. A note goes to stderr either way.
 fn run_search(
     filters: SearchArgs,
     cwd_vault_root: Option<&std::path::Path>,
@@ -1609,46 +1659,43 @@ fn run_search(
         &cerbo_core::semantic::SearchOptions,
         &mut dyn cerbo_core::semantic::Embedder,
         cerbo_core::semantic::IndexOptions<'_>,
-    ) -> Result<Vec<cerbo_core::semantic::SearchHit>, cerbo_core::semantic::SemanticError>,
+    ) -> Result<Found, String>,
 ) -> Result<(), String> {
     let vault_ctx = path_vault_ctx(filters.vault.clone(), cwd_vault_root)?;
     // The daemon, when one runs, holds the index and the model.
-    if let Some(answer) =
-        daemon::vault_call(&vault_ctx.global, &vault_ctx.vault_path, |vault| daemon_call(vault, &filters))
-    {
-        let hits = answer?;
-        if filters.json {
-            print_json(&hits);
-        } else {
-            for hit in hits.as_array().into_iter().flatten() {
-                println!(
-                    "{:.3}  {}: {}",
-                    hit["score"].as_f64().unwrap_or_default(),
-                    hit["uuid"].as_str().unwrap_or_default(),
-                    hit["title"].as_str().unwrap_or_default()
-                );
-            }
+    let found = match daemon::vault_call(&vault_ctx.global, &vault_ctx.vault_path, |vault| daemon_call(vault, &filters)) {
+        Some(answer) => Found::from_answer(answer?),
+        None => {
+            let search = cerbo_core::semantic::SearchOptions {
+                limit: usize::try_from(filters.limit).unwrap_or(usize::MAX),
+                types: filters.types,
+                annotated: filters.annotated,
+                ..Default::default()
+            };
+            let options = cerbo_core::semantic::IndexOptions {
+                progress: Some(&print_build_progress),
+                embed_progress: Some(&print_embed_progress),
+                ..Default::default()
+            };
+            // The model is loaded only once a text has to be embedded.
+            let mut embedder = cerbo_core::semantic::default_embedder(&vault_ctx.global.cache_dir);
+            find(&vault_ctx, &search, &mut embedder, options)?
         }
-        return Ok(());
+    };
+    if let Some(note) = &found.note {
+        eprintln!("Note: {note}");
     }
-    let search = cerbo_core::semantic::SearchOptions {
-        limit: usize::try_from(filters.limit).unwrap_or(usize::MAX),
-        types: filters.types,
-        annotated: filters.annotated,
-    };
-    let options = cerbo_core::semantic::IndexOptions {
-        progress: Some(&print_build_progress),
-        embed_progress: Some(&print_embed_progress),
-        ..Default::default()
-    };
-    // The model is loaded only once a text has to be embedded.
-    let mut embedder = cerbo_core::semantic::default_embedder(&vault_ctx.global.cache_dir);
-    let hits = find(&vault_ctx, &search, &mut embedder, options)?;
     if filters.json {
-        print_json(&hits);
+        print_json(&found.hits);
     } else {
-        for hit in hits {
-            println!("{:.3}  {}: {}", hit.score, hit.uuid, hit.title);
+        for hit in found.hits.as_array().into_iter().flatten() {
+            let section = hit["section"].as_str().map(|s| format!(" \u{203a} {s}")).unwrap_or_default();
+            println!(
+                "{:.3}  {}: {}{section}",
+                hit["score"].as_f64().unwrap_or_default(),
+                hit["uuid"].as_str().unwrap_or_default(),
+                hit["title"].as_str().unwrap_or_default()
+            );
         }
     }
     Ok(())
@@ -2877,19 +2924,32 @@ async fn main() -> Result<(), String> {
                 std::process::exit(1);
             }
         },
-        Commands::Search { text, filters } => {
+        Commands::Search { text, mode, filters } => {
+            non_empty_search_text(&text)?;
             run_search(
                 filters,
                 cwd_vault_root.as_deref(),
-                |vault, f| Call::SearchSemantic {
-                    vault,
-                    query: text.clone(),
-                    limit: usize::try_from(f.limit).unwrap_or(usize::MAX),
-                    types: f.types.clone(),
-                    annotated: f.annotated.clone(),
+                |vault, f| {
+                    let (query, limit, types, annotated) =
+                        (text.clone(), usize::try_from(f.limit).unwrap_or(usize::MAX), f.types.clone(), f.annotated.clone());
+                    match mode {
+                        SearchMode::Hybrid => Call::SearchHybrid { vault, query, limit, types, annotated },
+                        SearchMode::Meaning => Call::SearchSemantic { vault, query, limit, types, annotated },
+                        SearchMode::Words => Call::SearchText { vault, query, limit, types, annotated },
+                    }
                 },
-                |vault_ctx, search, embedder, options| {
-                    cerbo_core::semantic::search(vault_ctx, &text, search, embedder, options)
+                |vault_ctx, search, embedder, options| match mode {
+                    SearchMode::Hybrid => {
+                        let results =
+                            cerbo_core::semantic::hybrid::search(vault_ctx, &text, search, embedder, options)?;
+                        Ok(Found { note: results.note, ..Found::hits(&results.hits)? })
+                    }
+                    SearchMode::Meaning => {
+                        Found::hits(&cerbo_core::semantic::search(vault_ctx, &text, search, embedder, options)?)
+                    }
+                    SearchMode::Words => {
+                        Found::hits(&cerbo_core::semantic::search_words(vault_ctx, &text, search, options)?)
+                    }
                 },
             )?;
         },
@@ -2905,7 +2965,7 @@ async fn main() -> Result<(), String> {
                     annotated: f.annotated.clone(),
                 },
                 |vault_ctx, search, embedder, options| {
-                    cerbo_core::semantic::similar(vault_ctx, &uuid, search, embedder, options)
+                    Found::hits(&cerbo_core::semantic::similar(vault_ctx, &uuid, search, embedder, options)?)
                 },
             )?;
         },

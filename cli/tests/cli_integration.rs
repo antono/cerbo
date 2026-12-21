@@ -1980,7 +1980,7 @@ fn test_search_before_embeddings_asks_for_index_embeddings() {
     let ctx = setup_empty_vault();
     plant_page(&ctx, &planted_uuid(1), "Trip", "# Trip\n\nA trip.");
     // The real loader and no network: the model is not even looked for.
-    for args in [vec!["search", "trip"], vec!["similar", &planted_uuid(1)]] {
+    for args in [vec!["search", "trip", "--mode", "meaning"], vec!["similar", &planted_uuid(1)]] {
         let output = run_offline(&ctx, &args, None);
         assert!(!output.status.success(), "{args:?}");
         assert!(output.stdout.is_empty());
@@ -1991,9 +1991,46 @@ fn test_search_before_embeddings_asks_for_index_embeddings() {
 }
 
 #[test]
+fn test_hybrid_search_without_embeddings_falls_back_to_words() {
+    let ctx = setup_empty_vault();
+    let trip = planted_uuid(1);
+    plant_page(&ctx, &trip, "Trip", "# Trip\n\nA trip to the sea.");
+    plant_page(&ctx, &planted_uuid(2), "Sourdough", "# Sourdough\n\nFlour and water.");
+
+    // The default mode is hybrid: word hits, and a note on stderr, not a failure.
+    for args in [vec!["search", "trip", "--json"], vec!["search", "trip", "--mode", "hybrid", "--json"]] {
+        let output = run_offline(&ctx, &args, None);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {stderr}");
+        let hits: serde_json::Value = serde_json::from_slice(&output.stdout).expect("stdout is only the JSON array");
+        let hits = hits.as_array().expect("a JSON array");
+        assert_eq!(hit_uuids(hits), vec![trip.clone()], "{hits:?}");
+        assert_eq!(hits[0]["matched"], serde_json::json!(["words"]), "{hits:?}");
+        assert!(stderr.contains("Note: ") && stderr.contains("cerbo index --embeddings"), "{stderr}");
+        assert!(!stderr.contains("model"), "no model was needed: {stderr}");
+    }
+
+    // The note goes to stderr with the table too.
+    let output = run_offline(&ctx, &["search", "trip"], None);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.trim_end().ends_with(&format!("  {trip}: Trip")), "{stdout}");
+    assert!(!stdout.contains("Note"), "{stdout}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Note: "));
+
+    // Words mode needs no embeddings and says nothing about them.
+    let output = run_offline(&ctx, &["search", "flour", "--mode", "words", "--json"], None);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("Note"), "{stderr}");
+    let hits: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(hit_uuids(hits.as_array().unwrap()), vec![planted_uuid(2)]);
+}
+
+#[test]
 fn test_search_as_json_and_table() {
     let (ctx, [berlin, ..]) = embedded_vault();
-    let hits = hits_json(&ctx, &["search", "Berlin museums"]);
+    let hits = hits_json(&ctx, &["search", "Berlin museums", "--mode", "meaning"]);
     assert_eq!(hits.len(), 3, "{hits:?}");
     assert_eq!(hits[0]["uuid"], berlin.as_str());
     assert_eq!(hits[0]["title"], "Trip to Berlin");
@@ -2004,10 +2041,88 @@ fn test_search_as_json_and_table() {
     let scores: Vec<f64> = hits.iter().map(|h| h["score"].as_f64().unwrap()).collect();
     assert!(scores.windows(2).all(|w| w[0] >= w[1]), "best first: {scores:?}");
 
+    for mode in ["hybrid", "meaning", "words"] {
+        let out = run_mock_ok(&ctx, &["search", "Berlin museums", "--mode", mode]);
+        let first = out.lines().next().unwrap();
+        assert!(first.ends_with(&format!("  {berlin}: Trip to Berlin")), "{mode}: {out}");
+    }
     let out = run_mock_ok(&ctx, &["search", "Berlin museums"]);
-    let first = out.lines().next().unwrap();
-    assert!(first.ends_with(&format!("  {berlin}: Trip to Berlin")), "{out}");
     assert_eq!(out.lines().count(), 3, "{out}");
+}
+
+#[test]
+fn test_search_modes() {
+    let (ctx, [berlin, munich, bread]) = embedded_vault();
+
+    // Hybrid is the default: both rankings, fused, each hit says which found it.
+    let hits = hits_json(&ctx, &["search", "Berlin museums"]);
+    assert_eq!(hits, hits_json(&ctx, &["search", "Berlin museums", "--mode", "hybrid"]));
+    assert_eq!(hit_uuids(&hits)[0], berlin, "{hits:?}");
+    assert_eq!(hits[0]["matched"], serde_json::json!(["words", "meaning"]), "{hits:?}");
+    for hit in &hits {
+        let score = hit["score"].as_f64().unwrap();
+        assert!((0.0..=1.0).contains(&score), "{hit}");
+        assert!(!hit["matched"].as_array().unwrap().is_empty(), "{hit}");
+    }
+
+    // Words: only pages that contain the words, no `matched`.
+    let hits = hits_json(&ctx, &["search", "flour", "--mode", "words"]);
+    assert_eq!(hit_uuids(&hits), vec![bread.clone()], "{hits:?}");
+    assert!(hits[0].get("matched").is_none(), "{hits:?}");
+    // Spec "Word hits carry a snippet".
+    assert!(hits[0]["snippet"].as_str().is_some_and(|s| s.contains("flour")), "{hits:?}");
+    let hits = hits_json(&ctx, &["search", "museums", "--mode", "words"]);
+    let mut found = hit_uuids(&hits);
+    found.sort();
+    assert_eq!(found, vec![berlin.clone(), munich.clone()]);
+    // A quoted text is an exact string.
+    assert_eq!(hit_uuids(&hits_json(&ctx, &["search", "\"137 g\"", "--mode", "words"])), vec![bread.clone()]);
+
+    // Meaning: every embedded page, closest first, no `matched`.
+    let hits = hits_json(&ctx, &["search", "Berlin museums", "--mode", "meaning"]);
+    assert_eq!(hits.len(), 3);
+    assert!(hits.iter().all(|h| h.get("matched").is_none()), "{hits:?}");
+
+    // An empty text, or empty quotes, is an error in every mode.
+    for mode in ["hybrid", "meaning", "words"] {
+        for text in ["  ", "\"\""] {
+            let output = run_mock(&ctx, &["search", text, "--mode", mode]);
+            assert!(!output.status.success(), "{mode} {text:?}");
+            assert!(String::from_utf8_lossy(&output.stderr).contains("empty"), "{mode} {text:?}");
+        }
+    }
+    assert!(!run_mock(&ctx, &["search", "x", "--mode", "fuzzy"]).status.success());
+}
+
+#[test]
+fn test_search_names_the_matching_section() {
+    let ctx = setup_empty_vault();
+    let journal = planted_uuid(1);
+    // A page too long for one passage is embedded in sections, one per heading.
+    let filler = "Nothing much happened today, just ordinary errands and chores. ".repeat(12);
+    let mut text = String::from("# Journal\n\n");
+    for day in 1..=5 {
+        text.push_str(&format!("## Day {day}\n\n{filler}\n\n"));
+    }
+    // Long enough to stay a section of its own, not merged into "Day 5".
+    text.push_str(&format!("## Baking\n\n{}\n", "Sourdough starter fed with rye flour and water. ".repeat(10)));
+    plant_page(&ctx, &journal, "Journal", &text);
+    plant_page(&ctx, &planted_uuid(2), "Trip", "# Trip\n\nA trip to the sea.");
+    run_mock_ok(&ctx, &["index", "--embeddings"]);
+
+    for mode in ["meaning", "hybrid"] {
+        let hits = hits_json(&ctx, &["search", "sourdough starter rye flour", "--mode", mode]);
+        assert_eq!(hits[0]["uuid"], journal.as_str(), "{mode}: {hits:?}");
+        let section = hits[0]["section"].as_str().unwrap_or_else(|| panic!("{mode}: no section in {hits:?}"));
+        assert!(section.ends_with("Baking"), "{mode}: {section}");
+        let out = run_mock_ok(&ctx, &["search", "sourdough starter rye flour", "--mode", mode]);
+        let first = out.lines().next().unwrap();
+        assert!(first.ends_with(&format!("  {journal}: Journal \u{203a} {section}")), "{mode}: {out}");
+    }
+    // A short page has no section.
+    let hits = hits_json(&ctx, &["search", "trip sea", "--mode", "meaning"]);
+    assert_eq!(hits[0]["uuid"], planted_uuid(2).as_str());
+    assert!(hits[0].get("section").is_none(), "{hits:?}");
 }
 
 #[test]
@@ -2056,8 +2171,10 @@ fn test_search_filters_by_type_and_annotation() {
     write_page(&ctx, &berlin, "# Trip to Berlin\n\nMuseums in [Berlin]{schema:Place}, a city.");
     write_page(&ctx, &munich, "# Weekend in Munich\n\nA city with beer gardens.");
 
-    let hits = hits_json(&ctx, &["search", "city", "--annotated", "schema:Place"]);
-    assert_eq!(hit_uuids(&hits), vec![berlin.clone()], "only pages with a schema:Place annotation");
+    for mode in ["hybrid", "meaning", "words"] {
+        let hits = hits_json(&ctx, &["search", "city", "--annotated", "schema:Place", "--mode", mode]);
+        assert_eq!(hit_uuids(&hits), vec![berlin.clone()], "{mode}: only pages with a schema:Place annotation");
+    }
 
     assert_eq!(hits_json(&ctx, &["search", "city", "--type", "schema:NoteDigitalDocument"]).len(), 3);
     assert!(hits_json(&ctx, &["search", "city", "--type", "schema:WebPage"]).is_empty());
@@ -2091,13 +2208,19 @@ fn test_filters_do_not_shrink_the_result_count() {
     places.push(last);
     run_mock_ok(&ctx, &["index", "--embeddings"]);
 
-    assert!(
-        hit_uuids(&hits_json(&ctx, &["search", "city", "--limit", "100"])).iter().all(|u| !places.contains(u)),
-        "the 100 closest pages carry no schema:Place"
-    );
-    let hits = hits_json(&ctx, &["search", "city", "--annotated", "schema:Place", "--limit", "10"]);
-    assert_eq!(hits.len(), 10, "{hits:?}");
-    assert!(hit_uuids(&hits).iter().all(|u| places.contains(u)), "{hits:?}");
+    for mode in ["hybrid", "meaning", "words"] {
+        assert!(
+            hit_uuids(&hits_json(&ctx, &["search", "city", "--limit", "100", "--mode", mode]))
+                .iter()
+                .all(|u| !places.contains(u)),
+            "{mode}: the 100 best pages carry no schema:Place"
+        );
+    }
+    for mode in ["hybrid", "meaning", "words"] {
+        let hits = hits_json(&ctx, &["search", "city", "--annotated", "schema:Place", "--limit", "10", "--mode", mode]);
+        assert_eq!(hits.len(), 10, "{mode}: {hits:?}");
+        assert!(hit_uuids(&hits).iter().all(|u| places.contains(u)), "{mode}: {hits:?}");
+    }
 }
 
 #[test]
@@ -2107,7 +2230,14 @@ fn test_similar_pages_are_linked_in_the_index_only() {
     let b = planted_uuid(2);
     plant_page(&ctx, &a, "Berlin", "# Berlin\n\nBerlin museums and the Spree.");
     plant_page(&ctx, &b, "Berlin", "# Berlin\n\nBerlin museums and the Spree river.");
-    plant_page(&ctx, &planted_uuid(3), "Sourdough", "# Sourdough\n\nFlour and water.");
+    let sourdough = planted_uuid(3);
+    plant_page(&ctx, &sourdough, "Sourdough", "# Sourdough\n\nFlour and water.");
+    // Links need 20 pages, scoring well above the vault's usual pair score:
+    // 17 more pages of words found nowhere else give that background.
+    for n in 4..=20 {
+        let words: Vec<String> = (0..8).map(|i| format!("w{n}x{i}")).collect();
+        plant_page(&ctx, &planted_uuid(n), &format!("t{n}x"), &words.join(" "));
+    }
     run_mock_ok(&ctx, &["index", "--embeddings"]);
 
     let out = run_mock_ok(&ctx, &["sparql", "--json", "SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }"]);
@@ -2119,6 +2249,9 @@ fn test_similar_pages_are_linked_in_the_index_only() {
         .map(|b| (b["a"]["value"].as_str().unwrap().to_string(), b["b"]["value"].as_str().unwrap().to_string()))
         .collect();
     let iri = |u: &str| object_iri_in(ctx.tmp_dir.path(), u);
+    let named = [iri(&a), iri(&b), iri(&sourdough)];
+    let pairs: std::collections::BTreeSet<(String, String)> =
+        pairs.into_iter().filter(|(x, y)| named.contains(x) || named.contains(y)).collect();
     assert_eq!(pairs, [(iri(&a), iri(&b)), (iri(&b), iri(&a))].into_iter().collect(), "{out}");
 
     for entry in walkdir_files(ctx.tmp_dir.path()) {

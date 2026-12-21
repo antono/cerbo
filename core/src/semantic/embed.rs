@@ -5,7 +5,6 @@
 //! Runtime, and the only network access is the one-time model download.
 
 use super::SemanticError;
-use sha2::{Digest, Sha256};
 
 /// Turns texts into vectors of one fixed width. Implementations return
 /// unit-length vectors, so a dot product is the cosine similarity.
@@ -13,37 +12,17 @@ pub trait Embedder {
     /// Width of every vector this embedder returns.
     fn dim(&self) -> usize;
 
-    /// Embed `texts` exactly as given; use [`passage_text`] and [`query_text`]
-    /// to build them.
+    /// Embed `texts` exactly as given; use [`super::passage::Passage::texts`]
+    /// and [`query_text`] to build them.
     fn embed(&mut self, texts: &[String]) -> Result<Vec<Vec<f32>>, SemanticError>;
 }
 
 /// Reports `(done, total)` pages while embeddings are computed.
 pub type EmbedProgress<'a> = Option<&'a dyn Fn(usize, usize)>;
 
-/// Characters of a page passed to the tokenizer. The model reads only its
-/// first 512 tokens anyway; the cap only bounds tokenizer work on huge pages.
-const PASSAGE_CHAR_LIMIT: usize = 32 * 1024;
-
-/// The text embedded for a page: E5 wants `passage: ` before documents.
-pub fn passage_text(title: &str, body: &str) -> String {
-    let body: String = body.chars().take(PASSAGE_CHAR_LIMIT).collect();
-    format!("passage: {title}\n{body}")
-}
-
 /// The text embedded for a search: E5 wants `query: ` before queries.
 pub fn query_text(text: &str) -> String {
     format!("query: {text}")
-}
-
-/// Hash of what a page's embedding is computed from, its title and `page.md`
-/// (design D6). A page is re-embedded only when this changes.
-pub fn content_hash(title: &str, body: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(title.as_bytes());
-    hasher.update(b"\n");
-    hasher.update(body.as_bytes());
-    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Scale `v` to unit length; a zero vector stays zero.
@@ -300,26 +279,14 @@ mod tests {
     }
 
     #[test]
-    fn e5_prefixes_and_truncation() {
-        assert_eq!(passage_text("Trip to Berlin", "Museums."), "passage: Trip to Berlin\nMuseums.");
+    fn e5_query_prefix() {
         assert_eq!(query_text("поездка в Берлин"), "query: поездка в Берлин");
-        let long = "я".repeat(PASSAGE_CHAR_LIMIT + 137);
-        assert_eq!(passage_text("T", &long).chars().count(), "passage: T\n".len() + PASSAGE_CHAR_LIMIT);
-    }
-
-    #[test]
-    fn content_hash_covers_title_and_body() {
-        let base = content_hash("Berlin", "museums");
-        assert_eq!(base, content_hash("Berlin", "museums"));
-        assert_ne!(base, content_hash("Berlin!", "museums"));
-        assert_ne!(base, content_hash("Berlin", "museums."));
-        assert_eq!(base.len(), 64);
     }
 
     #[test]
     fn mock_embedder_is_deterministic_unit_length_and_records_texts() {
         let mut mock = MockEmbedder::new(137);
-        let texts = vec![passage_text("Berlin", "city city"), query_text("city")];
+        let texts = vec!["passage: Berlin\ncity city".to_string(), query_text("city")];
         let vectors = mock.embed(&texts).unwrap();
 
         assert_eq!(mock.embedded, texts);
@@ -342,8 +309,8 @@ mod tests {
         let mut model = FastEmbedder::load(cache.path()).unwrap();
         let texts = vec![
             query_text("поездка в Берлин"),
-            passage_text("Trip to Berlin", "Museums, the Spree and a weekend in Germany."),
-            passage_text("Sourdough", "Feed the starter 137 g of flour every morning."),
+            "passage: Trip to Berlin\nMuseums, the Spree and a weekend in Germany.".to_string(),
+            "passage: Sourdough\nFeed the starter 137 g of flour every morning.".to_string(),
         ];
         let v = model.embed(&texts).unwrap();
         assert_eq!(v[0].len(), model.dim());

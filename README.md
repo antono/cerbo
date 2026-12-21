@@ -28,8 +28,10 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
   using schema.org and any ontology you import.
 - **SPARQL.** Read-only queries over the vault's knowledge graph, from the CLI
   or the desktop console.
-- **Search by meaning.** `cerbo search` and `cerbo similar` find related notes
-  across languages with a local embedding model; text never leaves your machine.
+- **Search by words and meaning.** `cerbo search` merges a word index with a
+  local embedding model, so exact names and related notes in other languages
+  are both found; `cerbo similar` finds related notes. Text never leaves your
+  machine.
 - **Desktop and CLI.** A Tauri + Svelte editor with backlinks, similar notes
   and keyboard-driven navigation, and a scriptable CLI with `--json` output.
 - **Multiple vaults.** Isolated knowledge bases anywhere on disk, found

@@ -11,7 +11,8 @@
 //!   STALE                     set without the lock when an update failed
 //!   graph-<gen>/              Oxigraph (RocksDB) store, one named graph per object
 //!   fingerprints-<gen>.bin    per-object file stats for the catch-up step
-//!   vectors-<gen>.bin         page embeddings, once `cerbo index --embeddings` ran
+//!   vectors-<gen>.bin         page and section embeddings, once `cerbo index --embeddings` ran
+//!   lexical-<gen>.bin         the word index (BM25F), in every vault
 //! ```
 
 mod backlinks;
@@ -19,8 +20,11 @@ mod database_graph;
 mod embed;
 pub(crate) mod fingerprints;
 mod graph;
+pub mod hybrid;
+pub mod lexical;
 mod lock;
 pub mod model;
+pub mod passage;
 mod query;
 mod session;
 mod similarity;
@@ -33,12 +37,14 @@ pub use embed::FastEmbedder;
 pub use embed::MockEmbedder;
 #[cfg(feature = "embeddings")]
 pub use embed::default_embedder;
-pub use embed::{content_hash, passage_text, query_text, EmbedProgress, Embedder, LazyEmbedder, MOCK_EMBEDDER_ENV};
+pub use embed::{query_text, EmbedProgress, Embedder, LazyEmbedder, MOCK_EMBEDDER_ENV};
 pub use similarity::{
-    refresh_embeddings, search, similar, EmbeddingRefresh, SearchHit, SearchOptions, SIMILARITY_MIN_SCORE,
-    SIMILARITY_NEIGHBOURS,
+    refresh_embeddings, search, similar, EmbeddingRefresh, EmbeddingStatus, SearchHit, SearchOptions,
+    SimilarityStats, SIMILARITY_MIN_PAGES, SIMILARITY_NEIGHBOURS, SIMILARITY_SAMPLE_PAIRS, SIMILARITY_SIGMAS,
 };
-pub use vectors::{FlatVectors, VectorIndex};
+pub use vectors::{section_key, FlatVectors, PageVectors, SectionMatch, VectorIndex};
+pub use hybrid::{HybridHit, HybridResults, Ranking};
+pub use lexical::{search_words, LexicalIndex, WordHit};
 pub use graph::{link_targets, ObjectGraph, OxigraphIndex};
 pub use lock::IndexLock;
 pub use query::{query_prefixes, QueryOutput};
@@ -55,7 +61,7 @@ use std::time::Duration;
 
 /// On-disk format of the index. An index written with another version is
 /// rebuilt automatically, never read.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// How long an operation waits for another process to release the index.
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -207,6 +213,11 @@ impl IndexLocation {
     pub fn vectors_path(&self, generation: u64) -> PathBuf {
         self.dir.join(format!("vectors-{generation}.bin"))
     }
+
+    /// The word index of a generation (change `improve-search`, design D3).
+    pub fn lexical_path(&self, generation: u64) -> PathBuf {
+        self.dir.join(format!("lexical-{generation}.bin"))
+    }
 }
 
 /// First [`VAULT_KEY_LEN`] hex characters of the SHA-256 of a canonical vault
@@ -219,7 +230,7 @@ pub fn vault_key(canonical_vault_path: &Path) -> String {
 }
 
 /// `state.json`: which generation is live and whether it can be trusted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IndexState {
     /// [`FORMAT_VERSION`] of the build that wrote the index.
     pub format_version: u32,
@@ -237,6 +248,14 @@ pub struct IndexState {
     /// Page UUID → hash of the content last embedded (design D6).
     #[serde(default)]
     pub content_hashes: BTreeMap<String, String>,
+    /// Page UUID → the heading path of each embedded section (change
+    /// `improve-search`, design D2), for pages with a heading in any section.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub section_headings: BTreeMap<String, Vec<String>>,
+    /// The pair statistics the similarity links were made with (change
+    /// `improve-search`, design D6); `None` until the first refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub similarity_stats: Option<SimilarityStats>,
     /// Hash of the vault's prefix map when the databases were last indexed:
     /// their semantic names resolve through it, so a change reindexes them.
     #[serde(default)]
@@ -253,6 +272,8 @@ impl IndexState {
             vault_path,
             vault_id,
             content_hashes: BTreeMap::new(),
+            section_headings: BTreeMap::new(),
+            similarity_stats: None,
             prefix_hash: String::new(),
         }
     }

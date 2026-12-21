@@ -177,6 +177,15 @@ impl Mcp {
         names
     }
 
+    /// The input schema of `tool`, from the tool list.
+    fn input_schema(&mut self, tool: &str) -> Value {
+        let id = self.request("tools/list", json!({}));
+        let answer = self.wait(id);
+        let tools = answer["result"]["tools"].as_array().unwrap_or_else(|| panic!("no tool list in {answer}"));
+        let found = tools.iter().find(|t| t["name"] == tool).unwrap_or_else(|| panic!("no tool {tool}"));
+        found["inputSchema"].clone()
+    }
+
     fn start_call(&mut self, tool: &str, arguments: Value) -> u64 {
         self.request("tools/call", json!({ "name": tool, "arguments": arguments }))
     }
@@ -209,7 +218,7 @@ impl Drop for Mcp {
     }
 }
 
-const READ_TOOLS: [&str; 19] = [
+const READ_TOOLS: [&str; 20] = [
     "attachment_list",
     "database_list",
     "database_read",
@@ -223,6 +232,7 @@ const READ_TOOLS: [&str; 19] = [
     "page_links",
     "page_list",
     "page_read",
+    "search_hybrid",
     "search_semantic",
     "search_text",
     "sparql_query",
@@ -292,7 +302,7 @@ fn tools_are_named_object_first_and_old_names_are_gone() {
     assert_eq!(tools, sorted(READ_TOOLS.into_iter().chain(WRITE_TOOLS)));
     let verbs = [
         "list", "read", "create", "update", "edit", "delete", "restore", "rename", "move", "add", "backlinks", "links",
-        "text", "semantic", "query", "status", "rebuild", "import",
+        "text", "semantic", "hybrid", "query", "status", "rebuild", "import",
     ];
     for name in &tools {
         let verb = name.split('_').nth(1);
@@ -704,9 +714,51 @@ fn the_tools_read_and_change_a_temporary_vault() {
     // Without embeddings the tool says what to do, as a result and not a crash.
     let (is_error, text) = mcp.call("search_semantic", json!({ "query": "capital", "limit": 3 }));
     assert!(is_error && text.contains("index --embeddings"), "{text}");
+    // Hybrid search answers with word matches and a note (spec `hybrid-search`).
+    let hybrid = mcp.call_ok("search_hybrid", json!({ "query": "capital" }));
+    assert_eq!(hybrid["hits"][0]["uuid"], berlin.as_str(), "{hybrid}");
+    assert_eq!(hybrid["hits"][0]["matched"], json!(["words"]), "{hybrid}");
+    assert!(hybrid["note"].as_str().is_some_and(|n| n.contains("index --embeddings")), "{hybrid}");
+    // `cerbo search` asks the running daemon: the hits on stdout, the note on stderr.
+    let vault_arg = root.to_str().unwrap();
+    let out = env.cerbo(&["search", "capital", "--json", "--vault", vault_arg]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let hits: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is only the JSON array");
+    assert_eq!(hits[0]["uuid"], berlin.as_str(), "{hits}");
+    assert_eq!(hits[0]["matched"], json!(["words"]), "{hits}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Note: "), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = env.cerbo(&["search", "capital", "--mode", "meaning", "--vault", vault_arg]);
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("index --embeddings"));
     env.cerbo_ok(&["index", "--embeddings", "--vault", root.to_str().unwrap()]);
+    for mode in ["hybrid", "meaning", "words"] {
+        let out = env.cerbo(&["search", "capital", "--json", "--mode", mode, "--vault", vault_arg]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && !stderr.contains("Note"), "{mode}: {stderr}");
+        let hits: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(hits[0]["uuid"], berlin.as_str(), "{mode}: {hits}");
+        assert_eq!(hits[0].get("matched").is_some(), mode == "hybrid", "{mode}: {hits}");
+    }
+    let out = env.cerbo_ok(&["search", "capital", "--vault", vault_arg]);
+    assert!(out.lines().next().unwrap().ends_with(&format!("  {berlin}: Berlin, Germany")), "{out}");
     let hits = mcp.call_ok("search_semantic", json!({ "query": "capital", "limit": 3 }));
     assert!(hits.is_array() && !hits.as_array().unwrap().is_empty(), "{hits}");
+    let hybrid = mcp.call_ok("search_hybrid", json!({ "query": "capital", "limit": 3 }));
+    assert!(hybrid.get("note").is_none(), "{hybrid}");
+    let first = &hybrid["hits"][0];
+    assert_eq!(first["uuid"], berlin.as_str(), "{hybrid}");
+    assert_eq!(first["matched"], json!(["words", "meaning"]), "{hybrid}");
+    for field in ["uuid", "title", "score", "matched"] {
+        assert!(first.get(field).is_some(), "a hit lacks {field}: {hybrid}");
+    }
+    // The filters, on every search tool, before the limit.
+    for tool in ["search_hybrid", "search_text", "search_semantic"] {
+        let schema = mcp.input_schema(tool);
+        assert!(schema["properties"]["type"].is_object() && schema["properties"]["annotated"].is_object(), "{tool}: {schema}");
+    }
+    let none = mcp.call_ok("search_hybrid", json!({ "query": "capital", "type": "schema:Person" }));
+    assert_eq!(none["hits"], json!([]), "{none}");
+    let none = mcp.call_ok("search_text", json!({ "query": "capital", "annotated": "schema:Person" }));
+    assert_eq!(none, json!([]), "{none}");
     let sparql = mcp.call_ok("sparql_query", json!({ "query": "ASK { ?s ?p ?o }" }));
     assert_eq!(sparql["boolean"], true, "{sparql}");
     assert!(mcp.call_ok("attachment_list", json!({})).as_array().unwrap().is_empty());

@@ -161,8 +161,9 @@ fn replace_tools(text: &str) -> String {
 }
 
 /// The summary in the server instructions: enough to work, and where the rest is.
-pub const SUMMARY: &str = "To find notes: search_semantic when you know the meaning but not the words (any language), \
-search_text for exact words, sparql_query for structured questions. Annotations look like [Text]{prefix:Type}; check \
+pub const SUMMARY: &str = "To find notes: search_hybrid first (by words and by meaning at once, any language), \
+search_text with the query in double quotes for an exact string, search_semantic for meaning only, sparql_query for \
+structured questions. Annotations look like [Text]{prefix:Type}; check \
 ontology_list and ontology_read before choosing a type. Your replies and pages are rendered as markdown (tables, images, links); draw \
 diagrams as ```mermaid code blocks. When you learn something worth keeping about the vault or the person, save it with memory_create (or memory_update for one you already have). Four guides explain the rest: call the `guide` tool with \
 topic `usage` (finding and reading), `management` (changing the vault), `ontology` (types, vocabularies, the RDF \
@@ -183,8 +184,17 @@ mod tests {
                 }
             }
         }
-        assert!(topic("usage").unwrap().render(false, false, false).contains("`search_semantic`"));
+        let usage = topic("usage").unwrap().render(false, false, false);
+        assert!(usage.contains("`search_semantic`") && usage.contains("`search_text`"));
+        // Hybrid search is the default (change `improve-search`, design D7).
+        assert!(usage.contains("Start with `search_hybrid`"), "{usage}");
+        assert!(SUMMARY.starts_with("To find notes: search_hybrid first"));
         assert!(topic("ontology").unwrap().render(false, false, false).contains("`ontology_read`"));
+        // `stale` also counts pages awaiting embedding, which a rebuild does
+        // not clear: only `graphStale` calls for one.
+        let ontology = topic("ontology").unwrap().render(true, false, false);
+        assert!(ontology.contains("says `graphStale` or not usable, run `index_rebuild`"), "{ontology}");
+        assert!(!ontology.contains("says stale"), "{ontology}");
         assert!(topic("management").unwrap().render(false, false, false).contains("read-only for you"));
     }
 

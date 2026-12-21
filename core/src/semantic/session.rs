@@ -71,6 +71,9 @@ pub struct SemanticIndex {
     pub(super) state: IndexState,
     pub(super) fingerprints: Fingerprints,
     graph: Option<OxigraphIndex>,
+    /// The word index of the live generation, once read in this operation
+    /// (change `improve-search`, design D3).
+    pub(super) lexical: Option<super::lexical::LexicalIndex>,
     /// `state` is this vault's live generation in the current format, so a
     /// rebuild may carry its embeddings over even when its store or its
     /// fingerprints could not be opened.
@@ -121,6 +124,7 @@ impl SemanticIndex {
             location,
             fingerprints: Fingerprints::new(),
             graph: None,
+            lexical: None,
             live_state: false,
             _lock: lock,
         };
@@ -146,6 +150,11 @@ impl SemanticIndex {
                         index.fingerprints = table;
                         index.state.stale |= index.location.stale_path().exists();
                         index.remove_other_generations();
+                        // An index written before the word index existed gets
+                        // one now; a stale one is rebuilt with it anyway.
+                        if !index.state.stale && !index.location.lexical_path(generation).exists() {
+                            index.ensure_lexical();
+                        }
                         return Ok(Some(index));
                     }
                     // Without its fingerprints the store cannot be caught up,
@@ -218,9 +227,12 @@ impl SemanticIndex {
         let generation = self.state.generation + 1;
         let graph_dir = self.location.graph_dir(generation);
         let fingerprints_path = self.location.fingerprints_path(generation);
-        // Leftovers of an interrupted build of the same generation.
+        // Leftovers of an interrupted build of the same generation. The word
+        // index is written only after the switch, and a file of this number
+        // is trusted without a check, so an old one must not survive either.
         remove_path(&graph_dir);
         remove_path(&fingerprints_path);
+        remove_path(&self.location.lexical_path(generation));
 
         // Stat before reading: a file changed in between is re-indexed by the
         // next catch-up rather than missed.
@@ -241,7 +253,9 @@ impl SemanticIndex {
         let vectors_path = self.location.vectors_path(generation);
         remove_path(&vectors_path);
         let mut content_hashes = Default::default();
+        let mut section_headings = Default::default();
         let mut similarity = None;
+        let mut similarity_stats = None;
         let live_vectors = self.location.vectors_path(self.state.generation);
         if self.live_state && live_vectors.exists() {
             let bytes = std::fs::read(&live_vectors)
@@ -249,10 +263,23 @@ impl SemanticIndex {
             crate::fsio::write_atomic(&vectors_path, &bytes)
                 .map_err(|e| SemanticError::Io(format!("{}: {e}", vectors_path.display())))?;
             content_hashes = self.state.content_hashes.clone();
+            section_headings = self.state.section_headings.clone();
             similarity = match &self.graph {
                 Some(live) => Some(live.similarity_triples()?),
                 None => None,
             };
+            if similarity.is_some() {
+                similarity_stats = self.state.similarity_stats;
+            }
+        } else if !self.live_state {
+            // An index of another format (or another vault path or id) had
+            // embeddings: its vectors are not carried, but the vault stays
+            // opted in with an empty table, so the next refresh embeds every
+            // page again (change `improve-search`, migration plan).
+            if let Ok(Some(old)) = super::vectors::FlatVectors::load(&live_vectors) {
+                use super::vectors::VectorIndex;
+                super::vectors::PageVectors::new(old.dim()).save(&vectors_path)?;
+            }
         }
         let carried = similarity.is_some();
         let gone = similarity.as_deref().map(|t| unlisted_objects(t, &self.location.vault_id, &current)).unwrap_or_default();
@@ -270,7 +297,7 @@ impl SemanticIndex {
         // The live store was lost with its links: compute them again from the
         // carried vectors, which needs no model.
         if !carried && vectors_path.exists() {
-            super::similarity::link_all(&mut graph, &vectors_path, &current)?;
+            similarity_stats = super::similarity::link_all(&mut graph, &vectors_path, &current)?;
             triples = graph.triples()?;
         }
         fingerprints::save(&fingerprints_path, &current)?;
@@ -283,13 +310,19 @@ impl SemanticIndex {
         state.vault_path = self.location.vault_path.clone();
         state.vault_id = self.location.vault_id.clone();
         state.content_hashes = content_hashes;
+        state.section_headings = section_headings;
+        state.similarity_stats = similarity_stats;
         state.prefix_hash = prefix_hash;
         state.save(&self.location.state_path())?;
 
         self.graph = Some(graph);
+        self.lexical = None;
         self.state = state;
         self.fingerprints = current;
         self.remove_other_generations();
+        // The word index is read from the new graph, so it is built after the
+        // switch; should that fail, the next operation builds it.
+        self.ensure_lexical();
         report(BuildProgress::Finished { generation, triples });
         Ok(triples)
     }
@@ -324,7 +357,11 @@ impl SemanticIndex {
         }
         let objects = read_objects(&self.objects_dir, &self.location.vault_id, &prefixes, &changed, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
+        let ontology = touches_ontology(&self.fingerprints, &current, &changed, &removed);
         self.fingerprints = current;
+        // Words before fingerprints: should the word index fail, the next
+        // catch-up sees these objects as changed and tries again.
+        self.update_lexical(&changed, &removed, ontology)?;
         self.save_fingerprints()?;
         if prefixes_changed {
             self.state.prefix_hash = hash;
@@ -376,10 +413,13 @@ impl SemanticIndex {
         let changed_uuids: Vec<String> = changed.iter().map(|(u, _)| u.clone()).collect();
         let objects = read_objects(&self.objects_dir, &self.location.vault_id, &self.prefixes(), &changed_uuids, &|_, _| {});
         self.graph().apply(&objects, &removed)?;
+        let current: Fingerprints = changed.iter().cloned().collect();
+        let ontology = touches_ontology(&self.fingerprints, &current, &changed_uuids, &removed);
         for uuid in &removed {
             self.fingerprints.remove(uuid);
         }
         self.fingerprints.extend(changed);
+        self.update_lexical(&changed_uuids, &removed, ontology)?;
         self.save_fingerprints()?;
         Ok(CatchUp { upserted: changed_uuids.len(), removed: removed.len(), rebuilt: false })
     }
@@ -409,8 +449,16 @@ impl SemanticIndex {
             .query(sparql, &query_prefixes(&map, &self.location.vault_id))
     }
 
-    fn save_fingerprints(&self) -> Result<(), SemanticError> {
+    pub(super) fn save_fingerprints(&self) -> Result<(), SemanticError> {
         fingerprints::save(&self.location.fingerprints_path(self.state.generation), &self.fingerprints)
+    }
+
+    /// Build the word index when the live generation has none, warning on
+    /// failure: words are then rebuilt on their next use.
+    fn ensure_lexical(&mut self) {
+        if let Err(e) = self.build_lexical().map(|index| self.lexical = Some(index)) {
+            eprintln!("Warning: word index not built: {e}");
+        }
     }
 
     /// Delete every generation but the live one, and temporary files left by an
@@ -422,17 +470,26 @@ impl SemanticIndex {
         let live_graph = format!("graph-{}", self.state.generation);
         let live_fingerprints = format!("fingerprints-{}.bin", self.state.generation);
         let live_vectors = format!("vectors-{}.bin", self.state.generation);
+        let live_lexical = format!("lexical-{}.bin", self.state.generation);
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let generation_file =
-                name.starts_with("graph-") || name.starts_with("fingerprints-") || name.starts_with("vectors-");
-            let live = name == live_graph || name == live_fingerprints || name == live_vectors;
+            let generation_file = ["graph-", "fingerprints-", "vectors-", "lexical-"].iter().any(|p| name.starts_with(p));
+            let live = name == live_graph || name == live_fingerprints || name == live_vectors || name == live_lexical;
             let garbage = (generation_file && !live) || crate::fsio::is_temp_name(&name);
             if garbage {
                 remove_path(&entry.path());
             }
         }
     }
+}
+
+/// True when an ontology (an object with a vocabulary file) is among
+/// `changed` (stamped in `current`) or `removed`, as `before` knew them: its
+/// type labels may name classes of any page.
+fn touches_ontology(before: &Fingerprints, current: &Fingerprints, changed: &[String], removed: &[String]) -> bool {
+    let vocabulary = fingerprints::INDEXED_FILES.iter().position(|f| *f == crate::vocabulary::VOCAB_FILE).expect("indexed");
+    let has = |table: &Fingerprints, uuid: &String| table.get(uuid).is_some_and(|stamp| stamp[vocabulary].is_some());
+    changed.iter().any(|u| has(current, u) || has(before, u)) || removed.iter().any(|u| has(before, u))
 }
 
 /// The objects named in `triples` that are not in `current`.
@@ -892,22 +949,39 @@ mod tests {
         assert_eq!(state.format_version, super::super::FORMAT_VERSION);
     }
 
+    /// Format 3 (change `improve-search`) embeds pages in sections: the
+    /// one-vector-per-page cache of format 2 is discarded with the rest.
     #[test]
     fn index_from_an_older_version_is_rebuilt() {
-        let vault = TestVault::new();
-        vault.page("A", "");
-        vault.titles();
-        let location = vault.location();
-        let mut state = IndexState::load(&location.state_path()).unwrap().unwrap();
-        state.format_version = 0;
-        state.save(&location.state_path()).unwrap();
+        assert_eq!(super::super::FORMAT_VERSION, 3);
+        for old in [0, super::super::FORMAT_VERSION - 1] {
+            let vault = TestVault::new();
+            let page = vault.page("A", "");
+            vault.titles();
+            let location = vault.location();
+            let mut state = IndexState::load(&location.state_path()).unwrap().unwrap();
+            state.format_version = old;
+            state.content_hashes.insert(page.clone(), "f00d".into());
+            state.save(&location.state_path()).unwrap();
+            let mut vectors = super::super::FlatVectors::new(3);
+            super::super::VectorIndex::upsert(&mut vectors, &page, &[1.0, 3.0, 7.0]);
+            vectors.save(&location.vectors_path(1)).unwrap();
 
-        let index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
+            let index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
 
-        assert_eq!(index.state().format_version, super::super::FORMAT_VERSION);
-        assert_eq!(index.state().generation, 2);
-        assert!(!location.graph_dir(1).exists(), "old-format generation left behind");
-        assert_eq!(column(&index.query("SELECT ?t WHERE { ?p schema:name ?t }").unwrap()), ["A"]);
+            assert_eq!(index.state().format_version, super::super::FORMAT_VERSION);
+            assert_eq!(index.state().generation, 2);
+            assert!(!location.graph_dir(1).exists(), "old-format generation left behind");
+            assert!(!location.vectors_path(1).exists(), "old-format vectors left behind");
+            assert!(index.state().content_hashes.is_empty(), "old-format hashes carried over");
+            // The vault stays opted in to embeddings, with none kept: the next
+            // refresh embeds every page again.
+            assert!(index.has_embeddings());
+            let carried = super::super::PageVectors::load(&location.vectors_path(2)).unwrap().unwrap();
+            assert_eq!(carried.dim(), 3);
+            assert!(carried.page_ids().is_empty(), "old-format vectors carried over");
+            assert_eq!(column(&index.query("SELECT ?t WHERE { ?p schema:name ?t }").unwrap()), ["A"]);
+        }
     }
 
     #[test]

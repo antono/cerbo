@@ -70,6 +70,7 @@ mod tests {
         for t in [
             tool(ToolKind::Edit, "cerbo_edit_page"),
             tool(ToolKind::Search, "mcp__cerbo__search_text"),
+            tool(ToolKind::Search, "mcp__cerbo__search_hybrid"),
             tool(ToolKind::Fetch, "Fetch https://example.org/137"),
             tool(ToolKind::Execute, "ls -la"),
             tool(ToolKind::Execute, "ssh beast uptime"),

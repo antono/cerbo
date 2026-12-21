@@ -349,6 +349,20 @@ struct SearchParams {
     query: String,
     /// Return at most this many pages (default 10).
     limit: Option<usize>,
+    /// Keep only pages of this type, as `prefix:Class` (for example
+    /// `schema:Recipe`) or a full IRI. Applied before `limit`.
+    #[serde(rename = "type")]
+    class: Option<String>,
+    /// Keep only pages carrying an annotation of this type, as `prefix:Type`
+    /// (for example `schema:Place`) or a full IRI. Applied before `limit`.
+    annotated: Option<String>,
+}
+
+impl SearchParams {
+    /// The `limit` (default 10) and the filters as the search calls take them.
+    fn split(self) -> (String, usize, Vec<String>, Vec<String>) {
+        (self.query, self.limit.unwrap_or(10), self.class.into_iter().collect(), self.annotated.into_iter().collect())
+    }
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -643,26 +657,37 @@ impl VaultServer {
         answer(self.link.call(Call::PageRead { vault: self.vault(), page: p.page }).await)
     }
 
-    #[tool(description = "Find pages whose title or text contains the query (case-insensitive).")]
-    async fn search_text(&self, Parameters(p): Parameters<SearchParams>) -> Result<CallToolResult, ErrorData> {
-        let limit = p.limit.unwrap_or(10);
-        answer(self.link.call(Call::SearchText { vault: self.vault(), query: p.query, limit }).await)
+    #[tool(
+        description = "Find pages by their words and by meaning at once: the default search. Use it for exact names \
+                       and for descriptions, in any language. Returns {hits: [{uuid, title, score, matched, section?, \
+                       snippet?}], note?}: `matched` lists the searches that found a hit (`words`, `meaning`), `section` \
+                       the part of a long page that matched best, `score` (0–1) only compares hits of one query. \
+                       Without embeddings it returns word matches and a `note` saying so. `type` and `annotated` \
+                       filter before `limit`."
+    )]
+    async fn search_hybrid(&self, Parameters(p): Parameters<SearchParams>) -> Result<CallToolResult, ErrorData> {
+        let (query, limit, types, annotated) = p.split();
+        answer(self.link.call(Call::SearchHybrid { vault: self.vault(), query, limit, types, annotated }).await)
     }
 
-    #[tool(description = "Find pages by meaning, in any language. Returns {uuid, title, score}.")]
+    #[tool(
+        description = "Find pages by their words, ranked by relevance: word forms in Russian and English match, any \
+                       word of the query matches, and a title match weighs most. Returns {uuid, title, score, snippet}; \
+                       a score only compares hits of one query. Put the whole query in double quotes to find exact \
+                       text, such as code, a URL or a `cerbo:///` link. `type` and `annotated` filter before `limit`."
+    )]
+    async fn search_text(&self, Parameters(p): Parameters<SearchParams>) -> Result<CallToolResult, ErrorData> {
+        let (query, limit, types, annotated) = p.split();
+        answer(self.link.call(Call::SearchText { vault: self.vault(), query, limit, types, annotated }).await)
+    }
+
+    #[tool(
+        description = "Find pages by meaning only, in any language. Returns {uuid, title, score, section?}; `section` \
+                       names the part of a long page that matched best. `type` and `annotated` filter before `limit`."
+    )]
     async fn search_semantic(&self, Parameters(p): Parameters<SearchParams>) -> Result<CallToolResult, ErrorData> {
-        let limit = p.limit.unwrap_or(10);
-        answer(
-            self.link
-                .call(Call::SearchSemantic {
-                    vault: self.vault(),
-                    query: p.query,
-                    limit,
-                    types: Vec::new(),
-                    annotated: Vec::new(),
-                })
-                .await,
-        )
+        let (query, limit, types, annotated) = p.split();
+        answer(self.link.call(Call::SearchSemantic { vault: self.vault(), query, limit, types, annotated }).await)
     }
 
     #[tool(description = "List the pages that link to a page and the views that list it, as {uuid, title, objectType}; objectType is View for a view.")]
@@ -827,7 +852,10 @@ impl VaultServer {
 
     #[tool(
         description = "Say whether the vault's semantic index (the RDF graph SPARQL and search use) is built, usable \
-                       and current, how many pages there are and how many have embeddings for search by meaning."
+                       and current. `pages` and `embeddedPages` count pages (memories apart, in `embeddedMemories`); \
+                       `stalePages` are pages changed since their last embedding, which the next search by meaning \
+                       embeds again; `graphStale` says the graph must be rebuilt; `stale` is true when either holds. \
+                       `wordIndex` is `current`, `stale` or `missing`."
     )]
     async fn index_status(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::IndexStatus { vault: self.vault() }).await)
@@ -835,7 +863,7 @@ impl VaultServer {
 
     #[tool(
         description = "Rebuild the semantic index from the vault's files (without embeddings). Use it when \
-                       index_status says stale or unusable, or when SPARQL results miss pages you know exist. May \
+                       index_status says graphStale or unusable, or when SPARQL results miss pages you know exist. May \
                        take a while."
     )]
     async fn index_rebuild(&self) -> Result<CallToolResult, ErrorData> {

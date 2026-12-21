@@ -1908,7 +1908,10 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::Links { .. } => ops::links(vault),
         Call::Backlinks { page, .. } => ops::backlinks(vault, &page),
         Call::OutgoingLinks { page, .. } => ops::outgoing_links(vault, &page),
-        Call::SearchText { query, limit, .. } => ops::search_text(vault, &query, limit),
+        Call::SearchText { query, limit, types, annotated, .. } => ops::search_text(vault, &query, limit, types, annotated),
+        Call::SearchHybrid { query, limit, types, annotated, .. } => {
+            ops::search_hybrid(vault, embed, query, limit, types, annotated)
+        }
         Call::SearchSemantic { query, limit, types, annotated, .. } => {
             ops::search_semantic(vault, embed, query, limit, types, annotated)
         }

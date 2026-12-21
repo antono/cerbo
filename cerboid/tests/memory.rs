@@ -162,7 +162,7 @@ fn memory_tools_change_only_memories_and_page_tools_skip_memories() {
     assert!(err.message.contains("is a memory"), "{err:?}");
     let edit = Call::PageEdit { vault: v.id.clone(), page: id.clone(), content: "y".into(), base_version: None };
     assert!(agent.call(edit).unwrap_err().message.contains("is a memory"));
-    let hits = agent.call(Call::SearchText { vault: v.id.clone(), query: "x".into(), limit: 10 }).unwrap();
+    let hits = agent.call(Call::SearchText { vault: v.id.clone(), query: "x".into(), limit: 10, types: vec![], annotated: vec![] }).unwrap();
     assert!(!hits.to_string().contains(&id), "{hits}");
     // A person's client still reads it as a page.
     assert!(person.call(Call::PageRead { vault: v.id.clone(), page: id }).is_ok());

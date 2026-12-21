@@ -219,41 +219,57 @@ pub fn backlinks(vault: &VaultHandle, id: &str) -> OpResult {
     serde_json::to_value(entries).map_err(failed)
 }
 
-pub fn search_text(vault: &VaultHandle, query: &str, limit: usize) -> OpResult {
-    let needle = query.to_lowercase();
-    if needle.trim().is_empty() {
-        return Err(RpcError::failed("the search text is empty"));
-    }
-    let mut hits = Vec::new();
-    for page in cerbo_core::page::page_list(&vault.page_ctx).map_err(failed)? {
-        let content = object::object_read(&vault.page_ctx, &page.uuid).unwrap_or_default();
-        let in_title = page.title.to_lowercase().contains(&needle);
-        let body = content.to_lowercase();
-        let Some(at) = body.find(&needle) else {
-            if in_title {
-                hits.push((0u8, json!({ "uuid": page.uuid, "title": page.title, "snippet": "" })));
-            }
-            continue;
-        };
-        let snippet = snippet_around(&content, at, needle.len());
-        hits.push((u8::from(!in_title), json!({ "uuid": page.uuid, "title": page.title, "snippet": snippet })));
-    }
-    // Title matches first; the page list is already ordered by title.
-    hits.sort_by_key(|(rank, _)| *rank);
-    Ok(Value::Array(hits.into_iter().take(limit).map(|(_, v)| v).collect()))
+/// Word search (spec `full-text-search`): pages ranked by the word index,
+/// each with `score` and `snippet`; a query in double quotes matches only the
+/// pages holding that exact text. Needs no model, so it runs here and not on
+/// the embed worker.
+pub fn search_text(
+    vault: &VaultHandle,
+    query: &str,
+    limit: usize,
+    types: Vec<String>,
+    annotated: Vec<String>,
+) -> OpResult {
+    non_empty_query(query)?;
+    let _gate = vault.index_guard();
+    // Memories and the filters are applied in core, before the limit (spec
+    // `agent-memory`, "Page tools skip memories"; change `improve-search`,
+    // design D5).
+    let options = SearchOptions { limit, types, annotated, exclude_memories: true };
+    let hits = semantic::search_words(&vault.vault_ctx, query, &options, IndexOptions::default()).map_err(sem_err)?;
+    serde_json::to_value(hits).map_err(failed)
 }
 
-/// About 80 characters of `content` around the byte offset `at`.
-fn snippet_around(content: &str, at: usize, len: usize) -> String {
-    // `at` indexes the lowercased text, whose byte offsets can differ from the
-    // original's; fall back to the start when they do not land on boundaries.
-    let from = content.char_indices().map(|(i, _)| i).rfind(|&i| i <= at.saturating_sub(40)).unwrap_or(0);
-    let to = content
-        .char_indices()
-        .map(|(i, _)| i)
-        .find(|&i| i >= at.saturating_add(len).saturating_add(40))
-        .unwrap_or(content.len());
-    content[from..to].replace('\n', " ").trim().to_string()
+/// An error for a query that is empty, or empty between its double quotes.
+fn non_empty_query(query: &str) -> Result<(), RpcError> {
+    let literal = query.trim().strip_prefix('"').and_then(|q| q.strip_suffix('"'));
+    if query.trim().is_empty() || literal.is_some_and(|l| l.trim().is_empty()) {
+        return Err(RpcError::failed("the search text is empty"));
+    }
+    Ok(())
+}
+
+/// Hybrid search (spec `hybrid-search`): `{hits, note?}`, the word and
+/// meaning rankings fused. It runs on the embed worker, which embeds the
+/// query; a vault without embeddings, or a model that does not load, gets
+/// word hits and a `note`, never an error.
+pub fn search_hybrid(
+    vault: &VaultHandle,
+    embed: &EmbedWorker,
+    query: String,
+    limit: usize,
+    types: Vec<String>,
+    annotated: Vec<String>,
+) -> OpResult {
+    non_empty_query(&query)?;
+    let _gate = vault.index_guard();
+    let options = SearchOptions { limit, types, annotated, exclude_memories: true };
+    let ctx = vault.vault_ctx.clone();
+    let results = embed
+        .run(move |embedder| semantic::hybrid::search(&ctx, &query, &options, embedder, IndexOptions::default()))
+        .map_err(failed)?
+        .map_err(sem_err)?;
+    serde_json::to_value(results).map_err(failed)
 }
 
 pub fn search_semantic(
@@ -265,13 +281,15 @@ pub fn search_semantic(
     annotated: Vec<String>,
 ) -> OpResult {
     let _gate = vault.index_guard();
-    let options = SearchOptions { limit, types, annotated };
+    // Memories are left out in core, before the limit (spec `agent-memory`,
+    // "Page tools skip memories"; change `improve-search`, design D5).
+    let options = SearchOptions { limit, types, annotated, exclude_memories: true };
     let ctx = vault.vault_ctx.clone();
     let hits = embed
         .run(move |embedder| semantic::search(&ctx, &query, &options, embedder, IndexOptions::default()))
         .map_err(failed)?
         .map_err(sem_err)?;
-    serde_json::to_value(hits).map(|hits| without_memories(vault, hits)).map_err(failed)
+    serde_json::to_value(hits).map_err(failed)
 }
 
 pub fn similar(
@@ -284,13 +302,15 @@ pub fn similar(
 ) -> OpResult {
     let id = page_id(page)?;
     let _gate = vault.index_guard();
-    let options = SearchOptions { limit, types, annotated };
+    // Memories are left out in core, before the limit (spec `agent-memory`,
+    // "Page tools skip memories"; change `improve-search`, design D5).
+    let options = SearchOptions { limit, types, annotated, exclude_memories: true };
     let ctx = vault.vault_ctx.clone();
     let hits = embed
         .run(move |embedder| semantic::similar(&ctx, &id, &options, embedder, IndexOptions::default()))
         .map_err(failed)?
         .map_err(sem_err)?;
-    serde_json::to_value(hits).map(|hits| without_memories(vault, hits)).map_err(failed)
+    serde_json::to_value(hits).map_err(failed)
 }
 
 pub fn sparql(vault: &VaultHandle, query: &str) -> OpResult {
@@ -581,22 +601,64 @@ pub fn link_add(vault: &VaultHandle, from: &str, to: &str) -> Written {
 
 // ── Index and trash ──────────────────────────────────────────────────────────
 
+/// The state of the vault's index: the graph, the embeddings counted over
+/// pages and memories apart, and the word index (change `improve-search`,
+/// task 4.2). Catches the graph up with the files unless it is stale, so the
+/// counts cover pages saved a moment ago; it never embeds or rebuilds.
 pub fn index_status(vault: &VaultHandle) -> OpResult {
-    use cerbo_core::semantic::{IndexLocation, IndexState};
+    use cerbo_core::semantic::{EmbeddingStatus, IndexLocation, IndexState, SemanticIndex};
+    let _gate = vault.index_guard();
     let location = IndexLocation::for_vault(&vault.vault_ctx.global.cache_dir, &vault.root).map_err(failed)?;
-    let state = IndexState::load(&location.state_path()).map_err(failed)?;
-    let pages = page_list(vault)?.as_array().map_or(0, Vec::len);
-    Ok(match state {
-        None => json!({ "built": false, "usable": false, "stale": false, "pages": pages, "embeddedPages": 0 }),
-        Some(state) => json!({
-            "built": true,
-            "usable": state.matches(&location),
-            "stale": state.stale || location.stale_path().exists(),
-            "generation": state.generation,
+    let Some(state) = IndexState::load(&location.state_path()).map_err(failed)? else {
+        let pages = page_list(vault)?.as_array().map_or(0, Vec::len);
+        return Ok(json!({
+            "built": false,
+            "usable": false,
+            "stale": false,
+            "graphStale": false,
             "pages": pages,
-            "embeddedPages": state.content_hashes.len(),
-        }),
-    })
+            "embeddedPages": 0,
+            "embeddedMemories": 0,
+            "stalePages": 0,
+            "wordIndex": "missing",
+        }));
+    };
+    let usable = state.matches(&location);
+    let graph_stale = state.stale || location.stale_path().exists();
+    let mut index = if usable {
+        SemanticIndex::open_existing(&vault.vault_ctx, IndexOptions::default()).map_err(sem_err)?
+    } else {
+        None
+    };
+    let counts = match index.as_mut() {
+        Some(index) => {
+            if !graph_stale {
+                index.catch_up(None).map_err(sem_err)?;
+            }
+            index.embedding_status().map_err(sem_err)?
+        }
+        None => EmbeddingStatus { pages: page_list(vault)?.as_array().map_or(0, Vec::len), ..Default::default() },
+    };
+    let generation = index.as_ref().map_or(state.generation, |i| i.state().generation);
+    let word_index = if !location.lexical_path(generation).exists() {
+        "missing"
+    } else if graph_stale {
+        "stale"
+    } else {
+        "current"
+    };
+    Ok(json!({
+        "built": true,
+        "usable": usable,
+        "stale": graph_stale || counts.stale_pages > 0,
+        "graphStale": graph_stale,
+        "generation": generation,
+        "pages": counts.pages,
+        "embeddedPages": counts.embedded_pages,
+        "embeddedMemories": counts.embedded_memories,
+        "stalePages": counts.stale_pages,
+        "wordIndex": word_index,
+    }))
 }
 
 pub fn index_rebuild(vault: &VaultHandle) -> Written {
@@ -1939,15 +2001,6 @@ fn commit_memory(vault: &VaultHandle, id: &str, agent: Option<&str>, answer: &mu
             answer["commit_error"] = json!(format!("the memory was written but not committed: {e}"));
         }
     }
-}
-
-/// Drop memories from search hits: page tools leave them out (spec
-/// `agent-memory`, "Page tools skip memories").
-fn without_memories(vault: &VaultHandle, mut hits: Value) -> Value {
-    if let Some(items) = hits.as_array_mut() {
-        items.retain(|hit| !hit["uuid"].as_str().is_some_and(|id| is_memory(vault, id)));
-    }
-    hits
 }
 
 #[cfg(test)]

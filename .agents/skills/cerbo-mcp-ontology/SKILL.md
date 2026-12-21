@@ -60,7 +60,7 @@ Only vocabularies the vault owns accept types. `schema`, `foaf` and the like, an
 ## Importing an ontology and keeping the index healthy
 
 - `ontology_import` fetches an ontology file from an http or https address, reads it as RDF (Turtle, RDF/XML, JSON-LD and the like) and stores it as an Ontology object whose vocabulary is in its `ontology.ttl`; a file that is not RDF is refused and nothing is created; with `prefix` and `namespace` together it also registers the prefix, so `[Text]{prefix:Type}` resolves. Like any other change it waits for the user's approval in an `approve` vault and applies at once in an `auto` one: say which ontology and why, and use the address the ontology's own site publishes. An imported ontology is read-only for you: you cannot add types to it (add them to a vault-owned vocabulary, with a `parent` pointing into the imported one if that helps).
-- `index_status` tells whether the RDF graph is built, usable and current, and how many pages have embeddings. If SPARQL misses pages that exist, or the status says stale or unusable, run `index_rebuild`; it can take a while, so do not repeat it.
+- `index_status` tells whether the RDF graph is built, usable and current, and how many pages have embeddings. If SPARQL misses pages that exist, or the status says `graphStale` or not usable, run `index_rebuild`; it can take a while, so do not repeat it. `stalePages` (and with them `stale`) are pages the next search by meaning embeds again; a rebuild does not clear them.
 
 ## What you cannot do from here
 

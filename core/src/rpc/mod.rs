@@ -64,7 +64,11 @@ pub mod launch;
 ///    silently ignore it and overwrite a newer memory.
 /// 19: [`Call::GitPageVersions`] and [`Call::GitRestore`]; an older daemon
 ///    would answer them with a parse error.
-pub const PROTOCOL_VERSION: u32 = 19;
+/// 20: [`Call::SearchHybrid`], and `types` and `annotated` on
+///    [`Call::SearchText`], whose answer is now ranked hits with `score`; an
+///    older daemon would answer the new call with a parse error and silently
+///    ignore the filters.
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -896,12 +900,29 @@ pub enum Call {
     Links { vault: String },
     Backlinks { vault: String, page: String },
     OutgoingLinks { vault: String, page: String },
-    /// Case-insensitive substring search over titles and page text.
+    /// Word search (spec `full-text-search`): pages ranked by the word
+    /// index; a query in double quotes matches literally.
     SearchText {
         vault: String,
         query: String,
         #[serde(default = "default_limit")]
         limit: usize,
+        #[serde(default)]
+        types: Vec<String>,
+        #[serde(default)]
+        annotated: Vec<String>,
+    },
+    /// Hybrid search (spec `hybrid-search`): the word and meaning rankings
+    /// fused; `{hits, note?}`, words alone with a note without embeddings.
+    SearchHybrid {
+        vault: String,
+        query: String,
+        #[serde(default = "default_limit")]
+        limit: usize,
+        #[serde(default)]
+        types: Vec<String>,
+        #[serde(default)]
+        annotated: Vec<String>,
     },
     SearchSemantic {
         vault: String,
@@ -1448,6 +1469,7 @@ impl Call {
             | Call::Backlinks { vault, .. }
             | Call::OutgoingLinks { vault, .. }
             | Call::SearchText { vault, .. }
+            | Call::SearchHybrid { vault, .. }
             | Call::SearchSemantic { vault, .. }
             | Call::Similar { vault, .. }
             | Call::Sparql { vault, .. }
@@ -1768,6 +1790,31 @@ mod tests {
                 query: "berlin".into(),
                 limit: 5,
                 types: vec!["schema:Person".into()],
+                annotated: vec![],
+            },
+        });
+        let line = round_trip(Request {
+            id: 3,
+            call: Call::SearchHybrid {
+                vault: "v".into(),
+                query: "Widget 137".into(),
+                limit: 5,
+                types: vec![],
+                annotated: vec!["schema:Place".into()],
+            },
+        });
+        assert!(line.contains(r#""method":"search_hybrid""#), "{line}");
+        // A client sending it must replace a daemon that predates it.
+        const { assert!(PROTOCOL_VERSION >= 20, "search_hybrid and the search_text filters came with protocol 20") };
+        assert!(!Call::SearchHybrid { vault: "v".into(), query: "x".into(), limit: 1, types: vec![], annotated: vec![] }
+            .is_write());
+        round_trip(Request {
+            id: 3,
+            call: Call::SearchText {
+                vault: "v".into(),
+                query: "\"cerbo:///\"".into(),
+                limit: 5,
+                types: vec!["schema:Product".into()],
                 annotated: vec![],
             },
         });
@@ -2121,7 +2168,16 @@ mod tests {
     fn omitted_params_take_their_defaults() {
         let req: Request =
             serde_json::from_str(r#"{"id":9,"method":"search_text","params":{"vault":"v","query":"x"}}"#).unwrap();
-        assert_eq!(req.call, Call::SearchText { vault: "v".into(), query: "x".into(), limit: 10 });
+        assert_eq!(
+            req.call,
+            Call::SearchText { vault: "v".into(), query: "x".into(), limit: 10, types: vec![], annotated: vec![] }
+        );
+        let req: Request =
+            serde_json::from_str(r#"{"id":9,"method":"search_hybrid","params":{"vault":"v","query":"x"}}"#).unwrap();
+        assert_eq!(
+            req.call,
+            Call::SearchHybrid { vault: "v".into(), query: "x".into(), limit: 10, types: vec![], annotated: vec![] }
+        );
     }
 
     #[test]
