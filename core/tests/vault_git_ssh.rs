@@ -260,7 +260,7 @@ fn ssh_remote_end_to_end() {
     assert!(known.starts_with(&format!("[127.0.0.1]:{} ssh-ed25519 ", server.port)), "{known}");
 
     // Known now: no question, also for a clone over SSH.
-    let clone_root = work.path().join("clone");
+    let clone_root = work.path().join("clone.cerbo");
     let cloned = git::clone_vault(
         &CerboContext { config_dir: work.path().join("machine"), cache_dir: work.path().join("machine-cache") },
         &url,
