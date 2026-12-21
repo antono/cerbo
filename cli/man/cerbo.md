@@ -10,7 +10,7 @@ cerbo - Semantic knowledge management tool for agents and humans
 
 Cerbo is a local-first markdown wiki tool designed for both human and AI agent workflows. It uses a UUID-based storage model where all content objects are stored as directories named by UUID, making it easy to reference and link between objects.
 
-The tool supports managing multiple vaults (workspaces), creating and editing pages with markdown content, importing web content as source objects, and working with ontologies (Schema.org, FOAF) for semantic markup using the HackMD annotation syntax `[Text]{prefix:Type}`.
+The tool supports managing multiple vaults (workspaces), creating and editing pages with markdown content, and working with ontologies (Schema.org, FOAF) for semantic markup using the HackMD annotation syntax `[Text]{prefix:Type}`.
 
 # VAULT AUTO-DISCOVERY
 
@@ -188,8 +188,8 @@ Usage: `cerbo page <SUBCOMMAND>`
 - `cerbo page read <UUID> [--json]` - Print the markdown content of a page (with `--json`, `{"content": ...}`)
 - `cerbo page write <UUID> <CONTENT> [--json]` - Replace the whole content of a page with `CONTENT`; its links and annotations are re-extracted, and a link to a missing object is reported on stderr while the save still succeeds
 - `cerbo page delete <UUID> [--json]` - Delete a page by its UUID (moved to the trash, see below)
-- `cerbo page move <UUID> <PATH> [--json]` / `cerbo page move <UUID> --root [--json]` - Set the page's virtual path (its folder in the symlink tree and in the desktop sidebar) to `PATH`, or clear it with `--root`. Exactly one of `PATH` and `--root` is required. `PATH` is segments joined by `/` with no leading or trailing slash, no empty segment and no `.` or `..` segment; an invalid path exits non-zero with the broken rule on stderr and writes nothing. Only the page's own `meta.ttl` changes; slug, title and content stay. Imported Source pages can be moved. Prints `Moved <uuid> to <path>` (or `to root`); with `--json`, `{"uuid": ..., "virtualPath": <string or null>}`.
-- `cerbo page backlinks <UUID> [--json] [--vault <ID>]` - List the pages that link to an object and the views that list it as a page node, one per line as `<uuid>: <title>` (a view ends in ` (view)`), ordered by title then UUID. A view's query nodes and the default view "All notes" do not count. With `--json`, stdout is only a JSON array of objects with `uuid`, `title` and `objectType` (`View` for a view, else the object's type such as `Product`). An unknown UUID exits non-zero with "Object not found".
+- `cerbo page move <UUID> <PATH> [--json]` / `cerbo page move <UUID> --root [--json]` - Set the page's virtual path (its folder in the symlink tree and in the desktop sidebar) to `PATH`, or clear it with `--root`. Exactly one of `PATH` and `--root` is required. `PATH` is segments joined by `/` with no leading or trailing slash, no empty segment and no `.` or `..` segment; an invalid path exits non-zero with the broken rule on stderr and writes nothing. Only the page's own `meta.ttl` changes; slug, title and content stay. Prints `Moved <uuid> to <path>` (or `to root`); with `--json`, `{"uuid": ..., "virtualPath": <string or null>}`.
+- `cerbo page backlinks <UUID> [--json] [--vault <ID>]` - List the pages that link to an object and the views that list it as a page node, one per line as `<uuid>: <title>` (a view ends in ` (view)`), ordered by title then UUID. A view's query nodes and the default view "All notes" do not count. With `--json`, stdout is only a JSON array of objects with `uuid`, `title` and `objectType` (`View` for a view, else the object's type such as `Note`). An unknown UUID exits non-zero with "Object not found".
 
 **Backlinks come from the semantic index.** A page's links are stored only in its own `page.md`; saving a page never writes to the objects it links to. Cerbo keeps a per-machine index of every page's links in the user cache (`$XDG_CACHE_HOME/cerbo/index/`, never inside the vault; see SEMANTIC INDEX) and answers `cerbo page backlinks` from it. Before answering, the index picks up pages that were added, edited or deleted outside Cerbo (by git, file sync or an editor), so a synced page that links here is listed without running `cerbo index`. The first command that needs the index builds it, with progress on stderr. While another Cerbo process (such as the desktop app) is using the index, the command waits up to 5 seconds and then fails with "index busy". Deleting the index directory loses nothing; it is rebuilt from the vault files.
 
@@ -198,8 +198,6 @@ Usage: `cerbo page <SUBCOMMAND>`
 Trashed objects are outside the live set: they do not appear in `cerbo page list`, do not resolve, are not indexed, and get no symlink. A page that still links to a trashed object reports a broken link — the object is never resurrected.
 
 Nothing prunes the trash. Remove entries yourself when you are sure, for example with `rm -rf trash/<entry>`.
-
-Source-type (imported) objects are read-only and cannot be deleted; the refusal happens before anything is moved.
 
 ## folder
 
@@ -257,18 +255,6 @@ Usage: `cerbo info [--json]`
 
 Options:
 - `--json` - Output result as JSON with config_dir, cache_dir, and vaults
-
-## import
-
-Import a URL as a Source object (read-only reference to external content).
-
-Usage: `cerbo import <URL> [--json]`
-
-Arguments:
-- `URL` - The URL to import
-
-Options:
-- `--json` - Output result as JSON with uuid and url fields
 
 ## import-ontology
 
@@ -553,7 +539,7 @@ cerbo agent run --vault Notes --agent agilo "What did I write about Berlin?"
 
 ## symlink
 
-Build (or rebuild) a human-readable symlink tree at `<repo-root>/cerbo/`. Each page (Product or Source object) with a `cerbo:slug` value is exposed as a relative symlink named `<slug>.md` pointing directly to the page file inside the object store. Pages that declare a `cerbo:virtualPath` are nested inside corresponding subdirectories. The tree is rebuilt atomically: a new staging directory is written and then swapped into place so readers always see a consistent state.
+Build (or rebuild) a human-readable symlink tree at `<repo-root>/cerbo/`. Each note with a `cerbo:slug` value is exposed as a relative symlink named `<slug>.md` pointing directly to the page file inside the object store. Pages that declare a `cerbo:virtualPath` are nested inside corresponding subdirectories. The tree is rebuilt atomically: a new staging directory is written and then swapped into place so readers always see a consistent state.
 
 Usage: `cerbo symlink [OPTIONS]`
 
@@ -565,7 +551,7 @@ Options:
 
 **Behavior:**
 - Symlinks are always relative (portable when the vault is moved or mounted elsewhere)
-- Only Product and Source objects are linked; Attachment and Ontology objects are skipped
+- Only notes are linked; other objects (attachments, ontologies, databases...) are skipped
 - Objects missing `page.md` are skipped with a warning on stderr
 - Pages without a `cerbo:slug` are skipped (run `cerbo index` first to backfill slugs)
 - Detects leaf-vs-leaf and dir-vs-leaf collisions and aborts with an error listing all conflicts
@@ -729,14 +715,16 @@ Two registered folders cannot share an id: registering a copy of a registered va
 
 ## Object Types
 
-Each object's `meta.ttl` records its type as `rdf:type` with a schema.org class (`schema:` is `https://schema.org/`):
+Each object's `meta.ttl` records its type as `rdf:type` with a class (`schema:` is `https://schema.org/`). The JSON name of each type (in `objectType` fields) is in brackets; a type is *diffable* when its files are text, so Cerbo can show what a change did to them:
 
-- **Product** (`schema:NoteDigitalDocument`) - Default type for pages created by users
-- **Source** (`schema:WebPage`) - Imported URLs (read-only references); the address is in `schema:url`
-- **Attachment** (`schema:MediaObject`) - File attachments (future); the MIME type is in `schema:encodingFormat`
-- **Ontology** (`schema:DefinedTermSet`) - Ontology definitions (Schema.org, FOAF bundled by default)
+- **Note** (`Note`, `schema:NoteDigitalDocument`) - A Markdown page in `page.md`; the default for pages people make. Diffable.
+- **Memory** (`Memory`, `cerbo:AgentMemory`) - What an agent remembers about the vault, in `page.md`. Diffable.
+- **Database** (`Database`, `schema:Dataset`) - Tables of rows: `schema.toml` and `tables/<name>.csv`. Diffable.
+- **Ontology** (`Ontology`, `schema:DefinedTermSet`) - An ontology in `ontology.ttl` (Schema.org and FOAF bundled by default). Diffable.
+- **View** (`View`, `schema:ItemList`) - A sidebar tree over pages, in `view.toml`. Diffable.
+- **Attachment** (`Attachment`, `schema:MediaObject`) - An attached file; the MIME type is in `schema:encodingFormat`. Not diffable.
 
-The title is `schema:name`; dates are `schema:dateCreated` and `schema:dateModified`. Further `rdf:type` values are ignored. An object carrying two or more of the four classes above is refused with an error naming its UUID.
+The title is `schema:name`; dates are `schema:dateCreated` and `schema:dateModified`. Further `rdf:type` values are ignored. An object carrying two or more of the classes above is refused with an error naming its UUID. The older JSON names `Product` and `Source`, and the class `schema:WebPage` of the read-only web pages older versions imported, read as a Note.
 
 ## Links and Annotations
 
@@ -800,11 +788,6 @@ cerbo page create "My First Page"
 Read a page by UUID (output as JSON):
 ```
 cerbo page read 550e8400-e29b-41d4-a716-446655440000 --json
-```
-
-Import a webpage as a source:
-```
-cerbo import https://example.com/article
 ```
 
 Import an ontology and register its annotation prefix:

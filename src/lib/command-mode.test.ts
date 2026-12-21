@@ -159,15 +159,15 @@ describe('the "Dark theme" synonym case', () => {
 describe('when filtering', () => {
   it('leaves out page actions when no page is open (spec "Page actions need a page")', () => {
     const listed = labels('>', context({ currentUuid: null }));
-    expect(listed).not.toContain('Rename page');
-    expect(listed).not.toContain('Move page');
-    expect(listed).not.toContain('Delete page');
+    expect(listed).not.toContain('Rename note');
+    expect(listed).not.toContain('Move note');
+    expect(listed).not.toContain('Delete note');
     expect(listed).toContain('Search pages');
   });
 
   it('lists page actions when a page is open', () => {
     const listed = labels('>');
-    expect(listed).toEqual(expect.arrayContaining(['Rename page', 'Move page', 'Delete page']));
+    expect(listed).toEqual(expect.arrayContaining(['Rename note', 'Move note', 'Delete note']));
   });
 
   it('leaves out vault actions with no vault, and history it cannot follow', () => {

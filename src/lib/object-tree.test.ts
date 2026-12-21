@@ -8,11 +8,11 @@ import { BookA, Database, FileImage, FileText, Paperclip } from 'lucide-svelte';
 // type filter, and the folder rules under it.
 
 const entries: TreePage[] = [
-  { uuid: 'p1', title: 'Home', virtualPath: null, objectType: 'Product', hasPage: true },
+  { uuid: 'p1', title: 'Home', virtualPath: null, objectType: 'Note', hasPage: true },
   { uuid: 'o1', title: 'Vocab', virtualPath: null, objectType: 'Ontology', hasPage: true },
   { uuid: 'd1', title: 'Library', virtualPath: 'data', objectType: 'Database', hasPage: false },
   { uuid: 'a1', title: 'map.png', virtualPath: 'img', objectType: 'Attachment', hasPage: false },
-  { uuid: 'p2', title: 'Trip', virtualPath: 'img', objectType: 'Product', hasPage: true },
+  { uuid: 'p2', title: 'Trip', virtualPath: 'img', objectType: 'Note', hasPage: true },
   { uuid: 'a2', title: 'scan.pdf', virtualPath: 'scans', objectType: 'Attachment', hasPage: false },
 ];
 
@@ -107,6 +107,6 @@ describe('row icons and type names', () => {
   });
 
   it('names filter entries in the plural', () => {
-    expect(['Product', 'Attachment', 'Ontology'].map(typeFilterLabel)).toEqual(['Notes', 'Attachments', 'Ontologies']);
+    expect(['Note', 'Attachment', 'Ontology'].map(typeFilterLabel)).toEqual(['Notes', 'Attachments', 'Ontologies']);
   });
 });

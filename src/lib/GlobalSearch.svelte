@@ -149,18 +149,18 @@
   /** Open a hit the way a `cerbo:` link to it opens: a page in the editor, a database in its viewer, … */
   function openHit(hit: SearchHit) {
     onClose();
-    if (hit.objectType === 'Product') openPage(hit.uuid);
+    if (hit.objectType === 'Note') openPage(hit.uuid);
     else void openCerboObject(hit.uuid);
   }
 
   /** The hit's icon: its kind's (page, database, view), else a file. */
   function hitIcon(hit: SearchHit) {
-    return kindForObjectType(hit.objectType)?.icon ?? (hit.objectType === 'Product' ? FileText : File);
+    return kindForObjectType(hit.objectType)?.icon ?? (hit.objectType === 'Note' ? FileText : File);
   }
 
   /** Under a hit that is not a page: what it is ("Database", "Image", …). */
   function hitType(hit: SearchHit): string | null {
-    if (hit.objectType === 'Product') return null;
+    if (hit.objectType === 'Note') return null;
     const object = app.vaultObjects.find((o) => o.uuid === hit.uuid);
     return objectTypeLabel(object ?? { uuid: hit.uuid, title: hit.title, objectType: hit.objectType });
   }

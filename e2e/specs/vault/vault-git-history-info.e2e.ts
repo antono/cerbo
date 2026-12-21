@@ -158,7 +158,7 @@ describe('History, Vault info and About', () => {
     await byTestId('vault-info-commits').waitForExist({ timeout: 15_000 });
     expect(await text('vault-info-path')).toBe(sessionVaultDir());
     expect(await text('vault-info-commits')).toBe(git('rev-list', '--count', 'HEAD').trim());
-    expect(await text('vault-info-objects')).toContain('Pages');
+    expect(await text('vault-info-objects')).toContain('Notes');
     // Size on disk as one bar with a legend (change `slim-window-toolbar`).
     await expect(byTestId('vault-info-size-bar')).toBeDisplayed();
     const parts = await browser.execute(() =>

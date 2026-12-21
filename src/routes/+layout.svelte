@@ -23,6 +23,7 @@
   import CommentDialog from '#lib/agent/CommentDialog.svelte';
   import { AGENT_CONTEXT_AVAILABLE } from '#lib/agent/context.svelte.js';
   import SparqlConsole from '#lib/SparqlConsole.svelte';
+  import { loadObjectTypes } from '#lib/object-types.js';
   import GitCredentialsDialog from '#lib/GitCredentialsDialog.svelte';
   import CloneVaultDialog from '#lib/CloneVaultDialog.svelte';
   import NewVaultDialog from '#lib/NewVaultDialog.svelte';
@@ -157,6 +158,8 @@
   });
 
   onMount(async () => {
+    // The object types come from core before anything names one.
+    await loadObjectTypes().catch((e) => console.error('Failed to read the object types:', e));
     await loadUiSettings();
     setMode(app.theme as 'light' | 'dark' | 'system');
     await loadVaults();

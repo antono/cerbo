@@ -20,16 +20,16 @@ describe('toolbar path', () => {
 
 describe('toolbar tooltips', () => {
   it('leaves the hotkey out in a mobile build', () => {
-    expect(controlTitle('New page', actionById('page.new').hotkey, false, true)).toBe('New page');
+    expect(controlTitle('New note', actionById('page.new').hotkey, false, true)).toBe('New note');
   });
 
   it('names the action and its hotkey', () => {
-    expect(controlTitle('New page', actionById('page.new').hotkey, false)).toBe('New page (Ctrl+N)');
+    expect(controlTitle('New note', actionById('page.new').hotkey, false)).toBe('New note (Ctrl+N)');
     expect(controlTitle('Hide page tree', actionById('panel.left').hotkey, false)).toBe('Hide page tree (Ctrl+\\)');
     expect(controlTitle('Show right panel', actionById('panel.right').hotkey, false)).toBe(
       'Show right panel (Ctrl+Shift+\\)',
     );
-    expect(controlTitle('New page', actionById('page.new').hotkey, true)).toBe('New page (⌘+N)');
+    expect(controlTitle('New note', actionById('page.new').hotkey, true)).toBe('New note (⌘+N)');
   });
 
   it('is the bare name without a hotkey', () => {

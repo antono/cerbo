@@ -16,7 +16,7 @@ my-vault/
 ├── cerbo.toml                   # Vault id and [prefixes.*]; makes the folder a vault
 ├── vault/                       # UUID-based object storage — the source of truth
 │   ├── <uuid-1>/                # Object directory
-│   │   ├── page.md              # Page content (Product, Source)
+│   │   ├── page.md              # Page content (Note, Memory)
 │   │   ├── ontology.ttl         # Vocabulary, Turtle (Ontology objects only)
 │   │   ├── meta.ttl             # Object metadata (Turtle RDF)
 │   │   ├── annotations.ttl      # HackMD annotations
@@ -79,40 +79,40 @@ folder (`.cerbo/objects/`, `.cerbo/trash/`, `.cerbo/vault.toml`,
 
 ## Object Types
 
-Each object's class is recorded in `meta.ttl` as `rdf:type` with a schema.org
-class. The class decides how Cerbo treats the object:
+Each object's class is recorded in `meta.ttl` as `rdf:type`. The class decides
+how Cerbo treats the object. The type table lives in `core/src/object.rs`
+(`ObjectType`); the daemon and the desktop app take labels, text files and the
+diff flag from it. A type is *diffable* when its files are text, so History and
+the agent panel can show a word diff of a change.
 
-| Type | `rdf:type` | Behaviour |
-|------|------------|-----------|
-| Product | `schema:NoteDigitalDocument` | editable note |
-| Source | `schema:WebPage` | read-only |
-| Attachment | `schema:MediaObject` | binary file |
-| Ontology | `schema:DefinedTermSet` | a vocabulary, shown in the ontology viewer |
+| Type (JSON) | `rdf:type` | Text files | Diffable |
+|------|------------|------------|----------|
+| Note | `schema:NoteDigitalDocument` | `page.md` | yes |
+| Memory | `cerbo:AgentMemory` | `page.md` | yes |
+| Database | `schema:Dataset` | `schema.toml`, `tables/*.csv` | yes |
+| Ontology | `schema:DefinedTermSet` | `ontology.ttl` | yes |
+| View | `schema:ItemList` | `view.toml` | yes |
+| Attachment | `schema:MediaObject` | — (the file itself) | no |
+
+The older JSON names `Product` and `Source`, and `schema:WebPage` (the read-only
+web pages older versions imported from a URL), read as a Note.
 
 An object may carry further `rdf:type` values (for example `schema:Recipe` on a
-note); Cerbo ignores them. An object that carries two or more of the four classes
+note); Cerbo ignores them. An object that carries two or more of the classes
 above is refused with an error naming its UUID and both classes: Cerbo neither
 reads nor rewrites it until one class is removed by hand.
 
-### 1. Product (Page)
+### 1. Note (Page)
 - **Directory**: `vault/<uuid>/`
 - **Files**: `page.md`, `meta.ttl`, `annotations.ttl`
-- **Read-only**: No
-- **Description**: Regular wiki pages created by users
+- **Description**: Markdown pages people write
 
-### 2. Source
-- **Directory**: `vault/<uuid>/`
-- **Files**: `page.md`, `meta.ttl`
-- **Read-only**: Yes (cannot write or delete)
-- **Description**: Imported from URL via `cerbo import <url>`
-
-### 3. Attachment
+### 2. Attachment
 - **Directory**: `vault/<uuid>/`
 - **Files**: `<filename>`, `meta.ttl` (no `page.md`)
-- **Read-only**: No
 - **Description**: File attachments (images, PDFs, etc.)
 
-### 4. Ontology
+### 3. Ontology
 - **Directory**: `vault/<uuid>/`
 - **Files**: `ontology.ttl`, `meta.ttl` (no `page.md`)
 - **Read-only**: Imported ones (Schema.org, FOAF, `cerbo import-ontology`) yes;
@@ -143,7 +143,7 @@ symlink projection, and are safe to delete.
 ## The symlink projection (`cerbo/`)
 
 `cerbo symlink` rebuilds `cerbo/` from scratch out of the object store. Every
-Product and Source object with a `page.md` becomes one relative symlink named
+note with a `page.md` becomes one relative symlink named
 `<slug>.md`, nested under its `cerbo:virtualPath` if it has one. Relative targets
 keep the repository portable.
 
@@ -166,8 +166,6 @@ matter of moving the directory back under `vault/<uuid>/`.
 
 - The timestamp makes each deletion its own entry: deleting, recreating and
   deleting the same UUID again leaves two entries, neither overwriting the other.
-- Read-only (Source) objects still cannot be deleted, and the refusal happens
-  before anything moves.
 - Trash is outside the live object set. Indexing, the semantic index, page
   listing, link resolution and the symlink projection all ignore it. A live page
   that still links to a trashed object reports a **broken link**; the object is
@@ -197,8 +195,8 @@ every literal is escaped, so any character a title can hold round-trips exactly.
 	cerbo:virtualPath "notes/rust" .
 ```
 
-The subject is the object's own IRI. `schema:url` appears only on Source objects
-and holds the imported address as an IRI (`schema:url <https://example.com/>`);
+The subject is the object's own IRI. `schema:url` appears only on objects imported
+from an address (an ontology) and holds it as an IRI (`schema:url <https://example.com/>`);
 `schema:encodingFormat` (the MIME type) appears only on Attachments.
 `schema:name` is the **only** home of a page's title: the H1 in `page.md` is a
 convenience copy, and Cerbo never reads it back.

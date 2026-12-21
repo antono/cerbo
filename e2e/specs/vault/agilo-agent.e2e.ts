@@ -387,7 +387,7 @@ describe('Agilo, the built-in agent', () => {
       // Index was opened since the last message: the agent is told, the feed is not.
       const phoneMessages = seen[before].body.messages;
       const phoneUser = phoneMessages[phoneMessages.length - 1];
-      expect(phoneUser.content).toMatch(/the page \[Index\]\(cerbo:\/\/\/[0-9a-f-]{36}\) open/);
+      expect(phoneUser.content).toMatch(/the note \[Index\]\(cerbo:\/\/\/[0-9a-f-]{36}\) open/);
       const shown = $$('[data-testid="agent-message"][data-role="user"]');
       const lastShown = shown[(await shown.length) - 1];
       expect(await lastShown.getProperty('textContent')).not.toContain('(Cerbo:');
@@ -422,7 +422,7 @@ describe('Agilo, the built-in agent', () => {
     await browser.waitUntil(async () => (await pageTitle()) === 'Vendor', { timeout: 10_000, timeoutMsg: 'Vendor did not open' });
 
     const first = await send('Where am I?');
-    expect(first).toMatch(/the page \[Vendor\]\(cerbo:\/\/\/[0-9a-f-]{36}\) open; the sidebar shows the view \[All notes\]\(cerbo:\/\/\/[0-9a-f-]{36}\)/);
+    expect(first).toMatch(/the note \[Vendor\]\(cerbo:\/\/\/[0-9a-f-]{36}\) open; the sidebar shows the view \[All notes\]\(cerbo:\/\/\/[0-9a-f-]{36}\)/);
     expect(first).toContain('Where am I?');
     // Nothing changed: no note.
     const second = await send('And now?');

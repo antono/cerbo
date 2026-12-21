@@ -126,7 +126,6 @@ skipped (run `cerbo index` first to backfill slugs). Details in
 ## Import
 
 ```bash
-cerbo import https://example.com/article               # a web page as a read-only Source
 cerbo import-ontology https://schema.org/version/latest/schemaorg-current-https.jsonld
 cerbo import-ontology https://example.org/vocab.ttl --prefix ex --namespace https://example.org/vocab#
 ```

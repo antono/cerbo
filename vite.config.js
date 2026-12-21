@@ -61,5 +61,7 @@ export default defineConfig(async () => ({
     // direnv caches flake inputs (including copies of this repo) under .direnv;
     // agent worktrees under .claude/worktrees hold other checkouts of it
     exclude: [...configDefaults.exclude, ".direnv/**", ".claude/**"],
+    // Core's object type table, which the app reads at start-up.
+    setupFiles: ["src/test-setup.ts"],
   },
 }));

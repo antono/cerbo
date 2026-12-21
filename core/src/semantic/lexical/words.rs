@@ -512,7 +512,7 @@ mod vault_tests {
 
         /// Create and save a page through Cerbo, as the app and the CLI do.
         fn save(&self, title: &str, body: &str) -> String {
-            let uuid = object_create(&self.ctx.page_ctx(), None, ObjectType::Product, title.into()).unwrap();
+            let uuid = object_create(&self.ctx.page_ctx(), None, ObjectType::Note, title.into()).unwrap();
             crate::page::page_write(&self.ctx.page_ctx(), uuid.clone(), body.into()).unwrap();
             uuid
         }

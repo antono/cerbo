@@ -608,7 +608,7 @@ mod tests {
             &meta_path,
             format!(
                 "<cerbo:///{uuid}> a <https://schema.org/NoteDigitalDocument> , \
-                 <https://schema.org/WebPage> ;\n  <https://schema.org/name> \"Both\" .\n"
+                 <https://schema.org/Dataset> ;\n  <https://schema.org/name> \"Both\" .\n"
             ),
         )
         .unwrap();

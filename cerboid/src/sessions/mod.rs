@@ -519,11 +519,10 @@ impl Manager {
     }
 
     /// An agent write applied to a page, from the session's own connection,
-    /// with the page's text around it when it has one (see `PageChanged`).
-    pub fn page_changed(&self, session: &str, page: &str, texts: Option<(String, String)>) {
+    /// with the texts of its files around it when it has them (see `PageChanged`).
+    pub fn page_changed(&self, session: &str, page: &str, files: Vec<cerbo_core::rpc::FileTexts>) {
         if let Some(session) = self.known(session) {
-            let (before, after) = texts.unzip();
-            self.emit(&session, SessionEventBody::PageChanged { path: page.to_string(), before, after });
+            self.emit(&session, SessionEventBody::PageChanged { path: page.to_string(), files, before: None, after: None });
         }
     }
 
@@ -1629,8 +1628,7 @@ fn open_note(open: &OpenState) -> String {
     let object = match &open.object {
         Some(object) => {
             let kind = match object.object_type.as_str() {
-                "Product" | "" => "the page",
-                "Source" => "the web page",
+                "Note" | "Product" | "Source" | "" => "the note",
                 "Database" => "the database",
                 "Attachment" => "the attachment",
                 "Ontology" => "the ontology",
@@ -1688,7 +1686,7 @@ mod tests {
             ev(2, SessionEventBody::AgentText { text: "hel".into() }),
             ev(3, SessionEventBody::AgentText { text: "lo".into() }),
             ev(4, SessionEventBody::AgentThought { text: "secret".into() }),
-            ev(5, SessionEventBody::PageChanged { path: "p1".into(), before: None, after: None }),
+            ev(5, SessionEventBody::PageChanged { path: "p1".into(), files: Vec::new(), before: None, after: None }),
             ev(6, SessionEventBody::UserMessage { text: "bye".into(), context: vec![] }),
         ];
         let text = transcript_summary(&events);
@@ -1801,13 +1799,13 @@ mod tests {
     fn the_open_note_names_the_object_and_the_view_before_the_text() {
         use cerbo_core::rpc::OpenRef;
         let open = OpenState {
-            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Product".into() }),
+            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Note".into() }),
             view: Some(OpenRef { uuid: "v".into(), title: "All notes".into(), object_type: "View".into() }),
         };
         let note = open_note(&open);
         assert_eq!(
             note,
-            format!("(Cerbo: the person has the page [Plan \\[draft\\]](cerbo:///{PAGE}) open; the sidebar shows the view [All notes](cerbo:///v). This says where they are; it is not part of their message.)")
+            format!("(Cerbo: the person has the note [Plan \\[draft\\]](cerbo:///{PAGE}) open; the sidebar shows the view [All notes](cerbo:///v). This says where they are; it is not part of their message.)")
         );
         let nothing = open_note(&OpenState { object: None, view: None });
         assert!(nothing.contains("has no object open."), "{nothing}");

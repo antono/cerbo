@@ -27,7 +27,7 @@
 </script>
 
 <ConfirmationDialog
-  title="Delete page?"
+  title="Delete note?"
   message={`This will permanently delete "${page?.title ?? app.confirmDeleteUuid}" and all its assets.`}
   confirmLabel={deleting ? 'Deleting…' : 'Delete'}
   confirmDisabled={deleting}

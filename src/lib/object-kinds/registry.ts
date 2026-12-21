@@ -27,7 +27,7 @@ export interface ObjectKind {
   icon: typeof FilePlus;
   /** Place in every menu, lowest first. */
   order: number;
-  /** The backend object type it makes (`Product`, `View`); none for a folder. */
+  /** The backend object type it makes (`Note`, `View`); none for a folder. */
   objectType?: string;
   /** Whether objects of this kind live in the folder tree (a view does not). */
   inTree: boolean;
@@ -80,7 +80,7 @@ export function kindActionId(kind: ObjectKind): string {
   return kind.actionId ?? `object.new.${kind.id}`;
 }
 
-/** "New page", "New view": the label of a menu entry or command for `kind`. */
+/** "New note", "New view": the label of a menu entry or command for `kind`. */
 export function newKindLabel(kind: ObjectKind): string {
   return `New ${kind.label.toLowerCase()}`;
 }

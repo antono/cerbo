@@ -56,20 +56,20 @@
   }
 </script>
 
-{#if app.viewer || app.currentUuid}
+{#if app.diff || app.viewer || app.currentUuid}
   <div class="editor-area" class:is-resizing={isResizingBacklinks}>
-    {#if app.viewer}
+    {#if app.diff}
+      <!-- A change to an object, the agent's turn or a commit's (spec
+           `object-types`), in place of its editor or viewer; "Close diff"
+           brings it back. Opening any object closes it. -->
+      <div class="editor-wrap">
+        <ObjectDiff files={app.diff.files} title={app.diff.title} />
+      </div>
+    {:else if app.viewer}
       <!-- An object a viewer plugin shows (a database, say) takes the editor's
            place; opening a page brings the editor back. -->
       <div class="editor-wrap">
         <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
-      </div>
-    {:else if app.diff && app.diff.uuid === app.currentUuid}
-      <!-- A change to this page: the agent's turn (`agent-change-diff`) or a
-           commit's (`history-preview-restore`); "Close diff" brings the
-           editor back. -->
-      <div class="editor-wrap">
-        <ObjectDiff before={app.diff.before} after={app.diff.after} title={app.diff.title} />
       </div>
     {:else if app.currentUuid}
       <!-- Save state is the dot after the title in the window toolbar. -->

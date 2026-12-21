@@ -4,7 +4,8 @@
  * the reducer is tested without an agent or a daemon.
  */
 
-import type { AgentChoice, ApprovalInfo, ApprovalOutcome, PageRef, SessionEvent, SessionState, UsageReport } from './types';
+import type { AgentChoice, ApprovalInfo, ApprovalOutcome, PageRef, SessionEvent, SessionEventBody, SessionState, UsageReport } from './types';
+import type { DiffFile } from '../object-types';
 
 export type FeedItem =
   | { kind: 'user'; key: number; text: string; context: PageRef[] }
@@ -22,11 +23,11 @@ export type FeedItem =
     }
   | { kind: 'approval'; key: number; approval: ApprovalInfo; outcome: ApprovalOutcome | null }
   /**
-   * An object the agent changed in a turn. `before` / `after`: its text before
-   * the turn's first write and after its last, when the writes carried them
-   * (change `agent-change-diff`); the row then opens a diff.
+   * An object the agent changed in a turn. `files`: each text file its writes
+   * changed, from before the turn's first write to after its last, when every
+   * write carried its texts (spec `object-types`); the row then opens a diff.
    */
-  | { kind: 'page'; key: number; path: string; before?: string; after?: string }
+  | { kind: 'page'; key: number; path: string; files?: DiffFile[] }
   | { kind: 'notice'; key: number; level: 'info' | 'error'; text: string; detail?: string };
 
 export interface SessionView {
@@ -171,17 +172,17 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
           const it = items[i];
           if (it.kind === 'page' && it.path === body.path) seen = i;
         }
-        const texts = body.before !== undefined && body.after !== undefined;
+        const files = changedFiles(body);
         if (seen < 0) {
-          push(texts ? { kind: 'page', key: seq, path: body.path, before: body.before, after: body.after } : { kind: 'page', key: seq, path: body.path });
+          push(files ? { kind: 'page', key: seq, path: body.path, files } : { kind: 'page', key: seq, path: body.path });
         } else {
           const row = items[seen];
           if (row.kind === 'page') {
             // A write without texts (a rename, a too-large text) leaves the
             // diff it cannot complete out.
             items[seen] =
-              texts && row.before !== undefined
-                ? { ...row, after: body.after }
+              files && row.files
+                ? { ...row, files: mergeFiles(row.files, files) }
                 : { kind: 'page', key: row.key, path: row.path };
           }
         }
@@ -285,6 +286,34 @@ export function clipText(text: string, limit = TEXT_LIMIT): { text: string; clip
 }
 
 export type DiffLineKind = 'add' | 'remove' | 'hunk' | 'context';
+
+type PageChanged = Extract<SessionEventBody, { type: 'page_changed' }>;
+
+/**
+ * The files a `page_changed` event carries texts of: its `files`, or, in a
+ * feed written before them, `before` / `after` as `page.md`. None: the write
+ * carried no texts.
+ */
+export function changedFiles(body: PageChanged): DiffFile[] | null {
+  if (body.files && body.files.length > 0) return body.files.map((f) => ({ path: f.path, before: f.before, after: f.after }));
+  if (body.before !== undefined && body.after !== undefined) return [{ path: 'page.md', before: body.before, after: body.after }];
+  return null;
+}
+
+/**
+ * Two writes' files as one change: each file keeps its first `before` and
+ * takes its last `after`; a file only the later write touched joins with its
+ * own texts. Files the change leaves as they were drop out.
+ */
+export function mergeFiles(earlier: DiffFile[], later: DiffFile[]): DiffFile[] {
+  const out = earlier.map((f) => ({ ...f }));
+  for (const f of later) {
+    const known = out.find((o) => o.path === f.path);
+    if (known) known.after = f.after;
+    else out.push({ ...f });
+  }
+  return out.filter((f) => f.before !== f.after);
+}
 
 /** The lines of a unified diff with their kind, for colouring. */
 export function diffLines(diff: string): { kind: DiffLineKind; text: string }[] {

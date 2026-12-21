@@ -614,7 +614,7 @@ mod tests {
 
     fn meta(title: &str, modified: &str) -> ObjectMeta {
         ObjectMeta {
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             title: title.into(),
             created: "2026-12-01T10:00:00Z".into(),
             modified: modified.into(),

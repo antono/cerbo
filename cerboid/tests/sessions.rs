@@ -472,11 +472,17 @@ fn writes_on_the_session_socket_follow_the_vaults_permission() {
     assert_eq!(content_of(&mut person, &vault, &page), "two");
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { .. }));
     // It carries the page's text around the write, for the feed's diff
-    // (change `agent-change-diff`).
-    assert!(matches!(
-        events.last(),
-        Some(SessionEventBody::PageChanged { path, before: Some(b), after: Some(a) }) if *path == page && b == "old" && a == "two"
-    ), "{events:?}");
+    // (change `object-types-and-diffs`).
+    let files = |events: &[SessionEventBody]| -> Vec<(String, String, String)> {
+        match events.last() {
+            Some(SessionEventBody::PageChanged { files, .. }) => {
+                files.iter().map(|f| (f.path.clone(), f.before.clone(), f.after.clone())).collect()
+            }
+            other => panic!("no page change: {other:?}"),
+        }
+    };
+    let t = |p: &str, b: &str, a: &str| (p.to_string(), b.to_string(), a.to_string());
+    assert_eq!(files(&events), [t("page.md", "old", "two")]);
     assert!(replay(&mut person, &info.id).iter().any(|e| matches!(&e.body, SessionEventBody::PageChanged { path, .. } if *path == page)));
 
     // A new page's text starts empty.
@@ -485,16 +491,14 @@ fn writes_on_the_session_socket_follow_the_vaults_permission() {
         .unwrap();
     let made = made["uuid"].as_str().unwrap().to_string();
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == made));
-    assert!(matches!(
-        events.last(),
-        Some(SessionEventBody::PageChanged { before: Some(b), after: Some(a), .. }) if b.is_empty() && a == "hello"
-    ), "{events:?}");
+    assert_eq!(files(&events), [t("page.md", "", "hello")]);
 
-    // A database is no text: its change carries none.
+    // A database diffs too: its schema and its table.
     let db = agent_conn.call(Call::DatabaseCreate { vault: vault.clone(), title: "Books".into(), path: None }).unwrap();
     let db = db["uuid"].as_str().unwrap().to_string();
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == db));
-    assert!(matches!(events.last(), Some(SessionEventBody::PageChanged { before: None, after: None, .. })), "{events:?}");
+    let paths: Vec<String> = files(&events).into_iter().map(|(p, b, _)| { assert!(b.is_empty()); p }).collect();
+    assert_eq!(paths, ["schema.toml".to_string(), "tables/Table.csv".to_string()], "{events:?}");
 
     // approve: a card in the feed, then applied after the person approves.
     env.set(&vault, AgentPermission::Approve);

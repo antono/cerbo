@@ -39,7 +39,7 @@ pub struct DiskUsage {
     pub lfs: u64,
 }
 
-/// Objects of the vault by type (`Product`, `Attachment`, …).
+/// Objects of the vault by type (`Note`, `Attachment`, …).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectCounts {

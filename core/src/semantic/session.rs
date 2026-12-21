@@ -680,7 +680,7 @@ mod tests {
         }
 
         fn page(&self, title: &str, body: &str) -> String {
-            let uuid = object_create(&self.cerbo(), None, ObjectType::Product, title.into()).unwrap();
+            let uuid = object_create(&self.cerbo(), None, ObjectType::Note, title.into()).unwrap();
             crate::page::page_write(&self.cerbo(), uuid.clone(), format!("# {title}\n\n{body}")).unwrap();
             uuid
         }
@@ -1262,7 +1262,7 @@ mod tests {
         assert_eq!(column(&vault.query(broken)), [vault.iri(MISSING)]);
 
         // The target is created later with that UUID.
-        object_create(&vault.cerbo(), Some(MISSING.into()), ObjectType::Product, "Later".into()).unwrap();
+        object_create(&vault.cerbo(), Some(MISSING.into()), ObjectType::Note, "Later".into()).unwrap();
         assert!(cites(&vault, &source, MISSING));
         assert_eq!(column(&vault.query(broken)), Vec::<String>::new());
     }
@@ -1320,7 +1320,7 @@ mod tests {
 
         let entries = crate::semantic::backlinks(&vault.ctx, &target, IndexOptions::default()).unwrap();
         let shown: Vec<(&str, &str, ObjectType)> = entries.iter().map(|e| (e.uuid.as_str(), e.title.as_str(), e.object_type)).collect();
-        assert_eq!(shown, [(view.as_str(), "Work", ObjectType::View), (linker.as_str(), "Zed", ObjectType::Product)]);
+        assert_eq!(shown, [(view.as_str(), "Work", ObjectType::View), (linker.as_str(), "Zed", ObjectType::Note)]);
         assert!(vault.backlinks(&queried).is_empty(), "a query node is not a backlink");
 
 

@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn page_is_not_a_memory() {
         let (_tmp, ctx) = vault();
-        let page = object::object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
+        let page = object::object_create(&ctx, None, ObjectType::Note, "Page".into()).unwrap();
         let replace = MemoryInput { uuid: Some(page.clone()), ..input("A", "user", "x") };
         assert!(memory_write(&ctx, &replace).unwrap_err().contains("not a memory"));
         assert!(memory_delete(&ctx, &page).unwrap_err().contains("not a memory"));
@@ -337,7 +337,7 @@ mod tests {
     #[test]
     fn pages_and_memories_are_apart() {
         let (_tmp, ctx) = vault();
-        object::object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
+        object::object_create(&ctx, None, ObjectType::Note, "Page".into()).unwrap();
         memory_write(&ctx, &input("Memo", "user", "x")).unwrap();
         let pages = crate::page::page_list(&ctx).unwrap();
         assert_eq!(pages.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Page"]);
@@ -346,8 +346,8 @@ mod tests {
     #[test]
     fn linking_memories_are_found_and_trashed_ones_are_not() {
         let (_tmp, ctx) = vault();
-        let page = object::object_create(&ctx, None, ObjectType::Product, "Hardware".into()).unwrap();
-        let other = object::object_create(&ctx, None, ObjectType::Product, "Other".into()).unwrap();
+        let page = object::object_create(&ctx, None, ObjectType::Note, "Hardware".into()).unwrap();
+        let other = object::object_create(&ctx, None, ObjectType::Note, "Other".into()).unwrap();
         let linked = memory_write(&ctx, &input("Rule", "feedback", &format!("See [Hardware](cerbo:///{page})."))).unwrap();
         memory_write(&ctx, &input("Unrelated", "user", "nothing")).unwrap();
         let found: Vec<String> = memories_linking_to(&ctx, &page).unwrap().into_iter().map(|m| m.uuid).collect();

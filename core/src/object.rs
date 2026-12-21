@@ -6,22 +6,51 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 // ── Object Types ─────────────────────────────────────
+//
+// The object types of a vault (spec `object-types`): this table is the one
+// place that says what a type is called, which of its files are text and
+// whether it can be shown as a diff. The daemon and the desktop app take it
+// from here.
+
+/// An object type, by its JSON name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ObjectType {
-    Product,   // User-created, editable
-    Source,    // Imported, read-only
+    /// A note: Markdown in `page.md`. Its older names read as a note:
+    /// `"Product"`, and `"Source"`, the read-only web page type that is gone.
+    #[serde(alias = "Product", alias = "Source")]
+    Note,
     Attachment, // Binary file
-    Ontology,  // Ontology definition
-    View,      // Alternative sidebar tree over pages (spec `vault-views`)
-    Database,  // Tables of rows: `schema.toml` + `tables/*.csv`
-    Memory,    // What an agent remembers about the vault (spec `agent-memory`)
+    Ontology,   // Ontology definition: `ontology.ttl`
+    View,       // Alternative sidebar tree over pages (spec `vault-views`): `view.toml`
+    Database,   // Tables of rows: `schema.toml` + `tables/*.csv`
+    Memory,     // What an agent remembers about the vault (spec `agent-memory`)
+}
+
+/// One row of the type table, as clients read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObjectTypeInfo {
+    #[serde(rename = "type")]
+    pub object_type: ObjectType,
+    pub label: &'static str,
+    pub plural: &'static str,
+    pub diffable: bool,
 }
 
 impl ObjectType {
+    /// Every type, in the table's order.
+    pub const ALL: [ObjectType; 6] = [
+        ObjectType::Note,
+        ObjectType::Memory,
+        ObjectType::Database,
+        ObjectType::Ontology,
+        ObjectType::View,
+        ObjectType::Attachment,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
-            ObjectType::Product => "Product",
-            ObjectType::Source => "Source",
+            ObjectType::Note => "Note",
             ObjectType::Attachment => "Attachment",
             ObjectType::Ontology => "Ontology",
             ObjectType::View => "View",
@@ -30,8 +59,70 @@ impl ObjectType {
         }
     }
 
-    pub fn is_readonly(&self) -> bool {
-        matches!(self, ObjectType::Source)
+    /// The name people see.
+    pub fn label(&self) -> &'static str {
+        match self {
+            ObjectType::Note => "Note",
+            ObjectType::Attachment => "Attachment",
+            ObjectType::Ontology => "Ontology",
+            ObjectType::View => "View",
+            ObjectType::Database => "Database",
+            ObjectType::Memory => "Agent memory",
+        }
+    }
+
+    /// The name of several objects of the type ("Notes").
+    pub fn plural(&self) -> &'static str {
+        match self {
+            ObjectType::Note => "Notes",
+            ObjectType::Attachment => "Attachments",
+            ObjectType::Ontology => "Ontologies",
+            ObjectType::View => "Views",
+            ObjectType::Database => "Databases",
+            ObjectType::Memory => "Agent memories",
+        }
+    }
+
+    /// Whether the type's files are text a word diff can show.
+    pub fn diffable(&self) -> bool {
+        !matches!(self, ObjectType::Attachment)
+    }
+
+    /// The text files of an object of this type, paths relative to its
+    /// folder, in the table's order, out of `files` (every file path the
+    /// object has, on disk or in a commit). A database's tables follow its
+    /// schema, by name. None for a type that is not diffable.
+    pub fn text_files<'a>(&self, files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+        let files: Vec<&str> = files.into_iter().collect();
+        let has = |name: &str| files.contains(&name);
+        let one = |name: &str| if has(name) { vec![name.to_string()] } else { Vec::new() };
+        match self {
+            ObjectType::Note | ObjectType::Memory => one(crate::layout::PAGE_FILE),
+            ObjectType::Ontology => one(crate::vocabulary::VOCAB_FILE),
+            ObjectType::View => one(crate::view::VIEW_FILE),
+            ObjectType::Database => {
+                let mut out = one(crate::database::SCHEMA_FILE);
+                let prefix = format!("{}/", crate::database::TABLES_DIR);
+                let mut tables: Vec<String> = files
+                    .iter()
+                    .filter(|f| f.starts_with(&prefix) && f.ends_with(".csv") && !f[prefix.len()..].contains('/'))
+                    .map(|f| f.to_string())
+                    .collect();
+                tables.sort();
+                out.extend(tables);
+                out
+            }
+            ObjectType::Attachment => Vec::new(),
+        }
+    }
+
+    pub fn info(&self) -> ObjectTypeInfo {
+        ObjectTypeInfo { object_type: *self, label: self.label(), plural: self.plural(), diffable: self.diffable() }
+    }
+
+    /// The whole table.
+    pub fn table() -> Vec<ObjectTypeInfo> {
+        Self::ALL.iter().map(|t| t.info()).collect()
     }
 
     /// The class recorded as this object's `rdf:type`: schema.org, except
@@ -41,8 +132,7 @@ impl ObjectType {
             return crate::rdf::cerbo("AgentMemory");
         }
         crate::rdf::schema(match self {
-            ObjectType::Product => "NoteDigitalDocument",
-            ObjectType::Source => "WebPage",
+            ObjectType::Note => "NoteDigitalDocument",
             ObjectType::Attachment => "MediaObject",
             ObjectType::Ontology => "DefinedTermSet",
             ObjectType::View => "ItemList",
@@ -54,17 +144,11 @@ impl ObjectType {
     /// The inverse of [`ObjectType::class_iri`]. Any other class — a user's own
     /// `schema:Recipe`, say — is not an object class and yields `None`.
     pub fn from_class_iri(iri: &str) -> Option<Self> {
-        [
-            ObjectType::Product,
-            ObjectType::Source,
-            ObjectType::Attachment,
-            ObjectType::Ontology,
-            ObjectType::View,
-            ObjectType::Database,
-            ObjectType::Memory,
-        ]
-        .into_iter()
-        .find(|t| t.class_iri().as_str() == iri)
+        // The read-only web page type that is gone (spec `object-types`).
+        if iri == "https://schema.org/WebPage" {
+            return Some(ObjectType::Note);
+        }
+        Self::ALL.into_iter().find(|t| t.class_iri().as_str() == iri)
     }
 }
 
@@ -110,7 +194,7 @@ impl ObjectMeta {
     /// Read `meta.ttl` from Turtle.
     ///
     /// A file that records more than one object class is refused with
-    /// `InvalidData`: guessing could make a note read-only or vice versa.
+    /// `InvalidData`: guessing could make a note a database or vice versa.
     pub fn read_from_file(meta_path: &Path) -> io::Result<Self> {
         let content = fs::read_to_string(meta_path)?;
         // The directory is the object's UUID; it names the object in errors
@@ -207,7 +291,7 @@ impl ObjectMeta {
 
     fn empty() -> Self {
         ObjectMeta {
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             title: String::new(),
             created: String::new(),
             modified: String::new(),
@@ -303,10 +387,10 @@ impl ObjectMeta {
 
 /// The object's class from the classes a `meta.ttl` names: none means a note,
 /// as it always has; two or more is refused with an error naming the UUID and
-/// every class, because guessing could make a note read-only or vice versa.
+/// every class, because guessing could make a note a database or vice versa.
 fn single_class(classes: &[ObjectType], uuid: Option<&str>) -> Result<ObjectType, String> {
     match classes {
-        [] => Ok(ObjectType::Product),
+        [] => Ok(ObjectType::Note),
         [only] => Ok(*only),
         several => {
             let names: Vec<String> = several
@@ -406,7 +490,7 @@ pub fn object_create(
     // Create meta.ttl
     let now = chrono::Utc::now().to_rfc3339();
     let auto_slug = match obj_type {
-        ObjectType::Product | ObjectType::Source => {
+        ObjectType::Note => {
             let parsed_uuid = Uuid::parse_str(&uuid).unwrap_or_else(|_| Uuid::new_v4());
             Some(crate::slug::slugify(&title, parsed_uuid))
         }
@@ -427,7 +511,7 @@ pub fn object_create(
     meta.write_to_file(&meta_path, &uuid)
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
 
-    // Create page.md for Product/Source/Ontology types (not Attachment)
+    // Create page.md for notes and ontologies (not attachments)
     if !matches!(obj_type, ObjectType::Attachment | ObjectType::Database) {
         let page_path = obj_dir.join("page.md");
         let content = format!("# {}\n", title);
@@ -459,7 +543,7 @@ pub fn object_create_with_metadata(
     // Create meta.ttl
     let now = chrono::Utc::now().to_rfc3339();
     let slug = match obj_type {
-        ObjectType::Product | ObjectType::Source => {
+        ObjectType::Note => {
             if let Some(custom) = custom_slug {
                 Some(custom)
             } else {
@@ -484,7 +568,7 @@ pub fn object_create_with_metadata(
     meta.write_to_file(&meta_path, &uuid)
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
 
-    // Create page.md for Product/Source/Ontology types (not Attachment)
+    // Create page.md for notes and ontologies (not attachments)
     if !matches!(obj_type, ObjectType::Attachment | ObjectType::Database) {
         let page_path = obj_dir.join("page.md");
         let content = format!("# {}\n", title);
@@ -505,7 +589,7 @@ pub fn trash_dir(ctx: &CerboContext) -> PathBuf {
     crate::layout::trash_dir(&ctx.config_dir)
 }
 
-/// Delete an object by UUID. Fails if type is Source (read-only).
+/// Delete an object by UUID.
 ///
 /// The object's directory is moved into `trash/` rather than destroyed,
 /// so a mistaken delete is recoverable from the vault itself. Every file inside
@@ -519,14 +603,11 @@ pub fn object_delete(ctx: &CerboContext, uuid: &str) -> Result<(), String> {
         return Err(format!("Object not found: {}", uuid));
     }
 
-    // The read-only refusal happens before anything is moved.
+    // An object whose `meta.ttl` cannot be read is left where it is; the
+    // refusal happens before anything is moved.
     let meta_path = obj_dir.join("meta.ttl");
     if meta_path.exists() {
-        let meta = ObjectMeta::read_from_file(&meta_path)
-            .map_err(|e| format!("Failed to read meta.ttl: {}", e))?;
-        if meta.object_type.is_readonly() {
-            return Err("Cannot delete source type (read-only)".to_string());
-        }
+        ObjectMeta::read_from_file(&meta_path).map_err(|e| format!("Failed to read meta.ttl: {}", e))?;
     }
 
     let trash = trash_dir(ctx);
@@ -555,50 +636,6 @@ fn unique_trash_entry(trash: &Path, uuid: &str) -> PathBuf {
         n += 1;
     }
     candidate
-}
-
-/// Import a URL as a Source object (read-only)
-/// Fetches content from URL and creates a Source object (`rdf:type schema:WebPage`)
-pub fn object_import(ctx: &CerboContext, url: &str) -> Result<String, String> {
-    // Fetch content (use reqwest blocking client)
-    let body = fetch_url_content(url)?;
-
-    // Create Source object
-    let uuid = Uuid::new_v4().to_string();
-    let obj_dir = object_path(ctx, &uuid);
-
-    create_object_dir(ctx, &obj_dir)?;
-
-    // Create meta.ttl with original-url
-    let now = chrono::Utc::now().to_rfc3339();
-    let import_title = format!("Imported: {}", url);
-    let import_slug = {
-        let parsed_uuid = Uuid::parse_str(&uuid).unwrap_or_else(|_| Uuid::new_v4());
-        Some(crate::slug::slugify(&import_title, parsed_uuid))
-    };
-    let meta = ObjectMeta {
-        object_type: ObjectType::Source,
-        title: import_title.clone(),
-        created: now.clone(),
-        modified: now,
-        original_url: Some(url.to_string()),
-        mime_type: Some("text/markdown".to_string()),
-        slug: import_slug,
-        virtual_path: None,
-    };
-
-    let meta_path = obj_dir.join("meta.ttl");
-    meta.write_to_file(&meta_path, &uuid)
-        .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
-
-    // Create page.md with imported content
-    let page_path = obj_dir.join("page.md");
-    crate::fsio::write_atomic_str(&page_path, &body)
-        .map_err(|e| format!("Failed to write page.md: {}", e))?;
-
-    sync_index(ctx, &uuid);
-    crate::guide::after_structure_change(ctx);
-    Ok(uuid)
 }
 
 /// Import an ontology URL as an Ontology object (`cerbo import-ontology`):
@@ -637,7 +674,7 @@ pub fn object_read(ctx: &CerboContext, uuid: &str) -> Result<String, String> {
         .map_err(|e| format!("Failed to read page.md: {}", e))
 }
 
-/// Write page.md content for an object. Fails if type is Source (read-only).
+/// Write page.md content for an object.
 ///
 /// Only the object's own files are written; the objects it links to are never
 /// touched. Its graph in the semantic index is updated afterwards.
@@ -656,16 +693,6 @@ pub(crate) fn write_page_content(ctx: &CerboContext, uuid: &str, content: &str) 
         return Err(format!("Object not found: {}", uuid));
     }
 
-    // Check if read-only
-    let meta_path = obj_dir.join("meta.ttl");
-    if meta_path.exists() {
-        let meta = ObjectMeta::read_from_file(&meta_path)
-            .map_err(|e| format!("Failed to read meta.ttl: {}", e))?;
-        if meta.object_type.is_readonly() {
-            return Err("Cannot write to source type (read-only)".to_string());
-        }
-    }
-
     // Links into this vault are stored in its own form, `cerbo:///<uuid>`, so
     // the file never carries the vault's id (an agent may paste the absolute
     // IRI a query returned).
@@ -673,6 +700,12 @@ pub(crate) fn write_page_content(ctx: &CerboContext, uuid: &str, content: &str) 
         Ok(Some(vault)) => crate::uri::relativize_text(content, &vault),
         _ => content.to_string(),
     };
+    // An object whose `meta.ttl` cannot be read (two object classes, say) is
+    // not written: guessing its type could write into the wrong kind.
+    let meta_path = obj_dir.join("meta.ttl");
+    if meta_path.exists() {
+        ObjectMeta::read_from_file(&meta_path).map_err(|e| format!("Failed to read meta.ttl: {}", e))?;
+    }
     let page_path = obj_dir.join("page.md");
     // Saving the text the page already holds (an editor saving on leave, an
     // agent writing back what it read) changes nothing: neither page.md nor
@@ -800,7 +833,7 @@ pub fn object_list(ctx: &CerboContext) -> Result<Vec<ObjectEntry>, String> {
                 objects.push(ObjectEntry {
                     uuid,
                     title: "Untitled".to_string(),
-                    object_type: ObjectType::Product,
+                    object_type: ObjectType::Note,
                     virtual_path: None,
                     has_page,
                     file: None,
@@ -896,7 +929,7 @@ pub fn object_create_typed(
         return Err("the title must not be empty".to_string());
     }
     match obj_type {
-        ObjectType::Product => {
+        ObjectType::Note => {
             let path = virtual_path.filter(|p| !p.is_empty());
             if let Some(p) = &path {
                 crate::vault::validate_virtual_path(p).map_err(|e| format!("invalid virtualPath {p:?}: {e}"))?;
@@ -1207,7 +1240,7 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let gone = tmp.path().join("deleted-vault");
         let ctx = CerboContext { config_dir: gone.clone(), cache_dir: tmp.path().join("cache") };
-        let err = object_create(&ctx, None, ObjectType::Product, "Index".into()).unwrap_err();
+        let err = object_create(&ctx, None, ObjectType::Note, "Index".into()).unwrap_err();
         assert!(err.contains("Vault is gone"), "{err}");
         assert!(!gone.exists(), "a deleted vault must not come back");
     }
@@ -1215,7 +1248,7 @@ mod tests {
     #[test]
     fn writing_the_same_text_leaves_page_and_meta_untouched() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Notes".to_string()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Notes".to_string()).unwrap();
         let dir = object_path(&ctx, &uuid);
         let meta_before = fs::read_to_string(dir.join("meta.ttl")).unwrap();
         let page_mtime = fs::metadata(dir.join("page.md")).unwrap().modified().unwrap();
@@ -1239,8 +1272,8 @@ mod tests {
     fn test_object_create_and_read() {
         let (_tmp, ctx) = create_test_context();
 
-        // Create a Product page
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Test Page".to_string()).unwrap();
+        // Create a note
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Test Page".to_string()).unwrap();
         assert!(!uuid.is_empty());
 
         // Read page.md
@@ -1256,7 +1289,7 @@ mod tests {
         let (_tmp, ctx) = create_test_context();
 
         let test_uuid = "test-uuid-1234";
-        let uuid = object_create(&ctx, Some(test_uuid.to_string()), ObjectType::Product, "Another Page".to_string()).unwrap();
+        let uuid = object_create(&ctx, Some(test_uuid.to_string()), ObjectType::Note, "Another Page".to_string()).unwrap();
         assert_eq!(uuid, test_uuid);
 
         let _ = object_delete(&ctx, test_uuid);
@@ -1281,33 +1314,10 @@ mod tests {
     }
 
     #[test]
-    fn test_source_type_readonly() {
-        let (_tmp, ctx) = create_test_context();
-
-        // Create a Source object (read-only)
-        let uuid = object_create(&ctx, None, ObjectType::Source, "Imported Page".to_string()).unwrap();
-
-        // Try to write (should fail)
-        let result = object_write(&ctx, &uuid, "new content");
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("read-only"));
-
-        // Try to delete (should fail)
-        let result = object_delete(&ctx, &uuid);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("read-only"));
-
-        // Cleanup: manually remove for test (bypass read-only check)
-        let obj_dir = object_path(&ctx, &uuid);
-        let _ = fs::remove_dir_all(&obj_dir);
-
-    }
-
-    #[test]
     fn test_object_write_and_read() {
         let (_tmp, ctx) = create_test_context();
 
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Editable Page".to_string()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Editable Page".to_string()).unwrap();
 
         // Write new content
         let new_content = "# Editable Page\n\nThis is updated content.";
@@ -1352,7 +1362,7 @@ mod tests {
     fn test_meta_ttl_creation() {
         let (_tmp, ctx) = create_test_context();
 
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Meta Test".to_string()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Meta Test".to_string()).unwrap();
 
         let obj_dir = object_path(&ctx, &uuid);
         let meta_path = obj_dir.join("meta.ttl");
@@ -1371,9 +1381,9 @@ mod tests {
     #[test]
     fn test_object_create_product_has_slug() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "My Test Page".to_string()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "My Test Page".to_string()).unwrap();
         let meta = ObjectMeta::read_from_file(&object_path(&ctx, &uuid).join("meta.ttl")).unwrap();
-        assert!(meta.slug.is_some(), "Product page should have auto-generated slug");
+        assert!(meta.slug.is_some(), "a note should have an auto-generated slug");
         let slug = meta.slug.unwrap();
         assert!(slug.contains("my-test-page"), "slug: {slug}");
         let _ = object_delete(&ctx, &uuid);
@@ -1385,7 +1395,7 @@ mod tests {
         let meta_path = tmp.path().join("meta.ttl");
         let now = chrono::Utc::now().to_rfc3339();
         let original = ObjectMeta {
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             title: "Round Trip".to_string(),
             created: now.clone(),
             modified: now,
@@ -1406,7 +1416,7 @@ mod tests {
         let meta_path = tmp.path().join("meta.ttl");
         let now = chrono::Utc::now().to_rfc3339();
         let original = ObjectMeta {
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             title: "No Slug".to_string(),
             created: now.clone(),
             modified: now,
@@ -1452,7 +1462,7 @@ mod tests {
     #[test]
     fn delete_moves_the_object_to_trash_intact() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Doomed".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Doomed".into()).unwrap();
 
         let obj_dir = object_path(&ctx, &uuid);
         let page_before = fs::read(obj_dir.join("page.md")).unwrap();
@@ -1476,26 +1486,15 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_read_only_object_creates_no_trash_entry() {
-        let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Source, "Imported".into()).unwrap();
-
-        let err = object_delete(&ctx, &uuid).unwrap_err();
-        assert!(err.contains("read-only"), "{err}");
-        assert!(object_path(&ctx, &uuid).is_dir(), "the object must be untouched");
-        assert!(trash_entries(&ctx).is_empty(), "nothing may be moved before the refusal");
-    }
-
-    #[test]
     fn deleting_the_same_uuid_twice_keeps_both_entries() {
         let (_tmp, ctx) = create_test_context();
         let uuid = "77777777-7777-7777-7777-777777777777".to_string();
 
-        object_create(&ctx, Some(uuid.clone()), ObjectType::Product, "First".into()).unwrap();
+        object_create(&ctx, Some(uuid.clone()), ObjectType::Note, "First".into()).unwrap();
         object_write(&ctx, &uuid, "# First\n").unwrap();
         object_delete(&ctx, &uuid).unwrap();
 
-        object_create(&ctx, Some(uuid.clone()), ObjectType::Product, "Second".into()).unwrap();
+        object_create(&ctx, Some(uuid.clone()), ObjectType::Note, "Second".into()).unwrap();
         object_write(&ctx, &uuid, "# Second\n").unwrap();
         object_delete(&ctx, &uuid).unwrap();
 
@@ -1513,7 +1512,7 @@ mod tests {
     #[test]
     fn a_trashed_object_disappears_from_listings_and_does_not_resolve() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Gone".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Gone".into()).unwrap();
         object_delete(&ctx, &uuid).unwrap();
 
         let listed = crate::page::page_list(&ctx).unwrap();
@@ -1528,8 +1527,8 @@ mod tests {
         fs::write(&file, b"png").unwrap();
         let attachment = attachment_add(&ctx, "", &file).unwrap();
         let old_form = attachment_add(&ctx, "", &file).unwrap();
-        let note = object_create(&ctx, None, ObjectType::Product, "Note".into()).unwrap();
-        let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
+        let note = object_create(&ctx, None, ObjectType::Note, "Note".into()).unwrap();
+        let page = object_create(&ctx, None, ObjectType::Note, "Page".into()).unwrap();
         let missing = "deadbeef-0000-4000-8000-000000000137";
         object_write(
             &ctx,
@@ -1552,7 +1551,7 @@ mod tests {
         let file = tmp.path().join("photo.png");
         fs::write(&file, b"png").unwrap();
         let attachment = attachment_add(&ctx, "", &file).unwrap();
-        let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
+        let page = object_create(&ctx, None, ObjectType::Note, "Page".into()).unwrap();
         object_write(&ctx, &page, &format!("![a](cerbo:///{attachment})")).unwrap();
 
         assert_eq!(
@@ -1583,7 +1582,7 @@ mod tests {
     #[test]
     fn attachment_delete_and_open_refuse_a_page() {
         let (_tmp, ctx) = create_test_context();
-        let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
+        let page = object_create(&ctx, None, ObjectType::Note, "Page".into()).unwrap();
 
         assert_eq!(attachment_delete(&ctx, &page), Err(format!("Not an attachment: {page}")));
         assert_eq!(attachment_file_path(&ctx, &page), Err(format!("Not an attachment: {page}")));
@@ -1597,7 +1596,7 @@ mod tests {
     fn attachment_delete_moves_the_attachment_to_the_trash() {
         let (_tmp, ctx) = create_test_context();
         let attachment = attachment_add_bytes(&ctx, "note.txt", b"text").unwrap();
-        let page = object_create(&ctx, None, ObjectType::Product, "Page".into()).unwrap();
+        let page = object_create(&ctx, None, ObjectType::Note, "Page".into()).unwrap();
         let text = format!("[note.txt](cerbo:///{attachment})");
         object_write(&ctx, &page, &text).unwrap();
 
@@ -1736,8 +1735,8 @@ mod tests {
     #[test]
     fn saving_a_link_to_a_trashed_object_does_not_resurrect_it() {
         let (_tmp, ctx) = create_test_context();
-        let target = object_create(&ctx, None, ObjectType::Product, "Target".into()).unwrap();
-        let source = object_create(&ctx, None, ObjectType::Product, "Source".into()).unwrap();
+        let target = object_create(&ctx, None, ObjectType::Note, "Target".into()).unwrap();
+        let source = object_create(&ctx, None, ObjectType::Note, "Source".into()).unwrap();
         object_delete(&ctx, &target).unwrap();
 
         object_write(&ctx, &source, &format!("cerbo:///{target}"))
@@ -1759,7 +1758,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Locked".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Locked".into()).unwrap();
         let obj_dir = object_path(&ctx, &uuid);
         let meta_path = obj_dir.join("meta.ttl");
 
@@ -1785,7 +1784,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Locked".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Locked".into()).unwrap();
         let obj_dir = object_path(&ctx, &uuid);
         let before = fs::read(obj_dir.join("page.md")).unwrap();
 
@@ -1826,10 +1825,10 @@ mod tests {
     fn title_that_looks_like_a_type_assertion_round_trips() {
         let (_tmp, ctx) = create_test_context();
         let title = "RDF :type :Source notes".to_string();
-        let uuid = object_create(&ctx, None, ObjectType::Product, title.clone()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, title.clone()).unwrap();
 
         let meta = ObjectMeta::read_from_file(&object_path(&ctx, &uuid).join("meta.ttl")).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Product, "title injected a type");
+        assert_eq!(meta.object_type, ObjectType::Note, "title injected a type");
         assert_eq!(meta.title, title);
 
         // …and the page stays usable.
@@ -1898,7 +1897,7 @@ mod tests {
     #[test]
     fn page_meta_uses_schema_org_classes_and_properties() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Index".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Index".into()).unwrap();
         let content = fs::read_to_string(object_path(&ctx, &uuid).join("meta.ttl")).unwrap();
         let (types, triples) = parsed_meta(&content);
 
@@ -1930,24 +1929,50 @@ mod tests {
     }
 
     #[test]
-    fn source_meta_is_a_read_only_web_page_with_a_url() {
-        let mut meta = ObjectMeta::empty();
-        meta.object_type = ObjectType::Source;
-        meta.title = "Imported".into();
-        meta.original_url = Some("https://example.org/137".into());
-        let content = meta.to_turtle(UUID_137);
-        let (types, triples) = parsed_meta(&content);
+    fn a_legacy_web_page_reads_as_a_note() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("meta.ttl");
+        fs::write(&path, format!("<cerbo:///{UUID_137}> a <https://schema.org/WebPage> .\n")).unwrap();
+        assert_eq!(ObjectMeta::read_from_file(&path).unwrap().object_type, ObjectType::Note);
+        for old in ["\"Source\"", "\"Product\""] {
+            assert_eq!(serde_json::from_str::<ObjectType>(old).unwrap(), ObjectType::Note, "{old}");
+        }
+        assert_eq!(serde_json::to_string(&ObjectType::Note).unwrap(), "\"Note\"");
+    }
 
-        assert_eq!(types, ["https://schema.org/WebPage"]);
+    #[test]
+    fn the_type_table_lists_every_type_with_its_label_and_diff_flag() {
+        let table: Vec<(&str, &str, &str, bool)> = ObjectType::table()
+            .iter()
+            .map(|t| (t.object_type.as_str(), t.label, t.plural, t.diffable))
+            .collect();
         assert_eq!(
-            object_of(&triples, "https://schema.org/url"),
-            Some(oxrdf::Term::from(oxrdf::NamedNode::new_unchecked("https://example.org/137"))),
-            "schema:url must be an IRI:\n{content}"
+            table,
+            [
+                ("Note", "Note", "Notes", true),
+                ("Memory", "Agent memory", "Agent memories", true),
+                ("Database", "Database", "Databases", true),
+                ("Ontology", "Ontology", "Ontologies", true),
+                ("View", "View", "Views", true),
+                ("Attachment", "Attachment", "Attachments", false),
+            ]
         );
-        let read = roundtrip(&meta);
-        assert_eq!(read.object_type, ObjectType::Source);
-        assert!(read.object_type.is_readonly());
-        assert_eq!(read.original_url.as_deref(), Some("https://example.org/137"));
+        let json = serde_json::to_value(ObjectType::Note.info()).unwrap();
+        assert_eq!(json, serde_json::json!({ "type": "Note", "label": "Note", "plural": "Notes", "diffable": true }));
+    }
+
+    #[test]
+    fn text_files_follow_the_table_order() {
+        let files = ["meta.ttl", "tables/Tasks.csv", "schema.toml", "tables/Bugs.csv", "annotations.ttl", "tables/x/y.csv"];
+        assert_eq!(
+            ObjectType::Database.text_files(files),
+            ["schema.toml", "tables/Bugs.csv", "tables/Tasks.csv"]
+        );
+        assert_eq!(ObjectType::Note.text_files(["meta.ttl", "page.md"]), ["page.md"]);
+        assert_eq!(ObjectType::Ontology.text_files(["ontology.ttl", "meta.ttl"]), ["ontology.ttl"]);
+        assert_eq!(ObjectType::View.text_files(["view.toml"]), ["view.toml"]);
+        assert!(ObjectType::Attachment.text_files(["photo.png", "meta.ttl"]).is_empty());
+        assert!(ObjectType::Note.text_files(["meta.ttl"]).is_empty());
     }
 
     #[test]
@@ -1988,19 +2013,19 @@ mod tests {
         )
         .unwrap();
         let meta = ObjectMeta::read_from_file(&path).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Source);
+        assert_eq!(meta.object_type, ObjectType::Note);
         assert_eq!(meta.original_url.as_deref(), Some("https://example.org/137"));
     }
 
     #[test]
     fn ambiguous_object_class_is_refused_and_names_the_uuid_and_classes() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Product, "Both".into())
+        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Note, "Both".into())
             .unwrap();
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
         content.push_str(&format!(
-            "<cerbo:///{uuid}> a <https://schema.org/WebPage> .\n"
+            "<cerbo:///{uuid}> a <https://schema.org/Dataset> .\n"
         ));
         fs::write(&path, &content).unwrap();
         let page_before = fs::read(object_path(&ctx, &uuid).join("page.md")).unwrap();
@@ -2008,7 +2033,7 @@ mod tests {
         let err = ObjectMeta::read_from_file(&path).unwrap_err().to_string();
         assert!(err.contains(&uuid), "error must name the UUID: {err}");
         assert!(err.contains("https://schema.org/NoteDigitalDocument"), "{err}");
-        assert!(err.contains("https://schema.org/WebPage"), "{err}");
+        assert!(err.contains("https://schema.org/Dataset"), "{err}");
 
         // Neither class wins: the object is not written.
         let write = object_write(&ctx, &uuid, "# changed\n").unwrap_err();
@@ -2020,7 +2045,7 @@ mod tests {
     #[test]
     fn extra_unrelated_class_keeps_a_note_a_note() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Product, "Soup".into())
+        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Note, "Soup".into())
             .unwrap();
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
@@ -2028,7 +2053,7 @@ mod tests {
         fs::write(&path, content).unwrap();
 
         let meta = ObjectMeta::read_from_file(&path).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Product);
+        assert_eq!(meta.object_type, ObjectType::Note);
         assert_eq!(meta.title, "Soup");
         object_write(&ctx, &uuid, "# Soup\n\nstill a note\n").unwrap();
     }
@@ -2036,7 +2061,7 @@ mod tests {
     #[test]
     fn saving_keeps_the_triples_cerbo_does_not_model() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Product, "Soup".into())
+        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Note, "Soup".into())
             .unwrap();
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
@@ -2072,7 +2097,7 @@ mod tests {
     #[test]
     fn a_class_given_to_another_resource_is_not_the_objects_class() {
         let (_tmp, ctx) = create_test_context();
-        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Product, "Links".into())
+        let uuid = object_create(&ctx, Some(UUID_137.into()), ObjectType::Note, "Links".into())
             .unwrap();
         let path = object_path(&ctx, &uuid).join("meta.ttl");
         let mut content = fs::read_to_string(&path).unwrap();
@@ -2082,7 +2107,7 @@ mod tests {
         fs::write(&path, content).unwrap();
 
         let meta = ObjectMeta::read_from_file(&path).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Product);
+        assert_eq!(meta.object_type, ObjectType::Note);
         assert_eq!(meta.title, "Links");
         object_write(&ctx, &uuid, "# Links\n").unwrap();
     }
@@ -2137,7 +2162,7 @@ mod tests {
     #[test]
     fn object_list_lists_every_type_and_skips_leftovers() {
         let (_tmp, ctx) = test_vault();
-        let page = object_create_with_metadata(&ctx, None, ObjectType::Product, "Note".into(), None, Some("notes".into())).unwrap();
+        let page = object_create_with_metadata(&ctx, None, ObjectType::Note, "Note".into(), None, Some("notes".into())).unwrap();
         let onto = object_create(&ctx, None, ObjectType::Ontology, "Vocab".into()).unwrap();
         let db = object_create(&ctx, None, ObjectType::Database, "Library".into()).unwrap();
         let file = attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
@@ -2148,7 +2173,7 @@ mod tests {
 
         assert_eq!(list.len(), 4, "{list:?}");
         let p = entry(&list, &page);
-        assert_eq!((p.object_type, p.virtual_path.as_deref(), p.has_page), (ObjectType::Product, Some("notes"), true));
+        assert_eq!((p.object_type, p.virtual_path.as_deref(), p.has_page), (ObjectType::Note, Some("notes"), true));
         assert!(entry(&list, &onto).has_page, "an ontology keeps its text in page.md");
         assert_eq!((entry(&list, &db).object_type, entry(&list, &db).has_page), (ObjectType::Database, false));
         let f = entry(&list, &file);
@@ -2235,7 +2260,7 @@ mod tests {
     fn object_create_typed_makes_pages_views_and_databases() {
         let (_tmp, ctx) = test_vault();
 
-        let page = object_create_typed(&ctx, ObjectType::Product, "Untitled", Some("projects/2026".into()), &no_queries).unwrap();
+        let page = object_create_typed(&ctx, ObjectType::Note, "Untitled", Some("projects/2026".into()), &no_queries).unwrap();
         let view = object_create_typed(&ctx, ObjectType::View, "Untitled view", Some("ignored".into()), &no_queries).unwrap();
 
         let list = object_list(&ctx).unwrap();
@@ -2246,14 +2271,14 @@ mod tests {
         let db = object_create_typed(&ctx, ObjectType::Database, "Untitled database", Some("data".into()), &no_queries).unwrap();
         assert_eq!(entry(&object_list(&ctx).unwrap(), &db).virtual_path.as_deref(), Some("data"));
         assert!(object_create_typed(&ctx, ObjectType::Attachment, "x", None, &no_queries).unwrap_err().contains("Attachment"));
-        assert!(object_create_typed(&ctx, ObjectType::Product, "x", Some("/bad".into()), &no_queries).is_err());
-        assert!(object_create_typed(&ctx, ObjectType::Product, "  ", None, &no_queries).is_err());
+        assert!(object_create_typed(&ctx, ObjectType::Note, "x", Some("/bad".into()), &no_queries).is_err());
+        assert!(object_create_typed(&ctx, ObjectType::Note, "  ", None, &no_queries).is_err());
     }
 
     #[test]
     fn an_attachment_takes_its_pages_folder() {
         let (_tmp, ctx) = test_vault();
-        let in_folder = object_create_with_metadata(&ctx, None, ObjectType::Product, "Trip".into(), None, Some("trips/berlin".into())).unwrap();
+        let in_folder = object_create_with_metadata(&ctx, None, ObjectType::Note, "Trip".into(), None, Some("trips/berlin".into())).unwrap();
         let at_root = crate::page::page_create(&ctx, "Root".into()).unwrap();
         let src = _tmp.path().join("map.png");
         fs::write(&src, b"png").unwrap();

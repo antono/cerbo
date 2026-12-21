@@ -6,6 +6,8 @@
  * Free of Tauri and Svelte, so they run under vitest.
  */
 
+import { currentType, objectTypes, typePlural } from './object-types';
+
 // ── About ────────────────────────────────────────────────────────────────
 
 export interface DaemonStatus {
@@ -114,22 +116,19 @@ export interface VaultStats {
   } | null;
 }
 
-/** Object types in the order shown, with their plural names. */
-const TYPE_LABELS: [string, string][] = [
-  ['Product', 'Pages'],
-  ['Source', 'Imported sources'],
-  ['Attachment', 'Attachments'],
-  ['View', 'Views'],
-  ['Ontology', 'Ontologies'],
-  ['Memory', 'Agent memories'],
-];
-
-/** The object counts as rows, known types first, unknown types after by name; empty types left out. */
+/**
+ * The object counts as rows, named by their plural in core's type table
+ * (spec `object-types`), in its order; unknown types after by name; empty
+ * types left out. An older name (`Product`) counts as its type.
+ */
 export function typeRows(byType: Record<string, number>): [string, number][] {
-  const known = new Map(TYPE_LABELS);
-  const rows: [string, number][] = TYPE_LABELS.filter(([t]) => byType[t]).map(([t, label]) => [label, byType[t]]);
-  for (const t of Object.keys(byType).sort()) {
-    if (!known.has(t) && byType[t]) rows.push([t, byType[t]]);
+  const counts = new Map<string, number>();
+  for (const [t, n] of Object.entries(byType)) counts.set(currentType(t), (counts.get(currentType(t)) ?? 0) + n);
+  const known = objectTypes().map((t) => t.type);
+  const rows: [string, number][] = [];
+  for (const t of known) if (counts.get(t)) rows.push([typePlural(t), counts.get(t)!]);
+  for (const t of [...counts.keys()].sort()) {
+    if (!known.includes(t) && counts.get(t)) rows.push([t, counts.get(t)!]);
   }
   return rows;
 }

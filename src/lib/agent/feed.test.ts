@@ -147,7 +147,34 @@ describe('buildSessionView', () => {
     );
     const rows = view.items.filter((i) => i.kind === 'page');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ path: 'p', before: 'a', after: 'c' });
+    // An old feed's `before` / `after` read as `page.md`.
+    expect(rows[0]).toMatchObject({ path: 'p', files: [{ path: 'page.md', before: 'a', after: 'c' }] });
+  });
+
+  it('keeps each file of a database from its first text to its last', () => {
+    const view = buildSessionView(
+      log(
+        { type: 'user_message', text: 'a', context: [] },
+        { type: 'page_changed', path: 'db', files: [{ path: 'tables/Tasks.csv', before: 'x', after: 'y' }] },
+        {
+          type: 'page_changed',
+          path: 'db',
+          files: [
+            { path: 'schema.toml', before: 's', after: 't' },
+            { path: 'tables/Tasks.csv', before: 'y', after: 'z' },
+          ],
+        },
+      ),
+    );
+    const rows = view.items.filter((i) => i.kind === 'page');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      path: 'db',
+      files: [
+        { path: 'tables/Tasks.csv', before: 'x', after: 'z' },
+        { path: 'schema.toml', before: 's', after: 't' },
+      ],
+    });
   });
 
   it('drops the diff when a write in the turn carried no texts', () => {

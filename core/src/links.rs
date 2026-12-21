@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn saving_a_link_to_a_missing_object_creates_nothing() {
         let (_tmp, ctx) = create_test_context();
-        let source = object::object_create(&ctx, None, object::ObjectType::Product, "Source".into()).unwrap();
+        let source = object::object_create(&ctx, None, object::ObjectType::Note, "Source".into()).unwrap();
 
         let ghost = "deadbeef-0000-0000-0000-000000000137";
         page_write_with_links(&ctx, &source, &format!("# Source\n\ncerbo:///{ghost}"))
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn malformed_link_id_is_not_a_link_and_never_reaches_the_filesystem() {
         let (_tmp, ctx) = create_test_context();
-        let source = object::object_create(&ctx, None, object::ObjectType::Product, "Source".into()).unwrap();
+        let source = object::object_create(&ctx, None, object::ObjectType::Note, "Source".into()).unwrap();
 
         // Hex-ish and 36 characters long, like a UUID, but not one.
         let malformed = "deadbeef-00000000-0000-0000000001370";
@@ -138,8 +138,8 @@ mod tests {
     #[test]
     fn a_save_writes_nothing_outside_the_saved_page() {
         let (_tmp, ctx) = create_test_context();
-        let target = object::object_create(&ctx, None, object::ObjectType::Product, "Target".into()).unwrap();
-        let source = object::object_create(&ctx, None, object::ObjectType::Product, "Source".into()).unwrap();
+        let target = object::object_create(&ctx, None, object::ObjectType::Note, "Target".into()).unwrap();
+        let source = object::object_create(&ctx, None, object::ObjectType::Note, "Source".into()).unwrap();
         let source_dir = object::object_path(&ctx, &source);
 
         for content in [format!("# Source\n\ncerbo:///{target}"), "# Source\n\nno links".to_string()] {

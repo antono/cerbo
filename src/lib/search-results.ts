@@ -10,7 +10,7 @@
 export interface SearchHit {
   uuid: string;
   title: string;
-  /** The backend type: `Product` for a page, `Database`, `Attachment`, `View`, … */
+  /** The backend type: `Note` for a page, `Database`, `Attachment`, `View`, … */
   objectType: string;
 }
 
@@ -35,7 +35,7 @@ export function searchHits(query: string, sources: SearchSources, limit = SEARCH
   for (const page of sources.pages) {
     if (seen.has(page.uuid)) continue;
     seen.add(page.uuid);
-    if (matches(page.title)) hits.push({ uuid: page.uuid, title: page.title, objectType: 'Product' });
+    if (matches(page.title)) hits.push({ uuid: page.uuid, title: page.title, objectType: 'Note' });
   }
 
   const others: SearchHit[] = [];

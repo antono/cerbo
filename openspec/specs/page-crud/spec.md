@@ -94,8 +94,7 @@ The system SHALL provide a unified editor interface using a tabbed layout (e.g.,
 
 ### Requirement: Delete page
 The system SHALL delete a page by relocating its entire `.cerbo/objects/<uuid>/` directory
-into the vault's trash area, as specified by the `object-trash` capability. The system SHALL
-NOT delete `type: :Source` pages. The operation MUST require confirmation via a modal dialog.
+into the vault's trash area, as specified by the `object-trash` capability. The operation MUST require confirmation via a modal dialog.
 The page's files SHALL be recoverable from the trash; the operation SHALL NOT destroy content.
 
 #### Scenario: Delete existing page
@@ -108,9 +107,8 @@ The page's files SHALL be recoverable from the trash; the operation SHALL NOT de
 - **THEN** no other object's files SHALL be written
 
 #### Scenario: Delete source type (read-only)
-- **WHEN** the user attempts to delete a page with `type: :Source`
-- **THEN** the system SHALL return an error "Cannot delete source type (read-only)"
-- **THEN** no files or folders are removed or relocated
+- **WHEN** the user deletes an object whose `meta.ttl` still records `schema:WebPage` (a Source from an older version)
+- **THEN** it is deleted as a note: its files move to the trash
 
 #### Scenario: Deleted page is not resurrected by a later save
 - **WHEN** a page has been deleted and another page still linking to it is saved
@@ -182,16 +180,6 @@ The system SHALL return a list of all pages by scanning `.cerbo/objects/` direct
 - **THEN** the extra parameter is ignored
 - **THEN** all pages in the configured objects directory are returned
 
-### Requirement: Import source page
-The system SHALL import a URL as a new page with `type: :Source` (read-only). The system SHALL fetch the URL content, convert to markdown if needed, and store in `.cerbo/objects/<uuid>/page.md`.
-
-#### Scenario: Import page from URL
-- **WHEN** user runs `cerbo import https://example.com/page`
-- **THEN** a new UUID is generated
-- **THEN** content is fetched and stored in `.cerbo/objects/<uuid>/page.md`
-- **THEN** `meta.ttl` is created with `type: :Source` and `:original-url`
-- **THEN** the page is read-only (cannot be written or deleted)
-
 ### Requirement: Resolve UUID to path
 The system SHALL provide `cerbo resolve <uuid>` command that returns the local filesystem path to the object's primary file based on its type.
 
@@ -206,7 +194,7 @@ The system SHALL provide `cerbo resolve <uuid>` command that returns the local f
 
 ### Requirement: Write page content
 
-The system SHALL write updated markdown content to a page's `page.md` atomically, update its own `meta.ttl` and `annotations.ttl`, and update the page's triples in the semantic index. It SHALL NOT write any other object's files. The system SHALL NOT write to `type: :Source` pages (read-only).
+The system SHALL write updated markdown content to a page's `page.md` atomically, update its own `meta.ttl` and `annotations.ttl`, and update the page's triples in the semantic index. It SHALL NOT write any other object's files.
 
 #### Scenario: Save page content
 - **WHEN** the frontend provides a UUID and updated markdown content via `page_write`
@@ -216,9 +204,9 @@ The system SHALL write updated markdown content to a page's `page.md` atomically
 - **THEN** no file outside `.cerbo/objects/<uuid>/` is modified
 
 #### Scenario: Write to source type (read-only)
-- **WHEN** the user attempts to write to a page with `type: :Source` in `meta.ttl`
-- **THEN** the system SHALL return an error "Cannot write to source type (read-only)"
-- **THEN** no changes are written to disk
+- **WHEN** the user writes to an object whose `meta.ttl` still records `schema:WebPage` (a Source from an older version)
+- **THEN** the text is written as for a note
+- **THEN** no error about a read-only type is returned
 
 #### Scenario: Link removed on save
 - **WHEN** a page previously linked to `cerbo:///<uuid-b>` and the user saves without that link

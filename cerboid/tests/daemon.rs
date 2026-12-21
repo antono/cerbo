@@ -433,7 +433,7 @@ fn read_endpoints_answer_from_the_vault() {
     assert_eq!(outgoing.as_array().unwrap().len(), 2);
     assert!(outgoing.as_array().unwrap().iter().any(|l| l["uuid"] == json!(germany) && l["title"] == "Germany"));
     let backlinks = client.call(Call::Backlinks { vault: id.clone(), page: germany.clone() }).unwrap();
-    assert_eq!(backlinks, json!([{"uuid": berlin, "title": "Berlin", "objectType": "Product"}]));
+    assert_eq!(backlinks, json!([{"uuid": berlin, "title": "Berlin", "objectType": "Note"}]));
 
     // Text search: title matches first, with a snippet from the body.
     let hits = client.call(Call::SearchText { vault: id.clone(), query: "BEARS".into(), limit: 10, types: vec![], annotated: vec![] }).unwrap();

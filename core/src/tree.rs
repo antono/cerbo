@@ -614,7 +614,7 @@ mod tests {
         ObjectEntry {
             uuid: uuid.into(),
             title: title.into(),
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             virtual_path: path.map(str::to_string),
             has_page: true,
             file: None,

@@ -201,18 +201,22 @@ A context entry SHALL name an object by its UUID and title and MAY carry a quote
 - **WHEN** a message carries the quote "net 30 days" from "Vendor onboarding" with the comment "too long"
 - **THEN** the agent SHALL receive one text block with the title, the page's `cerbo://<vault>/<uuid>` IRI, the quote and the comment
 
-### Requirement: A page change carries its texts
+### Requirement: An object change carries its files' texts
 
-When an agent's write to a page or a memory is applied, the `page_changed` event of its session SHALL carry the object's `page.md` text from just before the write (`before`, empty for a new object) and just after it (`after`). The texts SHALL be left out when the object is of another kind (view, database, ontology, attachment), when it was moved to the trash, or when either text is larger than 256 KiB. A feed whose `page_changed` events carry no texts SHALL still be read.
+When an agent's write to a diffable object is applied, the `page_changed` event of its session SHALL carry `files`: each text file whose text the write changed, with `path`, `before` (empty for a new file) and `after`. The files SHALL be left out for an attachment, for an object moved to the trash, and when the text files are larger than 256 KiB together. Older feeds SHALL still be read.
+
+#### Scenario: An older feed is read
+- **WHEN** a feed holds a `page_changed` event with the older `before` / `after` of `page.md` and no `files`
+- **THEN** it SHALL be read as one file `page.md` with those texts
 
 #### Scenario: An edit carries before and after
-- **WHEN** an agent edits a page whose text is "a b c" to "a x c"
-- **THEN** the `page_changed` event SHALL carry `before` "a b c" and `after` "a x c"
+- **WHEN** an agent edits a note whose text is "a b c" to "a x c"
+- **THEN** the `page_changed` event SHALL carry one file `page.md` with `before` "a b c" and `after` "a x c"
 
-#### Scenario: A new page starts empty
-- **WHEN** an agent creates a page with the text "hello"
-- **THEN** the `page_changed` event SHALL carry `before` "" and `after` "hello"
+#### Scenario: A new note starts empty
+- **WHEN** an agent creates a note with the text "hello"
+- **THEN** the `page_changed` event SHALL carry `page.md` with `before` "" and `after` "hello"
 
-#### Scenario: A database edit carries no texts
-- **WHEN** an agent adds a row to a database
-- **THEN** its `page_changed` event SHALL carry neither `before` nor `after`
+#### Scenario: A database edit carries its table
+- **WHEN** an agent adds a row to the table "Tasks" of a database
+- **THEN** its `page_changed` event SHALL carry `tables/Tasks.csv` with the table's text before and after

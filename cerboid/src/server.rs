@@ -1733,16 +1733,16 @@ impl Shared {
             if let Some(page) = &target {
                 tracker.note(&id, page, origin);
             }
-            // An agent's write to a page or memory shows as a diff in its
-            // session's feed (change `agent-change-diff`): its text before the
-            // write, empty for an object the write makes.
+            // An agent's write to a diffable object shows as a diff in its
+            // session's feed (spec `object-types`): its files' texts before
+            // the write, none for an object the write makes.
             let in_session = log.as_ref().is_some_and(|l| l.session.is_some());
             let before = if !in_session {
                 None
             } else {
                 match target.clone().or_else(|| written_memory(&call)) {
-                    Some(page) => ops::diff_text(&job_vault, &page),
-                    None if creates_text(&call) => Some(String::new()),
+                    Some(page) => ops::diff_texts(&job_vault, &page),
+                    None if creates_text(&call) => Some(Default::default()),
                     None => None,
                 }
             };
@@ -1777,8 +1777,12 @@ impl Shared {
                     if result.is_ok()
                         && let Some(session) = &log.session
                     {
-                        let after = before.as_ref().and_then(|_| ops::diff_text(&job_vault, page));
-                        sessions.page_changed(session, page, before.zip(after));
+                        let after = before.as_ref().and_then(|_| ops::diff_texts(&job_vault, page));
+                        let files = match before.zip(after) {
+                            Some((before, after)) => ops::changed_files(&job_vault, page, &before, &after),
+                            None => Vec::new(),
+                        };
+                        sessions.page_changed(session, page, files);
                     }
                 }
             }
@@ -1894,9 +1898,16 @@ fn written_memory(call: &Call) -> Option<String> {
     }
 }
 
-/// Whether `call` makes a new page or memory, whose text starts empty.
+/// Whether `call` makes a new diffable object, whose files start empty.
 fn creates_text(call: &Call) -> bool {
-    matches!(call, Call::PageCreate { .. } | Call::MemoryWrite { memory: None, .. })
+    matches!(
+        call,
+        Call::PageCreate { .. }
+            | Call::MemoryWrite { memory: None, .. }
+            | Call::DatabaseCreate { .. }
+            | Call::ViewCreate { .. }
+            | Call::OntologyCreate { .. }
+    )
 }
 
 fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
@@ -1933,7 +1944,7 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::GitStatus { .. } => ops::git_status(vault),
         Call::GitLog { object, limit, .. } => ops::git_log(vault, object.as_deref(), limit),
         Call::GitShow { commit, .. } => ops::git_show(vault, commit.as_deref()),
-        Call::GitPageVersions { object, commit, .. } => ops::git_page_versions(vault, &object, &commit),
+        Call::GitObjectVersions { object, commit, .. } => ops::git_object_versions(vault, &object, &commit),
         Call::GitDraftRequest { .. } => ops::git_draft_request(vault),
         Call::GitConflicts { .. } => ops::git_conflicts(vault),
         other => Err(RpcError::failed(format!("not a read: {other:?}"))),

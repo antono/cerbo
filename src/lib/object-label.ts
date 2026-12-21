@@ -4,18 +4,10 @@
  * shows it ("Image", "PDF") or "File" when none does.
  */
 import { viewerFor, type ViewedObject } from './viewers/registry';
+import { currentType, typeLabel } from './object-types';
 
-const BY_TYPE: Record<string, string> = {
-  Product: 'Note',
-  Source: 'Web page',
-  Ontology: 'Ontology',
-  View: 'View',
-  Database: 'Database',
-  Memory: 'Agent memory',
-  Attachment: 'File',
-};
-
+/** The name of `object`'s type: its label in core's table (spec `object-types`). */
 export function objectTypeLabel(object: ViewedObject): string {
-  if (object.objectType === 'Attachment') return viewerFor(object)?.label ?? BY_TYPE.Attachment;
-  return BY_TYPE[object.objectType] ?? object.objectType;
+  if (currentType(object.objectType) === 'Attachment') return viewerFor(object)?.label ?? 'File';
+  return typeLabel(object.objectType);
 }

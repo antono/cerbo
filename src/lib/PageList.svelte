@@ -564,7 +564,7 @@
             <div class="page-actions">
               <button
                 class="icon-btn small"
-                title="New page here"
+                title="New note here"
                 onclick={(e) => { e.stopPropagation(); void newPage(row.path); }}
               >
                 <FilePlus size={12} />
@@ -590,7 +590,7 @@
             aria-selected={isOpen(row.uuid)}
             aria-level={row.depth + 1}
             data-kind="page"
-            data-object-type={row.objectType ?? 'Product'}
+            data-object-type={row.objectType ?? 'Note'}
             data-key={rowKey(row)}
             data-uuid={row.uuid}
             data-path={row.path ?? ''}

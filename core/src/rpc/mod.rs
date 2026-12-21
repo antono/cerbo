@@ -62,13 +62,17 @@ pub mod launch;
 ///    would answer them with a parse error.
 /// 18: [`Call::MemoryWrite`] may carry `base_version`; an older daemon would
 ///    silently ignore it and overwrite a newer memory.
-/// 19: [`Call::GitPageVersions`] and [`Call::GitRestore`]; an older daemon
-///    would answer them with a parse error.
-/// 20: [`Call::SearchHybrid`], and `types` and `annotated` on
+/// 19: `GitPageVersions` and [`Call::GitRestore`]; an older daemon would
+///    answer them with a parse error.
+/// 20: [`Call::GitObjectVersions`] replaces `GitPageVersions`, `GitRestore`
+///    brings back every file of an object, and `page_changed` session events
+///    carry `files`; the object type `Product` is called `Note` (spec
+///    `object-types`). An older client would ask for page versions only.
+/// 21: [`Call::SearchHybrid`], and `types` and `annotated` on
 ///    [`Call::SearchText`], whose answer is now ranked hits with `score`; an
 ///    older daemon would answer the new call with a parse error and silently
 ///    ignore the filters.
-pub const PROTOCOL_VERSION: u32 = 20;
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -500,7 +504,7 @@ pub struct OpenState {
     pub view: Option<OpenRef>,
 }
 
-/// An open object or view: its UUID, title and object type (`Product` for a
+/// An open object or view: its UUID, title and object type (`Note` for a
 /// note, `Database`, `View`, ...).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct OpenRef {
@@ -592,12 +596,16 @@ pub enum SessionEventBody {
     },
     ApprovalRequested { approval: Box<ApprovalInfo> },
     ApprovalResolved { approval_id: u64, outcome: ApprovalOutcome },
-    /// An agent write applied to an object. A page or memory also carries its
-    /// `page.md` text from just before and just after the write (change
-    /// `agent-change-diff`); other objects, a trashed one and a text over
-    /// 256 KiB carry none.
+    /// An agent write applied to an object. A diffable object (spec
+    /// `object-types`) also carries `files`: each text file the write changed,
+    /// with its text from just before and just after it; an attachment, a
+    /// trashed object and texts over 256 KiB together carry none. `before`
+    /// and `after` are `page.md`'s texts in feeds written before `files`
+    /// (change `agent-change-diff`): read, never written.
     PageChanged {
         path: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<FileTexts>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -685,6 +693,15 @@ impl UsageReport {
             estimated: meta.and_then(|m| m.get("cerbo/estimated")).and_then(Value::as_bool).unwrap_or(false),
         })
     }
+}
+
+/// One text file of an object around an agent's write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileTexts {
+    /// Relative to the object's folder: `page.md`, `tables/Tasks.csv`.
+    pub path: String,
+    pub before: String,
+    pub after: String,
 }
 
 /// Something the daemon tells subscribed clients.
@@ -1199,12 +1216,12 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit: Option<String>,
     },
-    /// Object `object`'s `page.md` text just before commit `commit` and as
-    /// the commit left it: a [`crate::git::PageVersions`] (the History tab's
-    /// Preview, change `history-preview-restore`). Reads only.
-    GitPageVersions { vault: String, object: String, commit: String },
-    /// Bring object `object` back as commit `commit` left it (its text, title
-    /// and folder) and commit that alone as a new commit on top: a
+    /// What commit `commit` changed in object `object`'s text files: a
+    /// [`crate::git::ObjectVersions`] (the History tab's Preview, spec
+    /// `vault-git`). Reads only.
+    GitObjectVersions { vault: String, object: String, commit: String },
+    /// Bring object `object` back as commit `commit` left it (all its files,
+    /// its title and folder) and commit that alone as a new commit on top: a
     /// [`crate::git::CommitReport`], or `{"committed": false}` when nothing
     /// changed. A person's client only (the History tab's Restore).
     GitRestore { vault: String, object: String, commit: String },
@@ -1384,7 +1401,7 @@ impl Call {
                 | Call::GitStatus { .. }
                 | Call::GitLog { .. }
                 | Call::GitShow { .. }
-                | Call::GitPageVersions { .. }
+                | Call::GitObjectVersions { .. }
                 | Call::GitRestore { .. }
                 | Call::GitDraftRequest { .. }
                 | Call::GitConflicts { .. }
@@ -1512,7 +1529,7 @@ impl Call {
             | Call::GitStatus { vault }
             | Call::GitLog { vault, .. }
             | Call::GitShow { vault, .. }
-            | Call::GitPageVersions { vault, .. }
+            | Call::GitObjectVersions { vault, .. }
             | Call::GitRestore { vault, .. }
             | Call::GitDraftRequest { vault }
             | Call::GitConflicts { vault } => Some(vault),
@@ -1805,7 +1822,7 @@ mod tests {
         });
         assert!(line.contains(r#""method":"search_hybrid""#), "{line}");
         // A client sending it must replace a daemon that predates it.
-        const { assert!(PROTOCOL_VERSION >= 20, "search_hybrid and the search_text filters came with protocol 20") };
+        const { assert!(PROTOCOL_VERSION >= 21, "search_hybrid and the search_text filters came with protocol 21") };
         assert!(!Call::SearchHybrid { vault: "v".into(), query: "x".into(), limit: 1, types: vec![], annotated: vec![] }
             .is_write());
         round_trip(Request {
@@ -1971,7 +1988,7 @@ mod tests {
             serde_json::from_str(r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x"}}"#).unwrap();
         assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None });
         let req: Request = serde_json::from_str(
-            r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x","open":{"object":{"uuid":"u","title":"Index","objectType":"Product"},"view":{"uuid":"v","title":"All notes","objectType":"View"}}}}"#,
+            r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x","open":{"object":{"uuid":"u","title":"Index","objectType":"Note"},"view":{"uuid":"v","title":"All notes","objectType":"View"}}}}"#,
         )
         .unwrap();
         let Call::SessionSend { open: Some(open), .. } = req.call else { panic!("no open state: {:?}", req.call) };
@@ -2085,7 +2102,7 @@ mod tests {
                 SessionEventBody::ApprovalResolved { approval_id: 137, outcome: ApprovalOutcome::Approved },
                 "approval_resolved",
             ),
-            (SessionEventBody::PageChanged { path: "a/b".into(), before: None, after: None }, "page_changed"),
+            (SessionEventBody::PageChanged { path: "a/b".into(), files: Vec::new(), before: None, after: None }, "page_changed"),
             (SessionEventBody::TurnEnded { stop_reason: "end_turn".into() }, "turn_ended"),
             (
                 SessionEventBody::State {
@@ -2298,6 +2315,17 @@ mod tests {
     #[test]
     fn a_page_change_from_an_older_feed_reads_without_texts() {
         let body: SessionEventBody = serde_json::from_str(r#"{"type":"page_changed","path":"p"}"#).unwrap();
-        assert_eq!(body, SessionEventBody::PageChanged { path: "p".into(), before: None, after: None });
+        assert_eq!(body, SessionEventBody::PageChanged { path: "p".into(), files: Vec::new(), before: None, after: None });
+    }
+
+    #[test]
+    fn a_page_change_carries_its_files_and_reads_old_texts() {
+        let files = vec![FileTexts { path: "tables/Tasks.csv".into(), before: "a".into(), after: "b".into() }];
+        let body = SessionEventBody::PageChanged { path: "p".into(), files, before: None, after: None };
+        let json = serde_json::to_string(&body).unwrap();
+        assert_eq!(json, r#"{"type":"page_changed","path":"p","files":[{"path":"tables/Tasks.csv","before":"a","after":"b"}]}"#);
+        let old: SessionEventBody =
+            serde_json::from_str(r#"{"type":"page_changed","path":"p","before":"x","after":"y"}"#).unwrap();
+        assert!(matches!(old, SessionEventBody::PageChanged { before: Some(b), after: Some(a), .. } if b == "x" && a == "y"));
     }
 }

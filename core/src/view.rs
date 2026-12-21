@@ -432,7 +432,7 @@ mod tests {
     }
 
     fn page(ctx: &CerboContext, title: &str) -> String {
-        object::object_create(ctx, None, ObjectType::Product, title.into()).unwrap()
+        object::object_create(ctx, None, ObjectType::Note, title.into()).unwrap()
     }
 
     fn no_query(_: &str) -> Result<Vec<String>, String> {

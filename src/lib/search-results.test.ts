@@ -7,7 +7,7 @@ const sources = {
     { uuid: 'p1', title: 'Index' },
   ],
   objects: [
-    { uuid: 'p1', title: 'Index', objectType: 'Product' },
+    { uuid: 'p1', title: 'Index', objectType: 'Note' },
     { uuid: 'db', title: 'Library', objectType: 'Database' },
     { uuid: 'img', title: 'cover.png', objectType: 'Attachment' },
     { uuid: 'v1', title: 'Reading view', objectType: 'View' },
@@ -33,7 +33,7 @@ describe('searchHits', () => {
 
   it('lists a page once, as a page, and leaves out the default view', () => {
     const hits = searchHits('', sources);
-    expect(hits.filter((h) => h.uuid === 'p1')).toEqual([{ uuid: 'p1', title: 'Index', objectType: 'Product' }]);
+    expect(hits.filter((h) => h.uuid === 'p1')).toEqual([{ uuid: 'p1', title: 'Index', objectType: 'Note' }]);
     expect(hits.some((h) => h.uuid === 'all')).toBe(false);
   });
 

@@ -45,23 +45,61 @@ fn meta_of(vault: &VaultHandle, id: &str) -> Result<ObjectMeta, RpcError> {
 /// `agent-change-diff`, design D3).
 pub const DIFF_TEXT_MAX: u64 = 256 * 1024;
 
-/// The `page.md` text of page or memory `id`, for the feed's diff of an agent
-/// write: none for another kind of object, a missing (or trashed) one, or a
-/// text over [`DIFF_TEXT_MAX`].
-pub fn diff_text(vault: &VaultHandle, id: &str) -> Option<String> {
+/// The text files of object `id` (spec `object-types`), for the feed's diff of
+/// an agent write: none for an object that is not diffable, a missing (or
+/// trashed) one, or texts over [`DIFF_TEXT_MAX`] together.
+pub fn diff_texts(vault: &VaultHandle, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
     let id = page_id(id).ok()?;
     let meta = meta_of(vault, &id).ok()?;
-    if !matches!(meta.object_type, ObjectType::Product | ObjectType::Memory) {
+    if !meta.object_type.diffable() {
         return None;
     }
-    let path = object::object_path(&vault.page_ctx, &id).join("page.md");
-    match std::fs::metadata(&path) {
-        Ok(m) if m.len() > DIFF_TEXT_MAX => None,
-        Ok(_) => std::fs::read_to_string(&path).ok(),
-        // A page without a body yet reads as empty.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
-        Err(_) => None,
+    let dir = object::object_path(&vault.page_ctx, &id);
+    let mut present = Vec::new();
+    let mut stack = vec![dir.clone()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder).ok()?.flatten() {
+            let path = entry.path();
+            if entry.file_type().ok()?.is_dir() {
+                stack.push(path);
+            } else if let Ok(rel) = path.strip_prefix(&dir) {
+                present.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
     }
+    let mut texts = std::collections::BTreeMap::new();
+    let mut total = 0u64;
+    for path in meta.object_type.text_files(present.iter().map(String::as_str)) {
+        let text = std::fs::read_to_string(dir.join(&path)).ok()?;
+        total += text.len() as u64;
+        if total > DIFF_TEXT_MAX {
+            return None;
+        }
+        texts.insert(path, text);
+    }
+    Some(texts)
+}
+
+/// The files whose text differs between two [`diff_texts`], in the type's
+/// order (a file missing on one side is `""` there).
+pub fn changed_files(
+    vault: &VaultHandle,
+    id: &str,
+    before: &std::collections::BTreeMap<String, String>,
+    after: &std::collections::BTreeMap<String, String>,
+) -> Vec<cerbo_core::rpc::FileTexts> {
+    let kind = page_id(id).ok().and_then(|id| meta_of(vault, &id).ok()).map(|m| m.object_type);
+    let Some(kind) = kind else { return Vec::new() };
+    let mut paths = kind.text_files(before.keys().chain(after.keys()).map(String::as_str));
+    paths.dedup();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let old = before.get(&path).cloned().unwrap_or_default();
+            let new = after.get(&path).cloned().unwrap_or_default();
+            (old != new).then_some(cerbo_core::rpc::FileTexts { path, before: old, after: new })
+        })
+        .collect()
 }
 
 // ── Reads ────────────────────────────────────────────────────────────────────
@@ -949,19 +987,19 @@ pub fn git_show(vault: &VaultHandle, commit: Option<&str>) -> OpResult {
     serde_json::to_value(&show).map_err(failed)
 }
 
-/// Object `object`'s `page.md` text just before commit `commit` and as the
-/// commit left it (the History tab's Preview, change `history-preview-restore`).
-pub fn git_page_versions(vault: &VaultHandle, object: &str, commit: &str) -> OpResult {
+/// What commit `commit` changed in object `object`'s text files (the History
+/// tab's Preview, spec `vault-git`).
+pub fn git_object_versions(vault: &VaultHandle, object: &str, commit: &str) -> OpResult {
     let id = page_id(object)?;
-    let versions = git_repo(vault)?.page_versions(commit, &id).map_err(git_failed)?;
+    let versions = git_repo(vault)?.object_versions(commit, &id).map_err(git_failed)?;
     serde_json::to_value(&versions).map_err(failed)
 }
 
-/// Bring object `object` back as commit `commit` left it — its title, folder
-/// and text, through the same writes as a person's rename, move and edit — and
-/// commit that object alone as a new commit on top, whose body names the
-/// restored commit (the History tab's Restore, change
-/// `history-preview-restore`). Older commits stay.
+/// Bring object `object` back as commit `commit` left it — its title and
+/// folder through a person's rename and move, its `page.md` through the page
+/// write, every other file as stored ([`restore_files`]) — and commit that
+/// object alone as a new commit on top, whose body names the restored commit
+/// (the History tab's Restore, spec `vault-git`). Older commits stay.
 pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
     use cerbo_core::git::{self, AgentJournal, CommitOutcome, Trigger};
     let id = match existing(vault, object) {
@@ -997,13 +1035,21 @@ pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
             return w;
         }
     }
-    if object::object_read(&vault.page_ctx, &id).ok().as_deref() != Some(at.text.as_str()) {
-        let w = page_edit_if(vault, &id, at.text, None);
-        if w.result.is_err() {
-            return w;
+    let page = at.files.get(cerbo_core::layout::PAGE_FILE).map(|b| String::from_utf8_lossy(b).into_owned());
+    if let Some(text) = page.as_ref() {
+        if object::object_read(&vault.page_ctx, &id).ok().as_deref() != Some(text.as_str()) {
+            let w = page_edit_if(vault, &id, text.clone(), None);
+            if w.result.is_err() {
+                return w;
+            }
         }
     }
     let _gate = vault.index_guard();
+    match restore_files(&object::object_path(&vault.page_ctx, &id), &at.files, page.is_some()) {
+        Ok(true) => semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id)),
+        Ok(false) => {}
+        Err(e) => return refused(RpcError::failed(format!("cannot restore the files of {id}: {e}"))),
+    }
     let short = &at.commit[..at.commit.len().min(7)];
     let body = format!("Restored from {short}.");
     let fallback = git::cerbo_identity(&vault.vault_ctx.global.config_dir);
@@ -1028,6 +1074,54 @@ pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
         }
         Err(e) => Written { page: Some(id), result: Err(git_failed(e)) },
     }
+}
+
+/// Make object folder `dir` hold `files` (as a commit left them): write each
+/// file whose bytes differ and remove the files it has that `files` has not.
+/// `meta.ttl` is left to rename and move, and `page.md` (with its
+/// `annotations.ttl`, which the page write remakes) to the page write when
+/// the commit has one. Whether anything changed.
+fn restore_files(
+    dir: &std::path::Path,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+    has_page: bool,
+) -> std::io::Result<bool> {
+    use cerbo_core::layout::PAGE_FILE;
+    let left = |path: &str| path == "meta.ttl" || (has_page && (path == PAGE_FILE || path == "annotations.ttl"));
+    let mut changed = false;
+    for (path, bytes) in files {
+        if left(path) {
+            continue;
+        }
+        let target = dir.join(path);
+        if std::fs::read(&target).ok().as_deref() == Some(bytes.as_slice()) {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        cerbo_core::fsio::write_atomic(&target, bytes)?;
+        changed = true;
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(dir) else { continue };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if left(&rel) || files.contains_key(&rel) || rel.contains(".cerbo-tmp-") {
+                continue;
+            }
+            std::fs::remove_file(&path)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 /// The request an agent gets to draft the body of the commit a person is

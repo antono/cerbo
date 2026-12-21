@@ -54,7 +54,7 @@ impl ObjectKind {
     /// are both pages.
     pub fn from_object_type(t: ObjectType) -> Self {
         match t {
-            ObjectType::Product | ObjectType::Source => ObjectKind::Page,
+            ObjectType::Note => ObjectKind::Page,
             ObjectType::Attachment => ObjectKind::Attachment,
             ObjectType::View => ObjectKind::View,
             ObjectType::Ontology => ObjectKind::Ontology,
