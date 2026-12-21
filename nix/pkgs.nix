@@ -72,17 +72,31 @@ let
     # dependency build it would rebuild RocksDB on every commit.
     version = cargoVersion;
     # bindgenHook provides libclang for oxigraph's bundled RocksDB.
-    # perl runs the configure script of git2's vendored OpenSSL (openssl-src),
-    # built from source so the same build works on Android.
     nativeBuildInputs = [
       pkgs.pkg-config
       pkgs.rustPlatform.bindgenHook
-      pkgs.perl
     ];
-    buildInputs = [ pkgs.oniguruma ];
+    buildInputs = [
+      pkgs.oniguruma
+      pkgs.openssl
+      pkgs.libgit2
+      pkgs.libssh2
+      pkgs.zlib
+    ];
     # Link the system oniguruma instead of onig_sys's bundled copy (nixpkgs'
     # cargo hook sets this for buildRustPackage; crane does not).
     RUSTONIG_SYSTEM_LIBONIG = "1";
+    # git2 vendors OpenSSL and libgit2 (core/Cargo.toml) so the same build
+    # works on Android. Here nixpkgs has them already built: compiling them
+    # from source in every dependency build cost minutes natively and hours
+    # on aarch64 under qemu-user. The variables override the vendored
+    # features; the Android build does not go through this file.
+    # libgit2-sys accepts only libgit2 1.9.7..1.10.0.
+    OPENSSL_NO_VENDOR = "1";
+    LIBGIT2_NO_VENDOR = "1";
+    # libssh2-sys (feature `ssh`) builds its bundled copy unless told to ask
+    # pkg-config; libz-sys finds zlib through pkg-config on its own.
+    LIBSSH2_SYS_USE_PKG_CONFIG = "1";
     # bindgenHook copies NIX_CFLAGS_COMPILE into BINDGEN_EXTRA_CLANG_ARGS, and
     # that holds `-frandom-seed=<hash of this derivation>`. bindgen's build
     # script reruns when the variable changes, so the package would rebuild
