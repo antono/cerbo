@@ -11,7 +11,7 @@ describe('object types', () => {
     const rows = [...test.slice(0, test.indexOf(']\n')).matchAll(/\("(\w+)", "([^"]+)", "([^"]+)", (true|false)\)/g)].map(
       (m) => ({ type: m[1], label: m[2], plural: m[3], diffable: m[4] === 'true' }),
     );
-    expect(rows.length).toBe(6);
+    expect(rows.length).toBe(7);
     expect(objectTypes()).toEqual(rows);
   });
 

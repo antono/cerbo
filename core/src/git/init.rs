@@ -41,7 +41,8 @@ pub(super) fn attribute_rules(dirs: &[&str]) -> Vec<String> {
         lines.push(format!("{dir}/** filter=lfs diff=lfs merge=lfs -text"));
     }
     for dir in dirs {
-        for text in [layout::PAGE_FILE, layout::VIEW_FILE] {
+        // A canvas's board is text too (spec `canvas-object`, "Canvas files in git").
+        for text in [layout::PAGE_FILE, layout::VIEW_FILE, layout::CANVAS_FILE] {
             lines.push(format!("{dir}/*/{text} !filter !diff !merge !text"));
         }
         for ttl in [layout::META_FILE, layout::ANNOTATIONS_FILE] {

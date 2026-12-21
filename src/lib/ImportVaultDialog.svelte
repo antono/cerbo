@@ -9,7 +9,7 @@
   import { app, loadVaults, openVault, closeAllDialogs } from './stores.svelte';
   import Select from '#lib/components/OptionSelect.svelte';
   import {
-    SOURCE_FORMATS, defaultVaultName, formatBytes, formatMismatch, plural, progressFraction, progressLabel,
+    SOURCE_FORMATS, canvasCount, defaultVaultName, formatBytes, formatMismatch, plural, progressFraction, progressLabel,
     type Detection, type ImportProgress, type ImportReport, type SourceFormat,
   } from './import-vault';
 
@@ -205,13 +205,19 @@
         </div>
       {:else if report}
         <div class="summary" data-testid="import-preview">
-          <strong>{plural(report.pages, 'page')}</strong> and
+          <strong>{plural(report.pages, 'page')}</strong>{#if canvasCount(report.canvases)},
+            <strong data-testid="import-canvases">{canvasCount(report.canvases)}</strong>{/if} and
           <strong>{plural(report.attachments, 'attachment')}</strong> ({formatBytes(report.attachmentBytes)}),
           {plural(report.links, 'link')} rewritten, {plural(report.relations, 'relation')}.
         </div>
         {#if report.unresolved.length > 0}
           <details><summary>{plural(report.unresolved.length, 'unresolved link')} stay as text</summary>
             <ul>{#each report.unresolved.slice(0, 50) as u}<li>{u.note}: {u.link}</li>{/each}</ul>
+          </details>
+        {/if}
+        {#if report.canvasErrors.length > 0}
+          <details data-testid="import-canvas-errors"><summary>{plural(report.canvasErrors.length, 'canvas file')} not JSON Canvas, imported as attachments</summary>
+            <ul>{#each report.canvasErrors.slice(0, 50) as c}<li>{c.canvas}: {c.error}</li>{/each}</ul>
           </details>
         {/if}
         {#if report.skipped.length > 0}

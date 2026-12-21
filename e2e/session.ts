@@ -13,6 +13,7 @@ import { ATTACHMENT_VIEWERS_SPEC, EDITOR_IMAGES_SPEC, writeAttachmentsFixture } 
 import { OBJECT_TREE_SPEC, writeObjectTreeFixture } from './fixtures/object-tree.ts';
 import { ONTOLOGY_VIEWER_SPEC, writeOntologyFixture } from './fixtures/ontology.ts';
 import { DATABASE_COLUMN_SEMANTICS_SPEC, writeColumnSemanticsFixture } from './fixtures/database-column-semantics.ts';
+import { CANVAS_VIEWER_SPEC, writeCanvasFixture } from './fixtures/canvas.ts';
 
 const repoRoot = resolve(import.meta.dirname, '..');
 
@@ -330,6 +331,7 @@ export function createSession(specs: string[]): Session {
     if (specs.some((s) => basename(s).includes(OBJECT_TREE_SPEC))) writeObjectTreeFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(ONTOLOGY_VIEWER_SPEC))) writeOntologyFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(DATABASE_COLUMN_SEMANTICS_SPEC))) writeColumnSemanticsFixture(vaultDir);
+    if (specs.some((s) => basename(s).includes(CANVAS_VIEWER_SPEC))) writeCanvasFixture(vaultDir);
     if (vaultGit) {
       if (!specs.some((s) => basename(s).includes(VAULT_GIT_SETUP_SPEC))) committedRepository(vaultDir);
       mkdirSync(join(root, 'home'), { recursive: true });

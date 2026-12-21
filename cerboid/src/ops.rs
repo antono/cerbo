@@ -440,6 +440,92 @@ pub fn database_edit(vault: &VaultHandle, id: &str, edit: cerbo_core::database_e
     }
 }
 
+// ── Canvases (spec `agent-canvas-tools`) ──────────────────────────────────────
+
+pub fn canvas_list(vault: &VaultHandle) -> OpResult {
+    let objects = object::object_list(&vault.page_ctx).map_err(failed)?;
+    let mut list = Vec::new();
+    for entry in objects.into_iter().filter(|o| o.object_type == ObjectType::Canvas) {
+        // A canvas whose file does not read is still listed, with no counts.
+        let counts = cerbo_core::canvas::canvas_read(&vault.page_ctx, &entry.uuid)
+            .map(|c| (json!(c.canvas.nodes.len()), json!(c.canvas.edges.len())))
+            .unwrap_or((Value::Null, Value::Null));
+        list.push(json!({
+            "uuid": entry.uuid,
+            "title": entry.title,
+            "virtualPath": entry.virtual_path,
+            "nodes": counts.0,
+            "edges": counts.1,
+        }));
+    }
+    Ok(Value::Array(list))
+}
+
+/// A canvas with `objectTitle` on each `file` card whose object exists: the
+/// title is looked up for the reader and is not part of the file.
+pub fn canvas_read(vault: &VaultHandle, id: &str) -> OpResult {
+    let id = page_id(id)?;
+    let canvas = cerbo_core::canvas::canvas_read(&vault.page_ctx, &id).map_err(failed)?;
+    let titles: Vec<Option<String>> = canvas
+        .canvas
+        .nodes
+        .iter()
+        .map(|node| node.object_uuid().and_then(|uuid| meta_of(vault, &uuid).ok()).map(|m| m.title))
+        .collect();
+    let mut value = serde_json::to_value(&canvas).map_err(failed)?;
+    if let Some(nodes) = value.get_mut("nodes").and_then(Value::as_array_mut) {
+        for (node, title) in nodes.iter_mut().zip(titles) {
+            if let (Some(fields), Some(title)) = (node.as_object_mut(), title) {
+                fields.insert("objectTitle".into(), Value::String(title));
+            }
+        }
+    }
+    let memories = linked_memories(vault, &canvas.uuid)?;
+    with_memories(value, memories)
+}
+
+pub fn canvas_create(vault: &VaultHandle, title: &str, path: Option<String>) -> Written {
+    let _gate = vault.index_guard();
+    match cerbo_core::canvas::canvas_create(&vault.page_ctx, title, path) {
+        Ok(id) => written(&id, json!({ "uuid": id })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+/// Apply operations to a canvas, all or none. A canvas changed since
+/// `base_version` is a conflict, as a stale page edit is.
+pub fn canvas_edit(
+    vault: &VaultHandle,
+    id: &str,
+    operations: Vec<cerbo_core::canvas_edit::CanvasOp>,
+    base_version: Option<&str>,
+) -> Written {
+    let _gate = vault.index_guard();
+    let id = match page_id(id) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    match cerbo_core::canvas_edit::canvas_edit(&vault.page_ctx, &id, operations, base_version) {
+        Ok(result) => {
+            let (nodes, edges) = (result.canvas.canvas.nodes.len(), result.canvas.canvas.edges.len());
+            match serde_json::to_value(&result) {
+                Ok(mut value) => {
+                    if let Some(fields) = value.as_object_mut() {
+                        fields.insert("nodes".into(), json!(nodes));
+                        fields.insert("edges".into(), json!(edges));
+                    }
+                    written(&id, value)
+                }
+                Err(e) => Written { page: Some(id), result: Err(failed(e)) },
+            }
+        }
+        Err(e) if e.starts_with(cerbo_core::canvas::STALE_VERSION) => {
+            refused(RpcError::new(cerbo_core::rpc::CODE_CONFLICT, e))
+        }
+        Err(e) => refused(failed(e)),
+    }
+}
+
 // ── Writes ───────────────────────────────────────────────────────────────────
 //
 // Each returns the page it wrote, so the caller can attribute the file events.
@@ -1810,6 +1896,22 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
             summary: database_edit_summary(&title_of(vault, database), edit),
             diff: None,
         },
+        Call::CanvasCreate { title, path, .. } => Preview {
+            page: None,
+            summary: format!(
+                "Create the canvas \"{title}\" in {}",
+                path.as_deref().filter(|p| !p.is_empty()).unwrap_or("the root")
+            ),
+            diff: None,
+        },
+        Call::CanvasEdit { canvas, operations, .. } => {
+            let before = page_id(canvas).ok().and_then(|id| cerbo_core::canvas::canvas_read(&vault.page_ctx, &id).ok());
+            Preview {
+                page: Some(canvas.clone()),
+                summary: canvas_edit_summary(&title_of(vault, canvas), before.as_ref().map(|c| &c.canvas), operations),
+                diff: None,
+            }
+        }
         Call::IndexRebuild { .. } => Preview {
             page: None,
             summary: "Rebuild the semantic index of the vault".to_string(),
@@ -1836,6 +1938,77 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
         }
         other => Preview { page: None, summary: format!("{other:?}"), diff: None },
     }
+}
+
+/// A canvas edit in words, for the approval card: the nodes and edges it
+/// adds, changes and removes (design D8). Counted on the board as it is now
+/// when `before` is given and the operations apply to it (so the edges a
+/// removed node takes with it count); otherwise counted by operation, with
+/// the reason they do not apply.
+fn canvas_edit_summary(
+    canvas: &str,
+    before: Option<&cerbo_core::canvas::Canvas>,
+    operations: &[cerbo_core::canvas_edit::CanvasOp],
+) -> String {
+    use cerbo_core::canvas_edit::CanvasOp as Op;
+    // [added, changed, removed] × [nodes, edges]
+    let mut counts = [[0usize; 2]; 3];
+    let mut refused = None;
+    match before.map(|board| (board, cerbo_core::canvas_edit::apply_ops(board, operations.to_vec()))) {
+        Some((board, Ok((after, _)))) => {
+            fn tally<T: PartialEq>(old: &[T], new: &[T], id: impl Fn(&T) -> &str, out: &mut [[usize; 2]; 3], i: usize) {
+                for item in new {
+                    match old.iter().find(|o| id(o) == id(item)) {
+                        None => out[0][i] += 1,
+                        Some(o) if o != item => out[1][i] += 1,
+                        Some(_) => {}
+                    }
+                }
+                out[2][i] += old.iter().filter(|o| !new.iter().any(|n| id(n) == id(o))).count();
+            }
+            tally(&board.nodes, &after.nodes, |n| n.id.as_str(), &mut counts, 0);
+            tally(&board.edges, &after.edges, |e| e.id.as_str(), &mut counts, 1);
+        }
+        other => {
+            if let Some((_, Err(e))) = other {
+                refused = Some(e);
+            }
+            for op in operations {
+                let (row, col) = match op {
+                    Op::AddNode { .. } => (0, 0),
+                    Op::UpdateNode { .. } => (1, 0),
+                    Op::RemoveNode { .. } => (2, 0),
+                    Op::AddEdge { .. } => (0, 1),
+                    Op::UpdateEdge { .. } => (1, 1),
+                    Op::RemoveEdge { .. } => (2, 1),
+                };
+                counts[row][col] += 1;
+            }
+        }
+    }
+    let count = |n: usize, one: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {one}s"),
+    };
+    let parts: Vec<String> = ["add", "change", "remove"]
+        .iter()
+        .zip(counts)
+        .filter(|(_, [nodes, edges])| nodes + edges > 0)
+        .map(|(verb, [nodes, edges])| {
+            let what = match (nodes, edges) {
+                (0, e) => count(e, "edge"),
+                (n, 0) => count(n, "node"),
+                (n, e) => format!("{} and {}", count(n, "node"), count(e, "edge")),
+            };
+            format!("{verb} {what}")
+        })
+        .collect();
+    let mut text = format!("Change the canvas \"{canvas}\": ");
+    text.push_str(&if parts.is_empty() { "nothing".to_string() } else { parts.join("; ") });
+    if let Some(e) = refused {
+        text.push_str(&format!(" (as it is now it would be refused: {e})"));
+    }
+    text
 }
 
 /// A database edit in words, for the approval card.
@@ -2142,6 +2315,49 @@ mod tests {
         let request = PassphraseRequest { key: "/k".into(), wrong: false };
         assert_eq!(right.passphrase(&request).as_deref(), Some("pass-137"));
         assert_eq!(right.passphrase(&request), None);
+    }
+
+    use super::canvas_edit_summary;
+    use cerbo_core::canvas::Canvas;
+    use cerbo_core::canvas_edit::CanvasOp;
+
+    fn ops(json: serde_json::Value) -> Vec<CanvasOp> {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn a_canvas_edit_is_described_by_canvas_and_counts() {
+        // Spec `agent-canvas-tools`, "Approval summary": two cards and an edge.
+        let map = Canvas::default();
+        let add = ops(serde_json::json!([
+            { "kind": "addNode", "node": { "id": "ann", "type": "text", "text": "Ann", "x": 0, "y": 0, "width": 137, "height": 60 } },
+            { "kind": "addNode", "node": { "id": "book", "type": "text", "text": "Book", "x": 200, "y": 0, "width": 137, "height": 60 } },
+            { "kind": "addEdge", "edge": { "id": "e", "fromNode": "book", "toNode": "ann", "label": "schema:author" } },
+        ]));
+        assert_eq!(canvas_edit_summary("Map", Some(&map), &add), "Change the canvas \"Map\": add 2 nodes and 1 edge");
+
+        // On the board as it is: a moved card is a change, and a removed card
+        // takes its edge with it.
+        let (board, _) = cerbo_core::canvas_edit::apply_ops(&map, add).unwrap();
+        let change = ops(serde_json::json!([
+            { "kind": "updateNode", "id": "ann", "fields": { "x": 137 } },
+            { "kind": "removeNode", "id": "book" },
+            { "kind": "addNode", "node": { "type": "link", "url": "https://example.org", "x": 0, "y": 137, "width": 137, "height": 60 } },
+        ]));
+        assert_eq!(
+            canvas_edit_summary("Map", Some(&board), &change),
+            "Change the canvas \"Map\": add 1 node; change 1 node; remove 1 node and 1 edge"
+        );
+        assert_eq!(canvas_edit_summary("Map", Some(&board), &[]), "Change the canvas \"Map\": nothing");
+
+        // Operations that do not apply are counted one by one, with the reason.
+        let bad = ops(serde_json::json!([
+            { "kind": "removeEdge", "id": "e" },
+            { "kind": "updateNode", "id": "ghost", "fields": { "x": 1 } },
+        ]));
+        let text = canvas_edit_summary("Map", Some(&board), &bad);
+        assert!(text.starts_with("Change the canvas \"Map\": change 1 node; remove 1 edge (as it is now it would be refused: operations[1] (updateNode)"), "{text}");
+        assert_eq!(canvas_edit_summary("Map", None, &bad), "Change the canvas \"Map\": change 1 node; remove 1 edge");
     }
 
     use super::database_edit_summary;

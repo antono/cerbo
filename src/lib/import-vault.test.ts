@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SOURCE_FORMATS, defaultVaultName, formatBytes, formatMismatch, plural, progressFraction, progressLabel } from './import-vault';
+import { SOURCE_FORMATS, canvasCount, defaultVaultName, formatBytes, formatMismatch, plural, progressFraction, progressLabel } from './import-vault';
 
 describe('import-vault helpers', () => {
   it('lists Obsidian first, Tolaria second', () => {
@@ -15,6 +15,12 @@ describe('import-vault helpers', () => {
   it('names a new vault after the folder', () => {
     expect(defaultVaultName('/home/a/Notes/')).toBe('Notes');
     expect(defaultVaultName('')).toBe('Imported vault');
+  });
+
+  it('names canvases only when there are some (change add-canvas-object)', () => {
+    expect(canvasCount(0)).toBeNull();
+    expect(canvasCount(1)).toBe('1 canvas');
+    expect(canvasCount(137)).toBe('137 canvases');
   });
 
   it('formats sizes and counts', () => {

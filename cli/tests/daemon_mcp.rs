@@ -218,8 +218,10 @@ impl Drop for Mcp {
     }
 }
 
-const READ_TOOLS: [&str; 20] = [
+const READ_TOOLS: [&str; 22] = [
     "attachment_list",
+    "canvas_list",
+    "canvas_read",
     "database_list",
     "database_read",
     "guide",
@@ -240,7 +242,9 @@ const READ_TOOLS: [&str; 20] = [
     "view_list",
     "view_read",
 ];
-const WRITE_TOOLS: [&str; 19] = [
+const WRITE_TOOLS: [&str; 21] = [
+    "canvas_create",
+    "canvas_edit",
     "database_create",
     "database_edit",
     "index_rebuild",
@@ -1540,6 +1544,144 @@ fn an_agent_creates_reads_and_edits_a_database() {
     mcp.call_ok("page_restore", json!({ "page": db }));
     let read = mcp.call_ok("database_read", json!({ "database": db }));
     assert_eq!(read["tables"][0]["rows"].as_array().unwrap().len(), 2, "{read}");
+}
+
+// ── Canvases (spec `agent-canvas-tools`) ────────────────────────────────────
+
+#[test]
+fn an_agent_creates_reads_and_edits_a_canvas() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let mut mcp = env.mcp(root.to_str().unwrap(), Some("opencode"));
+    let ann = mcp.call_ok("page_create", json!({ "title": "Ann" }))["uuid"].as_str().unwrap().to_string();
+    let book = mcp.call_ok("page_create", json!({ "title": "Book" }))["uuid"].as_str().unwrap().to_string();
+
+    let map = mcp.call_ok("canvas_create", json!({ "title": "Map", "path": "projects" }))["uuid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let listed = mcp.call_ok("canvas_list", json!({}));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed[0]["uuid"], map.as_str());
+    assert_eq!((listed[0]["title"].as_str(), listed[0]["virtualPath"].as_str()), (Some("Map"), Some("projects")));
+    assert_eq!((listed[0]["nodes"].as_u64(), listed[0]["edges"].as_u64()), (Some(0), Some(0)));
+    // A canvas is not a page.
+    assert_eq!(mcp.call_ok("page_list", json!({})).as_array().unwrap().len(), 2);
+
+    // A small map in one call: two cards and a labelled edge without an id.
+    let card = |id: &str, uuid: &str, x: i64| {
+        json!({ "id": id, "type": "file", "file": format!("cerbo:///{uuid}"), "x": x, "y": 0, "width": 137, "height": 60 })
+    };
+    let empty = mcp.call_ok("canvas_read", json!({ "canvas": map }));
+    let version = empty["version"].as_str().unwrap().to_string();
+    let edited = mcp.call_ok(
+        "canvas_edit",
+        json!({ "canvas": map, "base_version": version, "operations": [
+            { "kind": "addNode", "node": card("ann", &ann, 0) },
+            { "kind": "addNode", "node": card("book", &book, 300) },
+            { "kind": "addEdge", "edge": { "fromNode": "book", "toNode": "ann", "label": "schema:author" } },
+        ] }),
+    );
+    let added = edited["added"].as_array().unwrap();
+    assert_eq!(added.len(), 3, "{edited}");
+    assert_eq!((added[0].as_str(), added[1].as_str()), (Some("ann"), Some("book")));
+    let edge = added[2].as_str().unwrap().to_string();
+    assert_eq!(edge.len(), 16, "a generated id: {edge}");
+    assert_eq!((edited["nodes"].as_u64(), edited["edges"].as_u64()), (Some(2), Some(1)), "{edited}");
+
+    // Read back: each file card with its object's title.
+    let read = mcp.call_ok("canvas_read", json!({ "canvas": map }));
+    assert_eq!(read["title"], "Map");
+    let nodes = read["nodes"].as_array().unwrap();
+    let ann_card = nodes.iter().find(|n| n["id"] == "ann").unwrap();
+    assert_eq!(ann_card["file"], format!("cerbo:///{ann}").as_str());
+    assert_eq!(ann_card["objectTitle"], "Ann", "{read}");
+    assert_eq!(read["edges"][0]["id"], edge.as_str());
+    assert_eq!(read["edges"][0]["label"], "schema:author");
+    let version = read["version"].as_str().unwrap().to_string();
+
+    // The cards are links of the canvas and the labelled edge is a triple.
+    let back = mcp.call_ok("page_backlinks", json!({ "page": ann }));
+    assert!(back.as_array().unwrap().iter().any(|b| b["uuid"] == map.as_str()), "{back}");
+    let found = mcp.call_ok("sparql_query", json!({ "query": "SELECT ?b ?a WHERE { ?b schema:author ?a }" }));
+    let found = found.to_string();
+    assert!(found.contains(&book) && found.contains(&ann), "{found}");
+
+    // A stale base_version is refused.
+    let (is_error, text) = mcp.call(
+        "canvas_edit",
+        json!({ "canvas": map, "base_version": empty["version"], "operations": [{ "kind": "removeEdge", "id": edge }] }),
+    );
+    assert!(is_error && text.contains("changed since it was read"), "{text}");
+
+    // One bad operation of three: the error names it and nothing changes.
+    let (is_error, text) = mcp.call(
+        "canvas_edit",
+        json!({ "canvas": map, "operations": [
+            { "kind": "updateNode", "id": "ann", "fields": { "x": 137 } },
+            { "kind": "removeNode", "id": "ghost" },
+            { "kind": "addNode", "node": { "type": "text", "text": "Note", "x": 0, "y": 137, "width": 137, "height": 60 } },
+        ] }),
+    );
+    assert!(is_error && text.contains("operations[1] (removeNode)"), "{text}");
+    let (is_error, text) =
+        mcp.call("canvas_edit", json!({ "canvas": map, "operations": [{ "kind": "addCard", "id": "x" }] }));
+    assert!(is_error && text.contains("operations[0] is not a canvas operation"), "{text}");
+    let unchanged = mcp.call_ok("canvas_read", json!({ "canvas": map }));
+    assert_eq!(unchanged["version"], version.as_str(), "{unchanged}");
+
+    // A note is not a canvas.
+    let (is_error, text) = mcp.call("canvas_read", json!({ "canvas": ann }));
+    assert!(is_error && text.contains("is a note, not a canvas"), "{text}");
+
+    // page_delete trashes it and page_restore brings it back with its cards.
+    mcp.call_ok("page_delete", json!({ "page": map }));
+    assert_eq!(mcp.call_ok("canvas_list", json!({})).as_array().unwrap().len(), 0);
+    mcp.call_ok("page_restore", json!({ "page": map }));
+    let read = mcp.call_ok("canvas_read", json!({ "canvas": map }));
+    assert_eq!((read["nodes"].as_array().unwrap().len(), read["edges"].as_array().unwrap().len()), (2, 1), "{read}");
+}
+
+#[test]
+fn approve_mode_shows_a_canvas_edit_in_counts_and_applies_it_after_approval() {
+    let env = Env::new();
+    let (_id, root) = env.add_vault("notes");
+    let ctx = CerboContext { config_dir: root.to_path_buf(), cache_dir: env.ctx.cache_dir.clone() };
+    let map = cerbo_core::canvas::canvas_create(&ctx, "Map", None).unwrap();
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "approve"]);
+    let mut mcp = env.mcp("notes", Some("opencode"));
+
+    let text = |id: &str| json!({ "id": id, "type": "text", "text": id, "x": 0, "y": 0, "width": 137, "height": 60 });
+    let call = mcp.start_call(
+        "canvas_edit",
+        json!({ "canvas": map, "operations": [
+            { "kind": "addNode", "node": text("a") },
+            { "kind": "addNode", "node": text("b") },
+            { "kind": "addEdge", "edge": { "fromNode": "a", "toNode": "b" } },
+        ] }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pending = loop {
+        let list: Value = serde_json::from_str(&env.cerbo_ok(&["approvals", "list", "--json"])).unwrap();
+        if let Some(first) = list.as_array().and_then(|l| l.first()) {
+            break first.clone();
+        }
+        assert!(Instant::now() < deadline, "the request never showed up");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(pending["summary"], "Change the canvas \"Map\": add 2 nodes and 1 edge", "{pending}");
+    assert_eq!(pending["action"], "canvas_edit", "{pending}");
+    let before = cerbo_core::canvas::canvas_read(&ctx, &map).unwrap();
+    assert!(before.canvas.nodes.is_empty(), "nothing is written before approval");
+
+    env.cerbo_ok(&["approvals", "approve", &pending["id"].to_string()]);
+    let (is_error, text) = mcp.finish(call);
+    assert!(!is_error, "{text}");
+    let after = cerbo_core::canvas::canvas_read(&ctx, &map).unwrap();
+    assert_eq!((after.canvas.nodes.len(), after.canvas.edges.len()), (2, 1));
 }
 
 #[test]

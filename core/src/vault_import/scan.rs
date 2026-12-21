@@ -88,6 +88,8 @@ pub struct SourceFile {
     pub rel: String,
     pub abs: PathBuf,
     pub is_note: bool,
+    /// A board the dialect reads as JSON Canvas ([`Dialect::is_canvas`]).
+    pub is_canvas: bool,
     pub size: u64,
     /// RFC 3339: birth time where the file system has one, else `modified`.
     pub created: String,
@@ -146,6 +148,7 @@ pub fn scan(source: &Path, dialect: &dyn Dialect) -> Result<Scan, String> {
             .map(rfc3339)
             .unwrap_or_else(|_| modified.clone());
         out.files.push(SourceFile {
+            is_canvas: dialect.is_canvas(&rel),
             rel,
             abs: path.to_path_buf(),
             is_note: is_markdown(path),
@@ -259,19 +262,21 @@ mod tests {
     }
 
     #[test]
-    fn obsidian_scan_skips_hidden_and_canvas() {
+    fn obsidian_scan_skips_hidden_and_keeps_canvas() {
         let scan = scan(&obsidian_fixture(), &Obsidian).unwrap();
         let rels: Vec<&str> = scan.files.iter().map(|f| f.rel.as_str()).collect();
         assert!(rels.contains(&"Welcome.md"));
         assert!(rels.contains(&"attachments/photo.png"));
         assert!(!rels.iter().any(|r| r.starts_with(".obsidian")), "{rels:?}");
-        assert_eq!(scan.skipped, ["plan.canvas"]);
+        assert!(scan.skipped.is_empty(), "{:?}", scan.skipped);
+        let plan = scan.files.iter().find(|f| f.rel == "plan.canvas").unwrap();
+        assert!(plan.is_canvas && !plan.is_note);
         let photo = scan
             .files
             .iter()
             .find(|f| f.rel == "attachments/photo.png")
             .unwrap();
-        assert!(!photo.is_note);
+        assert!(!photo.is_note && !photo.is_canvas);
         assert!(
             scan.files
                 .iter()

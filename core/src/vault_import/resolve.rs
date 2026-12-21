@@ -184,6 +184,46 @@ impl LinkIndex {
         self.file(dest, folder)
     }
 
+    /// Resolve a vault-relative path as a canvas `file` card names it
+    /// (`notes/Ann.md`, `attachments/photo.png`): a Markdown path is a note,
+    /// any other a file (an attachment or another canvas). Only the whole
+    /// path counts, ignoring case; the exact spelling wins when two match.
+    pub fn path(&self, rel: &str) -> Option<Resolution> {
+        let rel = rel.trim().trim_start_matches('/');
+        if rel.is_empty() || join("", rel).as_deref() != Some(rel) {
+            return None;
+        }
+        if has_file_extension(rel) {
+            let found = self.file_by_path.get(&key(rel))?;
+            let exact = found.iter().find(|&&i| self.files[i].rel == rel);
+            return Some(match exact {
+                Some(&i) => Resolution {
+                    target: Target::File(i),
+                    candidates: None,
+                },
+                None => {
+                    let rels: Vec<(&str, &str)> = found
+                        .iter()
+                        .map(|&i| (self.files[i].rel.as_str(), self.files[i].folder.as_str()))
+                        .collect();
+                    let (chosen, candidates) = pick(&rels, "");
+                    Resolution {
+                        target: Target::File(found[chosen]),
+                        candidates,
+                    }
+                }
+            });
+        }
+        let found = self.note_by_path.get(&key(strip_md(rel)))?;
+        Some(match found.iter().find(|&&i| self.notes[i].rel == rel) {
+            Some(&i) => Resolution {
+                target: Target::Note(i),
+                candidates: None,
+            },
+            None => self.pick_note(found, ""),
+        })
+    }
+
     /// A note at `path` joined to the first of `bases` that has one.
     fn note_by_joined_path(&self, path: &str, bases: &[&str], folder: &str) -> Option<Resolution> {
         bases.iter().find_map(|base| {
@@ -571,6 +611,37 @@ mod tests {
         assert_eq!(r.candidates.unwrap(), ["Note.markdown", "Note.md"]);
         let r = ix.markdown("x/p.png", "").unwrap();
         assert_eq!(r.candidates.unwrap(), ["x/P.png", "x/p.png"]);
+    }
+
+    #[test]
+    fn canvas_card_paths_are_whole_paths() {
+        let ix = LinkIndex::new(
+            vec![note("notes/Ann.md", "Ann"), note("Ann.md", "Ann")],
+            &[],
+            vec![file("attachments/photo.png"), file("boards/plan.canvas")],
+        );
+        assert_eq!(rel(&ix, ix.path("notes/Ann.md")), "notes/Ann.md");
+        assert_eq!(rel(&ix, ix.path("Ann.md")), "Ann.md");
+        assert_eq!(rel(&ix, ix.path("notes/ann.MD")), "notes/Ann.md");
+        assert_eq!(
+            rel(&ix, ix.path("attachments/photo.png")),
+            "attachments/photo.png"
+        );
+        assert_eq!(rel(&ix, ix.path("boards/plan.canvas")), "boards/plan.canvas");
+        // No search by name: a card names the whole path.
+        assert!(ix.path("photo.png").is_none());
+        assert!(ix.path("gone.md").is_none());
+        assert!(ix.path("notes/../Ann.md").is_none());
+        assert!(ix.path("").is_none());
+        // The exact spelling wins over a case-insensitive twin.
+        let ix = LinkIndex::new(
+            vec![note("notes/A.md", "A"), note("notes/a.md", "a")],
+            &[],
+            vec![],
+        );
+        let r = ix.path("notes/a.md").unwrap();
+        assert_eq!(ix.rel_of(r.target), "notes/a.md");
+        assert!(r.candidates.is_none());
     }
 
     #[test]

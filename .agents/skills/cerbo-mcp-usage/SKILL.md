@@ -60,6 +60,12 @@ A database is a vault object that holds tables of rows (a reading list, a budget
 
 The rows are also in the RDF graph, so `sparql_query` can ask about them: each row is `<cerbo://<vault>/<uuid>#row/<table>/<row id>>` with `rdfs:label` (its first column), `a` its table `<…#table/<table>>` and `a` the table's `class` when set, and one triple per filled cell, with the column's `property` as predicate (a column with none uses its own `#column/<table>/<column>` IRI). Numbers, dates, booleans and durations are typed literals, and `url`, `ref`, `page`, `file` and enum cells with an IRI are IRIs. A table's columns are also described as a SHACL shape, `a sh:NodeShape` with one `sh:property` per column (`sh:path`, `sh:name`, `sh:datatype` or `sh:class`, `sh:in` for an enum, `sh:maxCount 1` unless `multiple`). Example, the GPU of every computer: `SELECT ?row ?name ?gpu WHERE { ?row a <cerbo://<vault>/<uuid>#table/Hardware> ; rdfs:label ?name ; hw:gpu ?gpu }`. A cell that does not fit its column is left out of the graph.
 
+## Canvases
+
+A canvas is a vault object that lays cards out on a board with arrows between them (a map of a project, the people in a story), stored as JSON Canvas, not a page: `page_list` and the searches do not show its cards. `canvas_list` lists the canvases with their numbers of nodes and edges, and `canvas_read` returns one: its `nodes` (cards) and `edges` (arrows). A card is `text` (markdown in `text`), `file` (a vault object as `file: cerbo:///<uuid>`, which comes back with that object's `objectTitle`), `link` (a web page in `url`) or `group` (a labelled box around other cards); each has `x`, `y`, `width` and `height`. An edge joins `fromNode` to `toNode` and may have a `label`.
+
+The cards that name objects, and `cerbo:///<uuid>` links in text cards, are links of the canvas, so the canvas shows in those objects' `page_backlinks`. An edge between two `file` cards whose label is a prefixed name (`schema:author`) or an `<IRI>` is a triple between the two objects, so `sparql_query` finds it; a plain label ("depends on") stays a label. Link a canvas like a page, `[title](cerbo:///<uuid>)`.
+
 ## Limits
 
 - You only see the tools the user allowed. If a tool you want is not there, say what you would do and let the user decide; there is no way around it.

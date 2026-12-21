@@ -442,7 +442,7 @@ fn unique_prefix(map: &PrefixMap, base: &str) -> String {
 }
 
 fn stage(staging: &Path, plan: &ImportPlan, on_progress: &mut dyn FnMut(Progress)) -> Result<(), String> {
-    let total = plan.attachments.len() + plan.pages.len() + 1;
+    let total = plan.attachments.len() + plan.pages.len() + plan.canvases.len() + 1;
     let mut done = 0usize;
     if staging.exists() {
         return Err(format!(
@@ -502,6 +502,24 @@ fn stage(staging: &Path, plan: &ImportPlan, on_progress: &mut dyn FnMut(Progress
             &meta.to_turtle_with(&p.uuid, &p.triples),
         )?;
         write(&d.join("page.md"), &p.content)?;
+        done += 1;
+        on_progress(Progress { phase: "staging", done, total });
+    }
+
+    for c in &plan.canvases {
+        let d = dir(&c.uuid)?;
+        let meta = ObjectMeta {
+            object_type: ObjectType::Canvas,
+            title: c.title.clone(),
+            created: c.created.clone(),
+            modified: c.modified.clone(),
+            original_url: None,
+            mime_type: None,
+            slug: None,
+            virtual_path: c.virtual_path.clone(),
+        };
+        write(&d.join("meta.ttl"), &meta.to_turtle(&c.uuid))?;
+        write(&d.join(crate::canvas::CANVAS_FILE), &c.content)?;
         done += 1;
         on_progress(Progress { phase: "staging", done, total });
     }

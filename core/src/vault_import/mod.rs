@@ -12,6 +12,7 @@
 //! The source folder is never written. Picking or creating the target vault is
 //! the caller's job; [`crate::vault::vault_create`] creates and registers one.
 
+mod canvas;
 mod dialect;
 mod frontmatter;
 mod markdown;
@@ -25,7 +26,7 @@ mod write;
 
 pub use plan::{ImportPlan, plan_import};
 pub use report::{
-    AmbiguousLink, FrontmatterError, ImportReport, RenamedSlug, ReportOntology, ReportVault,
+    AmbiguousLink, CanvasError, FrontmatterError, ImportReport, RenamedSlug, ReportOntology, ReportVault,
     UnresolvedLink,
 };
 pub use scan::{Detection, UNDETECTABLE, detect};
@@ -399,7 +400,12 @@ pub(crate) mod tests {
         let vault = TestVault::new();
         let (plan, report) = vault.import(&obsidian_fixture(), false).unwrap();
         assert_eq!(report.format, Format::Obsidian);
-        assert_eq!(report.skipped, ["plan.canvas"]);
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        // The empty board comes in as a canvas, not an attachment.
+        assert_eq!(report.canvases, 1);
+        assert!(plan.canvas_uuid("plan.canvas").is_some());
+        assert!(!plan.attachments.iter().any(|a| a.rel == "plan.canvas"));
+        assert!(!report.unreferenced.contains(&"plan.canvas".to_string()));
         assert!(
             report
                 .unreferenced
@@ -481,6 +487,191 @@ pub(crate) mod tests {
         // Slug collision in one folder.
         assert_eq!(report.renamed_slugs.len(), 1, "{:?}", report.renamed_slugs);
         assert_eq!(report.renamed_slugs[0].to, "slug-test-2");
+    }
+
+    // ── Canvases (spec `canvas-import`) ───────────────────────────────────────
+
+    /// An Obsidian source with `notes/Ann.md`, `projects/plan.canvas` (a text
+    /// card, a card of Ann and a card of a missing file, in a group, with an
+    /// edge) and `broken.canvas`, which is not JSON.
+    fn canvas_source() -> TempDir {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::create_dir_all(root.join("projects")).unwrap();
+        fs::write(root.join("notes/Ann.md"), "Ann's note\n").unwrap();
+        fs::write(
+            root.join("notes/Links.md"),
+            "The board: [[projects/plan.canvas]]\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("projects/plan.canvas"),
+            r##"{"nodes":[
+  {"id":"t","type":"text","text":"See [[Ann]]","x":0,"y":0,"width":250,"height":60,"color":"2"},
+  {"id":"a","type":"file","file":"notes/Ann.md","subpath":"#Work","x":300,"y":0,"width":400,"height":400},
+  {"id":"g","type":"file","file":"gone.md","x":0,"y":500,"width":400,"height":400,"x-plugin":{"pinned":true}}
+],"edges":[{"id":"e","fromNode":"t","toNode":"a","toEnd":"arrow","label":"about"}]}"##,
+        )
+        .unwrap();
+        fs::write(root.join("broken.canvas"), "this is not json").unwrap();
+        tmp
+    }
+
+    #[test]
+    fn canvas_dry_run_counts_and_reports() {
+        let source = canvas_source();
+        let plan = plan_import(source.path(), None).unwrap();
+        let report = plan.report();
+        assert_eq!(report.canvases, 1);
+        assert_eq!(plan.canvas_count(), 1);
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        // The missing file card is unresolved; the board itself is not
+        // an unreferenced file.
+        assert!(
+            report
+                .unresolved
+                .iter()
+                .any(|u| u.note == "projects/plan.canvas" && u.link == "gone.md"),
+            "{:?}",
+            report.unresolved
+        );
+        assert!(!report.unreferenced.contains(&"projects/plan.canvas".to_string()));
+        // The broken board goes on as an attachment, with the reason.
+        assert_eq!(report.canvas_errors.len(), 1, "{:?}", report.canvas_errors);
+        assert_eq!(report.canvas_errors[0].canvas, "broken.canvas");
+        assert!(
+            report.canvas_errors[0]
+                .error
+                .contains("could not be read as a canvas"),
+            "{}",
+            report.canvas_errors[0].error
+        );
+        assert!(plan.attachments.iter().any(|a| a.rel == "broken.canvas"));
+    }
+
+    #[test]
+    fn obsidian_canvases_are_imported() {
+        let source = canvas_source();
+        let vault = TestVault::new();
+        let (plan, report) = vault.import(source.path(), false).unwrap();
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(report.canvases, 1);
+        let ann = uuid_of(&plan, "notes/Ann.md");
+        let uuid = plan.canvas_uuid("projects/plan.canvas").unwrap().to_string();
+
+        // A board in a folder: titled with its stem, in the virtual folder.
+        let ctx = vault.cerbo();
+        let object = crate::canvas::canvas_read(&ctx, &uuid).unwrap();
+        assert_eq!(object.title, "plan");
+        let meta = crate::object::ObjectMeta::from_turtle(&vault.meta(&uuid), Some(&uuid)).unwrap();
+        assert_eq!(meta.object_type, crate::object::ObjectType::Canvas);
+        assert_eq!(meta.virtual_path.as_deref(), Some("projects"));
+        let board = &object.canvas;
+        assert_eq!(board.nodes.len(), 3);
+        assert_eq!(board.edges.len(), 1);
+
+        // Card of a note: the path became the note's uuid, the subpath kept.
+        let card = board.node("a").unwrap();
+        assert_eq!(card.file.as_deref(), Some(format!("cerbo:///{ann}").as_str()));
+        assert_eq!(card.subpath.as_deref(), Some("#Work"));
+        // Card of a missing file: kept as written, unknown fields too.
+        let gone = board.node("g").unwrap();
+        assert_eq!(gone.file.as_deref(), Some("gone.md"));
+        assert_eq!(gone.extra["x-plugin"], serde_json::json!({"pinned": true}));
+        assert!(
+            report
+                .unresolved
+                .iter()
+                .any(|u| u.note == "projects/plan.canvas" && u.link == "gone.md")
+        );
+        // Wikilink in a text card, colour kept.
+        let text = board.node("t").unwrap();
+        assert_eq!(
+            text.text.as_deref(),
+            Some(format!("See [Ann](cerbo:///{ann})").as_str())
+        );
+        assert_eq!(text.color.as_deref(), Some("2"));
+        assert_eq!(board.edges[0].to_end.as_deref(), Some("arrow"));
+        // Stored in canonical form.
+        let file = fs::read_to_string(vault.ctx.object_path(&uuid).join("canvas.json")).unwrap();
+        assert_eq!(file, board.to_canonical_json());
+
+        // A note's link to the board points at the canvas.
+        let links = vault.page_md(&uuid_of(&plan, "notes/Links.md"));
+        assert!(links.contains(&format!("cerbo:///{uuid}")), "{links}");
+
+        // The broken board is an attachment; the import went on.
+        let broken = plan
+            .attachments
+            .iter()
+            .find(|a| a.rel == "broken.canvas")
+            .unwrap();
+        assert!(vault.ctx.object_path(&broken.uuid).join("broken.canvas").is_file());
+        assert_eq!(report.canvas_errors[0].canvas, "broken.canvas");
+
+        // The index sees the board: Ann's backlinks list the canvas.
+        let index = crate::semantic::SemanticIndex::open(
+            &vault.ctx,
+            crate::semantic::IndexOptions::default(),
+        )
+        .unwrap();
+        let titles: Vec<String> = index
+            .backlinks(&ann)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.title)
+            .collect();
+        assert!(titles.contains(&"plan".to_string()), "{titles:?}");
+    }
+
+    #[test]
+    fn canvas_card_of_another_canvas_and_an_attachment() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join("photo.png"), [137u8, 80, 78, 71]).unwrap();
+        fs::write(root.join("small.canvas"), r#"{"nodes":[],"edges":[]}"#).unwrap();
+        fs::write(
+            root.join("big.canvas"),
+            r#"{"nodes":[
+  {"id":"p","type":"file","file":"photo.png","x":0,"y":0,"width":100,"height":100},
+  {"id":"s","type":"file","file":"small.canvas","x":200,"y":0,"width":100,"height":100}
+]}"#,
+        )
+        .unwrap();
+        let vault = TestVault::new();
+        let (plan, report) = vault.import(root, false).unwrap();
+        assert_eq!(report.canvases, 2);
+        // The photo is referenced by the board, so it is not unreferenced.
+        assert!(report.unreferenced.is_empty(), "{:?}", report.unreferenced);
+        let photo = plan.attachments.iter().find(|a| a.rel == "photo.png").unwrap();
+        let big = plan.canvas_uuid("big.canvas").unwrap();
+        let small = plan.canvas_uuid("small.canvas").unwrap();
+        let board = crate::canvas::canvas_read(&vault.cerbo(), big).unwrap().canvas;
+        assert_eq!(
+            board.node("p").unwrap().file.as_deref(),
+            Some(format!("cerbo:///{}", photo.uuid).as_str())
+        );
+        assert_eq!(
+            board.node("s").unwrap().file.as_deref(),
+            Some(format!("cerbo:///{small}").as_str())
+        );
+        // A board at the root has no virtual folder.
+        let meta = crate::object::ObjectMeta::from_turtle(&vault.meta(big), Some(big)).unwrap();
+        assert_eq!(meta.virtual_path, None);
+    }
+
+    #[test]
+    fn tolaria_canvas_files_stay_attachments() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("a.md"), "---\ntype: Note\n---\n# A\n").unwrap();
+        fs::write(tmp.path().join("plan.canvas"), r#"{"nodes":[],"edges":[]}"#).unwrap();
+        let plan = plan_import(tmp.path(), None).unwrap();
+        assert_eq!(plan.report().format, Format::Tolaria);
+        assert_eq!(plan.canvas_count(), 0);
+        assert!(plan.attachments.iter().any(|a| a.rel == "plan.canvas"));
     }
 
     // ── Repeat imports ────────────────────────────────────────────────────────

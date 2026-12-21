@@ -91,6 +91,9 @@ impl From<context::CoreContext> for CerboContext {
 pub mod agent;
 pub mod agent_mcp;
 pub mod agilo;
+pub mod canvas;
+pub mod canvas_edit;
+pub mod canvas_merge;
 pub mod cerbo_toml;
 pub mod class_pages;
 pub mod git;

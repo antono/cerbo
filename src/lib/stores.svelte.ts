@@ -1660,6 +1660,32 @@ export async function newDatabase(path = ''): Promise<string | undefined> {
   }
 }
 
+/** The title a canvas made by `newCanvas` starts with. */
+export const NEW_CANVAS_TITLE = 'Untitled canvas';
+
+/**
+ * Make an empty canvas at once in folder `path` (spec `object-creation`, "New
+ * canvas"): "Untitled canvas" with no cards, opened in its viewer with its
+ * title ready to edit.
+ */
+export async function newCanvas(path = ''): Promise<string | undefined> {
+  closeAllDialogs();
+  if (!app.activeVaultId) return undefined;
+  try {
+    const uuid = await vaultWrite(() =>
+      invoke<string>('object_create', { objectType: 'Canvas', title: NEW_CANVAS_TITLE, virtualPath: path || null }),
+    );
+    await loadPages();
+    await loadVaultObjects();
+    app.editTitleUuid = uuid;
+    await openCerboObject(uuid);
+    return uuid;
+  } catch (e) {
+    setError(String(e));
+    return undefined;
+  }
+}
+
 /** The title a view made by `newView` starts with. */
 export const NEW_VIEW_TITLE = 'Untitled view';
 

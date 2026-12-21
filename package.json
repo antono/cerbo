@@ -33,6 +33,7 @@
     "@tauri-apps/api": "2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.3",
     "@tauri-apps/plugin-opener": "^2.7.2",
+    "@xyflow/svelte": "^2.1.0",
     "bits-ui": "^2.20.2",
     "clsx": "^2.1.1",
     "cytoscape": "^3.35.0",

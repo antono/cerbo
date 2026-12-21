@@ -21,6 +21,12 @@ pub trait Dialect {
     /// listed in the report as skipped.
     fn skip_file(&self, rel: &str) -> bool;
 
+    /// Whether the file at `rel` is a JSON Canvas board, imported as a Canvas
+    /// object (spec `canvas-import`) instead of an attachment.
+    fn is_canvas(&self, _rel: &str) -> bool {
+        false
+    }
+
     /// The page title of a note with file stem `stem` and body `body`.
     fn title(&self, stem: &str, body: &str) -> String;
 
@@ -36,9 +42,12 @@ pub struct Obsidian;
 
 impl Dialect for Obsidian {
     fn skip_file(&self, rel: &str) -> bool {
-        let lower = rel.to_lowercase();
-        // Canvas and Excalidraw drawings are plugin data, not notes.
-        lower.ends_with(".canvas") || lower.ends_with(".excalidraw.md")
+        // Excalidraw drawings are plugin data, not notes.
+        rel.to_lowercase().ends_with(".excalidraw.md")
+    }
+
+    fn is_canvas(&self, rel: &str) -> bool {
+        rel.to_lowercase().ends_with(".canvas")
     }
 
     fn title(&self, stem: &str, _body: &str) -> String {
@@ -125,9 +134,18 @@ mod tests {
 
     #[test]
     fn skip_lists() {
-        assert!(Obsidian.skip_file("plan.canvas"));
+        assert!(!Obsidian.skip_file("plan.canvas"));
+        assert!(Obsidian.skip_file("drawing.excalidraw.md"));
         assert!(!Obsidian.skip_file("views/x.yml"));
         assert!(Tolaria.skip_file("views/devices.yml"));
         assert!(!Tolaria.skip_file("notes/views.md"));
+    }
+
+    #[test]
+    fn canvases_are_obsidian_boards() {
+        assert!(Obsidian.is_canvas("plan.canvas"));
+        assert!(Obsidian.is_canvas("projects/Plan.CANVAS"));
+        assert!(!Obsidian.is_canvas("plan.md"));
+        assert!(!Tolaria.is_canvas("plan.canvas"));
     }
 }

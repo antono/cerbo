@@ -3,11 +3,11 @@
 //! run reports the plan; a real run writes exactly this plan.
 
 use super::dialect::{Dialect, SpecialKey, dialect_for};
-use super::report::{FrontmatterError, ImportReport, RenamedSlug, ReportOntology};
+use super::report::{CanvasError, FrontmatterError, ImportReport, RenamedSlug, ReportOntology};
 use super::resolve::{FileEntry, Findings, LinkIndex, NoteEntry};
 use super::scan::{SourceFile, detect, scan};
 use super::triples::{self, Vocab};
-use super::{Format, frontmatter, markdown, rewrite};
+use super::{Format, canvas, frontmatter, markdown, rewrite};
 use oxrdf::Triple;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -28,6 +28,7 @@ pub struct ImportPlan {
     pub prefix_base: String,
     pub(crate) pages: Vec<PlannedPage>,
     pub(crate) attachments: Vec<PlannedAttachment>,
+    pub(crate) canvases: Vec<PlannedCanvas>,
     pub(crate) vocab: Vocab,
     report: ImportReport,
 }
@@ -58,6 +59,18 @@ pub(crate) struct PlannedAttachment {
     pub modified: String,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct PlannedCanvas {
+    pub uuid: String,
+    pub rel: String,
+    pub title: String,
+    pub virtual_path: Option<String>,
+    pub created: String,
+    pub modified: String,
+    /// The final `canvas.json`, in canonical form.
+    pub content: String,
+}
+
 /// A note read and split, before links are resolved.
 struct ReadNote {
     file: SourceFile,
@@ -83,13 +96,18 @@ impl ImportPlan {
         self.attachments.len()
     }
 
+    pub fn canvas_count(&self) -> usize {
+        self.canvases.len()
+    }
+
     /// Every object UUID the plan creates, in commit order: attachments, pages,
-    /// the ontology.
+    /// canvases, the ontology.
     pub fn object_uuids(&self) -> Vec<String> {
         self.attachments
             .iter()
             .map(|a| a.uuid.clone())
             .chain(self.pages.iter().map(|p| p.uuid.clone()))
+            .chain(self.canvases.iter().map(|c| c.uuid.clone()))
             .chain(std::iter::once(self.ontology_uuid.clone()))
             .collect()
     }
@@ -100,6 +118,14 @@ impl ImportPlan {
             .iter()
             .find(|p| p.rel == rel)
             .map(|p| p.uuid.as_str())
+    }
+
+    /// The UUID of the canvas planned for the source board at `rel`.
+    pub fn canvas_uuid(&self, rel: &str) -> Option<&str> {
+        self.canvases
+            .iter()
+            .find(|c| c.rel == rel)
+            .map(|c| c.uuid.as_str())
     }
 }
 
@@ -191,9 +217,53 @@ pub fn plan_import(source: &Path, from: Option<Format>) -> Result<ImportPlan, St
         });
     }
 
+    // Boards are files of the index, so links to them resolve like links to
+    // attachments; a board that is not valid JSON Canvas stays an attachment.
+    let mut canvases = Vec::new();
+    let mut canvas_errors = Vec::new();
+    let mut is_canvas = vec![false; index.files.len()];
+    for (i, file) in others.iter().enumerate().filter(|(_, f)| f.is_canvas) {
+        let entry = &index.files[i];
+        let stem = canvas_title(&entry.name);
+        let as_note = NoteEntry {
+            rel: entry.rel.clone(),
+            folder: entry.folder.clone(),
+            title: stem.clone(),
+            uuid: entry.uuid.clone(),
+        };
+        let bytes = std::fs::read(&file.abs)
+            .map_err(|e| format!("Failed to read {}: {e}", file.abs.display()))?;
+        let planned = std::str::from_utf8(&bytes)
+            .map_err(|_| "it is not valid UTF-8".to_string())
+            .and_then(|text| canvas::plan_canvas(text, &as_note, &index, &mut findings));
+        match planned {
+            Ok(board) => {
+                is_canvas[i] = true;
+                canvases.push(PlannedCanvas {
+                    uuid: entry.uuid.clone(),
+                    rel: entry.rel.clone(),
+                    title: stem,
+                    virtual_path: Some(entry.folder.clone()).filter(|f| {
+                        !f.is_empty() && crate::vault::validate_virtual_path(f).is_ok()
+                    }),
+                    created: file.created.clone(),
+                    modified: file.modified.clone(),
+                    content: board.to_canonical_json(),
+                });
+            }
+            Err(error) => canvas_errors.push(CanvasError {
+                canvas: entry.rel.clone(),
+                error: format!(
+                    "could not be read as a canvas, imported as an attachment: {error}"
+                ),
+            }),
+        }
+    }
+
     // Every file is kept: the ones no note links to come in as attachments
     // too, so the import loses no data, and the report still names them.
     let attachments: Vec<PlannedAttachment> = (0..index.files.len())
+        .filter(|&i| !is_canvas[i])
         .map(|i| {
             let entry = &index.files[i];
             let file = others[i];
@@ -209,7 +279,7 @@ pub fn plan_import(source: &Path, from: Option<Format>) -> Result<ImportPlan, St
         })
         .collect();
     let unreferenced: Vec<String> = (0..index.files.len())
-        .filter(|&i| !findings.is_used(i))
+        .filter(|&i| !is_canvas[i] && !findings.is_used(i))
         .map(|i| index.files[i].rel.clone())
         .collect();
 
@@ -223,6 +293,7 @@ pub fn plan_import(source: &Path, from: Option<Format>) -> Result<ImportPlan, St
         pages: pages.len(),
         attachments: attachments.len(),
         attachment_bytes: attachments.iter().map(|a| a.size).sum(),
+        canvases: canvases.len(),
         relations: findings.relations,
         links: findings.links,
         dropped_fragments: findings.dropped_fragments,
@@ -238,6 +309,7 @@ pub fn plan_import(source: &Path, from: Option<Format>) -> Result<ImportPlan, St
         ambiguous: findings.ambiguous,
         renamed_slugs: renamed,
         frontmatter_errors,
+        canvas_errors,
         recovered: 0,
         warnings,
     };
@@ -251,9 +323,18 @@ pub fn plan_import(source: &Path, from: Option<Format>) -> Result<ImportPlan, St
         namespace,
         pages,
         attachments,
+        canvases,
         vocab,
         report,
     })
+}
+
+/// The title of a board: its file stem, as Obsidian shows it.
+fn canvas_title(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem.to_string(),
+        _ => name.to_string(),
+    }
 }
 
 fn read_notes(

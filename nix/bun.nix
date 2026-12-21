@@ -693,6 +693,10 @@
     url = "https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz";
     hash = "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==";
   };
+  "@svelte-put/shortcut@4.2.1" = fetchurl {
+    url = "https://registry.npmjs.org/@svelte-put/shortcut/-/shortcut-4.2.1.tgz";
+    hash = "sha512-a6DBclDvX/ILfqU3vXOgzwHJZ88FRPjnx+L4STjWBJKVW/EHaBniIfGfMXwJySVAo3FUoTO/K2s0p6bVTl8GeA==";
+  };
   "@sveltejs/acorn-typescript@1.0.13" = fetchurl {
     url = "https://registry.npmjs.org/@sveltejs/acorn-typescript/-/acorn-typescript-1.0.13.tgz";
     hash = "sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ==";
@@ -1144,6 +1148,14 @@
   "@wdio/utils@10.1.0" = fetchurl {
     url = "https://registry.npmjs.org/@wdio/utils/-/utils-10.1.0.tgz";
     hash = "sha512-BABJY+L4JidOD2bfQe3icuRZ0jQeUimTwUEe66I4BHVGWwaa5QBeVU+JZmdNQLjMA9q+Nk385aL96Mb1/PbKYw==";
+  };
+  "@xyflow/svelte@2.1.0" = fetchurl {
+    url = "https://registry.npmjs.org/@xyflow/svelte/-/svelte-2.1.0.tgz";
+    hash = "sha512-Tqf6Ix+tfmS7pQq+MtYQVmdLsbqEYcEtVYdhzLRSnvCkfrbJd4ecuLkhFvHHMWQircGEUmEAj96eeFaw1gMQ1Q==";
+  };
+  "@xyflow/system@1.0.2" = fetchurl {
+    url = "https://registry.npmjs.org/@xyflow/system/-/system-1.0.2.tgz";
+    hash = "sha512-hy/Od6wdhHF7k5zQ1emTmgzTxZtT4ub1um2SXmOa1+I281l2Hgt1fcwYIR8H5+8/5bpep2FE1P39MWlEUg7XXA==";
   };
   "@zip.js/zip.js@2.24.0" = fetchurl {
     url = "https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.24.0.tgz";

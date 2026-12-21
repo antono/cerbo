@@ -115,11 +115,11 @@ the modification time.
 
 ### Requirement: Skipped files
 The import SHALL skip `.obsidian/`, `.git/`, `.trash/`, Tolaria `views/`,
-hidden files and folders, and Obsidian `.canvas` files, and SHALL list the
-skipped non-hidden files in the report.
+and hidden files and folders, and SHALL list the skipped non-hidden files in
+the report.
 
-#### Scenario: Canvas skipped
-- **WHEN** the source has `plan.canvas`
+#### Scenario: Tolaria views skipped
+- **WHEN** a Tolaria source has `views/devices.yml`
 - **THEN** no object is created for it and the report lists it as skipped
 
 ### Requirement: Wikilink rewriting

@@ -298,6 +298,48 @@ fn rows_added_to_a_table_on_both_sides_merge_without_a_conflict() {
     assert!(blob.content().starts_with(b"id,title"), "{:?}", String::from_utf8_lossy(blob.content()));
 }
 
+/// Two machines move different cards of one canvas (spec `canvas-object`,
+/// "Canvases merge by card in sync"): no conflict, both moves kept.
+#[test]
+fn cards_moved_on_a_canvas_on_both_sides_merge_without_a_conflict() {
+    let s = setup();
+    const BOARD: &str = "ca000137-0000-4000-8000-000000000137";
+    let file = |root: &Path| layout::object_dir(root, BOARD).join("canvas.json");
+    let write = |root: &Path, a: (i32, i32), b: (i32, i32)| {
+        let dir = layout::object_dir(root, BOARD);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(layout::META_FILE), meta(BOARD, "Board", "2026-12-01T10:00:00Z", "")).unwrap();
+        let card = |id: &str, (x, y): (i32, i32)| {
+            format!(r#"{{"id":"{id}","type":"text","x":{x},"y":{y},"width":250,"height":60,"text":"{id}"}}"#)
+        };
+        let text = format!(
+            "{{\n\"nodes\": [\n{},\n{}\n],\n\"edges\": [\n{{\"id\":\"e1\",\"fromNode\":\"a\",\"toNode\":\"b\"}}\n]\n}}\n",
+            card("a", a),
+            card("b", b)
+        );
+        std::fs::write(file(root), text).unwrap();
+    };
+    write(&s.laptop, (0, 0), (300, 0));
+    commit_and_push(&s.laptop, "Add Board");
+    run(&s.desktop).unwrap();
+    write(&s.desktop, (0, 0), (300, 137));
+    commit_and_push(&s.desktop, "Move b");
+    write(&s.laptop, (137, 0), (300, 0));
+    commit(&s.laptop, "Move a");
+
+    let report = run(&s.laptop).unwrap();
+    assert!(matches!(report.step, MergeStep::Merged { outcome: MergeOutcome::Merged, .. }), "{report:?}");
+    let merged = std::fs::read_to_string(file(&s.laptop)).unwrap();
+    assert!(merged.contains(r#"{"id":"a","type":"text","x":137,"y":0,"#), "{merged}");
+    assert!(merged.contains(r#"{"id":"b","type":"text","x":300,"y":137,"#), "{merged}");
+    assert!(is_clean(&s.laptop));
+    // Committed as text, not as an LFS pointer.
+    let repo = Repository::open(&s.laptop).unwrap();
+    let tree = repo.head().unwrap().peel_to_tree().unwrap();
+    let entry = tree.get_path(Path::new(&format!("vault/{BOARD}/canvas.json"))).unwrap();
+    assert_eq!(repo.find_blob(entry.id()).unwrap().content(), merged.as_bytes());
+}
+
 #[test]
 fn a_push_rejected_once_is_retried_after_another_fetch_and_merge() {
     let s = setup();

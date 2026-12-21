@@ -31,7 +31,7 @@ pub struct DiskUsage {
     pub pages: u64,
     /// Of `objects`: `meta.ttl`, `annotations.ttl` and the folders themselves.
     pub metadata: u64,
-    /// Of `objects`: view trees, database schemas and table CSVs.
+    /// Of `objects`: view trees, database schemas, table CSVs and canvas boards.
     pub structured: u64,
     /// Of `objects`: every other file of an object folder (attachments).
     pub attachments: u64,
@@ -174,7 +174,9 @@ fn objects_usage(dir: &Path) -> ObjectsUsage {
         match parts.as_slice() {
             [_, f] if *f == layout::PAGE_FILE => usage.pages += bytes,
             [_, f] if *f == layout::META_FILE || *f == layout::ANNOTATIONS_FILE => usage.metadata += bytes,
-            [_, f] if *f == layout::VIEW_FILE || *f == crate::database::SCHEMA_FILE => usage.structured += bytes,
+            [_, f] if *f == layout::VIEW_FILE || *f == crate::database::SCHEMA_FILE || *f == layout::CANVAS_FILE => {
+                usage.structured += bytes
+            }
             [_, d, f] if *d == crate::database::TABLES_DIR && f.ends_with(".csv") => usage.structured += bytes,
             _ => usage.attachments += bytes,
         }
@@ -322,6 +324,17 @@ mod tests {
         assert!(usage.attachments >= 137 * 1024, "the png is an attachment");
         assert!(usage.attachments > usage.pages);
         assert_eq!(usage.total(), dir_usage(tmp.path()).0);
+    }
+
+    #[test]
+    fn a_canvas_board_is_structured_data() {
+        let tmp = TempDir::new().unwrap();
+        let obj = tmp.path().join("u1");
+        std::fs::create_dir_all(&obj).unwrap();
+        std::fs::write(obj.join(layout::CANVAS_FILE), vec![b'c'; 137 * 1024]).unwrap();
+        let usage = objects_usage(tmp.path());
+        assert!(usage.structured >= 137 * 1024, "the canvas is structured data");
+        assert_eq!(usage.attachments, 0);
     }
 
     #[test]

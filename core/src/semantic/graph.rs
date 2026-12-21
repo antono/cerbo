@@ -16,8 +16,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// `cerbo://<vault>/<uuid>`): its `meta.ttl`, `annotations.ttl` and, for an
 /// ontology, `ontology.ttl`, with every
 /// `cerbo:///` IRI made absolute, one `schema:citation` per distinct
-/// object link in its `page.md` and, for a database, its rows and table
-/// shapes (spec `database-semantics`).
+/// object link in its `page.md`, for a database, its rows and table
+/// shapes (spec `database-semantics`) and, for a canvas, its card links and
+/// typed edges (spec `canvas-object`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGraph {
     pub uuid: String,
@@ -46,8 +47,8 @@ impl ObjectGraph {
         Self::read_with(objects_dir, vault, uuid, &PrefixMap::default())
     }
 
-    /// [`Self::read`], resolving the semantic names of a database with
-    /// `prefixes` (the vault's prefix map).
+    /// [`Self::read`], resolving the semantic names of a database and the
+    /// edge labels of a canvas with `prefixes` (the vault's prefix map).
     pub fn read_with(objects_dir: &Path, vault: &str, uuid: &str, prefixes: &PrefixMap) -> (Self, Vec<String>) {
         let dir = objects_dir.join(uuid);
         let mut warnings = Vec::new();
@@ -66,10 +67,20 @@ impl ObjectGraph {
             triples.extend(link_targets(&content, vault).iter().map(|target| rdf::citation(vault, uuid, target)));
         }
 
-        if is_database(&triples, vault, uuid) {
+        if is_type(&triples, vault, uuid, crate::object::ObjectType::Database) {
             match crate::database::database_read_at(&dir, uuid, prefixes) {
                 Ok(db) => triples.extend(super::database_graph::database_triples(&db, vault, prefixes)),
                 Err(e) => warnings.push(format!("{uuid} rows not indexed: {e}")),
+            }
+        } else if is_type(&triples, vault, uuid, crate::object::ObjectType::Canvas) {
+            let file = crate::canvas::CANVAS_FILE;
+            if let Some(content) = read_optional(&dir.join(file), &mut warnings) {
+                // Structure only, not `validate`: an edge to a missing card
+                // must not hide the links of the cards that are there.
+                match crate::canvas::Canvas::from_json(&content) {
+                    Ok(canvas) => triples.extend(canvas_triples(&canvas, vault, uuid, prefixes)),
+                    Err(e) => warnings.push(format!("{uuid}/{file} not indexed: {e}")),
+                }
             }
         }
 
@@ -90,9 +101,9 @@ impl ObjectGraph {
     }
 }
 
-/// Whether `triples` say object `uuid` is a database.
-fn is_database(triples: &[Triple], vault: &str, uuid: &str) -> bool {
-    let (subject, class) = (rdf::object_iri_in(vault, uuid), crate::object::ObjectType::Database.class_iri());
+/// Whether `triples` say object `uuid` is of type `object_type`.
+fn is_type(triples: &[Triple], vault: &str, uuid: &str, object_type: crate::object::ObjectType) -> bool {
+    let (subject, class) = (rdf::object_iri_in(vault, uuid), object_type.class_iri());
     triples.iter().any(|t| {
         t.predicate == rdf::rdf_type()
             && t.subject == NamedOrBlankNode::from(subject.clone())
@@ -108,6 +119,69 @@ pub fn link_targets(page: &str, vault: &str) -> BTreeSet<String> {
         .into_iter()
         .map(|r| crate::uri::absolute(r.vault.as_deref().unwrap_or(vault), &r.uuid))
         .collect()
+}
+
+/// What canvas `uuid` adds to its graph (design D3): one `schema:citation`
+/// per distinct object its `file` cards name or its text cards link to, and
+/// `<A> <label> <B>` for each edge from the card of object A to the card of
+/// object B whose label is a predicate ([`edge_predicate`]). Other edges stay
+/// only in `canvas.json`.
+pub fn canvas_triples(
+    canvas: &crate::canvas::Canvas,
+    vault: &str,
+    uuid: &str,
+    prefixes: &PrefixMap,
+) -> Vec<Triple> {
+    use crate::canvas::NodeType;
+    let mut cited = BTreeSet::new();
+    for node in &canvas.nodes {
+        if let Some(target) = node.object_uuid() {
+            cited.insert(crate::uri::absolute(vault, &target));
+        }
+        if node.node_type == NodeType::Text
+            && let Some(text) = &node.text
+        {
+            cited.extend(link_targets(text, vault));
+        }
+    }
+    let mut triples: Vec<Triple> = cited.iter().map(|target| rdf::citation(vault, uuid, target)).collect();
+
+    let mut typed = BTreeSet::new();
+    for edge in &canvas.edges {
+        let object_of = |id: &str| canvas.node(id).and_then(|n| n.object_uuid());
+        let (Some(from), Some(to)) = (object_of(&edge.from_node), object_of(&edge.to_node)) else {
+            continue;
+        };
+        if let Some(predicate) = edge.label.as_deref().and_then(|l| edge_predicate(l, prefixes)) {
+            typed.insert((from, predicate.into_string(), to));
+        }
+    }
+    triples.extend(typed.into_iter().map(|(from, predicate, to)| {
+        Triple::new(
+            rdf::object_iri_in(vault, &from),
+            oxigraph::model::NamedNode::new_unchecked(predicate),
+            Term::from(rdf::object_iri_in(vault, &to)),
+        )
+    }));
+    triples
+}
+
+/// The predicate an edge label names: a CURIE `prefix:local` whose prefix
+/// `prefixes` knows, or a full `http(s)://` IRI, bare or in `<>`. Any other
+/// label (plain words, an unknown prefix, a space in the name) names none.
+pub fn edge_predicate(label: &str, prefixes: &PrefixMap) -> Option<oxigraph::model::NamedNode> {
+    let label = label.trim();
+    let bare = label.strip_prefix('<').and_then(|l| l.strip_suffix('>')).unwrap_or(label);
+    let iri = if bare.starts_with("http://") || bare.starts_with("https://") {
+        bare.to_string()
+    } else {
+        let (prefix, local) = label.split_once(':')?;
+        if local.is_empty() || local.chars().any(char::is_whitespace) {
+            return None;
+        }
+        prefixes.resolve(prefix, local)?
+    };
+    oxigraph::model::NamedNode::new(iri).ok()
 }
 
 /// Threads that read object files during a build.
@@ -502,5 +576,208 @@ mod tests {
         assert_eq!(triples, 5);
         assert_eq!(index.store.named_graphs().count(), 2);
         assert_eq!(count(&index, "GRAPH ?g { ?s schema:citation ?t }"), 1);
+    }
+
+    const CANVAS: &str = "c1b2c3d4-0000-4000-8000-000000000137";
+
+    /// Canvas `CANVAS` holding `canvas_json`, with notes `A` ("Book") and `B`
+    /// ("Ann") beside it, read with the built-in prefixes.
+    fn write_canvas(objects: &Path, canvas_json: &str) -> (ObjectGraph, Vec<String>) {
+        write_object(objects, A, "Book", "", None);
+        write_object(objects, B, "Ann", "", None);
+        let dir = objects.join(CANVAS);
+        fs::create_dir_all(&dir).unwrap();
+        let meta = rdf::serialize(&[
+            Triple::new(object_iri(CANVAS), rdf::rdf_type(), Term::from(crate::object::ObjectType::Canvas.class_iri())),
+            Triple::new(
+                object_iri(CANVAS),
+                schema("name"),
+                Term::from(oxigraph::model::Literal::new_simple_literal("Board")),
+            ),
+        ]);
+        fs::write(dir.join("meta.ttl"), meta).unwrap();
+        fs::write(dir.join(crate::canvas::CANVAS_FILE), canvas_json).unwrap();
+        ObjectGraph::read_with(objects, V, CANVAS, &PrefixMap::default())
+    }
+
+    /// A board with a card for `A`, a card for `B`, a text card linking to
+    /// `MISSING` and, when `label` is given, an edge from `A`'s card to `B`'s.
+    fn board(label: Option<&str>) -> String {
+        let edges = match label {
+            Some(l) => format!(r#"{{"id":"e1","fromNode":"a","toNode":"b","label":{l:?}}}"#),
+            None => String::new(),
+        };
+        format!(
+            r#"{{"nodes":[
+{{"id":"a","type":"file","x":0,"y":0,"width":250,"height":60,"file":"cerbo:///{A}"}},
+{{"id":"b","type":"file","x":400,"y":0,"width":250,"height":60,"file":"cerbo:///{B}"}},
+{{"id":"t","type":"text","x":0,"y":200,"width":250,"height":60,"text":"see [gone](cerbo:///{MISSING})"}}
+],"edges":[{edges}]}}"#
+        )
+    }
+
+    fn upsert_all(index: &mut OxigraphIndex, objects: &Path, canvas: ObjectGraph) {
+        index.upsert_object(&ObjectGraph::read(objects, V, A).0).unwrap();
+        index.upsert_object(&ObjectGraph::read(objects, V, B).0).unwrap();
+        index.upsert_object(&canvas).unwrap();
+    }
+
+    #[test]
+    fn a_canvas_cites_its_file_cards_and_text_card_links() {
+        let (_tmp, objects, mut index) = setup();
+        let (graph, warnings) = write_canvas(&objects, &board(None));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        upsert_all(&mut index, &objects, graph);
+
+        let g = format!("<cerbo://{V}/{CANVAS}>");
+        for target in [A, B, MISSING] {
+            assert_eq!(
+                count(&index, &format!("GRAPH {g} {{ {g} schema:citation <cerbo://{V}/{target}> }}")),
+                1,
+                "{target}"
+            );
+        }
+        // The pattern the backlinks query uses: the canvas is a backlink of A.
+        assert_eq!(
+            count(&index, &format!("GRAPH ?g {{ ?src schema:citation <cerbo://{V}/{A}> }} ?src schema:name \"Board\"")),
+            1
+        );
+    }
+
+    #[test]
+    fn a_curie_labelled_edge_between_file_cards_is_a_triple() {
+        let (_tmp, objects, mut index) = setup();
+        let (graph, warnings) = write_canvas(&objects, &board(Some("schema:author")));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        upsert_all(&mut index, &objects, graph);
+
+        let sparql = "SELECT ?bt ?at WHERE { ?b schema:author ?a . ?b schema:name ?bt . ?a schema:name ?at }";
+        match index.query(sparql, &query::query_prefixes(&Default::default(), V)).unwrap() {
+            QueryOutput::Solutions { rows, .. } => {
+                let names: Vec<Vec<String>> = rows
+                    .iter()
+                    .map(|r| r.iter().map(|t| match t {
+                        Some(Term::Literal(l)) => l.value().to_string(),
+                        other => panic!("expected a title, got {other:?}"),
+                    }).collect())
+                    .collect();
+                assert_eq!(names, vec![vec!["Book".to_string(), "Ann".to_string()]]);
+            }
+            other => panic!("expected solutions, got {other:?}"),
+        }
+        // The triple lives in the canvas's graph.
+        assert_eq!(count(&index, &format!("GRAPH <cerbo://{V}/{CANVAS}> {{ ?b schema:author ?a }}")), 1);
+    }
+
+    #[test]
+    fn a_full_iri_label_is_a_triple_too() {
+        let (_tmp, objects, mut index) = setup();
+        upsert_all(&mut index, &objects, write_canvas(&objects, &board(Some("http://xmlns.com/foaf/0.1/knows"))).0);
+        assert_eq!(count(&index, "?b foaf:knows ?a"), 1);
+    }
+
+    #[test]
+    fn a_plain_or_unknown_label_adds_nothing() {
+        for label in ["depends on", "Note: later", "nope:thing", "schema:has part", "schema:", ""] {
+            let (_tmp, objects, mut index) = setup();
+            upsert_all(&mut index, &objects, write_canvas(&objects, &board(Some(label))).0);
+            assert_eq!(
+                count(&index, &format!("<cerbo://{V}/{A}> ?p <cerbo://{V}/{B}>")),
+                0,
+                "{label:?} made a triple"
+            );
+        }
+    }
+
+    #[test]
+    fn a_labelled_edge_to_a_text_card_adds_nothing() {
+        let (_tmp, objects, mut index) = setup();
+        let json = board(None).replace(
+            r#""edges":[]"#,
+            r#""edges":[{"id":"e1","fromNode":"a","toNode":"t","label":"schema:author"}]"#,
+        );
+        upsert_all(&mut index, &objects, write_canvas(&objects, &json).0);
+        assert_eq!(count(&index, "?b schema:author ?a"), 0);
+    }
+
+    #[test]
+    fn removing_the_edge_or_the_canvas_removes_the_triple() {
+        let (_tmp, objects, mut index) = setup();
+        upsert_all(&mut index, &objects, write_canvas(&objects, &board(Some("schema:author"))).0);
+        assert_eq!(count(&index, "?b schema:author ?a"), 1);
+
+        index.upsert_object(&write_canvas(&objects, &board(None)).0).unwrap();
+        assert_eq!(count(&index, "?b schema:author ?a"), 0, "removed edge survived");
+        assert_eq!(count(&index, &format!("?s schema:citation <cerbo://{V}/{A}>")), 1);
+
+        index.upsert_object(&write_canvas(&objects, &board(Some("schema:author"))).0).unwrap();
+        index.remove_object(CANVAS).unwrap();
+        assert_eq!(count(&index, "?b schema:author ?a"), 0, "triple survived the canvas");
+        assert_eq!(count(&index, "?s schema:citation ?t"), 0);
+    }
+
+    #[test]
+    fn a_vault_prefix_names_the_predicate() {
+        let (_tmp, objects, _index) = setup();
+        write_canvas(&objects, &board(Some("ex:likes")));
+        let mut prefixes = PrefixMap::default();
+        prefixes.register("ex", "https://example.org/", None);
+        let (graph, _) = ObjectGraph::read_with(&objects, V, CANVAS, &prefixes);
+        let predicate = oxigraph::model::NamedNode::new_unchecked("https://example.org/likes");
+        assert_eq!(graph.triples.iter().filter(|t| t.predicate == predicate).count(), 1);
+    }
+
+    #[test]
+    fn a_broken_canvas_file_is_skipped_with_a_warning() {
+        let (_tmp, objects, _index) = setup();
+        let (graph, warnings) = write_canvas(&objects, "{ not json");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("canvas.json"), "{warnings:?}");
+        // Its metadata is still indexed.
+        assert_eq!(graph.triples.len(), 2);
+    }
+
+    #[test]
+    fn a_written_canvas_is_in_backlinks_and_sparql() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path().join("v");
+        crate::layout::make_test_vault(&dir);
+        let ctx = crate::CerboContext { config_dir: dir, cache_dir: tmp.path().join("cache") };
+        let vault = crate::object::vault_of(&ctx).unwrap();
+        let options = super::super::IndexOptions::default();
+        let book = crate::page::page_create(&ctx, "Book".into()).unwrap();
+        let ann = crate::page::page_create(&ctx, "Ann".into()).unwrap();
+        let board = crate::canvas::canvas_create(&ctx, "Board", None).unwrap();
+        let json = format!(
+            r#"{{"nodes":[
+{{"id":"b","type":"file","x":0,"y":0,"width":250,"height":60,"file":"cerbo:///{book}"}},
+{{"id":"a","type":"file","x":400,"y":0,"width":250,"height":60,"file":"cerbo:///{ann}"}}
+],"edges":[{{"id":"e","fromNode":"b","toNode":"a","label":"schema:author"}}]}}"#
+        );
+        let canvas = crate::canvas::Canvas::from_json(&json).unwrap();
+        crate::canvas::canvas_write(&ctx, &board, &canvas, None).unwrap();
+
+        let titles: Vec<String> =
+            super::super::backlinks(&vault, &ann, options).unwrap().into_iter().map(|e| e.title).collect();
+        assert_eq!(titles, vec!["Board".to_string()]);
+        let sparql = "PREFIX schema: <https://schema.org/>\n\
+                      SELECT ?bt ?at WHERE { ?b schema:author ?a . ?b schema:name ?bt . ?a schema:name ?at }";
+        let QueryOutput::Solutions { rows, .. } = super::super::query(&vault, sparql, options).unwrap() else {
+            panic!("expected solutions");
+        };
+        assert_eq!(rows.len(), 1);
+        assert!(format!("{:?}", rows[0]).contains("Book") && format!("{:?}", rows[0]).contains("Ann"), "{rows:?}");
+
+        // No triple of the canvas is written to vault files.
+        let files = crate::canvas::canvas_read(&ctx, &board).unwrap();
+        assert_eq!(files.canvas.edges.len(), 1);
+        assert!(!vault.object_path(&board).join("annotations.ttl").exists());
+
+        let removed = crate::canvas::Canvas { edges: Vec::new(), ..canvas };
+        crate::canvas::canvas_write(&ctx, &board, &removed, None).unwrap();
+        let QueryOutput::Solutions { rows, .. } = super::super::query(&vault, sparql, options).unwrap() else {
+            panic!("expected solutions");
+        };
+        assert!(rows.is_empty(), "removed edge survived: {rows:?}");
     }
 }

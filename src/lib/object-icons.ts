@@ -3,7 +3,7 @@
  * rows"). An attachment is named and drawn by the viewer that shows it, as
  * the toolbar title names it (`object-label.ts`).
  */
-import { BookA, Brain, Database, FileImage, FileText, ListTree, Paperclip, type FilePlus } from 'lucide-svelte';
+import { BookA, Brain, Database, FileImage, FileText, ListTree, Paperclip, Waypoints, type FilePlus } from 'lucide-svelte';
 import { objectTypeLabel } from './object-label';
 import { currentType, typePlural } from './object-types';
 import { viewerFor } from './viewers/registry';
@@ -15,6 +15,7 @@ const BY_TYPE: Record<string, RowIcon> = {
   Ontology: BookA,
   View: ListTree,
   Database,
+  Canvas: Waypoints,
   Memory: Brain,
   Attachment: Paperclip,
 };

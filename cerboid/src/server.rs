@@ -1884,6 +1884,7 @@ fn target_page(call: &Call) -> Option<String> {
         | Call::PageMove { page, .. }
         | Call::PageTrash { page, .. } => page,
         Call::DatabaseEdit { database, .. } => database,
+        Call::CanvasEdit { canvas, .. } => canvas,
         Call::LinkAdd { from, .. } => from,
         _ => return None,
     };
@@ -1905,6 +1906,7 @@ fn creates_text(call: &Call) -> bool {
         Call::PageCreate { .. }
             | Call::MemoryWrite { memory: None, .. }
             | Call::DatabaseCreate { .. }
+            | Call::CanvasCreate { .. }
             | Call::ViewCreate { .. }
             | Call::OntologyCreate { .. }
     )
@@ -1936,6 +1938,8 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::MemoryRead { memory, .. } => ops::memory_read(vault, &memory),
         Call::DatabaseList { .. } => ops::database_list(vault),
         Call::DatabaseRead { database, .. } => ops::database_read(vault, &database),
+        Call::CanvasList { .. } => ops::canvas_list(vault),
+        Call::CanvasRead { canvas, .. } => ops::canvas_read(vault, &canvas),
         Call::PagesOfClass { class, .. } => ops::pages_of_class(vault, &class),
         Call::IndexStatus { .. } => ops::index_status(vault),
         Call::TrashList { .. } => ops::trash_list(vault),
@@ -2023,6 +2027,10 @@ fn write(
         Call::ViewDelete { view, .. } => ops::view_delete(vault, &view),
         Call::DatabaseCreate { title, path, .. } => ops::database_create(vault, &title, path),
         Call::DatabaseEdit { database, edit, .. } => ops::database_edit(vault, &database, edit),
+        Call::CanvasCreate { title, path, .. } => ops::canvas_create(vault, &title, path),
+        Call::CanvasEdit { canvas, operations, base_version, .. } => {
+            ops::canvas_edit(vault, &canvas, operations, base_version.as_deref())
+        }
         Call::LinkAdd { from, to, .. } => ops::link_add(vault, &from, &to),
         Call::IndexRebuild { .. } => ops::index_rebuild(vault),
         Call::PageRestore { page, .. } => ops::page_restore(vault, &page),

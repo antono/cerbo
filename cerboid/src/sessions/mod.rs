@@ -1630,6 +1630,7 @@ fn open_note(open: &OpenState) -> String {
             let kind = match object.object_type.as_str() {
                 "Note" | "Product" | "Source" | "" => "the note",
                 "Database" => "the database",
+                "Canvas" => "the canvas",
                 "Attachment" => "the attachment",
                 "Ontology" => "the ontology",
                 "Memory" => "the memory",

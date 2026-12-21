@@ -438,6 +438,38 @@ fn gitattributes_of_an_older_version_gets_only_the_missing_rules() {
     assert!(!git::ensure_gitattributes(root).unwrap());
 }
 
+/// A vault from before canvases gets only the `canvas.json` rules, and a
+/// canvas is committed as its JSON text, not as an LFS pointer (spec
+/// `canvas-object`, "Canvas files in git").
+#[test]
+fn canvas_json_is_committed_as_text() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join("notes");
+    make_vault(&root);
+    let section = git::attributes_section();
+    assert!(section.lines().any(|l| l == "vault/*/canvas.json !filter !diff !merge !text"), "{section}");
+    assert!(section.lines().any(|l| l == "trash/*/canvas.json !filter !diff !merge !text"), "{section}");
+    let old: String = section.lines().filter(|l| !l.contains("canvas.json")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(layout::gitattributes_file(&root), &old).unwrap();
+    assert!(git::ensure_gitattributes(&root).unwrap());
+    let written = std::fs::read_to_string(layout::gitattributes_file(&root)).unwrap();
+    let added = &written[old.len()..];
+    let rules: Vec<&str> = added.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    assert_eq!(rules, ["vault/*/canvas.json !filter !diff !merge !text", "trash/*/canvas.json !filter !diff !merge !text"]);
+
+    const BOARD: &str = "c0000137-0000-4000-8000-000000000137";
+    let board = layout::object_dir(&root, BOARD);
+    std::fs::create_dir_all(&board).unwrap();
+    std::fs::write(board.join(layout::META_FILE), "<urn:x> <urn:y> \"Board\" .\n").unwrap();
+    let json = "{\n\"nodes\": [],\n\"edges\": []\n}\n";
+    std::fs::write(board.join(layout::CANVAS_FILE), json).unwrap();
+    git::init(&root, None, &author()).unwrap();
+    let repo = Repository::open(&root).unwrap();
+    let tree = repo.head().unwrap().peel_to_tree().unwrap();
+    let blob_at = |rel: String| repo.find_blob(tree.get_path(Path::new(&rel)).unwrap().id()).unwrap().content().to_vec();
+    assert_eq!(String::from_utf8(blob_at(format!("vault/{BOARD}/canvas.json"))).unwrap(), json);
+}
+
 // ── 1.5 only vault data is committed ─────────────────────────────────────────
 
 #[test]

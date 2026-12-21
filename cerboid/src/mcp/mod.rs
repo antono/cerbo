@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The tools that change the vault. Not listed at `read`.
-pub(crate) const WRITE_TOOLS: [&str; 22] = [
+pub(crate) const WRITE_TOOLS: [&str; 24] = [
     "page_create",
     "page_update",
     "page_rename",
@@ -45,6 +45,8 @@ pub(crate) const WRITE_TOOLS: [&str; 22] = [
     "view_delete",
     "database_create",
     "database_edit",
+    "canvas_create",
+    "canvas_edit",
     "git_commit",
     "git_sync",
     "git_resolve",
@@ -454,6 +456,38 @@ struct DatabaseEditParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct CanvasParams {
+    /// UUID of the canvas.
+    canvas: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct CanvasCreateParams {
+    /// Title of the new canvas.
+    title: String,
+    /// Folder of the canvas, such as `projects/2026`. Default: the root.
+    path: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct CanvasEditParams {
+    /// UUID of the canvas.
+    canvas: String,
+    /// The operations, applied in order and all or none; each an object with `kind` and that kind's fields:
+    /// `addNode` {node}; `updateNode` {id, fields}; `removeNode` {id} (also removes its edges); `addEdge` {edge};
+    /// `updateEdge` {id, fields}; `removeEdge` {id}. A node is JSON Canvas: {id?, type, x, y, width, height,
+    /// color?} and, by type, `text` {text} (markdown), `file` {file: "cerbo:///<uuid>" of a vault object, subpath?},
+    /// `link` {url} or `group` {label?, background?, backgroundStyle?}. An edge is {id?, fromNode, toNode,
+    /// fromSide?, toSide? (top, right, bottom, left), fromEnd?, toEnd? (none, arrow), color?, label?}. A node or
+    /// edge without an id gets one; an edge must come after the nodes it joins. `fields` holds only what changes;
+    /// `null` removes an optional field, and `id` and `type` cannot change. `color` is "1" to "6" or "#rrggbb".
+    operations: Vec<serde_json::Map<String, Value>>,
+    /// The `version` from canvas_read (or the last canvas_edit). When given, the edit is refused if the canvas
+    /// changed since; read it again and redo the edit.
+    base_version: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct ViewParams {
     /// UUID of the view.
     view: String,
@@ -800,6 +834,64 @@ impl VaultServer {
             Err(e) => return answer(Err(RpcError::failed(format!("not a database edit: {e}")))),
         };
         answer(self.link.call(Call::DatabaseEdit { vault: self.vault(), database: p.database, edit }).await)
+    }
+
+    #[tool(
+        description = "List the vault's canvases (boards of cards and arrows, JSON Canvas) as {uuid, title, \
+                       virtualPath, nodes, edges}, the last two counts. Canvases are not pages: page_list does not \
+                       show their cards."
+    )]
+    async fn canvas_list(&self) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::CanvasList { vault: self.vault() }).await)
+    }
+
+    #[tool(
+        description = "Read one canvas: its title, `version`, `nodes` (cards: text, file, link, group, with \
+                       position and size) and `edges` (arrows between cards, with optional label), as JSON Canvas. \
+                       A `file` card names a vault object as `file: cerbo:///<uuid>`; it comes back with that \
+                       object's `objectTitle`, which is looked up for you and is not stored (leave it out of \
+                       edits). Pass `version` as `base_version` to canvas_edit. `memories` lists the memories that \
+                       link to this canvas ({uuid, title, description, kind}). Refused for an object that is not a \
+                       canvas."
+    )]
+    async fn canvas_read(&self, Parameters(p): Parameters<CanvasParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::CanvasRead { vault: self.vault(), canvas: p.canvas }).await)
+    }
+
+    #[tool(
+        description = "Create an empty canvas, in an optional folder `path`. Returns its uuid; add cards and \
+                       arrows with canvas_edit. May wait for the user's approval."
+    )]
+    async fn canvas_create(&self, Parameters(p): Parameters<CanvasCreateParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::CanvasCreate { vault: self.vault(), title: p.title, path: p.path }).await)
+    }
+
+    #[tool(
+        description = "Change a canvas with a list of operations (see `operations`), applied together or not at \
+                       all: if one fails, the error names it (operations[i]) and the canvas is unchanged. An edge \
+                       labelled with a prefixed name (`schema:author`) or <IRI> between two `file` cards becomes a \
+                       triple between their objects in the vault graph. Returns the canvas after the edit, the ids \
+                       the operations `added` in order, and the `nodes` and `edges` counts. May wait for the \
+                       user's approval."
+    )]
+    async fn canvas_edit(&self, Parameters(p): Parameters<CanvasEditParams>) -> Result<CallToolResult, ErrorData> {
+        let mut operations = Vec::with_capacity(p.operations.len());
+        for (i, op) in p.operations.into_iter().enumerate() {
+            match serde_json::from_value(Value::Object(op)) {
+                Ok(op) => operations.push(op),
+                Err(e) => return answer(Err(RpcError::failed(format!("operations[{i}] is not a canvas operation: {e}")))),
+            }
+        }
+        answer(
+            self.link
+                .call(Call::CanvasEdit {
+                    vault: self.vault(),
+                    canvas: p.canvas,
+                    operations,
+                    base_version: p.base_version,
+                })
+                .await,
+        )
     }
 
     #[tool(

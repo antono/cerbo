@@ -43,9 +43,11 @@ pub const META_FILE: &str = "meta.ttl";
 pub const ANNOTATIONS_FILE: &str = "annotations.ttl";
 /// A view object's tree.
 pub const VIEW_FILE: &str = crate::view::VIEW_FILE;
+/// A canvas object's board (spec `canvas-object`, "Canvas files in git").
+pub const CANVAS_FILE: &str = crate::canvas::CANVAS_FILE;
 /// Cerbo's own text files in an object folder; any other file there is an
 /// attachment (stored in Git LFS in a git-backed vault).
-pub const OBJECT_TEXT_FILES: [&str; 4] = [PAGE_FILE, META_FILE, ANNOTATIONS_FILE, VIEW_FILE];
+pub const OBJECT_TEXT_FILES: [&str; 5] = [PAGE_FILE, META_FILE, ANNOTATIONS_FILE, VIEW_FILE, CANVAS_FILE];
 
 /// The vault's git ignore rules (`/cerbo/`), committed.
 pub const GITIGNORE_FILE: &str = ".gitignore";
@@ -319,10 +321,10 @@ mod tests {
 
     #[test]
     fn attachments_go_to_lfs_and_text_files_do_not() {
-        for rel in ["vault/137/map.png", "trash/20261205-137/report.pdf", "vault/137/sub/page.md", "vault/137/notes.txt"] {
+        for rel in ["vault/137/map.png", "trash/20261205-137/report.pdf", "vault/137/sub/page.md", "vault/137/notes.txt", "vault/137/sub/canvas.json", "vault/137/board.json"] {
             assert!(is_lfs_path(rel), "{rel}");
         }
-        for rel in ["vault/137/page.md", "vault/137/meta.ttl", "trash/20261205-137/annotations.ttl", "vault/137/view.toml", "README.md", "cerbo.toml", "notes.png", "cerbo/x.png", "vault/"] {
+        for rel in ["vault/137/page.md", "vault/137/meta.ttl", "trash/20261205-137/annotations.ttl", "vault/137/view.toml", "vault/137/canvas.json", "trash/20261205-137/canvas.json", "README.md", "cerbo.toml", "notes.png", "cerbo/x.png", "vault/"] {
             assert!(!is_lfs_path(rel), "{rel}");
         }
     }

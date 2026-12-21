@@ -24,6 +24,7 @@ pub enum ObjectType {
     View,       // Alternative sidebar tree over pages (spec `vault-views`): `view.toml`
     Database,   // Tables of rows: `schema.toml` + `tables/*.csv`
     Memory,     // What an agent remembers about the vault (spec `agent-memory`)
+    Canvas,     // A board of cards and edges: `canvas.json` in JSON Canvas 1.0
 }
 
 /// One row of the type table, as clients read it.
@@ -39,10 +40,11 @@ pub struct ObjectTypeInfo {
 
 impl ObjectType {
     /// Every type, in the table's order.
-    pub const ALL: [ObjectType; 6] = [
+    pub const ALL: [ObjectType; 7] = [
         ObjectType::Note,
         ObjectType::Memory,
         ObjectType::Database,
+        ObjectType::Canvas,
         ObjectType::Ontology,
         ObjectType::View,
         ObjectType::Attachment,
@@ -56,6 +58,7 @@ impl ObjectType {
             ObjectType::View => "View",
             ObjectType::Database => "Database",
             ObjectType::Memory => "Memory",
+            ObjectType::Canvas => "Canvas",
         }
     }
 
@@ -68,6 +71,7 @@ impl ObjectType {
             ObjectType::View => "View",
             ObjectType::Database => "Database",
             ObjectType::Memory => "Agent memory",
+            ObjectType::Canvas => "Canvas",
         }
     }
 
@@ -80,6 +84,7 @@ impl ObjectType {
             ObjectType::View => "Views",
             ObjectType::Database => "Databases",
             ObjectType::Memory => "Agent memories",
+            ObjectType::Canvas => "Canvases",
         }
     }
 
@@ -100,6 +105,7 @@ impl ObjectType {
             ObjectType::Note | ObjectType::Memory => one(crate::layout::PAGE_FILE),
             ObjectType::Ontology => one(crate::vocabulary::VOCAB_FILE),
             ObjectType::View => one(crate::view::VIEW_FILE),
+            ObjectType::Canvas => one(crate::canvas::CANVAS_FILE),
             ObjectType::Database => {
                 let mut out = one(crate::database::SCHEMA_FILE);
                 let prefix = format!("{}/", crate::database::TABLES_DIR);
@@ -126,10 +132,13 @@ impl ObjectType {
     }
 
     /// The class recorded as this object's `rdf:type`: schema.org, except
-    /// for what schema.org has no class for (a memory, `cerbo:AgentMemory`).
+    /// for what schema.org has no class for (a memory, `cerbo:AgentMemory`;
+    /// a canvas, `cerbo:Canvas`).
     pub fn class_iri(&self) -> oxrdf::NamedNode {
-        if *self == ObjectType::Memory {
-            return crate::rdf::cerbo("AgentMemory");
+        match self {
+            ObjectType::Memory => return crate::rdf::cerbo("AgentMemory"),
+            ObjectType::Canvas => return crate::rdf::cerbo("Canvas"),
+            _ => {}
         }
         crate::rdf::schema(match self {
             ObjectType::Note => "NoteDigitalDocument",
@@ -137,7 +146,7 @@ impl ObjectType {
             ObjectType::Ontology => "DefinedTermSet",
             ObjectType::View => "ItemList",
             ObjectType::Database => "Dataset",
-            ObjectType::Memory => unreachable!("a memory's class is cerbo:AgentMemory"),
+            ObjectType::Memory | ObjectType::Canvas => unreachable!("a cerbo: class, returned above"),
         })
     }
 
@@ -511,13 +520,7 @@ pub fn object_create(
     meta.write_to_file(&meta_path, &uuid)
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
 
-    // Create page.md for notes and ontologies (not attachments)
-    if !matches!(obj_type, ObjectType::Attachment | ObjectType::Database) {
-        let page_path = obj_dir.join("page.md");
-        let content = format!("# {}\n", title);
-        crate::fsio::write_atomic_str(&page_path, &content)
-            .map_err(|e| format!("Failed to write page.md: {}", e))?;
-    }
+    write_initial_content(&obj_dir, obj_type, &title)?;
 
     sync_index(ctx, &uuid);
     if !matches!(obj_type, ObjectType::Attachment) {
@@ -568,19 +571,31 @@ pub fn object_create_with_metadata(
     meta.write_to_file(&meta_path, &uuid)
         .map_err(|e| format!("Failed to write meta.ttl: {}", e))?;
 
-    // Create page.md for notes and ontologies (not attachments)
-    if !matches!(obj_type, ObjectType::Attachment | ObjectType::Database) {
-        let page_path = obj_dir.join("page.md");
-        let content = format!("# {}\n", title);
-        crate::fsio::write_atomic_str(&page_path, &content)
-            .map_err(|e| format!("Failed to write page.md: {}", e))?;
-    }
+    write_initial_content(&obj_dir, obj_type, &title)?;
 
     sync_index(ctx, &uuid);
     if !matches!(obj_type, ObjectType::Attachment) {
         crate::guide::after_structure_change(ctx);
     }
     Ok(uuid)
+}
+
+/// The first content file of a new object: `page.md` with the title as its
+/// heading for text types, an empty `canvas.json` for a canvas, nothing for
+/// an attachment or a database (their files come from their own writers).
+fn write_initial_content(obj_dir: &Path, obj_type: ObjectType, title: &str) -> Result<(), String> {
+    match obj_type {
+        ObjectType::Attachment | ObjectType::Database => Ok(()),
+        ObjectType::Canvas => crate::fsio::write_atomic_str(
+            &obj_dir.join(crate::canvas::CANVAS_FILE),
+            &crate::canvas::Canvas::default().to_canonical_json(),
+        )
+        .map_err(|e| format!("Failed to write {}: {e}", crate::canvas::CANVAS_FILE)),
+        ObjectType::Note | ObjectType::Memory | ObjectType::Ontology | ObjectType::View => {
+            crate::fsio::write_atomic_str(&obj_dir.join("page.md"), &format!("# {title}\n"))
+                .map_err(|e| format!("Failed to write page.md: {e}"))
+        }
+    }
 }
 
 /// Where deleted objects are kept. Nothing prunes it: emptying the trash is the
@@ -915,7 +930,8 @@ pub fn object_rename(ctx: &CerboContext, uuid: &str, title: &str) -> Result<(), 
 
 /// Create an object of `obj_type` titled `title` in the tree folder
 /// `virtual_path`, as the desktop's New menu does (spec `object-creation`).
-/// A page gets a `page.md`; a view starts with no nodes and has no folder.
+/// A page gets a `page.md`; a view starts with no nodes and has no folder;
+/// a database starts with one table and a canvas with no cards.
 /// Other types cannot be created this way yet.
 pub fn object_create_typed(
     ctx: &CerboContext,
@@ -938,6 +954,7 @@ pub fn object_create_typed(
         }
         ObjectType::View => crate::view::view_create(ctx, title, &[], run),
         ObjectType::Database => crate::database_edit::database_create(ctx, title, virtual_path),
+        ObjectType::Canvas => crate::canvas::canvas_create(ctx, title, virtual_path),
         other => Err(format!("a {} cannot be created here", other.as_str())),
     }
 }
@@ -1952,6 +1969,7 @@ mod tests {
                 ("Note", "Note", "Notes", true),
                 ("Memory", "Agent memory", "Agent memories", true),
                 ("Database", "Database", "Databases", true),
+                ("Canvas", "Canvas", "Canvases", true),
                 ("Ontology", "Ontology", "Ontologies", true),
                 ("View", "View", "Views", true),
                 ("Attachment", "Attachment", "Attachments", false),
@@ -1971,6 +1989,7 @@ mod tests {
         assert_eq!(ObjectType::Note.text_files(["meta.ttl", "page.md"]), ["page.md"]);
         assert_eq!(ObjectType::Ontology.text_files(["ontology.ttl", "meta.ttl"]), ["ontology.ttl"]);
         assert_eq!(ObjectType::View.text_files(["view.toml"]), ["view.toml"]);
+        assert_eq!(ObjectType::Canvas.text_files(["meta.ttl", "canvas.json", "annotations.ttl"]), ["canvas.json"]);
         assert!(ObjectType::Attachment.text_files(["photo.png", "meta.ttl"]).is_empty());
         assert!(ObjectType::Note.text_files(["meta.ttl"]).is_empty());
     }
@@ -2270,6 +2289,9 @@ mod tests {
         assert!(crate::view::view_nodes(&ctx, &view).unwrap().is_empty());
         let db = object_create_typed(&ctx, ObjectType::Database, "Untitled database", Some("data".into()), &no_queries).unwrap();
         assert_eq!(entry(&object_list(&ctx).unwrap(), &db).virtual_path.as_deref(), Some("data"));
+        let canvas = object_create_typed(&ctx, ObjectType::Canvas, "Untitled canvas", Some("boards".into()), &no_queries).unwrap();
+        let c = entry(&object_list(&ctx).unwrap(), &canvas).clone();
+        assert_eq!((c.object_type, c.virtual_path.as_deref(), c.has_page), (ObjectType::Canvas, Some("boards"), false));
         assert!(object_create_typed(&ctx, ObjectType::Attachment, "x", None, &no_queries).unwrap_err().contains("Attachment"));
         assert!(object_create_typed(&ctx, ObjectType::Note, "x", Some("/bad".into()), &no_queries).is_err());
         assert!(object_create_typed(&ctx, ObjectType::Note, "  ", None, &no_queries).is_err());

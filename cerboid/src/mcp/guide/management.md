@@ -44,6 +44,16 @@ A database holds tables of rows; its files are a schema and one CSV file per tab
 - Each edit returns the database as it is now, so you need not read it again. Make many rows one call at a time, and say what you added.
 - {{tool:page_delete}} moves a database to the trash like a page, and {{tool:page_restore}} puts it back with its tables.
 
+## Canvases
+
+A canvas is a board of cards and arrows (JSON Canvas); its file is `canvas.json`, and you change it only with these tools.
+
+- {{tool:canvas_create}} makes an empty canvas, in an optional folder `path`. Look at {{tool:canvas_list}} first so you do not make a second one.
+- {{tool:canvas_edit}} takes a list of `operations`, applied in order and all or none, and an optional `base_version` (the `version` from {{tool:canvas_read}}; a canvas changed since is refused, so read it again). The operations: `addNode` {node}, `updateNode` {id, fields}, `removeNode` {id} (its edges go with it), `addEdge` {edge}, `updateEdge` {id, fields}, `removeEdge` {id}. A node is {id?, type, x, y, width, height, color?} with, by type, `text` {text}, `file` {file: `cerbo:///<uuid>`, subpath?}, `link` {url} or `group` {label?}; an edge is {id?, fromNode, toNode, fromSide?, toSide? (`top`, `right`, `bottom`, `left`), toEnd? (`arrow` or `none`), label?, color?}. `fields` names only what changes, and `null` removes an optional field; `id` and `type` never change.
+- A node or edge without an id gets one, and the call returns the ids it `added`, in order. To join new cards in the same call, give them ids yourself and put the edge after them. If one operation fails, the error names it (`operations[1] (addEdge)`) and nothing is written.
+- To state a fact between two objects, put a `file` card for each and join them with an edge labelled with a prefixed name, such as `schema:author` from the book to the person: it becomes a triple in the vault graph. Lay cards out so they do not overlap (a card is often 250 by 60, a grid step of 300 is enough), and put a whole layout in one call so the user approves it once.
+- {{tool:page_delete}} moves a canvas to the trash like a page, and {{tool:page_restore}} puts it back with its cards.
+
 ## After a change
 
 Reading the page again with {{tool:page_read}} confirms the result. Page changes are entered in the agent change log with your name, so the user can see what you did.

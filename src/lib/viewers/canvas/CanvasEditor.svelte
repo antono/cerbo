@@ -1,0 +1,645 @@
+<script lang="ts">
+  /**
+   * The board of a canvas and its editing (spec `canvas-editor`, design D6):
+   * Svelte Flow shows the cards and edges as `flow.ts` maps them, and every
+   * change is saved shortly after the last one as `canvas_edit` operations
+   * against the version last read (`boardOps`, design D5). A save refused
+   * because the canvas changed meanwhile reads it again and says so; a change
+   * made outside the app (an agent, a sync) is shown while nothing is being
+   * edited.
+   *
+   * Needs a `SvelteFlowProvider` around it (the toolbar zooms the board).
+   */
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import {
+    Background,
+    BackgroundVariant,
+    ConnectionMode,
+    SvelteFlow,
+    useSvelteFlow,
+    type Connection,
+    type EdgeTypes,
+    type NodeTypes,
+  } from '@xyflow/svelte';
+  import '@xyflow/svelte/dist/style.css';
+  import { FilePlus2, Link, Maximize, Pencil, Trash2, Type, Waypoints, ZoomIn, ZoomOut } from 'lucide-svelte';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import { app, onEditorLeave, openCerboObject } from '../../stores.svelte';
+  import type { LinkCandidate } from '../../link-picker';
+  import { localObjectUri } from '../../cerbo-uri';
+  import type { ViewerProps } from '../registry';
+  import ViewerHeader from '../ViewerHeader.svelte';
+  import CanvasEdge from './CanvasEdge.svelte';
+  import CanvasTextDialog from './CanvasTextDialog.svelte';
+  import FileCard from './FileCard.svelte';
+  import GroupCard from './GroupCard.svelte';
+  import LinkCard from './LinkCard.svelte';
+  import ObjectPickerDialog from './ObjectPickerDialog.svelte';
+  import TextCard from './TextCard.svelte';
+  import {
+    isStale,
+    newId,
+    SIDES,
+    type CanvasCard,
+    type CanvasData,
+    type CanvasEdge as CanvasEdgeData,
+    type CanvasEditResult,
+    type CardType,
+  } from './canvas';
+  import { CARD_SIZE, centeredBox, normalizeUrl, textCardHeight, withoutElements } from './cards';
+  import { setCanvasEditor } from './context';
+  import { boardOps, canvasToFlow, edgeToFlow, reparent, type FlowEdge, type FlowNode } from './flow';
+
+  let { object }: ViewerProps = $props();
+
+  /** How long after the last change the board is saved. */
+  const SAVE_DELAY_MS = 500;
+  /** How often the canvas is read again to show changes made outside the app. */
+  const POLL_MS = 2000;
+
+  const nodeTypes: NodeTypes = { text: TextCard, file: FileCard, link: LinkCard, group: GroupCard };
+  const edgeTypes: EdgeTypes = { canvas: CanvasEdge };
+
+  const flow = useSvelteFlow<FlowNode, FlowEdge>();
+  // The viewer is made anew for another canvas (`{#key}` in CanvasViewer).
+  const uuid = untrack(() => object.uuid);
+
+  /** The canvas as last read or saved: what the board is diffed against. */
+  let base = $state.raw<CanvasData | null>(null);
+  let nodes = $state.raw<FlowNode[]>([]);
+  let edges = $state.raw<FlowEdge[]>([]);
+  let loadError = $state<string | null>(null);
+  /** Said under the toolbar: a refused save, a reload, a link that would not open. */
+  let message = $state<string | null>(null);
+  let container = $state<HTMLDivElement | null>(null);
+
+  type Dialog =
+    | { kind: 'text'; id: string | null; value: string }
+    | { kind: 'link'; value: string; error: string | null }
+    | { kind: 'label'; id: string; value: string }
+    | { kind: 'object' };
+  let dialog = $state<Dialog | null>(null);
+
+  const narrow = $derived(app.widthClass === 'narrow');
+  const selectedNodes = $derived(nodes.filter((n) => n.selected));
+  const selectedEdges = $derived(edges.filter((e) => e.selected));
+  const hasSelection = $derived(selectedNodes.length + selectedEdges.length > 0);
+  /** What Edit changes: the one selected text card or edge. */
+  const editable = $derived.by(() => {
+    if (selectedNodes.length + selectedEdges.length !== 1) return null;
+    if (selectedEdges.length === 1) return { kind: 'label' as const, id: selectedEdges[0].id };
+    const n = selectedNodes[0];
+    return n.type === 'text' ? { kind: 'text' as const, id: n.id } : null;
+  });
+
+  // ── Reading ──────────────────────────────────────────────────────────────
+
+  /** Show `data` on the board; the selection stays on cards and edges still there. */
+  function show(data: CanvasData) {
+    const picked = new Set([...nodes, ...edges].filter((x) => x.selected).map((x) => x.id));
+    const next = canvasToFlow(data);
+    base = data;
+    nodes = next.nodes.map((n) => (picked.has(n.id) ? { ...n, selected: true } : n));
+    edges = next.edges.map((e) => (picked.has(e.id) ? { ...e, selected: true } : e));
+  }
+
+  async function load() {
+    try {
+      show(await invoke<CanvasData>('canvas_read', { uuid }));
+      loadError = null;
+    } catch (e) {
+      if (!base) loadError = String(e);
+      else message = String(e);
+    }
+  }
+
+  // ── Saving ───────────────────────────────────────────────────────────────
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let saving = false;
+  /** The save on its way, so leaving the canvas can wait for it. */
+  let inflight: Promise<void> | null = null;
+  /**
+   * The version and operations of the last save, so a save that changes
+   * nothing is not sent again and again. The version is part of it: the same
+   * operations against a newer read (an outside change shown meanwhile) are
+   * a new change and are sent.
+   */
+  let lastSent = '';
+
+  /** Whether a change waits to be saved or is being edited. */
+  function busy(): boolean {
+    return timer !== null || saving || dialog !== null || nodes.some((n) => n.dragging);
+  }
+
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void save(), SAVE_DELAY_MS);
+  }
+
+  /** Save the board's changes; `now` saves even in the middle of a drag (leaving). */
+  async function save(now = false) {
+    timer = null;
+    const read = base;
+    if (!read) return;
+    // Not in the middle of a drag, nor while a save is on its way.
+    if (saving || (!now && nodes.some((n) => n.dragging))) {
+      schedule();
+      return;
+    }
+    const ops = boardOps(read, nodes, edges);
+    if (ops.length === 0) return;
+    const sent = `${read.version}|${JSON.stringify(ops)}`;
+    if (sent === lastSent) return;
+    saving = true;
+    const run = (async () => {
+      try {
+        const result = await invoke<CanvasEditResult>('canvas_edit', { uuid, ops, baseVersion: read.version });
+        base = result.canvas;
+        lastSent = sent;
+        message = null;
+      } catch (e) {
+        lastSent = '';
+        message = isStale(e)
+          ? 'The canvas was changed elsewhere, so your last change was not saved. It shows the saved canvas again.'
+          : `Not saved: ${String(e)}`;
+        saving = false;
+        await load();
+      } finally {
+        saving = false;
+      }
+    })();
+    inflight = run;
+    try {
+      await run;
+    } finally {
+      if (inflight === run) inflight = null;
+    }
+  }
+
+  /**
+   * Save at once what waits (leaving the canvas, quitting the app): wait for
+   * a save on its way, then save what changed meanwhile, until nothing waits.
+   * Bounded, so a save that cannot take hold never keeps the app from leaving.
+   */
+  async function flush() {
+    for (let round = 0; round < 3; round++) {
+      if (inflight) await inflight;
+      const waiting = timer !== null;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (!waiting && (!base || boardOps(base, nodes, edges).length === 0)) return;
+      await save(true);
+    }
+  }
+
+  // Any change of the board waits for the next save; one that changes no
+  // card or edge (a selection, a measurement) gives no operations.
+  $effect(() => {
+    void nodes;
+    void edges;
+    untrack(() => {
+      if (base) schedule();
+    });
+  });
+
+  onMount(() => {
+    void load();
+    // Changes made outside the app: read again while nothing is being edited
+    // and the window is visible.
+    const poll = setInterval(async () => {
+      if (!base || busy() || document.visibilityState !== 'visible') return;
+      try {
+        const data = await invoke<CanvasData>('canvas_read', { uuid });
+        if (!base || busy() || data.version === base.version) return;
+        if (boardOps(base, nodes, edges).length > 0) return;
+        show(data);
+      } catch {
+        // Gone or unreadable: the next open says why.
+      }
+    }, POLL_MS);
+    const offLeave = onEditorLeave(flush);
+    return () => {
+      clearInterval(poll);
+      offLeave();
+    };
+  });
+
+  onDestroy(() => void flush());
+
+  // ── The cards' requests ──────────────────────────────────────────────────
+
+  setCanvasEditor({
+    editText: (id) => {
+      const card = nodes.find((n) => n.id === id)?.data.card;
+      dialog = { kind: 'text', id, value: typeof card?.text === 'string' ? card.text : '' };
+    },
+    editLabel: (id) => {
+      const edge = edges.find((e) => e.id === id)?.data?.edge;
+      dialog = { kind: 'label', id, value: typeof edge?.label === 'string' ? edge.label : '' };
+    },
+    openObject: (target) => void openCerboObject(target),
+    openLink: (url) => {
+      openUrl(url).catch((e) => (message = String(e)));
+    },
+    relayout: () => {
+      nodes = reparent(nodes);
+    },
+    vaultId: () => app.activeVaultId,
+    prefixes: () => app.prefixMap,
+  });
+
+  // ── Changing the board ───────────────────────────────────────────────────
+
+  /** The middle of the visible board, in board coordinates. */
+  function viewCenter(): { x: number; y: number } {
+    const r = container?.getBoundingClientRect();
+    if (!r) return { x: 0, y: 0 };
+    return flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  }
+
+  /** Put a new card of `type` in the middle of the view, selected alone. */
+  function addCard(type: Exclude<CardType, 'group'>, fields: Record<string, unknown>, size = CARD_SIZE[type]) {
+    const card: CanvasCard = { id: newId(), type, ...centeredBox(viewCenter(), size), ...fields };
+    const node: FlowNode = {
+      id: card.id,
+      type,
+      position: { x: card.x, y: card.y },
+      width: card.width,
+      height: card.height,
+      data: { card },
+      selected: true,
+    };
+    nodes = reparent([...nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), node]);
+    edges = edges.map((e) => (e.selected ? { ...e, selected: false } : e));
+  }
+
+  function setText(id: string, text: string) {
+    nodes = nodes.map((n) => (n.id === id ? { ...n, data: { card: { ...n.data.card, text } } } : n));
+  }
+
+  function setLabel(id: string, label: string) {
+    edges = edges.map((e) => {
+      if (e.id !== id || !e.data) return e;
+      const edge = { ...e.data.edge };
+      const next: FlowEdge = { ...e, data: { edge } };
+      if (label) {
+        edge.label = label;
+        next.label = label;
+      } else {
+        delete edge.label;
+        delete next.label;
+      }
+      return next;
+    });
+  }
+
+  /** Delete the selected cards and edges; a card takes its edges with it. */
+  function deleteSelected() {
+    const cards = new Set(selectedNodes.map((n) => n.id));
+    const links = new Set(selectedEdges.map((e) => e.id));
+    if (cards.size + links.size === 0) return;
+    const next = withoutElements(nodes, edges, cards, links);
+    nodes = next.nodes;
+    edges = next.edges;
+  }
+
+  function editSelected() {
+    const target = editable;
+    if (!target) return;
+    if (target.kind === 'text') {
+      const card = nodes.find((n) => n.id === target.id)?.data.card;
+      dialog = { kind: 'text', id: target.id, value: typeof card?.text === 'string' ? card.text : '' };
+    } else {
+      const edge = edges.find((e) => e.id === target.id)?.data?.edge;
+      dialog = { kind: 'label', id: target.id, value: typeof edge?.label === 'string' ? edge.label : '' };
+    }
+  }
+
+  /** A new edge drawn between two handles, with its sides (spec "Edges"). */
+  function connect(c: Connection): FlowEdge {
+    const side = (h: string | null | undefined) => (h && (SIDES as readonly string[]).includes(h) ? h : undefined);
+    const edge: CanvasEdgeData = { id: newId(), fromNode: c.source, toNode: c.target };
+    const fromSide = side(c.sourceHandle);
+    const toSide = side(c.targetHandle);
+    if (fromSide) edge.fromSide = fromSide;
+    if (toSide) edge.toSide = toSide;
+    return edgeToFlow(edge);
+  }
+
+  // ── Dialogs ──────────────────────────────────────────────────────────────
+
+  function saveText(value: string) {
+    const d = dialog;
+    if (d?.kind !== 'text') return;
+    dialog = null;
+    if (d.id) setText(d.id, value);
+    else addCard('text', { text: value }, { width: CARD_SIZE.text.width, height: textCardHeight(value) });
+  }
+
+  function saveLink(value: string) {
+    const url = normalizeUrl(value);
+    if (!url) {
+      dialog = { kind: 'link', value, error: 'Type a web address, such as example.org.' };
+      return;
+    }
+    dialog = null;
+    addCard('link', { url });
+  }
+
+  function saveLabel(value: string) {
+    const d = dialog;
+    if (d?.kind !== 'label') return;
+    dialog = null;
+    setLabel(d.id, value.trim());
+  }
+
+  function pickObject(o: LinkCandidate) {
+    dialog = null;
+    addCard('file', { file: localObjectUri(o.uuid) });
+  }
+
+  function closeDialog() {
+    dialog = null;
+  }
+</script>
+
+<div class="canvas-editor" class:narrow data-testid="canvas-viewer">
+  <ViewerHeader {object} icon={Waypoints} />
+  <div class="toolbar" role="toolbar" aria-label="Canvas" data-testid="canvas-toolbar">
+    <Button
+      variant="ghost"
+      size={narrow ? 'icon' : 'sm'}
+      data-testid="canvas-add-text"
+      aria-label="Add text"
+      title="Add a text card"
+      disabled={!base}
+      onclick={() => (dialog = { kind: 'text', id: null, value: '' })}
+    >
+      <Type />{#if !narrow}Text{/if}
+    </Button>
+    <Button
+      variant="ghost"
+      size={narrow ? 'icon' : 'sm'}
+      data-testid="canvas-add-object"
+      aria-label="Add object"
+      title="Add a card for a note or object"
+      disabled={!base}
+      onclick={() => (dialog = { kind: 'object' })}
+    >
+      <FilePlus2 />{#if !narrow}Object{/if}
+    </Button>
+    <Button
+      variant="ghost"
+      size={narrow ? 'icon' : 'sm'}
+      data-testid="canvas-add-link"
+      aria-label="Add link"
+      title="Add a card for a web page"
+      disabled={!base}
+      onclick={() => (dialog = { kind: 'link', value: '', error: null })}
+    >
+      <Link />{#if !narrow}Link{/if}
+    </Button>
+    <span class="sep" aria-hidden="true"></span>
+    <Button
+      variant="ghost"
+      size="icon"
+      data-testid="canvas-edit"
+      aria-label="Edit"
+      title="Edit the selected text card or edge label"
+      disabled={!editable}
+      onclick={editSelected}
+    >
+      <Pencil />
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon"
+      data-testid="canvas-delete"
+      aria-label="Delete"
+      title="Delete the selected cards and edges (Delete)"
+      disabled={!hasSelection}
+      onclick={deleteSelected}
+    >
+      <Trash2 />
+    </Button>
+    <span class="sep" aria-hidden="true"></span>
+    <Button variant="ghost" size="icon" data-testid="canvas-zoom-in" aria-label="Zoom in" title="Zoom in" onclick={() => void flow.zoomIn({ duration: 150 })}>
+      <ZoomIn />
+    </Button>
+    <Button variant="ghost" size="icon" data-testid="canvas-zoom-out" aria-label="Zoom out" title="Zoom out" onclick={() => void flow.zoomOut({ duration: 150 })}>
+      <ZoomOut />
+    </Button>
+    <Button
+      variant="ghost"
+      size="icon"
+      data-testid="canvas-fit"
+      aria-label="Fit view"
+      title="Fit the board into view"
+      onclick={() => void flow.fitView({ padding: 0.1, duration: 200 })}
+    >
+      <Maximize />
+    </Button>
+  </div>
+  {#if message}
+    <p class="message" role="status" data-testid="canvas-message">{message}</p>
+  {/if}
+  <div class="board" bind:this={container} data-testid="canvas-board">
+    {#if loadError}
+      <p class="load-error" role="alert">{loadError}</p>
+    {:else if base}
+      <SvelteFlow
+        bind:nodes
+        bind:edges
+        {nodeTypes}
+        {edgeTypes}
+        class="canvas-flow"
+        fitView
+        fitViewOptions={{ padding: 0.1 }}
+        minZoom={0.05}
+        maxZoom={4}
+        connectionMode={ConnectionMode.Loose}
+        panOnScroll
+        zoomOnDoubleClick={false}
+        elevateNodesOnSelect={false}
+        deleteKey={['Delete', 'Backspace']}
+        onlyRenderVisibleElements={nodes.length > 200}
+        onbeforeconnect={connect}
+        onbeforedelete={async () => {
+          deleteSelected();
+          return false;
+        }}
+        onnodedragstop={() => {
+          nodes = reparent(nodes);
+        }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={24} />
+      </SvelteFlow>
+      {#if nodes.length === 0}
+        <p class="empty" data-testid="canvas-empty">An empty canvas. Add a text, an object or a link card from the toolbar.</p>
+      {/if}
+    {/if}
+  </div>
+</div>
+
+{#if dialog?.kind === 'text'}
+  <CanvasTextDialog
+    title={dialog.id ? 'Edit text' : 'Add text'}
+    label="Text of the card (Markdown)"
+    value={dialog.value}
+    multiline
+    placeholder="Markdown"
+    saveLabel={dialog.id ? 'Save' : 'Add'}
+    allowEmpty={dialog.id !== null}
+    testid="canvas-text-dialog"
+    onSave={saveText}
+    onCancel={closeDialog}
+  />
+{:else if dialog?.kind === 'link'}
+  <CanvasTextDialog
+    title="Add link"
+    label="Web address"
+    value={dialog.value}
+    placeholder="https://example.org"
+    saveLabel="Add"
+    allowEmpty={false}
+    error={dialog.error}
+    testid="canvas-link-dialog"
+    onSave={saveLink}
+    onCancel={closeDialog}
+  />
+{:else if dialog?.kind === 'label'}
+  <CanvasTextDialog
+    title="Edge label"
+    description="A known prefixed name such as schema:author also links the two objects in the graph."
+    label="Label of the edge"
+    value={dialog.value}
+    placeholder="Label"
+    testid="canvas-label-dialog"
+    onSave={saveLabel}
+    onCancel={closeDialog}
+  />
+{:else if dialog?.kind === 'object'}
+  <ObjectPickerDialog exclude={uuid} onPick={pickObject} onCancel={closeDialog} />
+{/if}
+
+<style>
+  .canvas-editor {
+    /* The JSON Canvas presets "1"–"6": red, orange, yellow, green, cyan, purple. */
+    --canvas-color-1: #ef4444;
+    --canvas-color-2: #f97316;
+    --canvas-color-3: #eab308;
+    --canvas-color-4: #22c55e;
+    --canvas-color-5: #06b6d4;
+    --canvas-color-6: #a855f7;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--editor-bg);
+    color: var(--fg);
+  }
+
+  :global(.dark) .canvas-editor {
+    --canvas-color-1: #f87171;
+    --canvas-color-2: #fb923c;
+    --canvas-color-3: #facc15;
+    --canvas-color-4: #4ade80;
+    --canvas-color-5: #22d3ee;
+    --canvas-color-6: #c084fc;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.25rem 0.75rem;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+  }
+
+  .narrow .toolbar {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .sep {
+    flex-shrink: 0;
+    width: 1px;
+    height: 1.25rem;
+    margin: 0 0.3rem;
+    background: var(--border);
+  }
+
+  .message {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0.35rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--accent);
+    color: var(--fg);
+    font-size: 0.85rem;
+  }
+
+  .board {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .load-error,
+  .empty {
+    padding: 1rem 1.25rem;
+    color: var(--muted-foreground);
+  }
+
+  .empty {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* Svelte Flow in the app's colours. */
+  .board :global(.canvas-flow) {
+    --xy-background-color: var(--editor-bg);
+    --xy-background-pattern-dots-color: var(--border);
+    --xy-edge-stroke: var(--muted-foreground);
+    --xy-edge-stroke-selected: var(--primary);
+    --xy-connectionline-stroke: var(--primary);
+    --xy-selection-background-color: color-mix(in srgb, var(--primary) 8%, transparent);
+    --xy-selection-border: 1px dotted var(--primary);
+    --xy-attribution-background-color: transparent;
+    color: var(--fg);
+  }
+
+  /* Cards draw their own frame (CardFrame); the built-in group style is not wanted. */
+  .board :global(.canvas-flow .svelte-flow__node-group),
+  .board :global(.canvas-flow .svelte-flow__node-group.selectable.selected),
+  .board :global(.canvas-flow .svelte-flow__node-group.selectable:hover),
+  .board :global(.canvas-flow .svelte-flow__node-group.selectable:focus) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    text-align: left;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  .board :global(.canvas-flow .svelte-flow__edge-label) {
+    background: transparent;
+    padding: 0;
+  }
+
+  .board :global(.canvas-flow .svelte-flow__attribution a) {
+    color: var(--muted-foreground);
+  }
+</style>

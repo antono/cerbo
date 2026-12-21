@@ -22,11 +22,15 @@ export interface ImportReport {
   pages: number;
   attachments: number;
   attachmentBytes: number;
+  /** Canvas objects made from Obsidian `.canvas` boards. */
+  canvases: number;
   relations: number;
   links: number;
   skipped: string[];
   unreferenced: string[];
   unresolved: { note: string; link: string }[];
+  /** `.canvas` files that are not JSON Canvas, imported as attachments, with why. */
+  canvasErrors: { canvas: string; error: string }[];
   warnings: string[];
 }
 
@@ -57,6 +61,12 @@ export function formatBytes(bytes: number): string {
 /** `3 pages`, `1 page`. */
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** `1 canvas`, `3 canvases`; null for none, since only a source with boards names them (as the CLI does). */
+export function canvasCount(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? '1 canvas' : `${n} canvases`;
 }
 
 /** Event `vault-import-progress` from `vault_import_run`. */

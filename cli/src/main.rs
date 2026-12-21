@@ -1782,9 +1782,16 @@ fn format_bytes(bytes: u64) -> String {
 /// Print the human-readable import report on stdout; warnings go to stderr.
 fn print_import_report(report: &cerbo_core::vault_import::ImportReport) {
     let count = |n: usize, word: &str| format!("{} {}{}", n, word, if n == 1 { "" } else { "s" });
+    // Canvases are named only when the source has some.
+    let canvases = match report.canvases {
+        0 => String::new(),
+        1 => ", 1 canvas".to_string(),
+        n => format!(", {} canvases", n),
+    };
     let what = format!(
-        "{} and {} ({})",
+        "{}{} and {} ({})",
         count(report.pages, "page"),
+        canvases,
         count(report.attachments, "attachment"),
         format_bytes(report.attachment_bytes)
     );
@@ -1850,6 +1857,10 @@ fn print_import_report(report: &cerbo_core::vault_import::ImportReport) {
     section(
         "Frontmatter kept as a yaml block",
         report.frontmatter_errors.iter().map(|f| format!("{}: {}", f.note, f.error)).collect(),
+    );
+    section(
+        "Canvas files that are not JSON Canvas",
+        report.canvas_errors.iter().map(|c| format!("{}: {}", c.canvas, c.error)).collect(),
     );
     for warning in &report.warnings {
         eprintln!("Warning: {}", warning);

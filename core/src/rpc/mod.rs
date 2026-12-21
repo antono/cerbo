@@ -72,7 +72,11 @@ pub mod launch;
 ///    [`Call::SearchText`], whose answer is now ranked hits with `score`; an
 ///    older daemon would answer the new call with a parse error and silently
 ///    ignore the filters.
-pub const PROTOCOL_VERSION: u32 = 21;
+/// 22: [`Call::CanvasList`], [`Call::CanvasRead`], [`Call::CanvasCreate`] and
+///    [`Call::CanvasEdit`] and the object type `Canvas` (spec
+///    `agent-canvas-tools`); an older daemon would answer them with a parse
+///    error.
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -977,6 +981,12 @@ pub enum Call {
     DatabaseList { vault: String },
     /// One database with its tables, columns, row ids and rows.
     DatabaseRead { vault: String, database: String },
+    /// The vault's canvases as `{uuid, title, virtualPath, nodes, edges}`, the
+    /// last two counts (spec `agent-canvas-tools`).
+    CanvasList { vault: String },
+    /// One canvas: its title, `version`, nodes and edges as JSON Canvas, and
+    /// the title of the object each `file` card names.
+    CanvasRead { vault: String, canvas: String },
     /// The pages of a class for a page picker: `{pages, filtered, note?}`.
     /// All pages with a note when the index cannot answer (spec
     /// `database-editing`, "Page picker narrowed by class").
@@ -1085,6 +1095,25 @@ pub enum Call {
     /// Apply one edit to a database: a table, a column or a row. The answer
     /// is the database after the edit, with the id of a row `addRow` made.
     DatabaseEdit { vault: String, database: String, edit: crate::database_edit::DatabaseEdit },
+    /// Create an empty canvas. The answer holds its `uuid`.
+    CanvasCreate {
+        vault: String,
+        title: String,
+        /// The canvas's virtual path (its folder).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Apply operations to a canvas, all or none (design D5). With
+    /// `base_version`, the `version` the operations were made against, a
+    /// canvas changed since is refused with [`CODE_CONFLICT`]. The answer is
+    /// the canvas after the edit and the ids the operations `added`.
+    CanvasEdit {
+        vault: String,
+        canvas: String,
+        operations: Vec<crate::canvas_edit::CanvasOp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_version: Option<String>,
+    },
     /// Add a type to a vault-owned ontology.
     OntologyAddType {
         vault: String,
@@ -1365,6 +1394,8 @@ impl Call {
                 | Call::ViewDelete { .. }
                 | Call::DatabaseCreate { .. }
                 | Call::DatabaseEdit { .. }
+                | Call::CanvasCreate { .. }
+                | Call::CanvasEdit { .. }
                 | Call::GitCommit { .. }
                 | Call::GitSync { .. }
                 | Call::GitResolve { .. }
@@ -1440,6 +1471,8 @@ impl Call {
             Call::ViewDelete { .. } => "view_delete",
             Call::DatabaseCreate { .. } => "database_create",
             Call::DatabaseEdit { .. } => "database_edit",
+            Call::CanvasCreate { .. } => "canvas_create",
+            Call::CanvasEdit { .. } => "canvas_edit",
             Call::GitCommit { .. } => "git_commit",
             Call::GitSync { .. } => "git_sync",
             Call::GitResolve { .. } => "git_resolve",
@@ -1504,6 +1537,10 @@ impl Call {
             | Call::PagesOfClass { vault, .. }
             | Call::DatabaseCreate { vault, .. }
             | Call::DatabaseEdit { vault, .. }
+            | Call::CanvasList { vault }
+            | Call::CanvasRead { vault, .. }
+            | Call::CanvasCreate { vault, .. }
+            | Call::CanvasEdit { vault, .. }
             | Call::PageCreate { vault, .. }
             | Call::PageEdit { vault, .. }
             | Call::PageRename { vault, .. }
@@ -1893,6 +1930,43 @@ mod tests {
         assert_eq!((edit.is_write(), edit.action()), (true, Some("database_edit")));
         for call in [&list, &read, &create, &edit] {
             assert_eq!(call.vault(), Some("v"));
+        }
+    }
+
+    #[test]
+    fn canvas_calls_round_trip_and_only_create_and_edit_are_writes() {
+        use crate::canvas_edit::CanvasOp;
+        const { assert!(PROTOCOL_VERSION >= 22, "the canvas calls came with protocol 22") };
+        let list = Call::CanvasList { vault: "v".into() };
+        let read = Call::CanvasRead { vault: "v".into(), canvas: "c".into() };
+        let create = Call::CanvasCreate { vault: "v".into(), title: "Map".into(), path: Some("projects".into()) };
+        let edit = Call::CanvasEdit {
+            vault: "v".into(),
+            canvas: "c".into(),
+            operations: vec![CanvasOp::RemoveNode { id: "a".into() }],
+            base_version: Some("00000000000000ff".into()),
+        };
+        assert_eq!(
+            round_trip(Request { id: 7, call: edit.clone() }),
+            r#"{"id":7,"method":"canvas_edit","params":{"vault":"v","canvas":"c","operations":[{"kind":"removeNode","id":"a"}],"base_version":"00000000000000ff"}}"#
+        );
+        // Without a base version the field is left out.
+        let plain = Call::CanvasEdit { vault: "v".into(), canvas: "c".into(), operations: vec![], base_version: None };
+        assert!(!round_trip(Request { id: 8, call: plain }).contains("base_version"));
+        assert_eq!(
+            round_trip(Request { id: 9, call: create.clone() }),
+            r#"{"id":9,"method":"canvas_create","params":{"vault":"v","title":"Map","path":"projects"}}"#
+        );
+        for call in [&list, &read] {
+            round_trip(Request { id: 8, call: call.clone() });
+        }
+        assert!(!list.is_write() && !read.is_write());
+        assert_eq!((list.action(), read.action()), (None, None));
+        assert_eq!((create.is_write(), create.action()), (true, Some("canvas_create")));
+        assert_eq!((edit.is_write(), edit.action()), (true, Some("canvas_edit")));
+        for call in [&list, &read, &create, &edit] {
+            assert_eq!(call.vault(), Some("v"));
+            assert!(!call.is_git() && !call.is_host() && !call.is_memory_write() && !call.is_person_only_git());
         }
     }
 

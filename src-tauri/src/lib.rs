@@ -1,4 +1,5 @@
 mod agent;
+mod canvas;
 mod clone_progress;
 mod database;
 #[cfg(target_os = "android")]
@@ -386,6 +387,10 @@ pub fn run_with_link(link: Option<String>) {
             // databases
             database::database_read,
             database::database_edit,
+            // canvases
+            canvas::canvas_read,
+            canvas::canvas_create,
+            canvas::canvas_edit,
             ontology::ontology_read,
             ontology::ontology_usage,
             ontology::ontology_add_type,

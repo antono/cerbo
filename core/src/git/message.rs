@@ -451,6 +451,7 @@ fn noun_of(kind: ObjectKind) -> &'static str {
         ObjectKind::Ontology => "ontology",
         ObjectKind::Database => "database",
         ObjectKind::Memory => "memory",
+        ObjectKind::Canvas => "canvas",
     }
 }
 
@@ -459,6 +460,7 @@ fn plural(noun: &str, n: usize) -> String {
         (_, 1) => noun.to_string(),
         ("ontology", _) => "ontologies".to_string(),
         ("memory", _) => "memories".to_string(),
+        ("canvas", _) => "canvases".to_string(),
         _ => format!("{noun}s"),
     }
 }
@@ -808,8 +810,16 @@ mod tests {
             (ObjectKind::Attachment, "attachment"),
             (ObjectKind::View, "view"),
             (ObjectKind::Ontology, "ontology"),
+            (ObjectKind::Canvas, "canvas"),
         ] {
             assert!(object_trailer(&obj(1, kind, "X", &[Change::Edited]), None).starts_with(&format!("{word} ")));
+        }
+    }
+
+    #[test]
+    fn nouns_take_their_plurals() {
+        for (noun, many) in [("page", "pages"), ("ontology", "ontologies"), ("memory", "memories"), ("canvas", "canvases")] {
+            assert_eq!((plural(noun, 1), plural(noun, 2)), (noun.to_string(), many.to_string()));
         }
     }
 

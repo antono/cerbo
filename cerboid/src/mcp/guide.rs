@@ -268,6 +268,19 @@ mod tests {
     }
 
     #[test]
+    fn the_guides_describe_the_canvas_tools() {
+        // Spec `agent-canvas-tools`, "Canvas tools in the guides".
+        let management = topic("management").unwrap().render(true, false, false);
+        for word in ["`canvas_create`", "`canvas_edit`", "`addNode`", "`updateNode`", "`removeNode`", "`addEdge`", "`updateEdge`", "`removeEdge`", "`schema:author`"] {
+            assert!(management.contains(word), "the management guide lacks {word}");
+        }
+        let usage = topic("usage").unwrap().render(false, false, false);
+        for word in ["`canvas_list`", "`canvas_read`", "`text`", "`file`", "`link`", "`group`", "triple"] {
+            assert!(usage.contains(word), "the usage guide lacks {word}");
+        }
+    }
+
+    #[test]
     fn topics_are_found_by_id_and_by_uri() {
         assert_eq!(topic("ontology").unwrap().title, "Ontologies, vocabularies and the RDF graph");
         assert!(topic("nope").is_none());

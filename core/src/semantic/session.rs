@@ -338,13 +338,14 @@ impl SemanticIndex {
         }
         let current = fingerprints::scan(&self.objects_dir)?;
         let (mut changed, removed) = fingerprints::diff(&self.fingerprints, &current);
-        // A changed prefix map changes what the databases' semantic names mean.
+        // A changed prefix map changes what the databases' semantic names and
+        // the canvases' edge labels mean: both have the last stamp slot set.
         let prefixes = self.prefixes();
         let hash = prefix_hash(&prefixes);
         let prefixes_changed = hash != self.state.prefix_hash;
         if prefixes_changed {
-            let databases = current.iter().filter(|(_, stamp)| stamp[stamp.len() - 1].is_some()).map(|(uuid, _)| uuid);
-            changed.extend(databases.cloned());
+            let data = current.iter().filter(|(_, stamp)| stamp[stamp.len() - 1].is_some()).map(|(uuid, _)| uuid);
+            changed.extend(data.cloned());
             changed.sort();
             changed.dedup();
         }
@@ -1618,6 +1619,54 @@ mod tests {
         crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", "https://example.org/hw#", None).unwrap();
         assert!(ask(&vault, &format!("ASK {{ ?s <{gpu}> ?o }}")));
         assert!(ask(&vault, "ASK { hw:RTX4090 a hw:GPU }"));
+        let mut index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
+        assert_eq!(index.catch_up(None).unwrap(), CatchUp::default());
+    }
+
+    /// Canvas "Board" with a card for `a` and a card for `b`, and an edge
+    /// labelled `label` from `a`'s card to `b`'s, written straight to
+    /// `canvas.json` the way git or file sync delivers it.
+    fn labelled_board(vault: &TestVault, a: &str, b: &str, label: &str) -> String {
+        let canvas = crate::canvas::canvas_create(&vault.cerbo(), "Board", None).unwrap();
+        write_board(vault, &canvas, a, b, label);
+        canvas
+    }
+
+    fn write_board(vault: &TestVault, canvas: &str, a: &str, b: &str, label: &str) {
+        let json = format!(
+            r#"{{"nodes":[{{"id":"a","type":"file","x":0,"y":0,"width":250,"height":60,"file":"cerbo:///{a}"}},{{"id":"b","type":"file","x":400,"y":0,"width":250,"height":60,"file":"cerbo:///{b}"}}],"edges":[{{"id":"e1","fromNode":"a","toNode":"b","label":{label:?}}}]}}"#
+        );
+        fs::write(vault.ctx.object_path(canvas).join(crate::canvas::CANVAS_FILE), json).unwrap();
+    }
+
+    #[test]
+    fn a_canvas_changed_on_disk_is_caught_up() {
+        let vault = TestVault::new();
+        let a = vault.page("Book", "");
+        let b = vault.page("Ann", "");
+        let c = vault.page("Cid", "");
+        let canvas = labelled_board(&vault, &a, &b, "schema:author");
+        assert!(ask(&vault, &format!("ASK {{ <{}> schema:author <{}> }}", vault.iri(&a), vault.iri(&b))));
+
+        // Only canvas.json changes, as a sync delivers it: a card for C now.
+        write_board(&vault, &canvas, &a, &c, "schema:author");
+        assert!(ask(&vault, &format!("ASK {{ <{}> schema:author <{}> }}", vault.iri(&a), vault.iri(&c))));
+        assert!(!ask(&vault, &format!("ASK {{ <{}> schema:author <{}> }}", vault.iri(&a), vault.iri(&b))));
+        assert_eq!(vault.indexed_backlinks(&c), [(canvas.clone(), "Board".to_string())]);
+        let mut index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
+        assert_eq!(index.catch_up(None).unwrap(), CatchUp::default());
+    }
+
+    #[test]
+    fn a_prefix_registered_after_the_canvas_reindexes_it() {
+        let vault = TestVault::new();
+        let a = vault.page("Drill", "");
+        let b = vault.page("Battery", "");
+        labelled_board(&vault, &a, &b, "hw:uses");
+        let uses = "https://example.org/hw#uses";
+        assert!(!ask(&vault, &format!("ASK {{ ?s <{uses}> ?o }}")));
+        crate::prefix_map::register_prefix(&vault.ctx.vault_path, "hw", "https://example.org/hw#", None).unwrap();
+        assert!(ask(&vault, &format!("ASK {{ <{}> <{uses}> <{}> }}", vault.iri(&a), vault.iri(&b))));
         let mut index = SemanticIndex::open(&vault.ctx, IndexOptions::default()).unwrap();
         assert_eq!(index.catch_up(None).unwrap(), CatchUp::default());
     }

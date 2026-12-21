@@ -11,6 +11,7 @@
 //!    ├─ object gone on one side, edited on the other ── deleted conflict
 //!    ├─ *.ttl changed on both sides ── ttl_merge ── clean, or title/property conflict
 //!    ├─ tables/*.csv changed on both sides ── merge_table_csv ── clean, or text conflict
+//!    ├─ canvas.json changed on both sides ── merge_canvas ── clean, or text conflict
 //!    └─ other index conflicts ── text conflict (page.md gets conflict markers)
 //!    │
 //!  no conflicts ─► merge commit (Cerbo-Trigger: sync) ─► push (one retry) ─► done
@@ -730,11 +731,17 @@ impl VaultRepo {
         }
 
         // 2b. Database tables changed on both sides: merged by row id and cell
-        // (spec `database-editing`, "Tables merge by row in sync"). What
-        // cannot be merged cleanly stays a text conflict below.
-        let table_paths: BTreeSet<String> =
-            mine.keys().chain(other.keys()).filter(|p| layout::is_database_table_path(p)).cloned().collect();
-        for path in table_paths {
+        // (spec `database-editing`, "Tables merge by row in sync"). Canvases
+        // likewise by node and edge id and field (spec `canvas-object`,
+        // "Canvases merge by card in sync"). What cannot be merged cleanly
+        // stays a text conflict below.
+        let structural_paths: BTreeSet<String> = mine
+            .keys()
+            .chain(other.keys())
+            .filter(|p| layout::is_database_table_path(p) || crate::canvas_merge::is_canvas_path(p))
+            .cloned()
+            .collect();
+        for path in structural_paths {
             if object_uuid_of(&path).is_some_and(|u| handled.contains(&u)) {
                 continue;
             }
@@ -754,9 +761,12 @@ impl VaultRepo {
                 None => None,
             };
             let (Some(ours_text), Some(theirs_text)) = (text(o.id)?, text(t.id)?) else { continue };
-            let Some(merged) = crate::database::merge_table_csv(base_text.as_deref(), &ours_text, &theirs_text) else {
-                continue;
+            let merged = if layout::is_database_table_path(&path) {
+                crate::database::merge_table_csv(base_text.as_deref(), &ours_text, &theirs_text)
+            } else {
+                crate::canvas_merge::merge_canvas(base_text.as_deref(), &ours_text, &theirs_text)
             };
+            let Some(merged) = merged else { continue };
             let merged_blob = repo.blob(merged.as_bytes())?;
             result.insert(path.clone(), Entry { id: merged_blob, mode: o.mode });
             git_conflicts.remove(&path);

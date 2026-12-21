@@ -371,11 +371,12 @@ fn dry_run_human_report_lists_what_needs_attention() {
     assert!(out.status.success(), "{}", stderr(&out));
     let text = stdout(&out);
     assert!(
-        text.contains("Dry run: would import 8 pages and 2 attachments"),
+        text.contains("Dry run: would import 8 pages, 1 canvas and 2 attachments"),
         "{text}"
     );
     assert!(text.contains("Obsidian, .obsidian/ folder"), "{text}");
-    assert!(text.contains("Skipped (1):\n  plan.canvas"), "{text}");
+    // The Obsidian board is imported as a canvas, not skipped.
+    assert!(!text.contains("Skipped"), "{text}");
     assert!(
         text.contains("Unreferenced files, imported as attachments (1):\n  attachments/unused.pdf"),
         "{text}"
@@ -483,7 +484,7 @@ fn obsidian_import_prints_the_human_report() {
     let text = stdout(&out);
     assert!(
         text.contains(&format!(
-            "Imported 8 pages and 2 attachments (120 B) into \"Main\" ({})",
+            "Imported 8 pages, 1 canvas and 2 attachments (120 B) into \"Main\" ({})",
             id
         )),
         "{text}"

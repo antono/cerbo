@@ -21,14 +21,17 @@ pub struct ImportReport {
     pub attachments: usize,
     /// Total size of the attachment files, in bytes.
     pub attachment_bytes: u64,
+    /// Canvas objects created from Obsidian `.canvas` boards.
+    pub canvases: usize,
     /// Object relations from frontmatter (`<ns><key> <cerbo:///…>`).
     pub relations: usize,
-    /// Links in page bodies rewritten to `cerbo:///`.
+    /// Links rewritten to `cerbo:///`: in page bodies, in canvas text cards
+    /// and canvas `file` cards.
     pub links: usize,
     /// `#Heading` fragments dropped from rewritten links.
     pub dropped_fragments: usize,
     pub ontology: ReportOntology,
-    /// Files left out by the format's rules (`.canvas`, Tolaria `views/`, …).
+    /// Files left out by the format's rules (`.excalidraw.md`, Tolaria `views/`, …).
     pub skipped: Vec<String>,
     /// Non-note files no note references; imported as attachments all the same.
     pub unreferenced: Vec<String>,
@@ -37,6 +40,8 @@ pub struct ImportReport {
     pub renamed_slugs: Vec<RenamedSlug>,
     /// Notes whose frontmatter could not be parsed; kept as a YAML block.
     pub frontmatter_errors: Vec<FrontmatterError>,
+    /// `.canvas` files that are not valid JSON Canvas; imported as attachments.
+    pub canvas_errors: Vec<CanvasError>,
     /// Objects of an earlier, interrupted import moved to the trash first.
     pub recovered: usize,
     /// Problems that did not stop the import (an index refresh that failed).
@@ -99,6 +104,15 @@ pub struct FrontmatterError {
     pub error: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasError {
+    /// Relative path of the `.canvas` file.
+    pub canvas: String,
+    /// Why it could not be read as a canvas.
+    pub error: String,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::vault_import::plan_import;
@@ -120,6 +134,8 @@ mod tests {
             "unresolved",
             "ambiguous",
             "renamedSlugs",
+            "canvases",
+            "canvasErrors",
         ] {
             assert!(object.contains_key(field), "missing {field}: {json}");
         }
