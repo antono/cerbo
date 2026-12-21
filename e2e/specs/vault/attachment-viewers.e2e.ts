@@ -1,5 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals';
-import { ATTACHMENTS_PAGE_UUID } from '../../fixtures/attachments.ts';
+import { ATTACHMENTS_PAGE_UUID, IMAGE_UUID } from '../../fixtures/attachments.ts';
 import { editorInput } from '../editor-helpers.ts';
 
 // The image and PDF viewer plugins (`src/lib/viewers/image`, `…/pdf`): a
@@ -52,6 +52,19 @@ describe('image and PDF viewers', () => {
     await expect(editorInput()).not.toExist();
   });
 
+  // Spec `visual-zoom`: the image viewer opens the fullscreen viewer.
+  it('opens an image attachment fullscreen', async () => {
+    await byTestId('image-fullscreen').click();
+    await byTestId('zoom-viewer').waitForExist({ timeout: 5_000, timeoutMsg: 'the fullscreen button did not open the viewer' });
+    // A 1×1 picture is not blown up to fit the screen.
+    await browser.waitUntil(async () => (await text('zoom-percent')) === '100%', { timeout: 5_000 });
+    await byTestId('zoom-in').click();
+    await browser.waitUntil(async () => (await text('zoom-percent')) === '125%', { timeout: 5_000 });
+    await browser.keys('Escape');
+    await byTestId('zoom-viewer').waitForExist({ reverse: true, timeout: 5_000 });
+    await expect(byTestId('image-viewer')).toExist();
+  });
+
   it('shows every page of a PDF attachment', async () => {
     await openFiles();
     await clickLink(1);
@@ -87,4 +100,37 @@ describe('image and PDF viewers', () => {
       timeoutMsg: 'the page did not grow by 25%',
     });
   });
+
+  // Change `step-through-all-tree-objects`: Shift+J / Shift+K step onto
+  // objects without a page too, and on from them.
+  it('steps onto attachments with Shift+J and back with Shift+K', async () => {
+    // Attachments are hidden in the tree until the type filter shows them.
+    await byTestId('tree-filter').click();
+    const attachments = $('.row-menu .menu-item[data-action="filter:Attachment"]');
+    await attachments.waitForDisplayed({ timeout: 5_000 });
+    if ((await attachments.getAttribute('aria-checked')) !== 'true') await attachments.click();
+    await browser.keys('Escape');
+    await $(`.page-list .item.page[data-uuid="${IMAGE_UUID}"]`).waitForExist({ timeout: 10_000 });
+    await openFiles();
+    const modeToggle = $('[data-testid="floating-mode"]');
+    if ((await modeToggle.getAttribute('data-mode')) !== 'preview') await modeToggle.click();
+    await browser.waitUntil(async () => (await modeToggle.getAttribute('data-mode')) === 'preview', { timeout: 10_000 });
+    const shown = () => browser.execute(() => document.title.split(' — ')[0]);
+    const press = async (key: 'J' | 'K') => {
+      const before = await shown();
+      await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
+      await browser.keys(['Shift', key]);
+      await browser.waitUntil(async () => (await shown()) !== before, { timeout: 5_000, timeoutMsg: `Shift+${key} opened nothing` });
+      return shown();
+    };
+    const rows = await $$('.page-list .item.page').length;
+    let reached = '';
+    for (let i = 0; i < rows && !['dot.png', 'paper.pdf'].includes(reached); i++) reached = await press('J');
+    expect(['dot.png', 'paper.pdf']).toContain(reached);
+    await expect(byTestId(reached === 'dot.png' ? 'image-viewer' : 'pdf-viewer')).toExist();
+    const next = await press('J');
+    expect(next).not.toBe(reached);
+    expect(await press('K')).toBe(reached);
+  });
 });
+

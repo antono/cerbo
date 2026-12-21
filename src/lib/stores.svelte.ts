@@ -68,7 +68,7 @@ import {
   flattenVisible,
   pruneCollapsed,
   revealPath,
-  visiblePageUuids,
+  steppableUuids,
   type Placement,
   type TreeLayout,
   type TreeNode,
@@ -1247,20 +1247,33 @@ export function initSystemLinks(): Promise<UnlistenFn> {
   return listen('link-open', () => void openPendingSystemLink());
 }
 
-// Next/previous follow the sidebar: visible page rows in tree order.
+// Next/previous follow the sidebar: the visible rows in tree order that open
+// in Cerbo, pages and objects with a viewer (change
+// `step-through-all-tree-objects`), from the object that is shown.
+function stepOrder(): string[] {
+  return steppableUuids(visibleRows(), (uuid) => {
+    const kind = targetOf(uuid).kind;
+    return kind === 'page' || kind === 'viewer';
+  });
+}
+
+function shownUuid(): string {
+  return app.viewer?.uuid ?? app.currentUuid ?? '';
+}
+
 export async function openNextPage(): Promise<void> {
-  const order = visiblePageUuids(visibleRows());
+  const order = stepOrder();
   if (order.length === 0) return;
-  const currentIndex = order.indexOf(app.currentUuid ?? '');
-  await openPage(order[(currentIndex + 1) % order.length]);
+  const currentIndex = order.indexOf(shownUuid());
+  await openCerboObject(order[(currentIndex + 1) % order.length]);
 }
 
 export async function openPrevPage(): Promise<void> {
-  const order = visiblePageUuids(visibleRows());
+  const order = stepOrder();
   if (order.length === 0) return;
-  const currentIndex = order.indexOf(app.currentUuid ?? '');
+  const currentIndex = order.indexOf(shownUuid());
   const prevIndex = currentIndex < 0 ? order.length - 1 : (currentIndex - 1 + order.length) % order.length;
-  await openPage(order[prevIndex]);
+  await openCerboObject(order[prevIndex]);
 }
 
 // ── Sidebar tree (spec `desktop-page-tree`, design D5, D6) ───────────────────

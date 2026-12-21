@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildPageTree, flattenVisible, visiblePageUuids, type TreePage, type TreeRow } from './page-tree';
+import { buildPageTree, flattenVisible, steppableUuids, visiblePageUuids, type TreePage, type TreeRow } from './page-tree';
 import { objectRowMenu } from './tree-menu';
 import { rowIcon, rowTypeLabel, typeFilterLabel } from './object-icons';
 import { BookA, Database, FileImage, FileText, Paperclip } from 'lucide-svelte';
@@ -59,6 +59,20 @@ describe('the object tree', () => {
   it('steps through pages only with next and previous', () => {
     const rows = flattenVisible(buildPageTree(entries), new Set());
     expect(visiblePageUuids(rows)).toEqual(['p2', 'p1', 'o1']);
+  });
+
+  it('steps J / K through every object that opens in Cerbo, in tree order', () => {
+    const rows = flattenVisible(buildPageTree(entries), new Set());
+    // The database and the picture have viewers; the PDF here would go to another app.
+    const inside = new Set(['d1', 'a1']);
+    expect(steppableUuids(rows, (uuid) => inside.has(uuid))).toEqual(['d1', 'a1', 'p2', 'p1', 'o1']);
+  });
+
+  it('never steps onto a missing object', () => {
+    const rows = flattenVisible(buildPageTree(entries), new Set()).map((r) =>
+      r.kind === 'page' && r.uuid === 'p2' ? { ...r, missing: true } : r,
+    );
+    expect(steppableUuids(rows, () => true)).toEqual(['d1', 'a1', 'a2', 'p1', 'o1']);
   });
 });
 
