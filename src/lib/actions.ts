@@ -47,8 +47,10 @@ import {
   ZoomOut,
   RotateCcw,
   UserRound,
+  History,
 } from 'lucide-svelte';
 import { isMac } from './hotkeys';
+import { clearSearchHistory } from './search-history';
 import { kindActionId, kinds, newKindLabel } from './object-kinds/registry.js';
 import { RIGHT_PANELS, type RightPanelId } from './right-panels';
 import { ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN, zoomIn, zoomOut, zoomPercent } from './zoom';
@@ -218,6 +220,14 @@ export const ACTIONS: readonly Action[] = [
     run: (ctx) => ctx.toggleSearch('>'),
     hideInCommands: true,
     helpLabel: 'Search commands (command mode)',
+  },
+  {
+    id: 'search.clearHistory',
+    label: 'Clear search history',
+    icon: History,
+    synonyms: ['forget recent', 'recent pages'],
+    when: hasVault,
+    run: () => void clearSearchHistory(),
   },
 
   // ── Vault ───────────────────────────────────────────────────────────────

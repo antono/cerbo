@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTIONS, actionLabel, hotkeyText, type ActionContext } from './actions';
 import {
   withSearchMode,
+  searchMode,
+  isTextQuery,
+  textTerm,
   clearRecentActions,
   commandResults,
   commandTerm,
@@ -79,13 +82,37 @@ describe('command query', () => {
   });
 });
 
-describe('the Pages / Commands switch', () => {
+describe('the mode switch', () => {
   it('adds or drops the prefix and keeps the text', () => {
-    expect(withSearchMode('theme', true)).toBe('>theme');
-    expect(withSearchMode('> theme', false)).toBe('theme');
-    expect(withSearchMode('>', false)).toBe('');
-    expect(withSearchMode('>137', true)).toBe('>137');
-    expect(withSearchMode('137', false)).toBe('137');
+    expect(withSearchMode('theme', 'commands')).toBe('>theme');
+    expect(withSearchMode('> theme', 'objects')).toBe('theme');
+    expect(withSearchMode('>', 'objects')).toBe('');
+    expect(withSearchMode('>137', 'commands')).toBe('>137');
+    expect(withSearchMode('137', 'objects')).toBe('137');
+  });
+
+  it('switches to and from Text mode with ?', () => {
+    expect(withSearchMode('boiler', 'text')).toBe('?boiler');
+    expect(withSearchMode('?boiler', 'objects')).toBe('boiler');
+    expect(withSearchMode('?boiler', 'commands')).toBe('>boiler');
+    expect(withSearchMode('>theme', 'text')).toBe('?theme');
+    expect(withSearchMode('?137', 'text')).toBe('?137');
+  });
+});
+
+describe('search mode', () => {
+  it('reads the mode from the prefix', () => {
+    expect(searchMode('')).toBe('objects');
+    expect(searchMode('boiler')).toBe('objects');
+    expect(searchMode('>theme')).toBe('commands');
+    expect(searchMode('?boiler')).toBe('text');
+    expect(isTextQuery('?')).toBe(true);
+    expect(isTextQuery('a?')).toBe(false);
+  });
+
+  it('takes the text after ?, trimmed, keeping its case', () => {
+    expect(textTerm('?  Boiler service ')).toBe('Boiler service');
+    expect(textTerm('?')).toBe('');
   });
 });
 

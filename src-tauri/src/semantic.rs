@@ -9,7 +9,7 @@ use cerbo_core::prefix_map::PrefixMap;
 use cerbo_core::semantic::model::{self, ModelFile};
 use cerbo_core::semantic::{
     self as core_semantic, Embedder, EmbeddingRefresh, FastEmbedder, IndexOptions, LazyEmbedder,
-    QueryOutput, SearchHit, SearchOptions, SemanticError, SemanticIndex,
+    HybridResults, QueryOutput, SearchHit, SearchOptions, SemanticError, SemanticIndex,
 };
 use cerbo_core::VaultContext;
 use serde::Serialize;
@@ -45,6 +45,9 @@ pub struct IndexGate {
     /// Number of the latest `similar_get`; an older one still queued skips its
     /// work, since its page is no longer open (design D2).
     latest_similar: AtomicU64,
+    /// Number of the latest `search_text_hybrid`; the person typed on, so an
+    /// older one skips its work.
+    latest_search: AtomicU64,
 }
 
 impl IndexGate {
@@ -70,6 +73,17 @@ impl IndexGate {
 
     fn is_latest_similar(&self, ticket: u64) -> bool {
         self.latest_similar.load(Ordering::SeqCst) == ticket
+    }
+
+    /// A ticket for a Text-mode search of the search box: only the latest
+    /// one runs, older ones answer `Superseded` (change
+    /// `page-search-text-mode-and-history`, design D3).
+    fn search_ticket(&self) -> u64 {
+        self.latest_search.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn is_latest_search(&self, ticket: u64) -> bool {
+        self.latest_search.load(Ordering::SeqCst) == ticket
     }
 }
 
@@ -245,6 +259,55 @@ fn download_missing(dir: &Path, report: &dyn Fn(SemanticProgress)) -> Result<(),
         Ok(())
     };
     model::ensure_cached_model(dir, &model::MODEL_FILES, &fetch)
+}
+
+const TEXT_SEARCH_DEFAULT_LIMIT: usize = 20;
+const TEXT_SEARCH_MAX_LIMIT: usize = 50;
+
+/// Text mode of the search box (spec `object-search`): a hybrid search of the
+/// pages' text. A newer search makes this one answer `Superseded`; the
+/// embeddings are not refreshed and the model is never downloaded, so a
+/// vault without embeddings or a model gets word hits and a `note`.
+#[tauri::command]
+pub async fn search_text_hybrid(
+    app: AppHandle,
+    query: String,
+    limit: Option<usize>,
+) -> Result<HybridResults, SemanticCommandError> {
+    let ticket = app.state::<IndexGate>().search_ticket();
+    blocking(move || {
+        let gate = app.state::<IndexGate>();
+        let _turn = gate.hold();
+        if !gate.is_latest_search(ticket) {
+            return Err(SemanticCommandError::Superseded);
+        }
+        let vault_ctx = vault_context(&app)?;
+        let options = IndexOptions { refresh_embeddings: false, ..IndexOptions::default() };
+        let search = SearchOptions {
+            limit: limit.unwrap_or(TEXT_SEARCH_DEFAULT_LIMIT).clamp(1, TEXT_SEARCH_MAX_LIMIT),
+            ..SearchOptions::default()
+        };
+        let mut embedder = cached_embedder(vault_ctx.global.cache_dir.clone());
+        Ok(core_semantic::hybrid::search(&vault_ctx, &query, &search, &mut embedder, options)?)
+    })
+    .await
+}
+
+/// An embedder that loads the model only when it is already on disk (or
+/// given by `CERBO_MODEL_DIR`): typing in the search box never downloads.
+fn cached_embedder(cache_dir: PathBuf) -> LazyEmbedder {
+    LazyEmbedder::new(model::MODEL_DIM, move || {
+        let env_dir = std::env::var_os(model::MODEL_DIR_ENV).filter(|v| !v.is_empty());
+        if env_dir.is_none() && !model_cached(&model::cached_model_dir(&cache_dir)) {
+            return Err(SemanticError::ModelUnavailable("it is not downloaded yet".into()));
+        }
+        Ok(Box::new(FastEmbedder::load(&cache_dir)?) as Box<dyn Embedder>)
+    })
+}
+
+/// Whether every model file is in `dir`.
+fn model_cached(dir: &Path) -> bool {
+    model::MODEL_FILES.iter().all(|f| dir.join(f.path).exists())
 }
 
 /// The pages closest in meaning to page `uuid`, best first, without the page
@@ -490,6 +553,29 @@ mod tests {
         let second = gate.similar_ticket();
         assert!(!gate.is_latest_similar(first));
         assert!(gate.is_latest_similar(second));
+    }
+
+    #[test]
+    fn only_the_latest_text_search_runs() {
+        let gate = IndexGate::default();
+        let first = gate.search_ticket();
+        let similar = gate.similar_ticket();
+        let second = gate.search_ticket();
+        assert!(!gate.is_latest_search(first));
+        assert!(gate.is_latest_search(second));
+        assert!(gate.is_latest_similar(similar), "searches and similar notes have their own tickets");
+    }
+
+    #[test]
+    fn model_cached_needs_every_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!model_cached(tmp.path()));
+        for f in model::MODEL_FILES.iter() {
+            let path = tmp.path().join(f.path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"").unwrap();
+        }
+        assert!(model_cached(tmp.path()));
     }
 
     #[test]
