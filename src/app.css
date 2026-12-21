@@ -725,3 +725,9 @@ html.mobile body {
     font-size: 0.95rem;
   }
 }
+
+/* Pictures and diagrams open in the fullscreen viewer (spec `visual-zoom`). */
+.zoomable-surface img:not(a img),
+.zoomable-surface .mermaid-diagram:not([data-mermaid-error]) > svg {
+  cursor: zoom-in;
+}

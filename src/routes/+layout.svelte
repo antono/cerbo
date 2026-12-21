@@ -30,6 +30,7 @@
   import MoveOfferBar from '#lib/MoveOfferBar.svelte';
   import CommitDialog from '#lib/CommitDialog.svelte';
   import AboutDialog from '#lib/AboutDialog.svelte';
+  import ZoomViewer from '#lib/zoom/ZoomViewer.svelte';
   import VaultInfoDialog from '#lib/VaultInfoDialog.svelte';
   import RemoteChangesNotice from '#lib/RemoteChangesNotice.svelte';
   import SyncConflictsDialog from '#lib/SyncConflictsDialog.svelte';
@@ -515,6 +516,8 @@
 {#if app.showAbout}
   <AboutDialog onClose={() => app.showAbout = false} />
 {/if}
+
+<ZoomViewer />
 
 {#if app.showVaultInfo}
   <VaultInfoDialog onClose={() => app.showVaultInfo = false} />

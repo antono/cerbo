@@ -13,6 +13,7 @@
   import { createUnknownObjectRefresher } from './object-refresh';
   import { attachPreviewClickHandler, attachTaskListClickHandler } from './wikilink-plugin';
   import { observeMermaid } from './mermaid-plugin';
+  import { zoomable } from './zoom/zoomable';
   import { observeTables } from './markdown-tables';
   import { createRenderer } from './markdown/render';
   import { observeCode } from './markdown/lazy-highlight';
@@ -1024,7 +1025,7 @@
 >
 
   {#if app.editorTab === 'preview'}
-    <div class="page-preview" data-testid="page-preview" bind:this={previewEl}></div>
+    <div class="page-preview" data-testid="page-preview" bind:this={previewEl} use:zoomable></div>
   {:else}
     <div class="format-toolbar" role="toolbar" aria-label="Formatting" data-testid="page-format-toolbar">
       {#each formatButtons as b (b.id)}
