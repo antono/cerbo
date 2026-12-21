@@ -478,54 +478,6 @@ fn test_resolve_command() {
 
 #[test]
 #[ignore = "requires network access; run with `cargo test -- --ignored`"]
-fn test_import_url_creates_source() {
-    let ctx = setup();
-
-    // Init vault
-    let _ = ctx.cmd()
-        .arg("init")
-        .current_dir(ctx.tmp_dir.path())
-        .output();
-
-    // Import URL as Source
-    let output = ctx.cmd()
-        .args(["import", "https://example.com"])
-        .current_dir(ctx.tmp_dir.path())
-        .output()
-        .unwrap();
-
-    assert!(output.status.success());
-    let output_str = String::from_utf8(output.stdout).unwrap();
-    assert!(output_str.contains("UUID:"));
-
-    // Extract UUID
-    let uuid = output_str
-        .trim()
-        .split("UUID: ")
-        .nth(1)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    // Verify it's type: Source (read-only)
-    let obj_dir = cerbo_core::layout::objects_dir(&ctx.config_dir).join(&uuid);
-    assert!(obj_dir.exists());
-    let meta_path = obj_dir.join("meta.ttl");
-    let meta_content = std::fs::read_to_string(&meta_path).unwrap();
-    assert!(meta_content.contains("schema:WebPage"), "{meta_content}");
-
-    // Try to write - should fail
-    let write_output = ctx.cmd()
-        .args(["page", "write", &uuid, "Should fail"])
-        .current_dir(ctx.tmp_dir.path())
-        .output()
-        .unwrap();
-
-    assert!(!write_output.status.success());
-}
-
-#[test]
-#[ignore = "requires network access; run with `cargo test -- --ignored`"]
 fn test_import_ontology() {
     let ctx = setup();
 
@@ -827,8 +779,8 @@ fn test_page_backlinks_as_json() {
     assert_eq!(
         entries,
         serde_json::json!([
-            {"uuid": alpha, "title": "Alpha", "objectType": "Product"},
-            {"uuid": beta, "title": "Beta", "objectType": "Product"},
+            {"uuid": alpha, "title": "Alpha", "objectType": "Note"},
+            {"uuid": beta, "title": "Beta", "objectType": "Note"},
         ])
     );
 
@@ -1518,7 +1470,7 @@ fn index_names_an_object_with_two_classes_and_fails() {
     std::fs::write(
         both_dir.join("meta.ttl"),
         format!(
-            "<cerbo:///{}> a <https://schema.org/NoteDigitalDocument> , <https://schema.org/WebPage> .\n",
+            "<cerbo:///{}> a <https://schema.org/NoteDigitalDocument> , <https://schema.org/Dataset> .\n",
             uuids[1]
         ),
     )

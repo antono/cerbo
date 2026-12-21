@@ -1,28 +1,35 @@
 <script lang="ts">
   /**
-   * A change to a page — what the agent did in one turn (change
-   * `agent-change-diff`), what a commit did (History's Preview, change
-   * `history-preview-restore`) — as a read-only word diff in place of the
-   * editor: removed text struck
-   * through in red, added text in green, the rest as it is. The text is the
-   * page's Markdown source.
+   * A change to an object — what the agent did in one turn, what a commit
+   * did (History's Preview) — as a read-only word diff in place of its editor
+   * or viewer (spec `object-types`): removed text struck through in red,
+   * added text in green, the rest as it is. Each text file the change
+   * touched is shown as its source (a note's Markdown, a database's schema
+   * and CSV tables); with more than one, each has a heading.
    */
   import { X } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { closeDiff } from '#lib/stores.svelte.js';
   import { diffCounts, wordDiff } from '#lib/word-diff.js';
+  import { fileHeading, type DiffFile } from '#lib/object-types.js';
 
-  let { before, after, title }: { before: string; after: string; title: string } = $props();
+  let { files, title }: { files: DiffFile[]; title: string } = $props();
 
-  let runs = $derived(wordDiff(before, after));
-  let counts = $derived(diffCounts(runs));
+  let shown = $derived(
+    files.map((file) => {
+      const runs = file.tooLarge ? [] : wordDiff(file.before, file.after);
+      return { file, runs, counts: diffCounts(runs) };
+    }),
+  );
+  let unchanged = $derived(shown.every((f) => !f.file.tooLarge && f.counts.removed === 0 && f.counts.added === 0));
+  let headed = $derived(shown.length > 1);
 </script>
 
 <div class="object-diff" data-testid="object-diff">
   <div class="bar" role="toolbar" aria-label="Changes">
     <span class="label" data-testid="object-diff-title">
       {title}
-      {#if counts.removed === 0 && counts.added === 0}<span class="none">· no changes in the text</span>{/if}
+      {#if unchanged}<span class="none">· no changes in the text</span>{/if}
     </span>
     <Button variant="outline" size="sm" data-testid="object-diff-close" onclick={closeDiff}>
       <X size={14} />
@@ -32,7 +39,16 @@
   <!-- Focusable so the keyboard can scroll a long diff. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="text" data-testid="object-diff-text" tabindex="0" role="document" aria-label="Changed text">
-    {#each runs as run, i (i)}{#if run.op === 'removed'}<del data-testid="diff-removed">{run.text}</del>{:else if run.op === 'added'}<ins data-testid="diff-added">{run.text}</ins>{:else}<span>{run.text}</span>{/if}{/each}
+    {#each shown as { file, runs } (file.path)}
+      <section class="file" data-testid="object-diff-file" data-path={file.path}>
+        {#if headed}<h3 class="file-heading" data-testid="object-diff-file-heading">{fileHeading(file.path)}</h3>{/if}
+        {#if file.tooLarge}
+          <p class="none" data-testid="object-diff-too-large">This file is too large to show its changes.</p>
+        {:else}
+          <div class="runs">{#each runs as run, i (i)}{#if run.op === 'removed'}<del data-testid="diff-removed">{run.text}</del>{:else if run.op === 'added'}<ins data-testid="diff-added">{run.text}</ins>{:else}<span>{run.text}</span>{/if}{/each}</div>
+        {/if}
+      </section>
+    {/each}
   </div>
 </div>
 
@@ -74,6 +90,20 @@
     min-height: 0;
     overflow-y: auto;
     padding: 1rem 1.5rem 3rem;
+  }
+
+  .file + .file {
+    margin-top: 1.5rem;
+  }
+
+  .file-heading {
+    margin: 0 0 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+
+  .runs {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     line-height: 1.6;

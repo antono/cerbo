@@ -8,7 +8,7 @@ const VIEW = '00000000-0000-4000-8000-000000000139';
 const sources: OpenSources = {
   pages: [{ uuid: PAGE }],
   objects: [
-    { uuid: PAGE, title: 'Berlin', objectType: 'Product' },
+    { uuid: PAGE, title: 'Berlin', objectType: 'Note' },
     { uuid: FILE, title: 'plan.pdf', objectType: 'Attachment' },
     { uuid: VIEW, title: 'Trip', objectType: 'View' },
   ],

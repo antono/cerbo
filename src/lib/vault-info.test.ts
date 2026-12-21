@@ -88,8 +88,8 @@ describe('vault info', () => {
   });
 
   it('lists known types first and leaves empty ones out', () => {
-    expect(typeRows({ Attachment: 2, Product: 137, View: 0, Custom: 1 })).toEqual([
-      ['Pages', 137],
+    expect(typeRows({ Attachment: 2, Note: 137, View: 0, Custom: 1 })).toEqual([
+      ['Notes', 137],
       ['Attachments', 2],
       ['Custom', 1],
     ]);

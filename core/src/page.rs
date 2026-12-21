@@ -15,7 +15,7 @@ pub struct PageMeta {
 /// Create a new page using UUID model.
 /// Returns the generated UUID.
 pub fn page_create(ctx: &CerboContext, title: String) -> Result<String, String> {
-    crate::object::object_create(ctx, None, crate::object::ObjectType::Product, title)
+    crate::object::object_create(ctx, None, crate::object::ObjectType::Note, title)
 }
 
 /// Create a new page with custom metadata (slug and virtual path).
@@ -26,7 +26,7 @@ pub fn page_create_with_metadata(
     slug: Option<String>,
     virtual_path: Option<String>,
 ) -> Result<String, String> {
-    crate::object::object_create_with_metadata(ctx, None, crate::object::ObjectType::Product, title, slug, virtual_path)
+    crate::object::object_create_with_metadata(ctx, None, crate::object::ObjectType::Note, title, slug, virtual_path)
 }
 
 /// Read page content by UUID.
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn page_list_takes_the_title_from_meta_not_the_body() {
         let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Recorded Title".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Recorded Title".into()).unwrap();
 
         // Someone edited the H1 outside Cerbo.
         let page_md = object_path(&ctx, &uuid).join("page.md");
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn page_list_does_not_read_page_md() {
         let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Only In Meta".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Only In Meta".into()).unwrap();
 
         // An unreadable body must not stop the page from being listed.
         let page_md = object_path(&ctx, &uuid).join("page.md");
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn renaming_to_a_quoted_title_keeps_meta_valid() {
         let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Before".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Before".into()).unwrap();
 
         let new_title = r#"He said "hi""#.to_string();
         page_update_title(&ctx, uuid.clone(), new_title.clone()).unwrap();
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn saving_a_page_writes_its_annotations() {
         let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Trip".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Trip".into()).unwrap();
 
         page_write(&ctx, uuid.clone(), "I visited [Berlin]{schema:Place}.\n".into()).unwrap();
         let doc = annotations_of(&ctx, &uuid);
@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn saving_a_page_without_annotations_leaves_no_mentions() {
         let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Trip".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Trip".into()).unwrap();
         page_write(&ctx, uuid.clone(), "I visited [Berlin]{schema:Place}.\n".into()).unwrap();
 
         page_write(&ctx, uuid.clone(), "I visited Berlin.\n".into()).unwrap();
@@ -363,11 +363,11 @@ mod tests {
     #[test]
     fn page_list_skips_an_object_with_two_classes() {
         let (_tmp, ctx) = test_context();
-        let good = object_create(&ctx, None, ObjectType::Product, "Fine".into()).unwrap();
-        let bad = object_create(&ctx, None, ObjectType::Product, "Both".into()).unwrap();
+        let good = object_create(&ctx, None, ObjectType::Note, "Fine".into()).unwrap();
+        let bad = object_create(&ctx, None, ObjectType::Note, "Both".into()).unwrap();
         let meta_path = object_path(&ctx, &bad).join("meta.ttl");
         let mut content = std::fs::read_to_string(&meta_path).unwrap();
-        content.push_str(&format!("<cerbo:///{bad}> a <https://schema.org/WebPage> .\n"));
+        content.push_str(&format!("<cerbo:///{bad}> a <https://schema.org/Dataset> .\n"));
         std::fs::write(&meta_path, content).unwrap();
 
         let pages = page_list(&ctx).unwrap();
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn page_list_skips_leftover_temp_files() {
         let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Product, "Real Page".into()).unwrap();
+        let uuid = object_create(&ctx, None, ObjectType::Note, "Real Page".into()).unwrap();
 
         // A crash between write and rename can leave either of these behind.
         let objects = crate::object::objects_dir(&ctx);
@@ -400,7 +400,7 @@ mod tests {
         object_create_with_metadata(
             ctx,
             None,
-            ObjectType::Product,
+            ObjectType::Note,
             title.into(),
             None,
             path.map(str::to_string),
@@ -538,19 +538,6 @@ mod tests {
         let err = page_update_virtual_path(&ctx, "00000000-0000-0000-0000-000000000000".into(), Some("notes".into()))
             .unwrap_err();
         assert!(err.contains("Object not found"), "{err}");
-    }
-
-    #[test]
-    fn move_source_page_is_allowed() {
-        let (_tmp, ctx) = test_context();
-        let uuid = object_create(&ctx, None, ObjectType::Source, "Imported".into()).unwrap();
-        let page_before = std::fs::read_to_string(object_path(&ctx, &uuid).join("page.md")).unwrap();
-
-        page_update_virtual_path(&ctx, uuid.clone(), Some("imports".into())).unwrap();
-
-        assert_eq!(meta_of(&ctx, &uuid).virtual_path.as_deref(), Some("imports"));
-        assert_eq!(meta_of(&ctx, &uuid).object_type, ObjectType::Source);
-        assert_eq!(std::fs::read_to_string(object_path(&ctx, &uuid).join("page.md")).unwrap(), page_before);
     }
 
     #[test]

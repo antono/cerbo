@@ -198,14 +198,6 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Import a URL as a read-only Source object (rdf:type schema:WebPage)
-    Import {
-        /// The URL to import
-        url: String,
-        /// Output the result as JSON ({"uuid", "url"})
-        #[arg(long)]
-        json: bool,
-    },
     /// Import an ontology file as an Ontology object (rdf:type schema:DefinedTermSet)
     ImportOntology {
         /// URL of the ontology file (e.g. Schema.org or FOAF)
@@ -2550,7 +2542,7 @@ async fn main() -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let uuid = cerbo_core::object::object_create(&eff_ctx, None, cerbo_core::object::ObjectType::Product, title)?;
+                let uuid = cerbo_core::object::object_create(&eff_ctx, None, cerbo_core::object::ObjectType::Note, title)?;
                 if json {
                     print_json(&serde_json::json!({"uuid": uuid}));
                 } else {
@@ -2683,7 +2675,7 @@ async fn main() -> Result<(), String> {
                         .map(|e| BacklinkJson {
                             uuid: e["uuid"].as_str().unwrap_or_default().to_string(),
                             title: e["title"].as_str().unwrap_or_default().to_string(),
-                            object_type: e["objectType"].as_str().unwrap_or("Product").to_string(),
+                            object_type: e["objectType"].as_str().unwrap_or("Note").to_string(),
                         })
                         .collect(),
                     None => {
@@ -2731,20 +2723,6 @@ async fn main() -> Result<(), String> {
                 print_json(&serde_json::json!({"path": obj_path.to_string_lossy().to_string()}));
             } else {
                 println!("{}", obj_path.to_string_lossy());
-            }
-        },
-        Commands::Import { url, json } => {
-            let eff_ctx = resolve_vault_ctx(
-                &ctx,
-                None,
-                cwd_vault_id.as_deref(),
-                resolve_root.as_deref(),
-            )?;
-            let uuid = cerbo_core::object::object_import(&eff_ctx, &url)?;
-            if json {
-                print_json(&serde_json::json!({"uuid": uuid, "url": url}));
-            } else {
-                println!("Imported URL as Source object with UUID: {}", uuid);
             }
         },
         Commands::ImportOntology { url, prefix, namespace, json } => {

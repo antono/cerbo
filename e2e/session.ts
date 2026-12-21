@@ -191,6 +191,12 @@ function detachedOwnRepository(dir: string): void {
 export const VAULT_GIT_SPEC = 'vault-git-';
 
 /**
+ * `vault-git-object-history` specs (change `object-types-and-diffs`): the
+ * database and attachment fixtures in a git-backed vault.
+ */
+export const OBJECT_HISTORY_SPEC = 'vault-git-object-history';
+
+/**
  * `vault-git-setup` specs (change `add-git-setup-in-vault-info`): a
  * `vault-git-*` session whose vault is not in git yet, so the spec enables
  * git from Vault info.
@@ -318,8 +324,9 @@ export function createSession(specs: string[]): Session {
     if (specs.some((s) => basename(s).includes(LEFTOVER_TREE_SPEC))) {
       writeFileSync(join(vaultDir, 'tree.toml'), LEFTOVER_TREE_TOML);
     }
-    if (specs.some((s) => basename(s).includes(DATABASE_VIEWER_SPEC))) writeDatabaseFixture(vaultDir);
-    if (specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC) || basename(s).includes(EDITOR_IMAGES_SPEC))) writeAttachmentsFixture(vaultDir);
+    const objectHistory = specs.some((s) => basename(s).includes(OBJECT_HISTORY_SPEC));
+    if (objectHistory || specs.some((s) => basename(s).includes(DATABASE_VIEWER_SPEC))) writeDatabaseFixture(vaultDir);
+    if (objectHistory || specs.some((s) => basename(s).includes(ATTACHMENT_VIEWERS_SPEC) || basename(s).includes(EDITOR_IMAGES_SPEC))) writeAttachmentsFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(OBJECT_TREE_SPEC))) writeObjectTreeFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(ONTOLOGY_VIEWER_SPEC))) writeOntologyFixture(vaultDir);
     if (specs.some((s) => basename(s).includes(DATABASE_COLUMN_SEMANTICS_SPEC))) writeColumnSemanticsFixture(vaultDir);

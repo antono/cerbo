@@ -446,7 +446,7 @@ describe('object kind commands (spec `object-creation`)', () => {
     expect(ctx.newObject).toHaveBeenCalledWith('view');
   });
 
-  it('keeps Ctrl+N on New page', () => {
+  it('keeps Ctrl+N on New note', () => {
     expect(actionById('page.new').hotkey).toMatchObject({ mod: true, key: 'n' });
     expect(actionById('object.new.view').hotkey).toBeUndefined();
   });

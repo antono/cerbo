@@ -6,7 +6,7 @@ const base: OpenSources = {
   viewer: null,
   pages: [{ uuid: 'p1', title: 'Index' }],
   objects: [
-    { uuid: 'p1', title: 'Index', objectType: 'Product' },
+    { uuid: 'p1', title: 'Index', objectType: 'Note' },
     { uuid: 'd1', title: 'Books', objectType: 'Database' },
   ],
   views: [
@@ -19,7 +19,7 @@ const base: OpenSources = {
 describe('openState', () => {
   it('names the open page and the default view', () => {
     expect(openState(base)).toEqual({
-      object: { uuid: 'p1', title: 'Index', objectType: 'Product' },
+      object: { uuid: 'p1', title: 'Index', objectType: 'Note' },
       view: { uuid: 'all', title: 'All notes', objectType: 'View' },
     });
   });

@@ -447,10 +447,10 @@ fn memory_commit_holds_only_the_memory_and_leaves_other_edits_uncommitted() {
     assert!(status.objects.iter().any(|o| o.uuid == page));
 }
 
-// ── Versions of a page around a commit (change `history-preview-restore`) ───
+// ── Versions of an object around a commit (change `object-types-and-diffs`) ──
 
 #[test]
-fn page_versions_read_the_text_before_and_after_a_commit() {
+fn object_versions_read_each_changed_text_file_before_and_after_a_commit() {
     let vault = Vault::new();
     let page = vault.page("Plan", "a b c");
     let CommitOutcome::Committed(first) = vault.commit(None).unwrap() else { panic!("no commit") };
@@ -458,15 +458,51 @@ fn page_versions_read_the_text_before_and_after_a_commit() {
     let CommitOutcome::Committed(second) = vault.commit(None).unwrap() else { panic!("no commit") };
 
     let repo = git::open(vault.root()).unwrap();
-    let edit = repo.page_versions(&second.commit, &page).unwrap();
-    assert_eq!((edit.before.as_str(), edit.after.as_str()), ("a b c", "a x c"));
+    let edit = repo.object_versions(&second.commit, &page).unwrap();
+    assert!(edit.diffable);
+    let files: Vec<(&str, &str, &str)> =
+        edit.files.iter().map(|f| (f.path.as_str(), f.before.as_str(), f.after.as_str())).collect();
+    assert_eq!(files, [("page.md", "a b c", "a x c")]);
     // The commit that made the page has nothing before it.
-    let made = repo.page_versions(&first.commit[..7], &page).unwrap();
-    assert_eq!((made.before.as_str(), made.after.as_str()), ("", "a b c"));
-    assert!(repo.page_versions("main", &page).is_err(), "a branch name is not a commit id");
+    let made = repo.object_versions(&first.commit[..7], &page).unwrap();
+    assert_eq!((made.files[0].before.as_str(), made.files[0].after.as_str()), ("", "a b c"));
+    assert!(repo.object_versions("main", &page).is_err(), "a branch name is not a commit id");
 
     let at = repo.object_at(&first.commit, &page).unwrap().expect("the commit holds the page");
-    assert_eq!(at.text, "a b c");
+    assert_eq!(at.files.get("page.md").map(Vec::as_slice), Some(&b"a b c"[..]));
     assert!(at.meta.contains("Plan"), "{}", at.meta);
     assert!(repo.object_at(&first.commit, "00000000-0000-4000-8000-000000000137").unwrap().is_none());
+}
+
+#[test]
+fn object_versions_of_a_database_name_the_table_that_changed() {
+    use cerbo_core::database_edit::{database_create, database_edit, DatabaseEdit, FIRST_COLUMN, FIRST_TABLE};
+    let vault = Vault::new();
+    let db = database_create(&vault.ctx, "Tasks", None).unwrap();
+    let CommitOutcome::Committed(_) = vault.commit(None).unwrap() else { panic!("no commit") };
+    let cells = [(FIRST_COLUMN.to_string(), "ship".to_string())].into_iter().collect();
+    database_edit(&vault.ctx, &db, DatabaseEdit::AddRow { table: FIRST_TABLE.into(), cells }).unwrap();
+    let CommitOutcome::Committed(row) = vault.commit(None).unwrap() else { panic!("no commit") };
+
+    let repo = git::open(vault.root()).unwrap();
+    let versions = repo.object_versions(&row.commit, &db).unwrap();
+    assert!(versions.diffable);
+    let paths: Vec<&str> = versions.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, [format!("tables/{FIRST_TABLE}.csv")]);
+    assert!(!versions.files[0].before.contains("ship"));
+    assert!(versions.files[0].after.contains("ship"), "{}", versions.files[0].after);
+}
+
+#[test]
+fn an_attachment_has_no_versions_to_diff() {
+    let vault = Vault::new();
+    let file = cerbo_core::object::attachment_add_bytes(&vault.ctx, "photo.bin", &[0, 137, 255]).unwrap();
+    let CommitOutcome::Committed(made) = vault.commit(None).unwrap() else { panic!("no commit") };
+
+    let repo = git::open(vault.root()).unwrap();
+    let versions = repo.object_versions(&made.commit, &file).unwrap();
+    assert!(!versions.diffable);
+    assert!(versions.files.is_empty());
+    let at = repo.object_at(&made.commit, &file).unwrap().expect("the commit holds the attachment");
+    assert_eq!(at.files.get("photo.bin").map(Vec::as_slice), Some(&[0u8, 137, 255][..]));
 }

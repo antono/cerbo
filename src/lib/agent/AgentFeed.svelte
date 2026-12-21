@@ -6,7 +6,7 @@
    */
   import { tick } from 'svelte';
   import { ArrowDown } from 'lucide-svelte';
-  import { app, openDiff, openPage } from '../stores.svelte';
+  import { app, openCerboObject, openDiff } from '../stores.svelte';
   import { FEED_WINDOW, clipText, TEXT_LIMIT, groupFeed, windowItems, type FeedItem } from './feed';
   import { contextKey } from './composer';
   import ApprovalCard from './ApprovalCard.svelte';
@@ -71,8 +71,9 @@
     return expanded[key] ? text : clipText(text).text;
   }
 
+  /** The title of a changed object: a note, a database, any object of the vault. */
   function pageTitle(path: string): string {
-    return app.pages.find((p) => p.uuid === path)?.title ?? path;
+    return titleOf(path) ?? path;
   }
 
   // Titles of the open vault's objects by UUID, for tool rows: pages, other
@@ -152,16 +153,16 @@
         <ApprovalCard {item} {onAnswer} live={pendingIds === null || pendingIds.has(item.approval.id)} />
       {:else if item.kind === 'page'}
         <!-- With the turn's texts the row opens what the agent changed as a
-             diff (change `agent-change-diff`), else the page itself. -->
+             diff (spec `object-types`), else the object itself. -->
         <button
           class="page-link"
           data-testid="agent-page-link"
           data-page={item.path}
-          data-diff={item.before !== undefined && item.after !== undefined}
+          data-diff={item.files !== undefined}
           onclick={() =>
-            item.before !== undefined && item.after !== undefined
-              ? openDiff(item.path, item.before, item.after, 'Changes by the agent')
-              : openPage(item.path)}
+            item.files !== undefined
+              ? openDiff(item.path, item.files, 'Changes by the agent')
+              : openCerboObject(item.path)}
         >
           Changed: <span class="page-title">{pageTitle(item.path)}</span>
         </button>

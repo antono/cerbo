@@ -37,6 +37,7 @@ import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
+import { currentType, objectTypes, type DiffFile } from './object-types';
 import { systemLink } from './system-link';
 import { panelSubjectOf, type PanelSubject } from './panel-subject';
 import { viewerFor } from './viewers/registry';
@@ -109,7 +110,7 @@ export interface PageMeta {
 export interface BacklinkEntry {
   uuid: string;
   title: string;
-  /** `View` for a view that lists the page; else the object's type, `Product` for a note. */
+  /** `View` for a view that lists the page; else the object's type, `Note` for a note. */
   objectType: string;
 }
 
@@ -190,11 +191,11 @@ export const app = $state({
   // An object shown by a viewer plugin in place of the page editor (a
   // database, say); null while the page editor shows `currentUuid`.
   viewer: null as { uuid: string; viewer: string } | null,
-  // A change to the open page shown as a word diff in place of the editor:
-  // what the agent changed in one turn (change `agent-change-diff`) or what a
-  // commit changed (History's Preview, `history-preview-restore`). `title`
-  // names it in the bar over it. null: no diff.
-  diff: null as { uuid: string; before: string; after: string; title: string } | null,
+  // A change to an object shown as a word diff, per text file, in place of
+  // its editor or viewer: what the agent changed in one turn or what a commit
+  // changed (History's Preview; spec `object-types`). `title` names it in the
+  // bar over it. null: no diff.
+  diff: null as { uuid: string; title: string; files: DiffFile[] } | null,
   backlinks: [] as BacklinkEntry[],
   backlinksStatus: 'ready' as BacklinksStatus,
   backlinksMessage: '',
@@ -440,6 +441,13 @@ function applyPanelState(next: { state: PanelState; persist: boolean }): void {
 
 /** Whether `panel` is on screen in the current layout, docked or floating. */
 /** What the right panel is about: the object in the viewer, else the open page; null with neither. */
+/** The type of object `uuid` of the open vault (`Note`, `Database`, …); '' when unknown. */
+export function objectTypeOf(uuid: string): string {
+  const object = app.vaultObjects.find((o) => o.uuid === uuid);
+  if (object) return currentType(object.objectType);
+  return app.pages.some((p) => p.uuid === uuid) ? 'Note' : '';
+}
+
 export function panelSubject(): PanelSubject | null {
   return panelSubjectOf({
     viewer: app.viewer,
@@ -692,6 +700,7 @@ export async function openVault(vaultId: string): Promise<void> {
     } else {
       app.currentUuid = null;
       app.viewer = null;
+      app.diff = null;
       app.currentContent = '';
       app.backlinks = [];
       app.outgoingLinks = [];
@@ -854,6 +863,7 @@ function closeOpenVault(): void {
   app.treeObjects = null;
   app.currentUuid = null;
   app.viewer = null;
+  app.diff = null;
   app.currentContent = '';
 }
 
@@ -906,6 +916,7 @@ export function cancelMigration(): void {
     app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
+    app.diff = null;
     app.currentContent = '';
   }
 }
@@ -941,6 +952,7 @@ export function cancelFetch(): void {
     app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
+    app.diff = null;
     app.currentContent = '';
   }
 }
@@ -1131,20 +1143,20 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 }
 
 /**
- * Show a change to page `uuid` (what the agent did in one turn, what a commit
- * did), named `title`: the page opens (so
- * its title, tree row and right panel follow) with a word diff from `before`
- * to `after` in place of its editor (change `agent-change-diff`). A floating
+ * Show a change to object `uuid` (what the agent did in one turn, what a
+ * commit did), named `title`: the object opens as its kind opens (so its
+ * title, tree row and right panel follow) with a word diff of each file in
+ * `files` in place of its editor or viewer (spec `object-types`). A floating
  * panel over the editor closes so the diff is seen.
  */
-export async function openDiff(uuid: string, before: string, after: string, title: string): Promise<void> {
-  await openPage(uuid);
-  if (app.currentUuid !== uuid) return;
-  app.diff = { uuid, before, after, title };
+export async function openDiff(uuid: string, files: DiffFile[], title: string): Promise<void> {
+  if (!canOpenObject(uuid)) return;
+  await openCerboObject(uuid);
+  app.diff = { uuid, title, files };
   if (app.overlay) closeOverlay();
 }
 
-/** Leave the diff: the page shows in its editor again, with its current text. */
+/** Leave the diff: the object shows in its editor or viewer again, as it is now. */
 export function closeDiff(): void {
   app.diff = null;
 }
@@ -1189,6 +1201,7 @@ export async function openCerboObject(uuid: string): Promise<void> {
       }
       break;
     case 'view':
+      app.diff = null;
       await setActiveView(target.uuid);
       break;
     case 'missing':
@@ -1264,17 +1277,18 @@ export function treeEntries(): TreePage[] {
 
 /** The object types present in the open vault, for the type filter, in a fixed order. */
 export function treeTypes(): string[] {
-  const present = new Set(treeEntries().map(entryType));
-  const known = TREE_TYPE_ORDER.filter((t) => present.has(t));
-  return [...known, ...[...present].filter((t) => !TREE_TYPE_ORDER.includes(t)).sort()];
+  const present = new Set(treeEntries().map((e) => currentType(entryType(e))));
+  // In the order of core's type table (spec `object-types`).
+  const order = objectTypes().map((t) => t.type);
+  const known = order.filter((t) => present.has(t));
+  return [...known, ...[...present].filter((t) => !order.includes(t)).sort()];
 }
-
-const TREE_TYPE_ORDER = ['Product', 'Source', 'Ontology', 'Database', 'Memory', 'Attachment'];
 
 /** Read which object types the tree hides in vault `vaultId` (attachments and memories by default). */
 export async function loadHiddenTypes(vaultId: string): Promise<void> {
   try {
-    app.hiddenTypes = await invoke<string[]>('ui_tree_filter_get', { vaultId });
+    // A filter saved before notes were called `Note` names them `Product`.
+    app.hiddenTypes = [...new Set((await invoke<string[]>('ui_tree_filter_get', { vaultId })).map(currentType))];
   } catch (e) {
     app.hiddenTypes = ['Attachment', 'Memory'];
     console.error('Failed to read the tree filter:', e);
@@ -1747,6 +1761,7 @@ export async function deletePage(uuid: string): Promise<void> {
       } else {
         app.currentUuid = null;
         app.viewer = null;
+        app.diff = null;
         app.currentContent = '';
         app.backlinks = [];
         app.outgoingLinks = [];

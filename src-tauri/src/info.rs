@@ -108,16 +108,23 @@ pub async fn git_show(link: State<'_, DaemonLink>, vault_id: String, commit: Str
     call(link, Call::GitShow { vault: vault_id, commit: Some(commit) }).await
 }
 
-/// Object `object`'s `page.md` text just before commit `commit` and as the
-/// commit left it (cerboid's `git_page_versions`; the History tab's Preview).
+/// The object types, their labels and whether they diff (spec
+/// `object-types`): the table core holds, so the window keeps no copy.
 #[tauri::command]
-pub async fn git_page_versions(
+pub fn object_types() -> Vec<cerbo_core::object::ObjectTypeInfo> {
+    cerbo_core::object::ObjectType::table()
+}
+
+/// What commit `commit` changed in object `object`'s text files (cerboid's
+/// `git_object_versions`; the History tab's Preview).
+#[tauri::command]
+pub async fn git_object_versions(
     link: State<'_, DaemonLink>,
     vault_id: String,
     object: String,
     commit: String,
 ) -> Result<Value, CommandError> {
-    call(link, Call::GitPageVersions { vault: vault_id, object, commit }).await
+    call(link, Call::GitObjectVersions { vault: vault_id, object, commit }).await
 }
 
 /// Bring object `object` back as commit `commit` left it and commit that as a

@@ -26,7 +26,7 @@ describe('viewer registry', () => {
 
   it('shows a Database with the database viewer, and a page with none', () => {
     expect(viewerFor(object('Database'))?.id).toBe('database');
-    expect(viewerFor(object('Product'))).toBeNull();
+    expect(viewerFor(object('Note'))).toBeNull();
     expect(viewerFor(object('Ontology'))?.id).toBe('ontology');
   });
 
@@ -39,8 +39,8 @@ describe('viewer registry', () => {
     // Not downloaded: no file, the title still names the kind.
     expect(viewerFor(attachment('scan.pdf', null))?.id).toBe('pdf');
     // Only attachments: a page titled like a file keeps the editor.
-    expect(viewerFor({ ...object('Product'), title: 'paper.pdf' })).toBeNull();
-    expect(attachmentExtension({ ...object('Product'), title: 'a.png' })).toBe('');
+    expect(viewerFor({ ...object('Note'), title: 'paper.pdf' })).toBeNull();
+    expect(attachmentExtension({ ...object('Note'), title: 'a.png' })).toBe('');
   });
 
   it('says why an attachment has nothing to show', () => {

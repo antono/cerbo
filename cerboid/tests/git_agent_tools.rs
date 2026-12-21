@@ -568,9 +568,12 @@ fn a_person_restores_a_page_from_a_commit_as_a_new_commit_on_top() {
 
     // Preview reads the text before and after a commit.
     let versions = person
-        .call(Call::GitPageVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id.clone() })
+        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id.clone() })
         .unwrap();
-    assert_eq!(versions, json!({ "before": "day one\n", "after": "old text\n" }));
+    assert_eq!(
+        versions,
+        json!({ "diffable": true, "files": [{ "path": "page.md", "before": "day one\n", "after": "old text\n" }] })
+    );
 
     // An agent cannot restore: it is a person's call.
     let mut claude = env.agent("claude", &vault.id);
@@ -605,4 +608,91 @@ fn a_person_restores_a_page_from_a_commit_as_a_new_commit_on_top() {
         .unwrap();
     assert_eq!(again["committed"], false, "{again}");
     assert_eq!(head(&vault.root).0, head_id);
+}
+
+/// Restore brings back every file of a database (spec `vault-git`, change
+/// `object-types-and-diffs`): its tables as they were, without a table added
+/// later, and Preview names the table that changed.
+#[test]
+fn a_person_restores_a_database_with_all_its_files() {
+    use cerbo_core::database_edit::{DatabaseEdit, FIRST_COLUMN, FIRST_TABLE};
+    let env = env();
+    let vault = env.vault("tasks", true);
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    let db = person
+        .call(Call::DatabaseCreate { vault: vault.id.clone(), title: "Tasks".into(), path: None })
+        .unwrap()["uuid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let edit = |person: &mut Client, edit: DatabaseEdit| {
+        person.call(Call::DatabaseEdit { vault: vault.id.clone(), database: db.clone(), edit }).unwrap();
+    };
+    let row = |text: &str| DatabaseEdit::AddRow {
+        table: FIRST_TABLE.into(),
+        cells: [(FIRST_COLUMN.to_string(), text.to_string())].into_iter().collect(),
+    };
+    edit(&mut person, row("plan"));
+    let old = person_commit(&mut person, &vault, "One task.");
+    let old_id = old["commit"].as_str().unwrap().to_string();
+    edit(&mut person, row("ship"));
+    edit(&mut person, DatabaseEdit::AddTable);
+    person_commit(&mut person, &vault, "More.");
+
+    let dir = vault.root.join("vault").join(&db);
+    let tables = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("tables"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(tables().len(), 2, "{:?}", tables());
+
+    let versions = person
+        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: db.clone(), commit: old_id.clone() })
+        .unwrap();
+    assert_eq!(versions["diffable"], true);
+    let paths: Vec<&str> = versions["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert!(paths.contains(&format!("tables/{FIRST_TABLE}.csv").as_str()), "{versions}");
+
+    let restored = person
+        .call(Call::GitRestore { vault: vault.id.clone(), object: db.clone(), commit: old_id.clone() })
+        .unwrap();
+    assert_eq!(restored["committed"], true, "{restored}");
+    assert_eq!(tables(), [format!("{FIRST_TABLE}.csv")]);
+    let read = person.call(Call::DatabaseRead { vault: vault.id.clone(), database: db.clone() }).unwrap();
+    let text = read.to_string();
+    assert!(text.contains("plan") && !text.contains("ship"), "{read}");
+    assert_eq!(read["tables"].as_array().unwrap().len(), 1, "{read}");
+}
+
+#[test]
+fn a_person_restores_an_attachment_with_its_bytes() {
+    let env = env();
+    let vault = env.vault("photos", true);
+    let file = cerbo_core::object::attachment_add_bytes(&vault.page_ctx, "photo.bin", &[0, 137, 255]).unwrap();
+    let _daemon = env.start();
+    let mut person = env.person();
+    let old = person_commit(&mut person, &vault, "A photo.");
+    let old_id = old["commit"].as_str().unwrap().to_string();
+    let path = vault.root.join("vault").join(&file).join("photo.bin");
+    std::fs::write(&path, [1, 2, 3, 137]).unwrap();
+    person_commit(&mut person, &vault, "Another photo.");
+
+    // Not diffable: no versions to show, Restore only (spec `object-types`).
+    let versions = person
+        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: file.clone(), commit: old_id.clone() })
+        .unwrap();
+    assert_eq!(versions, json!({"diffable": false, "files": []}));
+
+    let restored = person
+        .call(Call::GitRestore { vault: vault.id.clone(), object: file.clone(), commit: old_id })
+        .unwrap();
+    assert_eq!(restored["committed"], true, "{restored}");
+    // The bytes come back, not the LFS pointer git holds.
+    assert_eq!(std::fs::read(&path).unwrap(), [0, 137, 255]);
 }

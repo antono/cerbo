@@ -58,7 +58,7 @@ fn fold_rows(rows: Vec<Vec<Option<Term>>>, vault_id: &str, skip: Option<&str>) -
             continue;
         }
         typed.push(class.is_some());
-        entries.push(BacklinkEntry { uuid: id.to_string(), title: title.value().to_string(), object_type: class.unwrap_or(ObjectType::Product) });
+        entries.push(BacklinkEntry { uuid: id.to_string(), title: title.value().to_string(), object_type: class.unwrap_or(ObjectType::Note) });
     }
     entries
 }

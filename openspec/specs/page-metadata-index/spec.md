@@ -76,7 +76,7 @@ The system SHALL produce identical results when run multiple times on the same v
 
 ### Requirement: Backfill missing slugs
 
-The system SHALL detect Page and Source objects whose `meta.ttl` lacks a `cerbo:slug` predicate and write a derived slug back to `meta.ttl`, computed from `cerbo:title` using the project slug algorithm (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters, fallback to `untitled-<first-8-chars-of-uuid>` for empty results). The system SHALL emit one log line per backfilled object to stderr. A `--no-backfill-slug` flag SHALL disable this behavior, making `cerbo index` read-only with respect to slugs.
+The system SHALL detect Note objects whose `meta.ttl` lacks a `cerbo:slug` predicate and write a derived slug back to `meta.ttl`, computed from `cerbo:title` using the project slug algorithm (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters, fallback to `untitled-<first-8-chars-of-uuid>` for empty results). The system SHALL emit one log line per backfilled object to stderr. A `--no-backfill-slug` flag SHALL disable this behavior, making `cerbo index` read-only with respect to slugs.
 
 #### Scenario: Backfill a missing slug
 - **WHEN** an object has `cerbo:title "Rust Ownership"` and no `cerbo:slug`
@@ -102,7 +102,7 @@ The system SHALL detect Page and Source objects whose `meta.ttl` lacks a `cerbo:
 
 ### Requirement: Validate virtualPath shape
 
-The system SHALL validate `cerbo:virtualPath` on every Page and Source object. Invalid values SHALL be reported to stderr with the offending UUID and the specific reason. The system SHALL NOT auto-fix invalid `cerbo:virtualPath` values; the user must repair them by editing `meta.ttl` directly.
+The system SHALL validate `cerbo:virtualPath` on every Note object. Invalid values SHALL be reported to stderr with the offending UUID and the specific reason. The system SHALL NOT auto-fix invalid `cerbo:virtualPath` values; the user must repair them by editing `meta.ttl` directly.
 
 #### Scenario: Detect leading slash
 - **WHEN** an object's `cerbo:virtualPath` begins with `/`

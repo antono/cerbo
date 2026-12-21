@@ -108,7 +108,7 @@ describe('objects in the tree', () => {
   });
 
   it('shows the ontology at the root and hides attachments by default', async () => {
-    await waitForRows((r) => r.includes('|Vocab|Ontology') && r.includes('img|Trip|Product'), 'ontology and Trip');
+    await waitForRows((r) => r.includes('|Vocab|Ontology') && r.includes('img|Trip|Note'), 'ontology and Trip');
     expect(await row(IMAGE_UUID).isExisting()).toBe(false);
     expect(await row(MEMORY_UUID).isExisting()).toBe(false);
     await expect(tb('tree-filter')).toHaveElementClass('active');
@@ -129,7 +129,7 @@ describe('objects in the tree', () => {
     const shown = await browser.execute(() =>
       Array.from(document.querySelectorAll('.row-menu .menu-item'), (b) => `${b.getAttribute('data-action')}=${b.getAttribute('aria-checked')}`),
     );
-    expect(shown).toEqual(['filter:Product=true', 'filter:Ontology=true', 'filter:Memory=false', 'filter:Attachment=false']);
+    expect(shown).toEqual(['filter:Note=true', 'filter:Memory=false', 'filter:Ontology=true', 'filter:Attachment=false']);
     await filterItem('Attachment').click();
     await expect(filterItem('Attachment')).toHaveAttribute('aria-checked', 'true');
     await closeMenu();
@@ -209,7 +209,7 @@ describe('objects in the tree', () => {
     await openFilter();
     await filterItem('Attachment').click();
     await closeMenu();
-    await waitForRows((r) => !r.includes('img/') && r.includes('|Trip|Product'), 'img hidden with its attachment');
+    await waitForRows((r) => !r.includes('img/') && r.includes('|Trip|Note'), 'img hidden with its attachment');
   });
 
   describe('on a phone', () => {
@@ -236,7 +236,7 @@ describe('objects in the tree', () => {
       await drawer();
       await expectOnScreen('[data-testid="tree-filter"]');
       await openFilter();
-      for (const type of ['Product', 'Ontology', 'Memory', 'Attachment']) {
+      for (const type of ['Note', 'Ontology', 'Memory', 'Attachment']) {
         await expectOnScreen(`.row-menu .menu-item[data-action="filter:${type}"]`);
       }
       await filterItem('Attachment').click();

@@ -194,7 +194,7 @@ fn build_plan(vault_root: &Path) -> Result<Vec<PlanEntry>, SymlinkError> {
                 "failed to read {}: {}", meta_path.display(), e
             )))?;
 
-        if !matches!(meta.object_type, ObjectType::Product | ObjectType::Source) {
+        if !matches!(meta.object_type, ObjectType::Note) {
             continue;
         }
 
@@ -386,7 +386,7 @@ mod tests {
 
         let now = "2026-01-01T00:00:00Z".to_string();
         let meta = ObjectMeta {
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             title: title.to_string(),
             created: now.clone(),
             modified: now,
@@ -619,7 +619,7 @@ mod tests {
     fn test_product_without_page_md_is_skipped() {
         let temp = TempDir::new().unwrap();
         let repo = make_repo(&temp);
-        make_typed_object(&repo, "nopg-0001", ObjectType::Product, "no-page", false);
+        make_typed_object(&repo, "nopg-0001", ObjectType::Note, "no-page", false);
         make_object(&repo, "page-0002", "Good Page", Some("good-page"), None);
 
         let report = materialize(&repo).unwrap();

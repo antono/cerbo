@@ -20,11 +20,30 @@ use std::path::Path;
 /// in a note instead.
 pub const DRAFT_DIFF_LIMIT: usize = 64 * 1024;
 
-/// An object's `page.md` text just before a commit and as the commit left it.
+/// The largest text of one file [`VaultRepo::object_versions`] returns.
+pub const VERSION_TEXT_MAX: usize = 256 * 1024;
+
+/// One text file of an object just before a commit and as the commit left it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PageVersions {
+#[serde(rename_all = "camelCase")]
+pub struct FileVersions {
+    /// Relative to the object's folder: `page.md`, `tables/Tasks.csv`.
+    pub path: String,
+    /// `""` when the file did not exist, or when it is too large.
     pub before: String,
     pub after: String,
+    /// One of the texts is over [`VERSION_TEXT_MAX`]: neither is given.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub too_large: bool,
+}
+
+/// What a commit changed in an object's text files (spec `vault-git`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ObjectVersions {
+    /// Whether the object's type can be shown as a diff (spec `object-types`).
+    pub diffable: bool,
+    /// The text files whose text the commit changed, in the type's order.
+    pub files: Vec<FileVersions>,
 }
 
 /// An object's files as a commit left them (see [`VaultRepo::object_at`]).
@@ -32,8 +51,10 @@ pub struct PageVersions {
 pub struct ObjectAt {
     /// The full id of the commit.
     pub commit: String,
-    pub text: String,
     pub meta: String,
+    /// Every file of the object's folder, by path relative to it (`page.md`,
+    /// `tables/Tasks.csv`), with its bytes; `meta.ttl` included.
+    pub files: BTreeMap<String, Vec<u8>>,
 }
 
 /// The text diff of one page's `page.md`, labelled by the page's title.
@@ -227,44 +248,105 @@ impl VaultRepo {
         })
     }
 
-    /// The `page.md` text of object `uuid` just before commit `commit` (in its
-    /// first parent; empty when it had none or the commit has none) and as
-    /// the commit left it (empty when it has none): the History tab's
-    /// Preview (change `history-preview-restore`).
-    pub fn page_versions(&self, commit: &str, uuid: &str) -> Result<PageVersions, GitError> {
-        let commit = self.find_commit(Some(commit))?;
-        let text = |tree: Option<git2::Tree<'_>>| -> Result<String, GitError> {
-            let Some(tree) = tree else { return Ok(String::new()) };
-            let blobs = tree_blobs(&tree)?;
-            let bytes = self.blob_page_text(&blobs, uuid)?.unwrap_or_default();
-            Ok(String::from_utf8_lossy(&bytes).into_owned())
+    /// Every file of object `uuid`'s folder in `tree`, by path relative to
+    /// the folder; empty when the tree has no such object.
+    fn object_files(&self, tree: &git2::Tree<'_>, uuid: &str) -> Result<BTreeMap<String, Vec<u8>>, GitError> {
+        let repo = self.repository();
+        let mut files = BTreeMap::new();
+        let dir = format!("{}/{uuid}", layout::OBJECTS_DIR);
+        let entry = match tree.get_path(Path::new(&dir)) {
+            Ok(entry) => entry,
+            Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(files),
+            Err(e) => return Err(e.into()),
         };
-        let before = text(commit.parent(0).ok().map(|p| p.tree()).transpose()?)?;
-        let after = text(Some(commit.tree()?))?;
-        Ok(PageVersions { before, after })
+        let Ok(folder) = repo.find_tree(entry.id()) else { return Ok(files) };
+        let mut failed = None;
+        folder.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
+            if entry.kind() == Some(git2::ObjectType::Blob) {
+                let name = format!("{root}{}", entry.name().unwrap_or_default());
+                match repo.find_blob(entry.id()) {
+                    Ok(blob) => {
+                        let bytes = blob.content();
+                        // An attachment is committed as an LFS pointer: its
+                        // bytes come from the local LFS store. One never
+                        // downloaded stays a pointer, which the working tree
+                        // shows as "not downloaded" (spec `vault-git-lfs`).
+                        let stored = layout::is_lfs_path(&format!("{dir}/{name}"))
+                            .then(|| super::lfs::Pointer::parse(bytes))
+                            .flatten()
+                            .and_then(|p| std::fs::read(super::lfs::object_path(repo.path(), &p.oid)).ok());
+                        files.insert(name, stored.unwrap_or_else(|| bytes.to_vec()));
+                    }
+                    Err(e) => {
+                        failed = Some(e);
+                        return git2::TreeWalkResult::Abort;
+                    }
+                }
+            }
+            git2::TreeWalkResult::Ok
+        })?;
+        match failed {
+            Some(e) => Err(e.into()),
+            None => Ok(files),
+        }
     }
 
-    /// Object `uuid` as commit `commit` left it in its live folder: its
-    /// `page.md` (empty when it had none) and its `meta.ttl`, for a restore.
-    /// `None` when the commit holds no such object.
+    /// The type an object's `meta.ttl` records, when it reads.
+    fn type_of(uuid: &str, files: &BTreeMap<String, Vec<u8>>) -> Option<crate::object::ObjectType> {
+        let meta = files.get("meta.ttl")?;
+        crate::object::ObjectMeta::from_turtle(&String::from_utf8_lossy(meta), Some(uuid)).ok().map(|m| m.object_type)
+    }
+
+    /// The text files of object `uuid` that commit `commit` changed: their
+    /// text in the commit's first parent (`""` when absent or the commit has
+    /// none) and as the commit left them, in the order of the object type
+    /// (the History tab's Preview; spec `vault-git`). The type is the one the
+    /// commit left, else the one before it.
+    pub fn object_versions(&self, commit: &str, uuid: &str) -> Result<ObjectVersions, GitError> {
+        let commit = self.find_commit(Some(commit))?;
+        let after = self.object_files(&commit.tree()?, uuid)?;
+        let before = match commit.parent(0) {
+            Ok(parent) => self.object_files(&parent.tree()?, uuid)?,
+            Err(_) => BTreeMap::new(),
+        };
+        let Some(kind) = Self::type_of(uuid, &after).or_else(|| Self::type_of(uuid, &before)) else {
+            return Ok(ObjectVersions { diffable: false, files: Vec::new() });
+        };
+        if !kind.diffable() {
+            return Ok(ObjectVersions { diffable: false, files: Vec::new() });
+        }
+        let mut paths = kind.text_files(before.keys().chain(after.keys()).map(String::as_str));
+        paths.dedup();
+        let mut files = Vec::new();
+        for path in paths {
+            let old = before.get(&path).map(Vec::as_slice).unwrap_or_default();
+            let new = after.get(&path).map(Vec::as_slice).unwrap_or_default();
+            if old == new {
+                continue;
+            }
+            if old.len() > VERSION_TEXT_MAX || new.len() > VERSION_TEXT_MAX {
+                files.push(FileVersions { path, before: String::new(), after: String::new(), too_large: true });
+                continue;
+            }
+            files.push(FileVersions {
+                path,
+                before: String::from_utf8_lossy(old).into_owned(),
+                after: String::from_utf8_lossy(new).into_owned(),
+                too_large: false,
+            });
+        }
+        Ok(ObjectVersions { diffable: true, files })
+    }
+
+    /// Object `uuid` as commit `commit` left it in its live folder: every
+    /// file, for a restore. `None` when the commit holds no such object (no
+    /// `meta.ttl`).
     pub fn object_at(&self, commit: &str, uuid: &str) -> Result<Option<ObjectAt>, GitError> {
         let commit = self.find_commit(Some(commit))?;
-        let tree = commit.tree()?;
-        let repo = self.repository();
-        let read = |name: &str| -> Result<Option<String>, GitError> {
-            let path = format!("{}/{uuid}/{name}", layout::OBJECTS_DIR);
-            match tree.get_path(Path::new(&path)) {
-                Ok(entry) => {
-                    let blob = repo.find_blob(entry.id())?;
-                    Ok(Some(String::from_utf8_lossy(blob.content()).into_owned()))
-                }
-                Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
-                Err(e) => Err(e.into()),
-            }
-        };
-        let Some(meta) = read("meta.ttl")? else { return Ok(None) };
-        let text = read(layout::PAGE_FILE)?.unwrap_or_default();
-        Ok(Some(ObjectAt { commit: commit.id().to_string(), text, meta }))
+        let files = self.object_files(&commit.tree()?, uuid)?;
+        let Some(meta) = files.get("meta.ttl") else { return Ok(None) };
+        let meta = String::from_utf8_lossy(meta).into_owned();
+        Ok(Some(ObjectAt { commit: commit.id().to_string(), meta, files }))
     }
 
     pub fn show(&self, commit: Option<&str>) -> Result<CommitShow, GitError> {

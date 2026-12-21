@@ -46,9 +46,9 @@
         { keys: ['Enter'], desc: 'Open page / toggle folder' },
         { keys: ['Alt', '↑'], desc: 'Move row up (also Alt k)' },
         { keys: ['Alt', '↓'], desc: 'Move row down (also Alt j)' },
-        { keys: ['m'], desc: 'Move page / rename folder' },
-        { keys: ['r'], desc: 'Rename page or folder' },
-        { keys: ['Del'], desc: 'Delete page' },
+        { keys: ['m'], desc: 'Move note / rename folder' },
+        { keys: ['r'], desc: 'Rename note or folder' },
+        { keys: ['Del'], desc: 'Delete note' },
       ],
     },
     {

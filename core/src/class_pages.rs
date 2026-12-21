@@ -145,7 +145,7 @@ mod tests {
         let (_tmp, _vault, ctx) = vault();
         let uuid = page_create_of_class(&ctx, "Pizza".into(), "schema:Recipe", Some("food".into())).unwrap();
         let meta = ObjectMeta::read_from_file(&crate::object::object_path(&ctx, &uuid).join("meta.ttl")).unwrap();
-        assert_eq!(meta.object_type, ObjectType::Product);
+        assert_eq!(meta.object_type, ObjectType::Note);
         assert_eq!(meta.title, "Pizza");
         assert_eq!(meta.virtual_path.as_deref(), Some("food"));
         let ttl = std::fs::read_to_string(crate::object::object_path(&ctx, &uuid).join("meta.ttl")).unwrap();

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { typeLabel } from '../object-types';
 import { FilePlus } from 'lucide-svelte';
 import { builtinKinds, kindActionId, kindById, kindForObjectType, kinds, kindsInTree, newKindLabel, sortKinds, type ObjectKind } from './registry.js';
 import { newMenuItems } from './menu';
@@ -32,7 +33,7 @@ describe('object kinds registry', () => {
   });
 
   it('names commands "New <kind>"', () => {
-    expect(kinds().map(newKindLabel)).toEqual(['New page', 'New view', 'New database', 'New folder']);
+    expect(kinds().map(newKindLabel)).toEqual(['New note', 'New view', 'New database', 'New folder']);
   });
 
   it('leaves a kind without create out of menus, but knows its object type', () => {
@@ -43,18 +44,26 @@ describe('object kinds registry', () => {
   });
 });
 
+describe('kind labels', () => {
+  it('a kind that makes an object type takes its label from the type table', () => {
+    for (const kind of kinds().filter((k) => k.objectType)) {
+      expect(kind.label).toBe(typeLabel(kind.objectType!));
+    }
+  });
+});
+
 describe('newMenuItems', () => {
   it('labels entries for the New menu, the Add menu and a folder row', () => {
     const onError = vi.fn();
-    expect(newMenuItems(kinds(), { onError }).map((i) => i.label)).toEqual(['Page', 'View', 'Database', 'Folder']);
+    expect(newMenuItems(kinds(), { onError }).map((i) => i.label)).toEqual(['Note', 'View', 'Database', 'Folder']);
     expect(newMenuItems(kinds(), { labels: 'new', onError }).map((i) => i.label)).toEqual([
-      'New page',
+      'New note',
       'New view',
       'New database',
       'New folder',
     ]);
     expect(newMenuItems(kindsInTree(), { labels: 'here', onError }).map((i) => i.label)).toEqual([
-      'New page here',
+      'New note here',
       'New database here',
       'New folder here',
     ]);

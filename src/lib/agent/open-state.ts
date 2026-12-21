@@ -10,7 +10,7 @@ import type { ViewMeta } from '../view-tree';
 export interface OpenRef {
   uuid: string;
   title: string;
-  /** `Product` for a note, `Database`, `View`, ... */
+  /** `Note` for a note, `Database`, `View`, ... */
   objectType: string;
 }
 
@@ -39,7 +39,7 @@ export function openState(s: OpenSources): OpenState {
     const object = s.objects?.find((o) => o.uuid === uuid);
     const page = s.pages?.find((p) => p.uuid === uuid);
     const title = object?.title ?? page?.title;
-    if (title !== undefined) open.object = { uuid, title, objectType: object?.objectType ?? 'Product' };
+    if (title !== undefined) open.object = { uuid, title, objectType: object?.objectType ?? 'Note' };
   }
   const views = s.views ?? [];
   const view = s.activeViewId ? views.find((v) => v.uuid === s.activeViewId) : views.find((v) => v.default);

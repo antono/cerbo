@@ -125,8 +125,12 @@ export type SessionEventBody =
   | { type: "tool_update"; id: string; status: string; output_summary?: string; title?: string; input_summary?: string }
   | { type: "approval_requested"; approval: ApprovalInfo }
   | { type: "approval_resolved"; approval_id: number; outcome: ApprovalOutcome }
-  /** `before` / `after`: a page's or memory's text around the write (change `agent-change-diff`). */
-  | { type: "page_changed"; path: string; before?: string; after?: string }
+  /**
+   * `files`: each text file the write changed, with its text around it (spec
+   * `object-types`). `before` / `after`: `page.md`'s texts in feeds written
+   * before `files` (change `agent-change-diff`).
+   */
+  | { type: "page_changed"; path: string; files?: { path: string; before: string; after: string }[]; before?: string; after?: string }
   | { type: "turn_ended"; stop_reason: string }
   | { type: "state"; state: SessionState; reason?: string; stderr_tail?: string }
   | { type: "resumed"; how: ResumeHow }

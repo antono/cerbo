@@ -1,20 +1,22 @@
 <script lang="ts">
   /**
-   * The History sub-panel: the commits that changed the open page, newest
-   * first, from the vault's git history (cerboid's `git_log` for the page's
-   * uuid). Uncommitted changes of the page show on top. Opening a commit
-   * shows its description, Preview (what it changed in the page, as a word
-   * diff in the main area) and Restore (the page as it left it, committed as
-   * a new commit on top), change `history-preview-restore`.
+   * The History sub-panel: the commits that changed the open object, newest
+   * first, from the vault's git history (cerboid's `git_log` for its uuid).
+   * Uncommitted changes of the object show on top. Opening a commit shows its
+   * description, Preview when the object's type can be diffed (what the
+   * commit changed in its text files, as a word diff in the main area; spec
+   * `object-types`) and Restore (all of the object as the commit left it,
+   * committed as a new commit on top).
    *
    * Loads only while visible (design D3 of `add-right-panel-tabs`) and again
-   * when the page changes or the git status does (a commit, a sync).
+   * when the object changes or the git status does (a commit, a sync).
    */
   import { invoke } from '@tauri-apps/api/core';
   import { ChevronDown, ChevronRight, Eye, GitCommitHorizontal, History } from 'lucide-svelte';
   import * as Dialog from '#lib/components/ui/dialog/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
-  import { app, openDiff, openPage, runEditorLeaveHooks } from './stores.svelte';
+  import { app, openCerboObject, openDiff, objectTypeOf, runEditorLeaveHooks } from './stores.svelte';
+  import { isDiffable, typeLabel, type DiffFile } from './object-types';
   import { gitState, refreshGitStatus } from './git.svelte';
   import { errorText } from './git-status';
   import { entryRename, entryWho, whenText, type LogEntry } from './vault-info';
@@ -39,7 +41,7 @@
   /** The entry whose Restore waits for the person to confirm. */
   let confirming = $state<LogEntry | null>(null);
 
-  // What, changing, means the list may differ: the page, the vault, and the
+  // What, changing, means the list may differ: the object, the vault, and the
   // repository's state as the git status shows it (a commit moves HEAD, a
   // sync ahead/behind).
   let key = $derived.by(() => {
@@ -47,6 +49,11 @@
     const state = s ? [s.head, s.branch, s.ahead, s.behind, s.objects.length, s.files.length].join(':') : '';
     return `${app.activeVaultId}|${uuid}|${state}`;
   });
+
+  /** Whether the object's type can be shown as a diff: Preview is offered only then. */
+  let diffable = $derived(isDiffable(objectTypeOf(uuid)));
+  /** What the object is, in the panel's sentences: "note", "database". */
+  let what = $derived(typeLabel(objectTypeOf(uuid)).toLowerCase() || 'object');
 
   let uncommitted = $derived.by(() => {
     const s = gitState.vaultId === app.activeVaultId ? gitState.status : null;
@@ -89,20 +96,20 @@
 
   const short = (commit: string) => commit.slice(0, 7);
 
-  /** Show what `entry` changed in the page, in the main area. */
+  /** Show what `entry` changed in the object's text files, in the main area. */
   async function preview(entry: LogEntry) {
     const vaultId = app.activeVaultId;
     if (!vaultId || busy) return;
     busy = { commit: entry.commit, what: 'preview' };
     delete failures[entry.commit];
     try {
-      const v = await invoke<{ before: string; after: string }>('git_page_versions', {
+      const v = await invoke<{ diffable: boolean; files: DiffFile[] }>('git_object_versions', {
         vaultId,
         object: uuid,
         commit: entry.commit,
       });
       const title = `Changes in ${short(entry.commit)}${entry.subject ? ` · ${entry.subject}` : ''}`;
-      await openDiff(uuid, v.before, v.after, title);
+      await openDiff(uuid, v.files, title);
     } catch (e) {
       failures[entry.commit] = errorText(e);
     } finally {
@@ -112,7 +119,7 @@
 
   /**
    * Restore `entry`'s version: edits still waiting for their save are saved
-   * first; when the page then has uncommitted changes, the person confirms.
+   * first; when the object then has uncommitted changes, the person confirms.
    */
   async function askRestore(entry: LogEntry) {
     const vaultId = app.activeVaultId;
@@ -131,8 +138,8 @@
     delete failures[entry.commit];
     try {
       await invoke('git_restore', { vaultId, object: uuid, commit: entry.commit });
-      // The editor shows the restored text; the new commit heads the list.
-      await openPage(uuid, { pushToHistory: false });
+      // The object shows as restored; the new commit heads the list.
+      await openCerboObject(uuid);
       await refreshGitStatus(vaultId);
     } catch (e) {
       failures[entry.commit] = errorText(e);
@@ -164,7 +171,7 @@
         </div>
       {/if}
       {#if entries.length === 0}
-        <p class="empty" data-testid="history-empty">No commits have changed this page yet.</p>
+        <p class="empty" data-testid="history-empty">No commits have changed this {what} yet.</p>
       {:else}
         <ol class="history-list" data-testid="history-list">
           {#each entries as entry (entry.commit)}
@@ -193,16 +200,18 @@
                   <div class="commit-id"><GitCommitHorizontal size={12} /> {entry.commit.slice(0, 10)}</div>
                   {#if entry.body}<p class="body" data-testid="history-body">{entry.body}</p>{/if}
                   <div class="actions">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="history-preview"
-                      disabled={busy !== null}
-                      onclick={() => preview(entry)}
-                    >
-                      <Eye size={14} />
-                      {busy?.commit === entry.commit && busy.what === 'preview' ? 'Opening…' : 'Preview'}
-                    </Button>
+                    {#if diffable}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="history-preview"
+                        disabled={busy !== null}
+                        onclick={() => preview(entry)}
+                      >
+                        <Eye size={14} />
+                        {busy?.commit === entry.commit && busy.what === 'preview' ? 'Opening…' : 'Preview'}
+                      </Button>
+                    {/if}
                     <Button
                       variant="outline"
                       size="sm"
@@ -234,8 +243,8 @@
     <Dialog.Header>
       <Dialog.Title>Restore this version?</Dialog.Title>
       <Dialog.Description>
-        The page has uncommitted changes. Restoring {confirming ? short(confirming.commit) : ''} replaces them with
-        the page as that commit left it, and commits it as a new commit. Committed history stays.
+        The {what} has uncommitted changes. Restoring {confirming ? short(confirming.commit) : ''} replaces them with
+        the {what} as that commit left it, and commits it as a new commit. Committed history stays.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>

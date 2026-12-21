@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change add-vault-symlink-command. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Repository discovery for `cerbo symlink`
 
 The system SHALL discover the cerbo vault by walking up from the current working directory looking for a directory containing a `.cerbo/` subdirectory. The first such directory found is the vault root. If no `.cerbo/` is found before reaching the filesystem root or a mount-point boundary, the command SHALL abort with the message `not a cerbo vault (or any parent up to mount point)` written to stderr and exit non-zero. The command SHALL NOT accept a positional argument for vault selection.
@@ -45,7 +47,7 @@ The system SHALL materialise the symlink tree at the fixed path `<vault-root>/ce
 
 ### Requirement: Tree projection from page metadata
 
-The system SHALL build the symlink tree by reading each Product or Source object's `meta.ttl` and projecting it to `<vault-root>/cerbo/<virtualPath>/<slug>.md`. Each segment of every page's `cerbo:virtualPath` SHALL be a real directory; pages sharing a `cerbo:virtualPath` SHALL be merged into the same directory. The leaf, named `<cerbo:slug>.md`, SHALL be a symlink. Pages with an empty or missing `cerbo:virtualPath` SHALL be placed directly under `<vault-root>/cerbo/`.
+The system SHALL build the symlink tree by reading each Note object's `meta.ttl` and projecting it to `<vault-root>/cerbo/<virtualPath>/<slug>.md`. Each segment of every page's `cerbo:virtualPath` SHALL be a real directory; pages sharing a `cerbo:virtualPath` SHALL be merged into the same directory. The leaf, named `<cerbo:slug>.md`, SHALL be a symlink. Pages with an empty or missing `cerbo:virtualPath` SHALL be placed directly under `<vault-root>/cerbo/`.
 
 #### Scenario: Single page at root
 - **WHEN** a page has `cerbo:slug "home"` and no `cerbo:virtualPath`
@@ -190,7 +192,7 @@ The system SHALL accept pages that have no `cerbo:slug` predicate by deriving a 
 
 ### Requirement: Skip non-page objects
 
-The system SHALL materialise only objects whose `meta.ttl` declares `type :Product` or `type :Source`. Objects of type `:Ontology` and `:Attachment` SHALL be skipped. Ontology objects exist for internal vocabulary registration; Attachment objects have no `page.md` content for editors to open.
+The system SHALL materialise only objects whose `meta.ttl` has the type Note (spec `object-types`). Objects of every other type, such as Ontology and Attachment, SHALL be skipped. Ontology objects exist for internal vocabulary registration; Attachment objects have no `page.md` content for editors to open.
 
 #### Scenario: Ontology object is not symlinked
 - **WHEN** the repository contains an ontology object and a page object
@@ -203,7 +205,6 @@ The system SHALL materialise only objects whose `meta.ttl` declares `type :Produ
 - **THEN** the attachment object has no corresponding symlink anywhere in `<vault-root>/cerbo/`
 
 #### Scenario: Object missing page.md is skipped with warning
-- **WHEN** a Product or Source object has no `page.md` file in its object directory
+- **WHEN** a Note object has no `page.md` file in its object directory
 - **THEN** the object is skipped (no symlink created)
 - **THEN** a warning is written to stderr identifying the UUID
-

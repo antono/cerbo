@@ -5,8 +5,8 @@ const object = (objectType: string, title = 'x') => ({ uuid: '00000000-0000-4000
 
 describe('objectTypeLabel', () => {
   it('names pages and other objects by their type', () => {
-    expect(objectTypeLabel(object('Product'))).toBe('Note');
-    expect(objectTypeLabel(object('Source'))).toBe('Web page');
+    expect(objectTypeLabel(object('Note'))).toBe('Note');
+    expect(objectTypeLabel(object('Source'))).toBe('Note');
     expect(objectTypeLabel(object('Database'))).toBe('Database');
     expect(objectTypeLabel(object('Ontology'))).toBe('Ontology');
     expect(objectTypeLabel(object('Memory'))).toBe('Agent memory');

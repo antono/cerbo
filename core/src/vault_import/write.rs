@@ -488,7 +488,7 @@ fn stage(staging: &Path, plan: &ImportPlan, on_progress: &mut dyn FnMut(Progress
     for p in &plan.pages {
         let d = dir(&p.uuid)?;
         let meta = ObjectMeta {
-            object_type: ObjectType::Product,
+            object_type: ObjectType::Note,
             title: p.title.clone(),
             created: p.created.clone(),
             modified: p.modified.clone(),

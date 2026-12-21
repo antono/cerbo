@@ -222,7 +222,7 @@ pub(crate) mod tests {
             ObjectMeta::read_from_file(&vault.ctx.object_path(&journal).join("meta.ttl")).unwrap();
         assert_eq!(meta.virtual_path.as_deref(), Some("journals"));
         assert_eq!(meta.slug.as_deref(), Some("2025-04-27"));
-        assert_eq!(meta.object_type, crate::object::ObjectType::Product);
+        assert_eq!(meta.object_type, crate::object::ObjectType::Note);
         let ttl = vault.meta(&journal);
         let ns = &plan.namespace;
         let triples = crate::rdf::parse(&ttl).unwrap();

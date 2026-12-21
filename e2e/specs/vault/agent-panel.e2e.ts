@@ -1,5 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionSandboxed, sessionVaultDir, writeAgentScript } from '../../session.ts';
 import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable, expectScrollsToEnd, waitForSettled } from '../phone.ts';
@@ -655,6 +655,54 @@ describe('the Agent tab with a scripted agent', () => {
       }
       await asDesktop();
       await setPermission(was as 'read' | 'approve' | 'auto');
+    }
+  });
+
+  it('opens what the agent changed in a database as a diff of its files', async () => {
+    // Spec `object-types`: a database is diffable, so its "Changed" row opens
+    // a diff with one section per file (its schema and its table).
+    const was = await permission();
+    await setPermission('auto');
+    let made = '';
+    try {
+      writeAgentScript({
+        turns: [
+          [
+            { do: 'mcp_call', tool: 'database_create', arguments: { title: 'Reading list 137' } },
+            { do: 'text', text: 'Made a database' },
+          ],
+        ],
+      });
+      await startAndSend('Make a database');
+      await waitForAgentText('Made a database');
+      const links = await $$('[data-testid="agent-page-link"]');
+      const link = links[links.length - 1];
+      expect(((await link.getProperty('textContent')) ?? '').toString()).toContain('Reading list 137');
+      await expect(link).toHaveAttribute('data-diff', 'true');
+      await link.click();
+      await byTestId('object-diff').waitForDisplayed({ timeout: 10_000 });
+      const paths = await browser.execute(() =>
+        Array.from(document.querySelectorAll('[data-testid="object-diff-file"]')).map((el) => el.getAttribute('data-path')),
+      );
+      expect(paths[0]).toBe('schema.toml');
+      expect(paths.slice(1).every((p) => p!.startsWith('tables/') && p!.endsWith('.csv'))).toBe(true);
+      expect(paths.length).toBeGreaterThan(1);
+      // Each file has a heading: a table by its name.
+      expect(await texts('[data-testid="object-diff-file-heading"]')).toHaveLength(paths.length);
+      await byTestId('object-diff-close').click();
+      await byTestId('database-viewer').waitForExist({ timeout: 10_000 });
+      made = (await link.getAttribute('data-page')) ?? '';
+    } finally {
+      await setPermission(was as 'read' | 'approve' | 'auto');
+      // The later tests expect the vault's one page in the tree.
+      if (made) {
+        rmSync(join(sessionVaultDir(), 'vault', made), { recursive: true, force: true });
+        await browser.waitUntil(async () => (await $$('.page-list .page-btn').length) === 1, {
+          timeout: 15_000,
+          timeoutMsg: 'the database made by the agent stays in the tree',
+        });
+      }
+      await openRow(PAGE);
     }
   });
 

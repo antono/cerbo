@@ -152,10 +152,10 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 // ── Usage ─────────────────────────────────────────────────────────────────────
 
 #[test]
-fn help_lists_import_vault_next_to_import() {
+fn help_lists_import_vault_next_to_import_ontology() {
     let env = Env::new();
     let help = stdout(&env.run(&["--help"]));
-    for command in ["import ", "import-ontology", "import-vault"] {
+    for command in ["import-ontology", "import-vault"] {
         assert!(help.contains(command), "{command} missing from:\n{help}");
     }
 }

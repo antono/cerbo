@@ -13,8 +13,8 @@ export interface TreePage {
   title: string;
   virtualPath: string | null;
   /**
-   * The backend object type (`Product`, `Attachment`, …), for the type filter;
-   * absent counts as a page (`Product`).
+   * The backend object type (`Note`, `Attachment`, …), for the type filter;
+   * absent counts as a page (`Note`).
    */
   objectType?: string;
   /**
@@ -26,7 +26,7 @@ export interface TreePage {
 
 /** The object type of an entry; absent is a page. */
 export function entryType(page: TreePage): string {
-  return page.objectType ?? 'Product';
+  return page.objectType ?? 'Note';
 }
 
 /** The vault layout file, as the `tree_layout` command returns it. */
@@ -243,7 +243,7 @@ export function buildPageTree(
       title: page.title,
       depth: path ? path.split('/').length : 0,
     };
-    if (type !== 'Product') node.objectType = type;
+    if (type !== 'Note') node.objectType = type;
     if (page.hasPage === false) node.noPage = true;
     siblings.push(node);
   }
