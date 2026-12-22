@@ -11,6 +11,7 @@ mod git_sync;
 mod index;
 mod info;
 mod link_handler;
+mod navigation;
 mod object;
 mod ontology;
 mod page;
@@ -242,6 +243,7 @@ pub fn hand_off_link(link: &str) -> bool {
 pub fn run_with_link(link: Option<String>) {
     app_builder()
         .plugin(tauri_plugin_opener::init())
+        .plugin(navigation::guard())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(link_handler::PendingLink::new(link))

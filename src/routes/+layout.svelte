@@ -5,6 +5,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { FolderOpen, FolderPlus, FolderX, GitBranch, Plus, X } from 'lucide-svelte';
   import { IS_MOBILE } from '#lib/platform.js';
+import { installLinkGuard } from '#lib/link-guard.js';
   import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
   import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError, initVaultObjectEvents, openPendingSystemLink, initSystemLinks } from '#lib/stores.svelte.js';
@@ -119,6 +120,9 @@
 
   // The agent store outlives the Agent tab: an approval that arrives while the
   // panel is hidden still marks the tab. It follows the open vault.
+  // No link may load a web page in place of the app.
+  onMount(() => installLinkGuard());
+
   onMount(() => {
     initAgentStore();
     return () => agentStore.dispose();
