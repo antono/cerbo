@@ -33,7 +33,7 @@
 - [x] 5.1 Run `bun run check` and the unit test suite. Verify: 0 errors and 1087 tests pass.
 - [x] 5.2 Build the app and the desktop with Nix. Verify: `nix build .#cerbo` and `nix build .#cerbo-desktop` succeed.
 - [x] 5.3 Check the app build contains none of the catalog. Verify: no catalog or story module appears in `build/`.
-- [ ] 5.4 Run the phone e2e specs over the changed views. Verify: `e2e/run.sh` passes with `asPhone()` for every affected dialog.
+- [x] 5.4 Run the phone e2e specs over the changed views. Verify: `e2e/run.sh` passes with `asPhone()` for every affected dialog. Ran `import-vault-dialog` (6), `vault-git-commit` (4) and `vault-git-history-info` (12, including the phone runs for the Vault info, About and History dialogs) against the branch build, with fresh `cerboid` and fake agent: all pass.
 
 ## Workflow follow-up
 
