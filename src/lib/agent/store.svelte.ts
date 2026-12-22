@@ -388,14 +388,22 @@ export class AgentStore {
     }
   }
 
-  /** The agent picker: the choice is remembered, and a new session starts with it. */
-  /** Change a model or effort choice of the shown session. */
+  /**
+   * Change a model or effort choice of the shown session. The choice is also
+   * kept as the agent's default, so a new session starts with it.
+   */
   async setSessionOption(option: string, value: string): Promise<void> {
     const id = this.activeId;
     if (!id) return;
     this.error = null;
     try {
       await call<AgentChoice[]>('session_option_set', { session: id, option, value });
+      const choice = this.activeChoices.find((c) => c.id === option);
+      const agent = this.activeInfo?.agent ?? this.agent;
+      if (choice && agent && (choice.kind === 'model' || choice.kind === 'effort')) {
+        const info = await this.agentOptions(agent);
+        await this.setAgentDefaults(agent, { ...info.defaults, [choice.kind]: value });
+      }
     } catch (e) {
       this.error = errorText(e);
     }

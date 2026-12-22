@@ -2,7 +2,8 @@
   /**
    * The model and effort of the open session (change
    * `add-agent-model-choice`): shown under the header while the agent runs
-   * and offers them. A change applies to this session only.
+   * and offers them. A change applies to this session and becomes the
+   * default for the agent's new sessions.
    */
   import OptionSelect from '#lib/components/OptionSelect.svelte';
   import ContextPill from './ContextPill.svelte';

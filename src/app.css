@@ -631,13 +631,13 @@ html.mobile body {
   text-align: center;
 }
 
-.field {
+.dialog-modal .field {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
 }
 
-.field-label {
+.dialog-modal .field-label {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted-foreground);

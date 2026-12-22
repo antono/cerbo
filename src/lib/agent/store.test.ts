@@ -103,6 +103,27 @@ describe('AgentStore', () => {
     expect(store.panelView).toBe('ready');
   });
 
+  it('keeps a changed model as the default for new sessions', async () => {
+    commands.session_list = () => [
+      {
+        ...session('s1'),
+        choices: [
+          { id: 'model', kind: 'model', current: 'a', values: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B' }] },
+        ],
+      },
+    ];
+    emit('agent-event', { kind: 'resync' });
+    await settle();
+    commands.session_option_set = () => [];
+    commands.agent_options = () => ({ choices: [], defaults: { effort: 'high' }, known: true });
+    commands.agent_defaults_set = () => ({ choices: [], defaults: {}, known: true });
+
+    await store.setSessionOption('model', 'b');
+
+    const saved = calls.filter((c) => c.command === 'agent_defaults_set').at(-1);
+    expect(saved?.args).toMatchObject({ agent: 'opencode', model: 'b', effort: 'high' });
+  });
+
   it('shows the daemon-unavailable view and the hollow mark when the connection drops', () => {
     emit('agent-connection', { state: 'unavailable', message: 'no daemon' });
     expect(store.panelView).toBe('daemon_unavailable');
