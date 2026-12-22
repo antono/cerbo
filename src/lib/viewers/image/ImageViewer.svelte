@@ -1,11 +1,13 @@
 <script lang="ts">
   /**
-   * An image attachment: fitted to the viewer at first; a click (or the
-   * button) switches to its own size and back. Read through the asset
-   * protocol, like images in pages.
+   * An image attachment: fitted to the viewer at first; the button switches
+   * to its own size and back. A click on the picture, or the fullscreen
+   * button, opens it in the fullscreen viewer (spec `visual-zoom`). Read
+   * through the asset protocol, like images in pages.
    */
   import { convertFileSrc } from '@tauri-apps/api/core';
-  import { Image as ImageIcon } from 'lucide-svelte';
+  import { Image as ImageIcon, Maximize2 } from 'lucide-svelte';
+  import { openZoom } from '../../zoom/zoom-store.svelte';
   import type { ViewerProps } from '../registry';
   import ViewerHeader from '../ViewerHeader.svelte';
   import { missingFileText } from '../registry';
@@ -23,6 +25,10 @@
     size = { w: img.naturalWidth, h: img.naturalHeight };
     failed = false;
   }
+
+  function fullscreen() {
+    if (src) openZoom({ kind: 'image', src, alt: object.title });
+  }
 </script>
 
 <div class="image-viewer" data-testid="image-viewer">
@@ -33,6 +39,9 @@
     {#if src && !failed}
       <button class="action" data-testid="image-fit" aria-pressed={fit} onclick={() => (fit = !fit)}>
         {fit ? '100%' : 'Fit'}
+      </button>
+      <button class="action" data-testid="image-fullscreen" title="Fullscreen" aria-label="Fullscreen" onclick={fullscreen}>
+        <Maximize2 size={14} />
       </button>
     {/if}
   </ViewerHeader>
@@ -50,7 +59,7 @@
         data-testid="image-viewer-img"
         onload={loaded}
         onerror={() => (failed = true)}
-        onclick={() => (fit = !fit)}
+        onclick={fullscreen}
       />
     </div>
   {/if}
@@ -90,11 +99,10 @@
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
-    cursor: zoom-in;
   }
 
-  .stage:not(.fit) img {
-    cursor: zoom-out;
+  img {
+    cursor: zoom-in;
   }
 
   /* Transparent images show on a checkerboard, so their edges are visible. */

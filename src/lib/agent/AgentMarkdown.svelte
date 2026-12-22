@@ -4,6 +4,7 @@
    */
   import { app, openCerboObjectIn } from '../stores.svelte';
   import { mermaid } from '../mermaid-plugin';
+  import { zoomable } from '../zoom/zoomable';
   import { markdownTables } from '../markdown-tables';
   import { highlightCodeBlocks } from '../markdown/lazy-highlight';
   import { codeBlocks, linkAction, renderAgentMarkdown } from './markdown';
@@ -19,6 +20,7 @@
   class="agent-markdown markdown-body"
   data-testid="agent-markdown"
   use:mermaid
+  use:zoomable
   use:markdownTables
   use:codeBlocks
   use:highlightCodeBlocks

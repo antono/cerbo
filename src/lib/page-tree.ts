@@ -400,6 +400,16 @@ export function treeKeyAction(rows: TreeRow[], index: number, key: TreeKey): Tre
   }
 }
 
+/**
+ * What `J` / `K` step through (change `step-through-all-tree-objects`): the
+ * visible object rows in tree order that Cerbo opens itself. `opensInside`
+ * says whether an object without a page does (a viewer) or would go to
+ * another app; missing objects and folders are never steps.
+ */
+export function steppableUuids(rows: TreeRow[], opensInside: (uuid: string) => boolean): string[] {
+  return rows.flatMap((r) => (r.kind === 'page' && !r.missing && (!r.noPage || opensInside(r.uuid)) ? [r.uuid] : []));
+}
+
 /** Page UUIDs in sidebar order, visible rows only (for next/previous page). */
 export function visiblePageUuids(rows: TreeRow[]): string[] {
   // An object without a page has no editor to step into.
