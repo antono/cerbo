@@ -3,10 +3,15 @@
    * Comment on a selected passage (change `add-agent-chat-context`): shows the
    * passage and its source, takes the person's comment and adds both to the
    * agent chat context as one quote.
+   *
+   * Like the comment boxes of OpenCode and Claude, it is one compact card: the
+   * source and the passage, then the input with a small send button; Enter
+   * sends and Shift+Enter breaks the line.
    */
   import * as Dialog from '#lib/components/ui/dialog/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Textarea } from '#lib/components/ui/textarea/index.js';
+  import { ArrowUp } from 'lucide-svelte';
   import { commentedQuote } from './composer';
   import { agentContext } from './context.svelte';
   import { fitToContent } from '../auto-grow';
@@ -35,7 +40,7 @@
   });
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       add();
     }
@@ -52,26 +57,32 @@
     }}
   >
     <div class="comment-body" data-testid="comment-body">
-    <Dialog.Header>
-      <Dialog.Title>Comment on the selection</Dialog.Title>
-      <Dialog.Description data-testid="comment-source">
-        From {quote?.path ? `“${quote.title}”` : 'the agent chat'}
-      </Dialog.Description>
-    </Dialog.Header>
-    <blockquote class="comment-quote" data-testid="comment-quote">{quote?.quote ?? ''}</blockquote>
-    <Textarea
-      bind:ref={input}
-      bind:value={comment}
-      data-testid="comment-input"
-      class="comment-input"
-      placeholder="Your comment for the agent"
-      rows={2}
-      onkeydown={onKeydown}
-    />
-    <Dialog.Footer>
-      <Button variant="outline" data-testid="comment-cancel" onclick={close}>Cancel</Button>
-      <Button data-testid="comment-add" disabled={!entry} onclick={add}>Add to chat context</Button>
-    </Dialog.Footer>
+      <div class="comment-source" data-testid="comment-source">
+        {quote?.path ? `“${quote.title}”` : 'The agent chat'}
+      </div>
+      <blockquote class="comment-quote" data-testid="comment-quote">{quote?.quote ?? ''}</blockquote>
+      <div class="comment-row">
+        <Textarea
+          bind:ref={input}
+          bind:value={comment}
+          data-testid="comment-input"
+          class="comment-input"
+          placeholder="Comment for the agent… (Enter sends)"
+          rows={1}
+          onkeydown={onKeydown}
+        />
+        <Button
+          size="icon-sm"
+          class="comment-send"
+          data-testid="comment-add"
+          disabled={!entry}
+          onclick={add}
+          aria-label="Add to chat context"
+        >
+          <ArrowUp size={14} />
+        </Button>
+        <Button variant="ghost" size="sm" data-testid="comment-cancel" onclick={close}>Cancel</Button>
+      </div>
     </div>
   </Dialog.Content>
 </Dialog.Root>
@@ -84,11 +95,28 @@
 
   .comment-body {
     display: grid;
-    gap: 1rem;
+    gap: 0.6rem;
+  }
+
+  .comment-source {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .comment-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.4rem;
   }
 
   /* Wraps, never scrolls sideways; grows to four lines, then scrolls. */
   :global(.comment-input) {
+    flex: 1;
+    min-width: 0;
     display: block;
     resize: none;
     min-height: 0;
@@ -98,13 +126,18 @@
     max-height: calc(4lh + 1rem + 2px);
   }
 
+  :global(.comment-send) {
+    flex: none;
+  }
+
   .comment-quote {
     margin: 0;
-    max-height: 10rem;
+    max-height: 6rem;
     overflow-y: auto;
-    padding: 0.5rem 0.75rem;
-    border-left: 3px solid var(--color-border, rgba(127, 127, 127, 0.4));
+    padding: 0.4rem 0.65rem;
+    border-left: 2px solid var(--border);
     white-space: pre-wrap;
+    font-size: 0.85rem;
     font-style: italic;
     opacity: 0.85;
   }

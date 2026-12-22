@@ -1073,7 +1073,8 @@ describe('adding context to the agent chat', () => {
     await bubble().click();
     await dialog().waitForDisplayed({ timeout: 5_000 });
     expect(await byTestId('comment-quote').getText()).toBe(PAGE);
-    expect(await byTestId('comment-source').getText()).toContain(PAGE);
+    // WebKitWebDriver reports no rendered text for the clipped source line: read the DOM.
+    expect(await browser.execute(() => document.querySelector('[data-testid="comment-source"]')?.textContent)).toContain(PAGE);
     // The bubble gives way to the dialog.
     expect(await bubble().isExisting()).toBe(false);
     await addComment('Too long 137');
@@ -1121,6 +1122,28 @@ describe('adding context to the agent chat', () => {
     await addComment('Why 137?');
     expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
     expect(await byTestId('agent-context-comment').getProperty('textContent')).toBe('Why 137?');
+  });
+
+  it('sends the comment with Enter and breaks the line with Shift+Enter', async () => {
+    await toMode('write');
+    await rightClickInTextarea(PAGE);
+    await choose('selection.comment');
+    await dialog().waitForDisplayed({ timeout: 5_000 });
+    const input = byTestId('comment-input');
+
+    // Shift+Enter is a line break: the dialog stays and nothing is added.
+    await input.setValue('First line');
+    await browser.keys(['Shift', 'Enter']);
+    await browser.keys('second line'.split(''));
+    expect(await input.getValue()).toBe('First line\nsecond line');
+    expect(await dialog().isExisting()).toBe(true);
+    expect(await chips()).toEqual([]);
+
+    // Enter sends the quote with the whole comment and closes the dialog.
+    await browser.keys('Enter');
+    await dialog().waitForExist({ reverse: true, timeout: 5_000 });
+    expect(await chips()).toEqual([{ kind: 'quote', page: uuid }]);
+    expect(await byTestId('agent-context-comment').getAttribute('title')).toBe('First line\nsecond line');
   });
 
   it('sends a comment chip alone, with nothing typed', async () => {
