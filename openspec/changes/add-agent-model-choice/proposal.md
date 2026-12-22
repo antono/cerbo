@@ -20,7 +20,8 @@ API keys everywhere, no browser sign-in.
   `configOptions` of category `model` and `thought_level` (shown as
   "Effort"), reports them with the session, and lets the app change them
   (`session/set_config_option`). The panel shows both in the header of an
-  open session; a change applies to that session only.
+  open session; a change applies to that session and is kept as the agent's
+  default for new ones.
 - **Defaults per agent.** The panel settings choose a default model and
   effort for each agent, stored by the daemon in `agent-defaults.toml` in
   Cerbo's config directory. A new or resumed session is set to them when the

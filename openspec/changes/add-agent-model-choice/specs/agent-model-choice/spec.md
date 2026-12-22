@@ -23,8 +23,9 @@ be shown as "Effort". Other categories SHALL NOT be shown.
 The person SHALL be able to change the model or effort of an open session
 from its header. The daemon SHALL send `session/set_config_option` and
 report the options the agent answers with. The change SHALL apply to that
-session only. A refusal SHALL be shown as an error and leave the shown value
-as the agent reports it.
+session, and SHALL also be kept as the agent's default for its new sessions
+(change `remember-agent-model`). A refusal SHALL be shown as an error and
+leave the shown value as the agent reports it.
 
 #### Scenario: Switch the model mid-session
 
