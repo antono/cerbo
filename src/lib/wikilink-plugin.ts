@@ -125,103 +125,45 @@ export function attachPreviewClickHandler(
   return () => previewEl.removeEventListener('click', handler);
 }
 
+/**
+ * Toggles a task from its own checkbox only: a click on it or Space while it
+ * has focus. A click on the item's text or the rest of its line is left to
+ * the preview (select text, double click into write mode).
+ */
 export function attachTaskListClickHandler(
   previewEl: HTMLElement,
   options: { onToggleTask: (index: number, checked: boolean) => void },
 ): () => void {
-  const itemHandlers = new Map<HTMLElement, (ev: MouseEvent) => void>();
   const checkboxHandlers = new Map<HTMLInputElement, (ev: Event) => void>();
 
   const syncHandlers = () => {
-    const items = Array.from(previewEl.querySelectorAll('.task-list-item')) as HTMLElement[];
-    const next = new Set(items);
+    const inputs = Array.from(
+      previewEl.querySelectorAll('.task-list-item input[type="checkbox"]'),
+    ) as HTMLInputElement[];
+    const next = new Set(inputs);
 
-    console.debug('[task-list] syncing inputs', {
-      count: items.length,
-      previewEl,
-    });
-
-    for (const item of items) {
-      if (itemHandlers.has(item)) continue;
-
-      const input =
-        (item.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null) ??
-        (item.querySelector('input[type="checkbox"]') as HTMLInputElement | null);
-      if (!input) continue;
+    for (const input of inputs) {
+      if (checkboxHandlers.has(input)) continue;
 
       if (input.disabled) {
-        console.debug('[task-list] enabling disabled input', { input });
         input.disabled = false;
         input.removeAttribute('disabled');
       }
 
-      if (!checkboxHandlers.has(input)) {
-        const checkboxHandler = (ev: Event) => {
-          const index = Number(input.value);
-          if (Number.isNaN(index)) return;
-
-          ev.stopPropagation();
-          if ('stopImmediatePropagation' in ev) ev.stopImmediatePropagation();
-
-          console.debug('[task-list] checkbox change', {
-            type: ev.type,
-            index,
-            checked: input.checked,
-            value: input.value,
-            item,
-            input,
-          });
-
-          options.onToggleTask(index, input.checked);
-        };
-
-        checkboxHandlers.set(input, checkboxHandler);
-        input.addEventListener('change', checkboxHandler);
-        console.debug('[task-list] change handler attached to checkbox', input);
-      }
-
-      const handler = (ev: MouseEvent) => {
+      const checkboxHandler = (ev: Event) => {
         const index = Number(input.value);
         if (Number.isNaN(index)) return;
-
-        console.debug('[task-list] item click', {
-          type: ev.type,
-          index,
-          checked: input.checked,
-          value: input.value,
-          item,
-          input,
-        });
-
         ev.stopPropagation();
-        if ('stopImmediatePropagation' in ev) ev.stopImmediatePropagation();
-
-        if (ev.target !== input) {
-          console.debug('[task-list] forwarding click to checkbox', { index, input });
-          input.click();
-        }
+        options.onToggleTask(index, input.checked);
       };
-
-      itemHandlers.set(item, handler);
-      item.addEventListener('click', handler);
-      console.debug('[task-list] handler attached to item', item);
-    }
-
-    for (const [item, handler] of itemHandlers) {
-      if (next.has(item)) continue;
-
-      item.removeEventListener('click', handler);
-      itemHandlers.delete(item);
-      console.debug('[task-list] handler detached from item', item);
+      checkboxHandlers.set(input, checkboxHandler);
+      input.addEventListener('change', checkboxHandler);
     }
 
     for (const [input, handler] of checkboxHandlers) {
-      const stillPresent = items.some((item) => item.contains(input));
-      if (stillPresent) continue;
-
+      if (next.has(input)) continue;
       input.removeEventListener('change', handler);
       checkboxHandlers.delete(input);
-      console.debug('[task-list] change handler detached from checkbox', input);
     }
   };
 
@@ -229,17 +171,12 @@ export function attachTaskListClickHandler(
   observer.observe(previewEl, { childList: true, subtree: true });
 
   syncHandlers();
-  console.debug('[task-list] handler attached to element', previewEl);
   return () => {
     observer.disconnect();
-    for (const [item, handler] of itemHandlers) {
-      item.removeEventListener('click', handler);
-    }
     for (const [input, handler] of checkboxHandlers) {
       input.removeEventListener('change', handler);
     }
-    itemHandlers.clear();
     checkboxHandlers.clear();
-    console.debug('[task-list] handler detached from element', previewEl);
   };
 }
+

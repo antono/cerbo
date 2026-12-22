@@ -70,6 +70,50 @@ function readPage(): string {
   return readFileSync(pageFile(), 'utf8');
 }
 
+/**
+ * Where a real click lands on the `n`th task item (0-based): the middle of its
+ * text, or the empty part of its line right of the text.
+ */
+async function taskPoint(n: number, where: 'text' | 'line'): Promise<{ x: number; y: number }> {
+  const point = (await browser.execute(
+    (i, w) => {
+      const li = document.querySelectorAll<HTMLElement>('[data-testid="page-preview"] li.task-list-item')[i];
+      li?.scrollIntoView({ block: 'center' });
+      const text = Array.from(li?.childNodes ?? []).find((c) => c.nodeType === Node.TEXT_NODE && c.textContent!.trim());
+      if (!li || !text) return null;
+      const r = document.createRange();
+      r.selectNodeContents(text);
+      const t = r.getBoundingClientRect();
+      const y = Math.round((t.top + t.bottom) / 2);
+      if (w === 'text') return { x: Math.round((t.left + t.right) / 2), y };
+      const right = li.getBoundingClientRect().right;
+      return right - t.right > 12 ? { x: Math.round((t.right + right) / 2), y } : null;
+    },
+    n,
+    where,
+  )) as { x: number; y: number } | null;
+  if (!point) throw new Error(`no ${where} point on task ${n}`);
+  return point;
+}
+
+async function clickAt(p: { x: number; y: number }) {
+  await browser.action('pointer').move({ origin: 'viewport', ...p }).down({ button: 0 }).up({ button: 0 }).perform();
+}
+
+/** A click on the task's text and on the rest of its line leaves it alone. */
+async function expectTextClicksKeep(n: number) {
+  const states = await checkboxes();
+  const page = readPage();
+  await clickAt(await taskPoint(n, 'text'));
+  // Apart in time too, so the two clicks are no double click.
+  await browser.pause(800);
+  await clickAt(await taskPoint(n, 'line'));
+  // Give a stray toggle the time it would take to show and save.
+  await browser.pause(1_500);
+  expect(await checkboxes()).toEqual(states);
+  expect(readPage()).toBe(page);
+}
+
 describe('preview rendering', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
@@ -146,6 +190,16 @@ describe('preview rendering', () => {
     await browser.waitUntil(async () => (await checkboxes()).join() === 'true,false,false', { timeout: 10_000 });
   });
 
+  it('does not toggle a task by a click on its text or line', async () => {
+    await expectTextClicksKeep(0);
+    await expectTextClicksKeep(1);
+    // The checkbox itself still toggles.
+    await $('[data-testid="page-preview"] li.task-list-item:nth-of-type(3) input[type="checkbox"]').click();
+    await browser.waitUntil(() => readPage().includes('- [x] Run it'), { timeout: 10_000, timeoutMsg: 'the checkbox click was not saved' });
+    await $('[data-testid="page-preview"] li.task-list-item:nth-of-type(3) input[type="checkbox"]').click();
+    await browser.waitUntil(() => readPage().includes('- [ ] Run it'), { timeout: 10_000, timeoutMsg: 'the second checkbox click was not saved' });
+  });
+
   it('shows the toggled tasks in the editor text', async () => {
     await toMode('write');
     const value = await editorText();
@@ -201,6 +255,10 @@ describe('preview rendering on a phone', () => {
     await reveal(sel);
     await $(sel).click();
     await browser.waitUntil(() => readPage().includes('- [ ] Run it'), { timeout: 10_000, timeoutMsg: 'the unchecked task was not saved' });
+  });
+
+  it('does not toggle a task by a tap on its text or line', async () => {
+    await expectTextClicksKeep(2);
   });
 
   it('opens a page from a wikilink and comes back by a cerbo link', async () => {
