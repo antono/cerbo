@@ -159,40 +159,31 @@ export function resolutionLabels(conflict: Pick<Conflict, 'kind' | 'deleted_on'>
   return { ours: 'Take mine', theirs: 'Take theirs' };
 }
 
-/** Whether a conflict can be edited by hand: a text conflict with both texts. */
-export function canEdit(conflict: Conflict): boolean {
-  return conflict.kind === 'text' && typeof conflict.local === 'string' && typeof conflict.remote === 'string';
-}
-
-/** What the Edit field starts with: the page with conflict markers, else this machine's text. */
-export function editStart(conflict: Conflict): string {
-  return conflict.merged ?? conflict.local ?? '';
-}
-
 /**
- * Whether `text` still holds git conflict markers. A lone `=======` line is a
- * Markdown setext heading underline, so it counts only as the separator of a
- * hunk: what marks a leftover conflict is a `<<<<<<<` or `>>>>>>>` line.
+ * What to ask the agent when a person hands it the merge of a stopped sync
+ * (change `sync-conflict-review`, design D5): every open conflict, and the
+ * person's comment after the built-in instruction. The agent reads the texts
+ * itself with `git_sync` and resolves with `git_resolve`. An object (a uuid,
+ * or the path of a vault file that may come from the remote) and a title are
+ * data, so both are JSON-quoted; the comment is the person's own instruction.
  */
-export function hasConflictMarkers(text: string): boolean {
-  return /^(<{7}|>{7})( |$)/m.test(text);
-}
-
-/**
- * What to ask the agent for one conflict. The agent reads the texts itself
- * with `git_sync` and resolves with `git_resolve`. The object (a uuid, or the
- * path of a vault file that may come from the remote) and the title are data,
- * so both are JSON-quoted.
- */
-export function agentResolvePrompt(conflict: Pick<Conflict, 'object' | 'title' | 'kind'>): string {
-  const kind = conflict.kind === 'deleted' ? 'deleted-on-one-side' : conflict.kind;
-  return [
-    `A sync of this vault stopped on conflicts. Please resolve the ${kind} conflict of the object ${JSON.stringify(conflict.object)}`,
-    `(titled ${JSON.stringify(conflict.title)}).`,
-    'Call git_sync to read the open conflicts with their base, local and remote texts, then resolve this one with',
-    'git_resolve: `ours`, `theirs`, or for a text conflict the merged page text that keeps both sides\' changes.',
-    'Resolve only this conflict.',
-  ].join(' ');
+export function agentMergePrompt(conflicts: readonly Pick<Conflict, 'object' | 'title' | 'kind'>[], comment = ''): string {
+  const lines = [
+    `A sync of this vault stopped on ${conflicts.length === 1 ? '1 conflict' : `${conflicts.length} conflicts`}. Please merge: resolve every open conflict listed here.`,
+    '',
+    ...conflicts.map((c) => {
+      const kind = c.kind === 'deleted' ? 'deleted-on-one-side' : c.kind;
+      return `- ${kind} conflict of the object ${JSON.stringify(c.object)} (titled ${JSON.stringify(c.title)})`;
+    }),
+    '',
+    'Call git_sync to read the open conflicts with their base, local and remote texts, then resolve each one with',
+    'git_resolve: `ours`, `theirs`, or for a text conflict the merged page text. Keep the changes of both sides',
+    'wherever they do not contradict each other, and never leave conflict markers in a text. Do not abort the sync.',
+    'When you are done, say in a few words how you resolved each conflict.',
+  ];
+  const note = comment.trim();
+  if (note) lines.push('', 'My instructions for this merge:', note);
+  return lines.join('\n');
 }
 
 /** "Synced: …" after a sync that merged. */

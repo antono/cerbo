@@ -2,15 +2,17 @@
   /**
    * The conflict list of a sync that stopped on conflicts (change
    * `add-vault-git`, task 9.4; spec `vault-git` "Conflicts stop sync"): each
-   * conflicted object by title and conflict kind, resolved by taking one side,
-   * editing the page text, or asking the vault's agent; or the whole sync
-   * aborted, which puts the vault back as it was before it. Once the last
-   * conflict is resolved the sync goes on by itself: the merge commit is made
-   * and pushed. The list is read again every few seconds, so a conflict an
-   * agent resolved leaves it.
+   * conflicted object by title and conflict kind, resolved by taking one side
+   * or, for a text conflict, by deciding each disputed place in its diff
+   * (change `sync-conflict-review`, `ConflictDiff`). The vault's agent can be
+   * asked to merge all of them, with a comment; or the whole sync is aborted,
+   * which puts the vault back as it was before it. Once the last conflict is
+   * resolved the sync goes on by itself: the merge commit is made and pushed.
+   * The list is read again every few seconds, so a conflict an agent resolved
+   * leaves it.
    */
   import { onMount } from 'svelte';
-  import { GitMerge } from 'lucide-svelte';
+  import { Bot, GitMerge } from 'lucide-svelte';
   import { app, selectRightPanelTab, showPanelNow } from './stores.svelte';
   import { agentStore } from './agent/store.svelte';
   import {
@@ -21,15 +23,9 @@
     resolveConflict,
     syncState,
   } from './git-sync.svelte';
-  import {
-    agentResolvePrompt,
-    canEdit,
-    conflictKindLabel,
-    editStart,
-    hasConflictMarkers,
-    resolutionLabels,
-    type Conflict,
-  } from './git-sync';
+  import { agentMergePrompt, conflictKindLabel, resolutionLabels, type Conflict } from './git-sync';
+  import { canReview } from './conflict-hunks';
+  import ConflictDiff from './ConflictDiff.svelte';
 
   /** How often the list is read again while it is open. */
   const REFRESH_MS = 3_000;
@@ -39,12 +35,10 @@
   const open = $derived(list?.conflicts ?? []);
   const working = $derived(syncState.busy || syncState.running !== null);
 
-  /** The conflict whose text is being edited, and the text. */
-  let editing = $state<string | null>(null);
-  let editText = $state('');
-  let editWarning = $state('');
-  /** Conflicts handed to the agent, by object. */
-  let asked = $state<Record<string, boolean>>({});
+  /** The comment field of Merge with agent, and whether the agent was asked. */
+  let commenting = $state(false);
+  let comment = $state('');
+  let asked = $state(false);
   let confirmAbort = $state(false);
   let loaded = $state(false);
 
@@ -61,31 +55,24 @@
     await resolveConflict(vaultId, c.object, { resolution }, c.kind);
   }
 
-  function startEdit(c: Conflict) {
-    editing = key(c);
-    editText = editStart(c);
-    editWarning = '';
-  }
-
-  async function saveEdit(c: Conflict) {
+  async function useText(c: Conflict, content: string) {
     if (!vaultId) return;
-    if (hasConflictMarkers(editText)) {
-      editWarning = 'The text still holds conflict markers (<<<<<<< and >>>>>>> lines with the ======= between them). Remove them first.';
-      return;
-    }
-    if (await resolveConflict(vaultId, c.object, { content: editText }, c.kind)) {
-      editing = null;
-      editText = '';
-    }
+    await resolveConflict(vaultId, c.object, { content }, c.kind);
   }
 
-  async function askAgent(c: Conflict) {
+  /** Hand every open conflict to the vault's agent, with the person's comment. */
+  async function mergeWithAgent() {
+    const conflicts = open;
+    if (conflicts.length === 0) return;
     showPanelNow('right');
     selectRightPanelTab('agent');
-    const uuid = /^[0-9a-f-]{36}$/i.test(c.object);
-    const sent = await agentStore.send(agentResolvePrompt(c), uuid ? [{ path: c.object, title: c.title }] : []);
-    if (sent) asked = { ...asked, [c.object]: true };
-    else syncState.error = agentStore.error ?? 'The agent could not be asked.';
+    const context = conflicts.filter((c) => /^[0-9a-f-]{36}$/i.test(c.object)).map((c) => ({ path: c.object, title: c.title }));
+    const sent = await agentStore.send(agentMergePrompt(conflicts, comment), context);
+    if (sent) {
+      asked = true;
+      commenting = false;
+      comment = '';
+    } else syncState.error = agentStore.error ?? 'The agent could not be asked.';
   }
 
   async function abort() {
@@ -106,13 +93,14 @@
     const first = vaultId;
     if (first) void loadConflicts(first).finally(() => (loaded = true));
     const tick = setInterval(() => {
-      if (vaultId && !working && editing === null) void loadConflicts(vaultId);
+      // A conflict keeps its row, and so its decided places, while it stays open.
+      if (vaultId && !working) void loadConflicts(vaultId);
     }, REFRESH_MS);
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (editing !== null) editing = null;
+        if (commenting) commenting = false;
         else if (confirmAbort) confirmAbort = false;
         else closeConflicts();
       }
@@ -165,6 +153,11 @@
           into {list.branch} by themselves. Nothing was committed or pushed. Resolve each conflict; the sync then
           goes on.
         </p>
+        {#if asked}
+          <div class="hint asked" data-testid="conflicts-asked">
+            Asked the agent to merge. Each conflict it resolves leaves this list.
+          </div>
+        {/if}
         <ul class="conflicts">
           {#each open as c (key(c))}
             {@const labels = resolutionLabels(c)}
@@ -173,36 +166,18 @@
                 <div class="what">
                   <span class="name" data-testid="conflict-title">{c.title}</span>
                   <span class="kind" data-testid="conflict-kind">{conflictKindLabel(c)}{#if c.properties?.length}: {c.properties.join(', ')}{/if}</span>
-                  {#if asked[c.object]}<span class="asked" data-testid="conflict-asked">Asked the agent</span>{/if}
                 </div>
                 <div class="buttons">
                   <button type="button" class="secondary-btn" data-testid="conflict-ours" disabled={working} onclick={() => take(c, 'ours')}>{labels.ours}</button>
                   <button type="button" class="secondary-btn" data-testid="conflict-theirs" disabled={working} onclick={() => take(c, 'theirs')}>{labels.theirs}</button>
-                  {#if canEdit(c)}
-                    <button type="button" class="secondary-btn" data-testid="conflict-edit" disabled={working} onclick={() => startEdit(c)}>Edit</button>
-                  {/if}
-                  {#if agentReady}
-                    <button type="button" class="secondary-btn" data-testid="conflict-ask-agent" disabled={working} onclick={() => askAgent(c)}>Ask agent</button>
-                  {/if}
                 </div>
               </div>
-              {#if editing === key(c)}
-                <div class="edit">
-                  <details>
-                    <summary>This machine’s text</summary>
-                    <pre data-testid="conflict-local">{c.local ?? ''}</pre>
-                  </details>
-                  <details>
-                    <summary>The remote’s text</summary>
-                    <pre data-testid="conflict-remote">{c.remote ?? ''}</pre>
-                  </details>
-                  <textarea data-testid="conflict-edit-text" rows="10" bind:value={editText} disabled={working} spellcheck="true"></textarea>
-                  {#if editWarning}<div class="error-msg" data-testid="conflict-edit-warning">{editWarning}</div>{/if}
-                  <div class="buttons">
-                    <button type="button" class="secondary-btn" onclick={() => (editing = null)} disabled={working}>Cancel</button>
-                    <button type="button" class="primary-btn" data-testid="conflict-edit-save" onclick={() => saveEdit(c)} disabled={working}>Use this text</button>
-                  </div>
-                </div>
+              {#if canReview(c)}
+                <ConflictDiff
+                  conflict={c}
+                  disabled={working}
+                  onresolve={(text) => useText(c, text)}
+                />
               {/if}
             </li>
           {/each}
@@ -213,6 +188,31 @@
         <div class="error-msg" role="alert" data-testid="conflicts-error">{syncState.error}</div>
       {/if}
     </div>
+
+    {#if commenting}
+      <div class="agent-comment" data-testid="conflicts-agent-comment">
+        <label class="field-label" for="conflicts-agent-comment-text">
+          Comment for the agent (optional): how should it merge {open.length === 1 ? 'this conflict' : `these ${open.length} conflicts`}?
+        </label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <textarea
+          id="conflicts-agent-comment-text"
+          data-testid="conflicts-agent-comment-text"
+          rows="3"
+          placeholder="For example: keep my wording, but take the remote’s new sections."
+          bind:value={comment}
+          disabled={working}
+          autofocus
+          onkeydown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void mergeWithAgent();
+          }}
+        ></textarea>
+        <div class="actions">
+          <button type="button" class="secondary-btn" data-testid="conflicts-agent-cancel" onclick={() => (commenting = false)}>Cancel</button>
+          <button type="button" class="primary-btn" data-testid="conflicts-agent-send" disabled={working} onclick={mergeWithAgent}>Send to agent</button>
+        </div>
+      </div>
+    {/if}
 
     <div class="dialog-footer">
       <div class="left">
@@ -227,6 +227,11 @@
         {/if}
       </div>
       <div class="actions">
+        {#if list && !list.interrupted && open.length > 0 && agentReady && !commenting}
+          <button type="button" class="secondary-btn merge-agent" data-testid="conflicts-merge-agent" disabled={working} onclick={() => (commenting = true)}>
+            <Bot size={15} /> Merge with agent…
+          </button>
+        {/if}
         {#if list && !list.interrupted && open.length === 0}
           <button type="button" class="primary-btn" data-testid="conflicts-finish" onclick={finish} disabled={working}>Finish sync</button>
         {/if}
@@ -238,7 +243,7 @@
 
 <style>
   .dialog-modal {
-    max-width: 720px;
+    max-width: 860px;
   }
   .header {
     color: var(--muted-foreground);
@@ -280,8 +285,7 @@
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .kind,
-  .asked {
+  .kind {
     font-size: 0.8rem;
     color: var(--muted-foreground);
   }
@@ -294,31 +298,22 @@
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  .edit {
+  .agent-comment {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.4rem;
+    padding: 0.6rem 0.9rem;
+    border-top: 1px solid var(--border);
   }
-  details summary {
-    cursor: pointer;
-    font-size: 0.8rem;
-    color: var(--muted-foreground);
+  .agent-comment .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
   }
-  pre {
-    margin: 0.3rem 0 0;
-    padding: 0.5rem 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius, 8px);
-    background: var(--sidebar-bg);
-    font-size: 0.8rem;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 10rem;
-    overflow-y: auto;
-  }
-  .edit textarea {
-    font-family: var(--font-mono, monospace);
-    font-size: 0.85rem;
+  .merge-agent {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
   .dialog-footer {
     flex-wrap: wrap;

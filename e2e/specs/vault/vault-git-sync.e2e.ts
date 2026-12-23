@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionRoot, sessionVaultDir, writeAgentScript } from '../../session.ts';
-import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { asDesktop, asPhone, enlarge, expectOnScreen, expectReachable } from '../phone.ts';
 import { INDEX_UUID, editIndex, git, setCerboIdentity, startClean, waitForChanges } from './vault-git-helpers.ts';
 
 // Change `add-vault-git`, tasks 9.3 and 9.4: spec `vault-git` "Notify about
@@ -276,6 +276,37 @@ describe('remote changes and sync conflicts', () => {
     expect(remoteHead()).toBe(laptopGit('rev-parse', 'HEAD').trim());
     expect(pageOnDisk()).toContain('<<<<<<<');
 
+    // The conflict as a diff (change `sync-conflict-review`): one disputed
+    // place, this machine's ending against the remote's, not decided yet.
+    const diff = byTestId('conflict-diff');
+    await diff.waitForDisplayed({ timeout: 5_000 });
+    await expect(diff).toHaveAttribute('data-places', '1');
+    await expect(diff).toHaveAttribute('data-decided', '0');
+    // A word diff: only the words that differ are marked.
+    const text = async (id: string) => ((await diff.$(`[data-testid="${id}"]`).getProperty('textContent')) ?? '').toString();
+    expect(await text('diff-removed')).toBe('desktop');
+    expect(await text('diff-added')).toBe('laptop');
+    expect(await text('conflict-place-text')).toContain('ending A');
+    expect(((await byTestId('conflict-diff-text').getProperty('textContent')) ?? '').toString()).not.toContain('<<<<<<<');
+    await expect(byTestId('conflict-diff-use')).toBeDisabled();
+    await expect(byTestId('conflict-edit')).not.toExist();
+    await expect(byTestId('conflict-ask-agent')).not.toExist();
+
+    // On a phone every button of the dialog can be reached, also when the
+    // dialog is taller than the screen.
+    await asPhone();
+    for (const id of ['conflict-ours', 'conflict-theirs', 'conflict-place-accept', 'conflict-place-reject', 'conflict-place-both', 'conflict-diff-use']) {
+      await expectReachable(`[data-testid="${id}"]`);
+    }
+    await expectOnScreen('[data-testid="conflicts-abort"]');
+    await expectOnScreen('[data-testid="conflicts-close"]');
+    const undo = await enlarge('[data-testid="conflicts-dialog"]');
+    for (const id of ['conflict-place-accept', 'conflict-diff-use', 'conflicts-abort', 'conflicts-close']) {
+      await expectReachable(`[data-testid="${id}"]`);
+    }
+    await undo();
+    await asDesktop();
+
     await byTestId('conflicts-abort').click();
     await byTestId('conflicts-abort-confirm').click();
     await conflicts().waitForExist({ reverse: true, timeout: 15_000 });
@@ -286,29 +317,35 @@ describe('remote changes and sync conflicts', () => {
     await dismissNotices();
   });
 
-  it('resolves a text conflict by editing it, then makes the merge commit and pushes', async () => {
+  it('resolves a text conflict by deciding its disputed place, then makes the merge commit and pushes', async () => {
     // The conflict of the aborted sync is still there: sync again.
     commitLeftovers();
     await syncFromCommandMode();
     await waitForConflictList();
-    await byTestId('conflict-edit').click();
-    const field = byTestId('conflict-edit-text');
-    await field.waitForDisplayed({ timeout: 5_000 });
-    expect(await field.getValue()).toContain('<<<<<<<');
-    // Conflict markers are not taken as a resolution.
-    await byTestId('conflict-edit-save').click();
-    await byTestId('conflict-edit-warning').waitForDisplayed({ timeout: 5_000 });
+    const diff = byTestId('conflict-diff');
+    const place = byTestId('conflict-place');
+    const use = byTestId('conflict-diff-use');
+    await diff.waitForDisplayed({ timeout: 5_000 });
 
-    const merged = '# Index\n\nboth endings A 137\n';
-    // Typed keys drop new lines here: set the text at once.
-    await browser.execute((text) => {
-      const area = document.querySelector('[data-testid="conflict-edit-text"]') as HTMLTextAreaElement;
-      area.value = text;
-      area.dispatchEvent(new Event('input', { bubbles: true }));
-    }, merged);
-    await byTestId('conflict-edit-save').click();
+    // Accept, then undo: the place is open again and the text cannot be used.
+    await byTestId('conflict-place-accept').click();
+    await expect(place).toHaveAttribute('data-choice', 'remote');
+    await expect(diff).toHaveAttribute('data-decided', '1');
+    await expect(use).toBeEnabled();
+    await byTestId('conflict-place-undo').click();
+    await expect(place).toHaveAttribute('data-choice', '');
+    await expect(use).toBeDisabled();
+
+    await byTestId('conflict-place-both').click();
+    await expect(place).toHaveAttribute('data-choice', 'both');
+    await use.click();
     await expectMergedAndPushed();
-    expect(pageOnDisk()).toBe(merged);
+    const page = pageOnDisk();
+    expect(page).toContain('desktop ending A');
+    expect(page).toContain('laptop ending A');
+    expect(page.indexOf('desktop ending A')).toBeLessThan(page.indexOf('laptop ending A'));
+    expect(page).not.toContain('<<<<<<<');
+    expect(page).not.toContain('>>>>>>>');
     expect(git('log', '-1', '--format=%B')).toContain(`Cerbo-Resolved: ${INDEX_UUID} text edited by user\n`);
   });
 
@@ -323,7 +360,7 @@ describe('remote changes and sync conflicts', () => {
     expect(git('log', '-1', '--format=%B')).toContain(`Cerbo-Resolved: ${INDEX_UUID} text theirs by user\n`);
   });
 
-  it('asks the agent, whose resolution leaves the list, and then finishes the sync', async function () {
+  it('merges with the agent, whose resolution leaves the list, and then finishes the sync', async function () {
     this.timeout(120_000);
     // The agent may resolve without asking (`auto`), as a person allowed.
     await byTestId('right-tab-agent').click();
@@ -353,8 +390,22 @@ describe('remote changes and sync conflicts', () => {
     const { local } = await makeTextConflict('C');
     await byTestId('remote-sync').click();
     await waitForConflictList();
-    await byTestId('conflict-ask-agent').click();
-    await byTestId('conflict-asked').waitForDisplayed({ timeout: 30_000 });
+    // One button for the whole sync, with a comment for the agent.
+    await byTestId('conflicts-merge-agent').click();
+    const comment = byTestId('conflicts-agent-comment-text');
+    await comment.waitForDisplayed({ timeout: 5_000 });
+    await asPhone();
+    await expectOnScreen('[data-testid="conflicts-agent-comment-text"]');
+    await expectOnScreen('[data-testid="conflicts-agent-send"]');
+    await asDesktop();
+    await comment.setValue('keep my ending 137');
+    await byTestId('conflicts-agent-send').click();
+    await byTestId('conflicts-asked').waitForExist({ timeout: 30_000 });
+    // The comment went to the agent with the merge instruction.
+    await browser.waitUntil(
+      async () => ((await byTestId('agent-panel').getProperty('textContent')) ?? '').toString().includes('keep my ending 137'),
+      { timeout: 15_000, timeoutMsg: 'the comment never reached the agent' },
+    );
     // The list is read again: the agent's resolution leaves it.
     await browser.waitUntil(async () => (await conflicts().getAttribute('data-open')) === '0', {
       timeout: 60_000,

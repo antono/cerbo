@@ -22,6 +22,7 @@
   import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
   import * as InputGroup from '#lib/components/ui/input-group/index.js';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import ConflictDiff from '#lib/ConflictDiff.svelte';
   import { icons } from './icons';
   import logo from '../src-tauri/icons/logo.svg';
   import favicon from '../src/favicon.svg';
@@ -48,6 +49,7 @@
     { id: 'dropdowns', label: 'Dropdowns' },
     { id: 'feedback', label: 'Feedback' },
     { id: 'dialog', label: 'Dialog' },
+    { id: 'conflict', label: 'Conflict diff' },
     { id: 'brand', label: 'Brand' },
     { id: 'icons', label: 'Icons' },
   ] as const;
@@ -64,6 +66,48 @@
     { value: 'work', label: 'Work', hint: '~/work.cerbo' },
     { value: 'old', label: 'Old vault', disabled: true },
   ];
+  /** A text conflict of a stopped sync, as `git_conflicts` gives it. */
+  const sampleConflict = {
+    object: '00000000-0000-4000-8000-000000000137',
+    title: 'Berlin trip',
+    kind: 'text' as const,
+    files: [],
+    local: '',
+    remote: '',
+    merged: [
+      '# Berlin trip',
+      '',
+      'Notes for the trip in May.',
+      '',
+      '<<<<<<< local',
+      'We leave on Friday morning and come back on Monday.',
+      '=======',
+      'We leave on Thursday evening and come back on Monday.',
+      '>>>>>>> remote',
+      '',
+      '## Places',
+      '',
+      '- Museum Island',
+      '- Tempelhofer Feld',
+      '- Mauerpark',
+      '- Tiergarten',
+      '- Kreuzberg',
+      '- Prenzlauer Berg',
+      '- Teufelsberg',
+      '',
+      '## Budget',
+      '',
+      '<<<<<<< local',
+      'About 137 euro a day.',
+      '=======',
+      'About 137 euro a day, without the hotel.',
+      'The hotel is paid already.',
+      '>>>>>>> remote',
+      '',
+    ].join('\n'),
+  };
+  let conflictResult = $state('');
+
   let picked = $state('notes');
   let chosen = $state('notes');
 
@@ -329,6 +373,24 @@
             </div>
           </div>
         </div>
+      </section>
+    {:else if group === 'conflict'}
+      <section id="panel-conflict" role="tabpanel" aria-labelledby="tab-conflict" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Conflict diff</h2>
+        <p class="text-sm text-muted-foreground">
+          A text conflict of a stopped sync (<code>ConflictDiff</code>, in the Sync conflicts dialog): each disputed
+          place is accepted, rejected or kept on both sides; decided places can be undone.
+        </p>
+        <div class="dialog-modal mx-0" style="max-width: 860px">
+          <div class="header"><span class="title">Sync conflicts</span></div>
+          <div class="body">
+            <ConflictDiff conflict={sampleConflict} onresolve={(text) => (conflictResult = text)} />
+            <ConflictDiff conflict={sampleConflict} disabled onresolve={() => {}} />
+          </div>
+        </div>
+        {#if conflictResult}
+          <pre class="rounded-md border border-border p-3 text-xs whitespace-pre-wrap">{conflictResult}</pre>
+        {/if}
       </section>
     {:else if group === 'brand'}
       <section id="panel-brand" role="tabpanel" aria-labelledby="tab-brand" class="flex flex-col gap-6">
