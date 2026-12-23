@@ -1114,7 +1114,7 @@ fn session_calls(vault: &str) -> Vec<Call> {
     use cerbo_core::rpc::AgentKind;
     vec![
         Call::SessionCreate { vault: vault.into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false },
-        Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![], open: None },
+        Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![], open: None, attachments: Vec::new() },
         Call::SessionCancel { session: "s".into() },
         Call::SessionEnd { session: "s".into() },
         Call::SessionList { vault: None },

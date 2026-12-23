@@ -370,7 +370,7 @@ describe('groupFeed', () => {
 
   it('folds consecutive tool calls into one group keyed by the first call', () => {
     const items: FeedItem[] = [
-      { kind: 'user', key: 1, text: 'hi', context: [] },
+      { kind: 'user', key: 1, text: 'hi', context: [], attachments: [] },
       tool(2),
       tool(3),
       tool(4),

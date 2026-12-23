@@ -35,7 +35,9 @@ Write in the language of the conversation.";
 
 /// Tokens of `v` as JSON text, at 4 characters a token.
 fn estimate_tokens(v: &Value) -> u64 {
-    (v.to_string().chars().count() as u64).div_ceil(4)
+    // A picture's base64 is not text: it counts as a fixed number of tokens.
+    let (lean, pictures) = prompt::without_picture_bytes(v);
+    (lean.to_string().chars().count() as u64).div_ceil(4) + pictures * prompt::PICTURE_TOKENS
 }
 
 /// The conversation as text for a summary; tool results cut to 2000 characters.
@@ -45,7 +47,8 @@ fn transcript(messages: &[Value]) -> String {
     };
     let mut out = Vec::new();
     for m in messages {
-        let content = m.get("content").and_then(Value::as_str).unwrap_or_default();
+        let content = prompt::content_text(m);
+        let content = content.as_str();
         match m.get("role").and_then(Value::as_str) {
             Some("user") => out.push(format!("Person: {content}")),
             Some("assistant") => {
@@ -97,6 +100,8 @@ struct Session {
     /// The model before the person switched it, until the next prompt tells
     /// the model of the switch.
     switched_from: Option<String>,
+    /// The model that refused a request with pictures: it gets their links.
+    blind: Option<String>,
 }
 
 /// How a wait during a turn ended.
@@ -190,7 +195,7 @@ impl<W: FnMut(&Value)> Agent<W> {
     /// parts, estimated at 4 characters a token.
     fn report_usage(&mut self, sid: &str, system: &Value, tools: &[Value], usage: Option<super::openai::Usage>) {
         let Some(session) = self.sessions.get_mut(sid) else { return };
-        let estimate = |v: &Value| (v.to_string().chars().count() as u64).div_ceil(4);
+        let estimate = estimate_tokens;
         let system_tokens = estimate(system);
         let tools_tokens = if tools.is_empty() { 0 } else { estimate(&Value::Array(tools.to_vec())) };
         let conversation_tokens = estimate(&Value::Array(session.messages.clone()));
@@ -310,7 +315,7 @@ impl<W: FnMut(&Value)> Agent<W> {
                     "protocolVersion": 1,
                     "agentCapabilities": {
                         "loadSession": false,
-                        "promptCapabilities": {"image": false, "audio": false, "embeddedContext": true},
+                        "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true},
                         "mcpCapabilities": {"http": false, "sse": false},
                     },
                     "agentInfo": {"name": "cerbo-agilo", "title": "Agilo", "version": env!("CARGO_PKG_VERSION")},
@@ -333,7 +338,7 @@ impl<W: FnMut(&Value)> Agent<W> {
                 let options = choices::config_options(models, &settings.model, None);
                 self.sessions.insert(
                     sid.clone(),
-                    Session { cwd, mcp_entries, mcp: None, messages: Vec::new(), model: settings.model.clone(), effort: None, spent: 0, last_used: None, summary: None, switched_from: None },
+                    Session { cwd, mcp_entries, mcp: None, messages: Vec::new(), model: settings.model.clone(), effort: None, spent: 0, last_used: None, summary: None, switched_from: None, blind: None },
                 );
                 self.send(&ok(&id, json!({"sessionId": sid, "configOptions": options})));
             }
@@ -428,12 +433,27 @@ impl<W: FnMut(&Value)> Agent<W> {
         };
         let blocks = params.get("prompt").and_then(Value::as_array).cloned().unwrap_or_default();
         let text = prompt::prompt_text(&blocks);
-        let reason = self.turn_loop(&sid, &settings, text);
+        let pictures = prompt::pictures(&blocks);
+        let reason = self.turn_loop(&sid, &settings, text, &pictures);
         self.send(&ok(&id, json!({"stopReason": reason})));
     }
 
     /// One prompt: ask, run the tools, ask again. Returns the stop reason.
-    fn turn_loop(&mut self, sid: &str, settings: &AgiloSettings, text: String) -> &'static str {
+    /// Whether the model list says the session's model reads images; `None`
+    /// when it does not say.
+    fn model_reads_images(&self, sid: &str) -> Option<bool> {
+        let model = &self.sessions[sid].model;
+        self.models.as_ref().and_then(|m| m.iter().find(|m| &m.id == model)).and_then(|m| m.images)
+    }
+
+    /// Whether pictures go to the session's model as images: unless the model
+    /// list says it reads none, or it refused them in this session.
+    fn shows_pictures(&self, sid: &str) -> bool {
+        let session = &self.sessions[sid];
+        session.blind.as_deref() != Some(session.model.as_str()) && self.model_reads_images(sid) != Some(false)
+    }
+
+    fn turn_loop(&mut self, sid: &str, settings: &AgiloSettings, text: String, pictures: &[prompt::Picture]) -> &'static str {
         self.turn += 1;
         let turn = self.turn;
         // The MCP servers start with the first prompt of the session.
@@ -453,6 +473,12 @@ impl<W: FnMut(&Value)> Agent<W> {
             Some(from) => format!("[Cerbo: the person switched this session's model from {from} to {}; you now run on it.]\n\n{text}", session.model),
             None => text,
         };
+        // A model that does not see pictures (the session's model may have
+        // changed) gets the earlier ones as links too.
+        let shows = self.shows_pictures(sid);
+        if !shows {
+            prompt::strip_pictures(&mut self.sessions.get_mut(sid).expect("checked").messages);
+        }
         // Near a full window the earlier conversation becomes a summary.
         let system = self.system_message(sid, settings);
         let (window, _) = self.window(sid);
@@ -469,7 +495,7 @@ impl<W: FnMut(&Value)> Agent<W> {
             }
         }
         let system = self.system_message(sid, settings);
-        self.sessions.get_mut(sid).expect("checked").messages.push(json!({"role": "user", "content": text}));
+        self.sessions.get_mut(sid).expect("checked").messages.push(json!({"role": "user", "content": prompt::user_content(&text, pictures, shows)}));
 
         for _round in 0..MAX_ROUNDS {
             let mut messages = vec![system.clone()];
@@ -492,6 +518,20 @@ impl<W: FnMut(&Value)> Agent<W> {
                 Wait::Closed => {
                     self.closed = true;
                     return "cancelled";
+                }
+                // A model the list says nothing about refused a request that
+                // holds pictures: ask once more with their links instead.
+                Wait::Got(Err(e))
+                    if super::openai::is_refusal(&e)
+                        && self.shows_pictures(sid)
+                        && self.model_reads_images(sid).is_none()
+                        && prompt::has_pictures(&self.sessions[sid].messages) =>
+                {
+                    let session = self.sessions.get_mut(sid).expect("checked");
+                    prompt::strip_pictures(&mut session.messages);
+                    session.blind = Some(session.model.clone());
+                    self.say(sid, "(The model did not take the picture; Agilo gave it the link to the file instead.)\n\n");
+                    continue;
                 }
                 Wait::Got(Err(e)) => {
                     self.say(sid, &format!("Agilo could not get an answer: {e}"));

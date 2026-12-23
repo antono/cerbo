@@ -5,10 +5,11 @@
    * not render thousands of rows.
    */
   import { tick } from 'svelte';
-  import { ArrowDown } from 'lucide-svelte';
+  import { ArrowDown, Paperclip } from 'lucide-svelte';
   import { app, openCerboObject, openDiff } from '../stores.svelte';
   import { FEED_WINDOW, clipText, TEXT_LIMIT, groupFeed, windowItems, type FeedItem } from './feed';
   import { contextKey } from './composer';
+  import { formatSize } from './attachments';
   import ApprovalCard from './ApprovalCard.svelte';
   import ToolGroup from './ToolGroup.svelte';
   import AgentMarkdown from './AgentMarkdown.svelte';
@@ -133,6 +134,16 @@
                     {#if ref.comment}<p class="comment" data-testid="agent-message-comment">{ref.comment}</p>{/if}
                   </li>
                 {/if}
+              {/each}
+            </ul>
+          {/if}
+          {#if item.attachments.length > 0}
+            <ul class="context files" aria-label="Attachments">
+              {#each item.attachments as file (file.file)}
+                <li data-testid="agent-message-file" title="{file.name} · {formatSize(file.size)}">
+                  <Paperclip size={10} aria-hidden="true" />
+                  <span class="file-name">{file.name}</span>
+                </li>
               {/each}
             </ul>
           {/if}
@@ -276,6 +287,19 @@
     border: 1px solid currentColor;
     border-radius: 999px;
   }
+  .context.files li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+  }
+
+  .file-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   /* A quote is a card of its own line: the passage, where it is from, the comment. */
   .context li.quote {
     flex-basis: 100%;

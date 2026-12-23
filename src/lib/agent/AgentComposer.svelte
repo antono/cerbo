@@ -7,8 +7,13 @@
    * removable chips, and nothing is added on its own. While the agent works,
    * Cancel stands beside Send, and what is sent waits in a queue above the
    * field until the turn ends; Cancel brings the queue back into the field.
+   * Files come in by paste, by drop and by the attach button and wait as
+   * chips above the field (change `agent-attachments`).
    */
-  import { Clock, Send, Square, X } from 'lucide-svelte';
+  import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
+  import { Clock, FileText, Paperclip, Send, Square, X } from 'lucide-svelte';
   import { app } from '../stores.svelte';
   import { canSend, composerKey, contextKey, filterMentions, plainText, quotePreview } from './composer';
   import {
@@ -24,6 +29,8 @@
   import { agentContext } from './context.svelte';
   import MessageText from './MessageText.svelte';
   import { restoreDraft, type QueuedMessage } from './queue';
+  import { dropPositionToClient } from '../attachment-drop';
+  import { admit, attachmentOf, filesOf, formatSize, fromMessageFile, releaseAttachments, type Attachment, type MessageFile } from './attachments';
   import type { PageRef } from './types';
 
   let {
@@ -36,7 +43,7 @@
     working: boolean;
     /** Messages waiting for the agent, oldest first. */
     queued?: readonly QueuedMessage[];
-    onSend: (text: string, context: PageRef[]) => boolean | Promise<boolean>;
+    onSend: (text: string, context: PageRef[], attachments: Attachment[]) => boolean | Promise<boolean>;
     /** Stop the turn; the messages it returns were waiting and go back into the field. */
     onCancel: () => void | QueuedMessage[] | Promise<void | QueuedMessage[]>;
     onUnqueue?: (id: number) => void;
@@ -48,8 +55,74 @@
   let trigger = $state<FieldTrigger | null>(null);
   let selected = $state(0);
   let sending = $state(false);
+  /** The files of the message being written. */
+  let attachments = $state.raw<Attachment[]>([]);
+  /** Why a file was not attached; gone with the next change. */
+  let attachProblem = $state<string | null>(null);
+  let root = $state<HTMLDivElement | null>(null);
+  let picker = $state<HTMLInputElement | null>(null);
 
   let context = $derived(agentContext.items);
+
+  /** Attach what fits within the limits; say why the rest was left out. */
+  function attach(incoming: Attachment[]) {
+    const { accepted, problem } = admit(attachments, incoming);
+    releaseAttachments(incoming.filter((a) => !accepted.includes(a)));
+    attachments = [...attachments, ...accepted];
+    attachProblem = problem;
+    input?.focus();
+  }
+
+  function attachFiles(files: File[]) {
+    if (files.length > 0) attach(files.map((file) => attachmentOf(file, file.name)));
+  }
+
+  function removeAttachment(id: number) {
+    releaseAttachments(attachments.filter((a) => a.id === id));
+    attachments = attachments.filter((a) => a.id !== id);
+    attachProblem = null;
+  }
+
+  /** Files the OS dropped: the app reads them by path. */
+  async function attachPaths(paths: string[]) {
+    try {
+      attach((await invoke<MessageFile[]>('agent_read_files', { paths })).map(fromMessageFile));
+    } catch (e) {
+      const message = e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
+      attachProblem = message.charAt(0).toUpperCase() + message.slice(1) + '.';
+    }
+  }
+
+  // OS file drops arrive from Tauri as paths with a position, not as DOM
+  // drops: take the ones that land on the agent panel.
+  onMount(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    try {
+      void getCurrentWebview()
+        .onDragDropEvent((event) => {
+          const payload = event.payload;
+          if (payload.type !== 'drop' || !payload.paths.length) return;
+          const panel = root?.closest('[data-testid="agent-panel"]') ?? root;
+          if (!panel) return;
+          const { x, y } = dropPositionToClient(payload.position, window.devicePixelRatio, navigator.userAgent);
+          const box = panel.getBoundingClientRect();
+          if (box.width === 0 || x < box.left || x > box.right || y < box.top || y > box.bottom) return;
+          void attachPaths(payload.paths);
+        })
+        .then((unlisten) => {
+          if (gone) unlisten();
+          else stop = unlisten;
+        })
+        .catch(() => {});
+    } catch {
+      // Outside Tauri (unit tests, the catalog) there is no webview to listen to.
+    }
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
 
   // Context added from the tree or a selection: take the focus to type the question.
   $effect(() => {
@@ -125,14 +198,18 @@
   }
 
   async function send() {
-    if (!canSend(text, context.length) || sending) return;
+    if (!canSend(text, context.length + attachments.length) || sending) return;
     sending = true;
     const sent = text;
     const ctx = context;
+    const files = attachments;
     try {
-      const ok = await onSend(sent, ctx);
+      const ok = await onSend(sent, ctx, files);
       if (ok) {
         setField('');
+        // Only what was sent: a file attached while sending stays.
+        attachments = attachments.filter((a) => !files.includes(a));
+        attachProblem = null;
         // Only what was sent: an entry added while sending stays.
         const sentKeys = new Set(ctx.map(contextKey));
         for (const key of sentKeys) agentContext.remove(key);
@@ -149,6 +226,7 @@
     const draft = restoreDraft(held, text);
     setField(draft.text);
     agentContext.restore(draft.context);
+    attachments = [...draft.attachments, ...attachments];
     if (input) {
       input.focus();
       caretToEnd(input);
@@ -205,7 +283,23 @@
   }
 </script>
 
-<div class="composer" data-testid="agent-composer">
+<div
+  class="composer"
+  data-testid="agent-composer"
+  bind:this={root}
+  role="group"
+  aria-label="Message"
+  ondragover={(e) => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  }}
+  ondrop={(e) => {
+    const files = filesOf(e.dataTransfer);
+    if (files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    attachFiles(files);
+  }}
+>
   {#if queued.length > 0}
     <ol class="queued" aria-label="Messages waiting for the agent" data-testid="agent-queued">
       {#each queued as message (message.id)}
@@ -255,6 +349,28 @@
     </ul>
   {/if}
 
+  {#if attachments.length > 0}
+    <ul class="chips" aria-label="Attachments" data-testid="agent-attachments">
+      {#each attachments as file (file.id)}
+        <li class="chip file" data-testid="agent-attachment-chip" data-name={file.name}>
+          {#if file.preview}
+            <img class="thumb" src={file.preview} alt="" data-testid="agent-attachment-thumb" />
+          {:else}
+            <FileText size={12} aria-hidden="true" />
+          {/if}
+          <span class="chip-label" title={file.name}>{file.name}</span>
+          <span class="chip-source">{formatSize(file.size)}</span>
+          <button class="chip-remove" data-testid="agent-attachment-remove" aria-label="Remove {file.name}" onclick={() => removeAttachment(file.id)}>
+            <X size={11} />
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if attachProblem}
+    <p class="attach-problem" role="status" data-testid="agent-attachment-problem">{attachProblem}</p>
+  {/if}
+
   <div class="field">
     {#if popupOpen}
       <ul class="mentions" role="listbox" aria-label="Pages to mention" data-testid="agent-mentions">
@@ -299,14 +415,37 @@
       onclick={updateTrigger}
       onpaste={(e) => {
         e.preventDefault();
-        insertPlain(e.clipboardData?.getData('text/plain') ?? '');
+        // Files become attachments; anything else is pasted as plain text.
+        const files = filesOf(e.clipboardData);
+        if (files.length > 0) attachFiles(files);
+        else insertPlain(e.clipboardData?.getData('text/plain') ?? '');
       }}
       ondrop={(e) => {
         e.preventDefault();
-        insertPlain(e.dataTransfer?.getData('text/plain') ?? '');
+        const files = filesOf(e.dataTransfer);
+        if (files.length > 0) {
+          e.stopPropagation();
+          attachFiles(files);
+        } else insertPlain(e.dataTransfer?.getData('text/plain') ?? '');
       }}
       onblur={() => (trigger = null)}
     ></div>
+    <input
+      bind:this={picker}
+      class="picker"
+      type="file"
+      multiple
+      tabindex="-1"
+      aria-hidden="true"
+      data-testid="agent-attach-input"
+      onchange={() => {
+        attachFiles(Array.from(picker?.files ?? []));
+        if (picker) picker.value = '';
+      }}
+    />
+    <button class="action attach" data-testid="agent-attach" aria-label="Attach files" title="Attach files" onclick={() => picker?.click()}>
+      <Paperclip size={14} />
+    </button>
     {#if working}
       <button class="action cancel" data-testid="agent-cancel" aria-label="Cancel the agent's turn" title="Cancel" onclick={cancel}>
         <Square size={12} fill="currentColor" />
@@ -317,7 +456,7 @@
       data-testid="agent-send"
       aria-label={working ? 'Send when the agent is done' : 'Send'}
       title={working ? 'Send when the agent is done (Enter)' : 'Send (Enter)'}
-      disabled={!canSend(text, context.length) || sending}
+      disabled={!canSend(text, context.length + attachments.length) || sending}
       onclick={send}
     >
       <Send size={14} />
@@ -530,6 +669,39 @@
 
   .action.cancel:hover {
     background: color-mix(in srgb, #ef4444 18%, var(--accent-hover));
+  }
+
+  .action.attach {
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+
+  .action.attach:hover {
+    background: var(--accent-hover);
+    color: var(--fg);
+  }
+
+  .picker {
+    display: none;
+  }
+
+  .chip.file {
+    gap: 0.3rem;
+    padding-left: 0.3rem;
+  }
+
+  .thumb {
+    width: 1.4rem;
+    height: 1.4rem;
+    flex-shrink: 0;
+    border-radius: calc(var(--radius) / 2);
+    object-fit: cover;
+  }
+
+  .attach-problem {
+    margin: 0;
+    font-size: 0.72rem;
+    color: #ef4444;
   }
 
   .action:focus-visible {

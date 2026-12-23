@@ -288,6 +288,7 @@ pub fn run_with_link(link: Option<String>) {
             agent::agent_list,
             agent::session_create,
             agent::session_send,
+            agent::agent_read_files,
             agent::session_cancel,
             agent::session_option_set,
             agent::agent_options,

@@ -495,6 +495,49 @@ pub struct PageRef {
     pub comment: Option<String>,
 }
 
+/// The most files one message carries.
+pub const MAX_ATTACHMENTS: usize = 10;
+/// The most bytes of one attached file.
+pub const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
+/// The most bytes of all the files of one message.
+pub const MAX_MESSAGE_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
+
+/// A file sent with a message (change `agent-attachments`): its bytes travel
+/// in the call, base64.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MessageFile {
+    pub name: String,
+    /// The media type the client knows; empty when it knows none.
+    #[serde(default)]
+    pub mime_type: String,
+    /// The bytes, base64 (standard alphabet, padded).
+    pub data: String,
+}
+
+impl MessageFile {
+    pub fn from_bytes(name: impl Into<String>, mime_type: impl Into<String>, bytes: &[u8]) -> Self {
+        use base64::Engine;
+        Self { name: name.into(), mime_type: mime_type.into(), data: base64::engine::general_purpose::STANDARD.encode(bytes) }
+    }
+
+    /// The file's bytes; an error names the file whose data is not base64.
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(self.data.as_bytes()).map_err(|e| format!("the attachment {} is not valid base64: {e}", self.name))
+    }
+}
+
+/// A file of a message as the feed records it: no bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AttachmentInfo {
+    pub name: String,
+    pub mime_type: String,
+    /// Bytes.
+    pub size: u64,
+    /// The name of the stored file in the session's files directory.
+    pub file: String,
+}
+
 /// What is open in the window that sends a message: the object in the main
 /// area and the sidebar view (change `agent-sees-open-object`). The agent is
 /// told when it differs from what its session was last told.
@@ -574,6 +617,9 @@ pub enum SessionEventBody {
         text: String,
         #[serde(default)]
         context: Vec<PageRef>,
+        /// The files sent with the message; absent in older feeds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AttachmentInfo>,
     },
     AgentText { text: String },
     AgentThought { text: String },
@@ -1302,6 +1348,9 @@ pub enum Call {
         /// What is open in the sending window; absent from older clients.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         open: Option<OpenState>,
+        /// Files sent with the message; absent from older clients.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<MessageFile>,
     },
     /// Cancel the agent's current turn.
     SessionCancel { session: String },
@@ -2016,6 +2065,32 @@ mod tests {
     }
 
     #[test]
+    fn a_message_carries_files_and_the_feed_names_them() {
+        let file = MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71]);
+        assert_eq!(file.bytes().unwrap(), vec![137, 80, 78, 71]);
+        assert!(MessageFile { data: "not base64!".into(), ..file.clone() }.bytes().unwrap_err().contains("shot.png"));
+        let line = serde_json::to_string(&Request {
+            id: 1,
+            call: Call::SessionSend { session: "s".into(), text: String::new(), context: vec![], open: None, attachments: vec![file.clone()] },
+        })
+        .unwrap();
+        assert!(line.contains(r#""attachments":[{"name":"shot.png","mime_type":"image/png","data":"iVBORw=="}]"#), "{line}");
+        let back: Request = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.call, Call::SessionSend { session: "s".into(), text: String::new(), context: vec![], open: None, attachments: vec![file] });
+        // An old feed line has no attachments; a new one without files writes none.
+        let old: SessionEventBody = serde_json::from_str(r#"{"type":"user_message","text":"x","context":[]}"#).unwrap();
+        assert_eq!(old, SessionEventBody::UserMessage { text: "x".into(), context: vec![], attachments: vec![] });
+        assert!(!serde_json::to_string(&old).unwrap().contains("attachments"));
+        let with = SessionEventBody::UserMessage {
+            text: String::new(),
+            context: vec![],
+            attachments: vec![AttachmentInfo { name: "shot.png".into(), mime_type: "image/png".into(), size: 4, file: "1-shot.png".into() }],
+        };
+        let json = serde_json::to_string(&with).unwrap();
+        assert_eq!(serde_json::from_str::<SessionEventBody>(&json).unwrap(), with);
+    }
+
+    #[test]
     fn session_calls_round_trip_with_their_wire_form() {
         let line = round_trip(Request { id: 1, call: Call::AgentList {} });
         assert_eq!(line, r#"{"id":1,"method":"agent_list","params":{}}"#);
@@ -2038,6 +2113,7 @@ mod tests {
                     PageRef { path: String::new(), title: "Chat".into(), quote: Some("net 137 days".into()), comment: Some("why?".into()) },
                 ],
                 open: None,
+                attachments: Vec::new(),
             },
         });
         assert_eq!(
@@ -2060,7 +2136,7 @@ mod tests {
     fn session_call_params_take_their_defaults() {
         let req: Request =
             serde_json::from_str(r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x"}}"#).unwrap();
-        assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None });
+        assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() });
         let req: Request = serde_json::from_str(
             r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x","open":{"object":{"uuid":"u","title":"Index","objectType":"Note"},"view":{"uuid":"v","title":"All notes","objectType":"View"}}}}"#,
         )
@@ -2083,7 +2159,7 @@ mod tests {
             Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false }.vault(),
             Some("v")
         );
-        assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None }.is_write());
+        assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }.is_write());
     }
 
     #[test]
@@ -2154,7 +2230,7 @@ mod tests {
     #[test]
     fn every_session_event_body_round_trips_with_its_tag() {
         let bodies = [
-            (SessionEventBody::UserMessage { text: "hi".into(), context: vec![] }, "user_message"),
+            (SessionEventBody::UserMessage { text: "hi".into(), context: vec![], attachments: vec![] }, "user_message"),
             (SessionEventBody::AgentText { text: "a".into() }, "agent_text"),
             (SessionEventBody::AgentThought { text: "t".into() }, "agent_thought"),
             (
@@ -2201,7 +2277,7 @@ mod tests {
         assert!(line.contains(r#""how":"transcript""#), "{line}");
         // The context may be omitted.
         let body: SessionEventBody = serde_json::from_str(r#"{"type":"user_message","text":"x"}"#).unwrap();
-        assert_eq!(body, SessionEventBody::UserMessage { text: "x".into(), context: vec![] });
+        assert_eq!(body, SessionEventBody::UserMessage { text: "x".into(), context: vec![], attachments: vec![] });
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! What Agilo tells the model: its system prompt and the person's message
 //! (design D7).
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::Path;
 
 /// The most of `AGENTS.md` put into the system prompt.
@@ -149,6 +149,130 @@ pub fn prompt_text(blocks: &[Value]) -> String {
         .join("\n\n")
 }
 
+// ── Pictures (change `agent-attachments`, design D4) ─────────────────────────
+
+/// What a picture counts for in the estimate of a conversation's tokens.
+pub const PICTURE_TOKENS: u64 = 1000;
+
+const SEEN: &str = "Attached picture: ";
+const UNSEEN: &str = "Attached picture (you cannot see it, only its file): ";
+
+/// A picture of a prompt: an ACP `image` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// The `file://` link of the stored file, or `unnamed` without one.
+    pub uri: String,
+    pub mime_type: String,
+    /// Base64.
+    pub data: String,
+}
+
+/// The pictures of an ACP prompt, in order.
+pub fn pictures(blocks: &[Value]) -> Vec<Picture> {
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("image") && b.get("data").and_then(Value::as_str).is_some_and(|d| !d.is_empty()))
+        .map(|b| {
+            let uri = str_of(b, "uri");
+            Picture { uri: if uri.is_empty() { "unnamed".to_string() } else { uri }, mime_type: str_of(b, "mimeType"), data: str_of(b, "data") }
+        })
+        .collect()
+}
+
+/// The `content` of a user message: the text alone, or, with pictures, the
+/// text and each picture as a line that names it followed by the picture
+/// itself. A model that does not see pictures gets the lines only.
+pub fn user_content(text: &str, pictures: &[Picture], sees: bool) -> Value {
+    if pictures.is_empty() {
+        return Value::String(text.to_string());
+    }
+    if !sees {
+        let mut lines: Vec<String> = if text.is_empty() { Vec::new() } else { vec![text.to_string()] };
+        lines.extend(pictures.iter().map(|p| format!("{UNSEEN}{}", p.uri)));
+        return Value::String(lines.join("\n\n"));
+    }
+    let mut parts = Vec::new();
+    if !text.is_empty() {
+        parts.push(json!({"type": "text", "text": text}));
+    }
+    for p in pictures {
+        parts.push(json!({"type": "text", "text": format!("{SEEN}{}", p.uri)}));
+        parts.push(json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", p.mime_type, p.data)}}));
+    }
+    Value::Array(parts)
+}
+
+fn is_picture(part: &Value) -> bool {
+    part.get("type").and_then(Value::as_str) == Some("image_url")
+}
+
+/// Whether a conversation holds a picture.
+pub fn has_pictures(messages: &[Value]) -> bool {
+    messages.iter().any(|m| m.get("content").and_then(Value::as_array).is_some_and(|parts| parts.iter().any(is_picture)))
+}
+
+/// Take the pictures out of a conversation: each stays as the line that
+/// names its file, and a message of text parts only becomes plain text.
+pub fn strip_pictures(messages: &mut [Value]) {
+    for m in messages.iter_mut() {
+        let Some(parts) = m.get("content").and_then(Value::as_array) else { continue };
+        if !parts.iter().any(is_picture) {
+            continue;
+        }
+        let lines: Vec<String> = parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .map(|t| match t.strip_prefix(SEEN) {
+                Some(uri) => format!("{UNSEEN}{uri}"),
+                None => t.to_string(),
+            })
+            .collect();
+        m["content"] = Value::String(lines.join("\n\n"));
+    }
+}
+
+/// The text of a message's `content`: the string, or its text parts.
+pub fn content_text(message: &Value) -> String {
+    match message.get("content") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n\n"),
+        _ => String::new(),
+    }
+}
+
+/// `value` without the bytes of its pictures, and how many it held.
+pub fn without_picture_bytes(value: &Value) -> (Value, u64) {
+    match value {
+        Value::Object(_) if is_picture(value) => (json!({"type": "image_url"}), 1),
+        Value::Object(map) => {
+            let mut count = 0;
+            let out = map
+                .iter()
+                .map(|(k, v)| {
+                    let (v, n) = without_picture_bytes(v);
+                    count += n;
+                    (k.clone(), v)
+                })
+                .collect();
+            (Value::Object(out), count)
+        }
+        Value::Array(items) => {
+            let mut count = 0;
+            let out = items
+                .iter()
+                .map(|v| {
+                    let (v, n) = without_picture_bytes(v);
+                    count += n;
+                    v
+                })
+                .collect();
+            (Value::Array(out), count)
+        }
+        other => (other.clone(), 0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,4 +345,40 @@ mod tests {
         assert_eq!(host_name_from(None, None), "unknown");
         assert_eq!(api_host("http://127.0.0.1:8080/v1"), "127.0.0.1:8080");
     }
+    #[test]
+    fn a_picture_is_parts_for_a_model_that_sees_and_a_line_for_one_that_does_not() {
+        let blocks = vec![
+            json!({"type": "text", "text": "what is this?"}),
+            json!({"type": "image", "data": "iVBORw==", "mimeType": "image/png", "uri": "file:///s/1-shot.png"}),
+            json!({"type": "image", "data": ""}),
+        ];
+        let found = pictures(&blocks);
+        assert_eq!(found, vec![Picture { uri: "file:///s/1-shot.png".into(), mime_type: "image/png".into(), data: "iVBORw==".into() }]);
+        assert_eq!(prompt_text(&blocks), "what is this?");
+        assert_eq!(user_content("hi", &[], true), json!("hi"));
+        let seen = user_content("what is this?", &found, true);
+        assert_eq!(
+            seen,
+            json!([
+                {"type": "text", "text": "what is this?"},
+                {"type": "text", "text": "Attached picture: file:///s/1-shot.png"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw=="}},
+            ])
+        );
+        let unseen = user_content("what is this?", &found, false);
+        assert_eq!(unseen, json!("what is this?\n\nAttached picture (you cannot see it, only its file): file:///s/1-shot.png"));
+
+        // Stripping a conversation gives what the blind model would have got.
+        let mut messages = vec![json!({"role": "user", "content": seen}), json!({"role": "assistant", "content": "a cat"})];
+        assert!(has_pictures(&messages));
+        assert_eq!(content_text(&messages[0]), "what is this?\n\nAttached picture: file:///s/1-shot.png");
+        let (lean, count) = without_picture_bytes(&Value::Array(messages.clone()));
+        assert_eq!(count, 1);
+        assert!(!lean.to_string().contains("iVBORw"));
+        strip_pictures(&mut messages);
+        assert!(!has_pictures(&messages));
+        assert_eq!(messages[0]["content"], unseen);
+        assert_eq!(messages[1]["content"], json!("a cat"));
+    }
+
 }

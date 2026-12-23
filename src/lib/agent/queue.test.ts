@@ -44,6 +44,11 @@ describe('message queue', () => {
     expect(draft.text).toBe('first\n\nsecond\n\ntyped');
     expect(draft.context).toEqual([page]);
     expect(restoreDraft([m(1, 'only')], '  ').text).toBe('only');
+    // The files of the waiting messages come back too, in order.
+    const file = (id: number) => ({ id, name: `f${id}.png`, mimeType: 'image/png', size: 137, blob: new Blob(['x']) });
+    const held = restoreDraft([{ ...m(1), attachments: [file(1)] }, m(2), { ...m(3), attachments: [file(2), file(3)] }], '');
+    expect(held.attachments.map((a) => a.id)).toEqual([1, 2, 3]);
+    expect(draft.attachments).toEqual([]);
     // A quote of the page is a separate entry.
     const quote = { ...page, quote: 'net 137 days' };
     expect(restoreDraft([m(1, 'a', [page, quote]), m(2, 'b', [quote])], '').context).toEqual([page, quote]);

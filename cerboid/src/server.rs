@@ -899,14 +899,14 @@ impl Shared {
                     serde_json::to_value(info).map_err(|e| RpcError::failed(e.to_string()))
                 }))
             }
-            Call::SessionSend { session, text, context, open } => {
+            Call::SessionSend { session, text, context, open, attachments } => {
                 let vault = self.sessions.vault_of(&session).and_then(|id| self.registry.resolve(&id));
                 let read_page = move |page: &str| -> Option<String> {
                     let vault = vault.as_ref()?;
                     let page = ops::page_read(vault, page).ok()?;
                     page["content"].as_str().map(str::to_string)
                 };
-                Ok(ready(self.sessions.send(&session, text, context, open, &read_page).map(|()| Value::Null)))
+                Ok(ready(self.sessions.send(&session, text, context, open, attachments, &read_page).map(|()| Value::Null)))
             }
             Call::SessionCancel { session } => Ok(ready(self.sessions.cancel(&session).map(|()| Value::Null))),
             Call::SessionOptionSet { session, option, value } => {

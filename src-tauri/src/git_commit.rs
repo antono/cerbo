@@ -225,7 +225,7 @@ fn run_draft(client: &mut Client, session: &str, prompt: &str, deadline: Instant
         _ => None,
     })?;
     client
-        .call(Call::SessionSend { session: session.to_string(), text: prompt.to_string(), context: Vec::new(), open: None })
+        .call(Call::SessionSend { session: session.to_string(), text: prompt.to_string(), context: Vec::new(), open: None, attachments: Vec::new() })
         .map_err(|e| e.message)?;
     wait_for(client, session, deadline, |body| match body {
         SessionEventBody::TurnEnded { .. } => Some(Ok(())),
@@ -311,7 +311,7 @@ mod tests {
     fn the_reply_is_the_text_after_the_last_prompt() {
         let feed = vec![
             event(1, SessionEventBody::AgentText { text: "old".into() }),
-            event(2, SessionEventBody::UserMessage { text: "draft".into(), context: vec![] }),
+            event(2, SessionEventBody::UserMessage { text: "draft".into(), context: vec![], attachments: vec![] }),
             event(3, SessionEventBody::AgentThought { text: "thinking".into() }),
             event(4, SessionEventBody::AgentText { text: "Planned ".into() }),
             event(5, SessionEventBody::AgentText { text: "137 days.".into() }),
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_draft_that_tried_a_tool_is_kept() {
         let plain = vec![
-            event(1, SessionEventBody::UserMessage { text: "draft".into(), context: vec![] }),
+            event(1, SessionEventBody::UserMessage { text: "draft".into(), context: vec![], attachments: vec![] }),
             event(2, SessionEventBody::AgentText { text: "Planned 137 days.".into() }),
         ];
         assert!(!has_tool_call(&plain));

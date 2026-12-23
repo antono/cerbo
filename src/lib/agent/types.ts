@@ -4,6 +4,7 @@
  * uses snake_case, so these types do too. Optional Rust fields (`Option`,
  * skipped when none) are optional here. Change both files together.
  */
+import type { AttachmentInfo } from './attachments';
 import type { OpenState } from './open-state';
 
 export type AgentKind = "opencode" | "claude" | "agilo";
@@ -111,7 +112,7 @@ export interface ApprovalInfo {
 export type ResumeHow = "load" | "transcript";
 
 export type SessionEventBody =
-  | { type: "user_message"; text: string; context: PageRef[] }
+  | { type: "user_message"; text: string; context: PageRef[]; attachments?: AttachmentInfo[] }
   | { type: "agent_text"; text: string }
   | { type: "agent_thought"; text: string }
   | {

@@ -249,7 +249,7 @@ pub fn run(ctx: &CerboContext, options: RunOptions) -> Result<i32, String> {
         return Err(format!("the {} session did not start: {why}", word(options.agent)));
     }
     client
-        .call(Call::SessionSend { session: info.id.clone(), text: options.prompt.clone(), context: Vec::new(), open: None })
+        .call(Call::SessionSend { session: info.id.clone(), text: options.prompt.clone(), context: Vec::new(), open: None, attachments: Vec::new() })
         .map_err(|e| e.message)?;
 
     let deadline = options.timeout.map(|t| Instant::now() + t);

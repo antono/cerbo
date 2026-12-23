@@ -173,6 +173,7 @@ async fn smoke(s: Smoke) -> Option<Report> {
     }
     let spec = SessionSpec {
         shares,
+        files_dir: None,
         kind: s.kind,
         agent_binary: wrapper.clone(),
         vault: vault.clone(),

@@ -10,7 +10,7 @@ use cerbo_core::agent::{self, AgentPermission};
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
 use cerbo_core::rpc::{
-    AgentInfo, AgentKind, ApprovalInfo, ApprovalOutcome, Call, ClientKind, Event, ResumeHow, SessionEvent, SessionEventBody, SessionInfo,
+    AgentInfo, AgentKind, ApprovalInfo, ApprovalOutcome, Call, ClientKind, Event, MessageFile, ResumeHow, SessionEvent, SessionEventBody, SessionInfo,
     SessionState, CODE_FAILED, CODE_FORBIDDEN, CODE_READ_ONLY, CODE_REJECTED,
 };
 use cerbo_core::semantic::{LazyEmbedder, MockEmbedder};
@@ -163,7 +163,7 @@ fn create(client: &mut Client, vault: &str) -> SessionInfo {
 }
 
 fn send(client: &mut Client, session: &str, text: &str) {
-    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None }).unwrap();
+    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None, attachments: Vec::new() }).unwrap();
 }
 
 /// Read the events of `session` from a subscribed connection until `stop`
@@ -686,7 +686,7 @@ fn cancel_stops_the_turn_and_keeps_the_session() {
     collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::AgentText { text } if text == "working"));
     assert_eq!(state_of(&mut person, &info.id), SessionState::Working);
     // A second message while working is refused.
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("still working"), "{}", err.message);
 
     person.call(Call::SessionCancel { session: info.id.clone() }).unwrap();
@@ -726,7 +726,7 @@ fn ending_a_session_rejects_its_approvals_stops_the_agent_and_removes_the_socket
     assert_eq!(state_of(&mut person, &info.id), SessionState::Ended);
     // Ending again does nothing; a message to an ended session is an error.
     person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -749,7 +749,7 @@ fn a_crash_fails_the_session_with_the_end_of_stderr_and_does_not_retry() {
     // No retry: the session stays failed and takes no message.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(state_of(&mut person, &info.id), SessionState::Failed);
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -939,7 +939,7 @@ fn creating_answers_at_once_and_the_start_finishes_through_state_events() {
     assert!(began.elapsed() < Duration::from_millis(1200), "create waited for the agent: {:?}", began.elapsed());
     assert_eq!(created.state, SessionState::Starting);
     // A message now is refused, politely.
-    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "too early".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "too early".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("still starting"), "{}", err.message);
     // The session cannot be deleted while it starts.
     assert!(person.call(Call::SessionDelete { session: created.id.clone() }).is_err());
@@ -990,7 +990,7 @@ fn ending_a_session_while_it_starts_wins() {
     let states = feed_states(&feed);
     assert_eq!(states.last(), Some(&SessionState::Ended), "{states:?}");
     assert!(!states.contains(&SessionState::Idle) && !states.contains(&SessionState::Failed), "{states:?}");
-    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "x".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -1083,7 +1083,7 @@ fn a_session_a_dead_daemon_left_running_is_ended_with_the_reason() {
         let store = Store::new(env.data.join("cerbo/sessions"));
         let mut log = store.open_log(&vault, &id).unwrap();
         log.append(SessionEventBody::State { state: SessionState::Idle, reason: None, stderr_tail: None }).unwrap();
-        log.append(SessionEventBody::UserMessage { text: "mid-turn".into(), context: vec![] }).unwrap();
+        log.append(SessionEventBody::UserMessage { text: "mid-turn".into(), context: vec![], attachments: vec![] }).unwrap();
         log.append(SessionEventBody::State { state: SessionState::Working, reason: None, stderr_tail: None }).unwrap();
         store
             .write_meta(&Meta {
@@ -1173,7 +1173,7 @@ fn a_feed_that_reaches_its_cap_ends_the_session_with_an_error() {
     let before = replay(&mut person, &info.id).len();
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(replay(&mut person, &info.id).len(), before);
-    assert!(person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None }).is_err());
+    assert!(person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }).is_err());
 }
 
 #[test]
@@ -1466,4 +1466,114 @@ fn a_default_the_agent_no_longer_offers_is_skipped() {
     let session = create(&mut person, &vault);
     assert_eq!(session.state, SessionState::Idle);
     assert_eq!(current(&session.choices, cerbo_core::rpc::AgentChoiceKind::Model).as_deref(), Some("default"));
+}
+
+// ── Attachments (change `agent-attachments`) ─────────────────────────────────
+
+fn send_files(client: &mut Client, session: &str, text: &str, files: Vec<MessageFile>) -> Result<Value, cerbo_core::rpc::RpcError> {
+    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: Vec::new(), open: None, attachments: files })
+}
+
+fn message_files() -> Vec<MessageFile> {
+    vec![
+        MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71]),
+        MessageFile::from_bytes("notes.txt", "", b"net 137 days"),
+        MessageFile::from_bytes("report.pdf", "application/pdf", b"%PDF-1.7\0\xff"),
+    ]
+}
+
+#[test]
+fn attachments_reach_the_agent_in_the_form_it_takes_and_go_with_the_session() {
+    let env = env();
+    env.script(json!({
+        "prompt_capabilities": {"image": true, "audio": false, "embeddedContext": true},
+        "turns": [[{"do": "blocks"}]]
+    }));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    // A message can be its files alone.
+    send_files(&mut person, &info.id, "", message_files()).unwrap();
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let files = env.data.join("cerbo/sessions").join(&vault).join(format!("{}.files", info.id));
+    let text = texts(&events);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines[0], format!("image image/png 8 file://{}", files.join("1-shot.png").display()));
+    assert_eq!(lines[1], format!("resource file://{} text/plain: net 137 days", files.join("2-notes.txt").display()));
+    assert_eq!(lines[2], format!("link report.pdf application/pdf 10 file://{} read 10 bytes", files.join("3-report.pdf").display()));
+
+    // The feed names the files and holds no bytes.
+    let recorded = events
+        .iter()
+        .find_map(|e| match e {
+            SessionEventBody::UserMessage { attachments, .. } => Some(attachments.clone()),
+            _ => None,
+        })
+        .expect("a user message");
+    let names: Vec<(&str, &str, u64)> = recorded.iter().map(|a| (a.name.as_str(), a.mime_type.as_str(), a.size)).collect();
+    assert_eq!(names, [("shot.png", "image/png", 4), ("notes.txt", "text/plain", 12), ("report.pdf", "application/pdf", 10)]);
+    let feed = std::fs::read_to_string(files.with_extension("jsonl")).unwrap();
+    assert!(feed.contains("1-shot.png") && !feed.contains("iVBORw=="), "{feed}");
+
+    person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
+    person.call(Call::SessionDelete { session: info.id.clone() }).unwrap();
+    assert!(!files.exists(), "the files go with the session");
+}
+
+#[test]
+fn an_agent_without_the_capability_gets_links() {
+    let env = env();
+    env.script(json!({"turns": [[{"do": "blocks"}]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    send_files(&mut person, &info.id, "look", message_files()).unwrap();
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[0].starts_with("link shot.png image/png 4 file://") && lines[0].ends_with("read 4 bytes"), "{text}");
+    assert!(lines[1].starts_with("link notes.txt text/plain 12 file://") && lines[1].ends_with("read 12 bytes"), "{text}");
+    assert!(lines[2].starts_with("link report.pdf application/pdf 10 file://"), "{text}");
+}
+
+#[test]
+fn too_many_or_too_large_attachments_are_refused_and_the_agent_gets_nothing() {
+    let env = env();
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    let part = vec![0u8; 7 * 1024 * 1024];
+    let three = (0..3).map(|n| MessageFile::from_bytes(format!("p{n}.bin"), "", &part)).collect();
+    let err = send_files(&mut person, &info.id, "x", three).unwrap_err();
+    assert!(err.message.contains("20 MiB together"), "{}", err.message);
+    let eleven = (0..11).map(|n| MessageFile::from_bytes(format!("f{n}"), "", b"x")).collect();
+    assert!(send_files(&mut person, &info.id, "x", eleven).unwrap_err().message.contains("at most 10 attachments"));
+    assert_eq!(state_of(&mut person, &info.id), SessionState::Idle);
+    assert!(!replay(&mut person, &info.id).iter().any(|e| matches!(e.body, SessionEventBody::UserMessage { .. })));
+    let files = env.data.join("cerbo/sessions").join(&vault).join(format!("{}.files", info.id));
+    assert_eq!(std::fs::read_dir(&files).map(|d| d.count()).unwrap_or(0), 0, "nothing was kept");
+}
+
+#[test]
+fn under_bubblewrap_the_agent_reads_the_file_a_link_names() {
+    let Some(bwrap) = bwrap_or_skip() else { return };
+    let mut env = env();
+    env.sandbox_none = false;
+    env.write_agents_toml(Path::new(FAKE));
+    env.script(json!({"turns": [[{"do": "blocks"}]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = cerboid::spawn(env.config(Some(Duration::from_secs(30)), Some(bwrap))).unwrap().expect("no other daemon runs");
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    assert!(info.sandboxed, "{:?}", replay(&mut person, &info.id));
+    send_files(&mut person, &info.id, "look", vec![MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71])]).unwrap();
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.starts_with("link shot.png image/png 4 file://") && text.ends_with("read 4 bytes"), "{text}");
 }

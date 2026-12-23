@@ -12,6 +12,7 @@
 //! output into the feed, so the feed has the order the agent spoke in, and a
 //! turn's end always comes after its last chunk.
 
+pub mod attachments;
 pub mod choices;
 pub mod permission;
 pub mod store;
@@ -26,7 +27,7 @@ use crate::sandbox::{self, Confinement, Launch, RealFs, SessionSpec};
 use cerbo_core::agent;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::{
-    self, AgentChoice, AgentDefaults, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, OpenState, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
+    self, AgentChoice, AgentDefaults, AttachmentInfo, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, OpenState, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
 };
 use cerbo_core::CerboContext;
 use serde_json::Value;
@@ -356,8 +357,11 @@ pub fn transcript_summary(events: &[SessionEvent]) -> String {
     let mut agent_open = false;
     for event in events {
         match &event.body {
-            SessionEventBody::UserMessage { text, context } => {
+            SessionEventBody::UserMessage { text, context, attachments } => {
                 lines.push(format!("User: {text}"));
+                for file in attachments {
+                    lines.push(format!("(attached: {})", file.name));
+                }
                 for entry in context.iter().filter(|e| e.quote.is_some()) {
                     let source = if entry.path.is_empty() { "the agent chat".to_string() } else { format!("\"{}\"", entry.title) };
                     let comment = entry.comment.as_deref().map(|c| format!(" — comment: {c}")).unwrap_or_default();
@@ -659,6 +663,7 @@ impl Manager {
             host_path: self.settings.host.path.clone(),
             protected: self.protected_dirs(&registry),
             shares,
+            files_dir: Some(self.store.ensure_files_dir(&vault.id, &id).map_err(failed)?),
         };
         let mut launch = sandbox::plan(&confinement, &spec, &RealFs).map_err(failed)?;
         launch.mcp_denied = mcp_denied;
@@ -1356,13 +1361,25 @@ impl Manager {
         text: String,
         context: Vec<PageRef>,
         open: Option<OpenState>,
+        files: Vec<cerbo_core::rpc::MessageFile>,
         read_page: &dyn Fn(&str) -> Option<String>,
     ) -> Result<(), RpcError> {
+        // Too many or too large: refused before anything is kept.
+        let files = attachments::receive(files).map_err(failed)?;
         let session = self.known(session).ok_or_else(|| self.missing(session))?;
         if session.lock().meta.state == SessionState::Starting {
             return Err(failed("the agent is still starting"));
         }
         let live = session.live().ok_or_else(|| failed("the session has ended; start a new one or resume it"))?;
+        if !files.is_empty() && session.lock().meta.state == SessionState::Working {
+            return Err(failed("the agent is still working on the previous message"));
+        }
+        let mut stored = Vec::with_capacity(files.len());
+        for file in files {
+            let (name, path) = self.store.write_file(&session.vault, &session.id, &file.name, &file.bytes).map_err(failed)?;
+            let info = AttachmentInfo { name: file.name.clone(), mime_type: file.mime_type.clone(), size: file.bytes.len() as u64, file: name };
+            stored.push(attachments::Stored { file, info, path });
+        }
         {
             let mut inner = session.lock();
             match inner.meta.state {
@@ -1382,8 +1399,10 @@ impl Manager {
             })
         });
         let transcript = live.context.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let blocks = build_prompt(&text, &vault, &context, &live.caps, transcript, note, read_page);
-        self.emit(&session, SessionEventBody::UserMessage { text, context });
+        let mut blocks = build_prompt(&text, &vault, &context, &live.caps, transcript, note, read_page);
+        blocks.extend(stored.iter().map(|file| attachments::block(file, &live.caps)));
+        let attachments = stored.into_iter().map(|file| file.info).collect();
+        self.emit(&session, SessionEventBody::UserMessage { text, context, attachments });
         self.emit(&session, SessionEventBody::State { state: SessionState::Working, reason: None, stderr_tail: None });
         let done = live.done.clone();
         tokio::spawn(async move {
@@ -1686,12 +1705,12 @@ mod tests {
     #[test]
     fn the_transcript_joins_chunks_and_skips_the_noise() {
         let events = vec![
-            ev(1, SessionEventBody::UserMessage { text: "hi".into(), context: vec![] }),
+            ev(1, SessionEventBody::UserMessage { text: "hi".into(), context: vec![], attachments: vec![] }),
             ev(2, SessionEventBody::AgentText { text: "hel".into() }),
             ev(3, SessionEventBody::AgentText { text: "lo".into() }),
             ev(4, SessionEventBody::AgentThought { text: "secret".into() }),
             ev(5, SessionEventBody::PageChanged { path: "p1".into(), files: Vec::new(), before: None, after: None }),
-            ev(6, SessionEventBody::UserMessage { text: "bye".into(), context: vec![] }),
+            ev(6, SessionEventBody::UserMessage { text: "bye".into(), context: vec![], attachments: vec![] }),
         ];
         let text = transcript_summary(&events);
         assert!(text.contains("User: hi\nAgent: hello\n(the agent changed the page p1)\nUser: bye"), "{text}");
@@ -1742,8 +1761,8 @@ mod tests {
     #[test]
     fn a_long_transcript_keeps_its_end() {
         let events = vec![
-            ev(1, SessionEventBody::UserMessage { text: "a".repeat(TRANSCRIPT_CHARS), context: vec![] }),
-            ev(2, SessionEventBody::UserMessage { text: "the end".into(), context: vec![] }),
+            ev(1, SessionEventBody::UserMessage { text: "a".repeat(TRANSCRIPT_CHARS), context: vec![], attachments: vec![] }),
+            ev(2, SessionEventBody::UserMessage { text: "the end".into(), context: vec![], attachments: vec![] }),
         ];
         let text = transcript_summary(&events);
         assert!(text.contains("the end"));
@@ -1838,7 +1857,7 @@ mod tests {
     #[test]
     fn the_transcript_keeps_quotes() {
         let quote = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days".into()), comment: Some("too long".into()) };
-        let events = vec![ev(1, SessionEventBody::UserMessage { text: "why?".into(), context: vec![quote] })];
+        let events = vec![ev(1, SessionEventBody::UserMessage { text: "why?".into(), context: vec![quote], attachments: vec![] })];
         assert!(transcript_summary(&events).contains("User: why?\n(quoted from \"Vendor\": net 137 days — comment: too long)"));
     }
 }

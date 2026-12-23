@@ -120,7 +120,7 @@
     <AgentComposer
       working={store.working}
       queued={store.activeQueue}
-      onSend={(text, context) => store.submit(text, context)}
+      onSend={(text, context, attachments) => store.submit(text, context, attachments)}
       onCancel={() => store.cancel()}
       onUnqueue={(id) => store.unqueue(id)}
     />

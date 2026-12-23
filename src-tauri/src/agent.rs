@@ -21,7 +21,7 @@ use cerbo_core::agent as agent_registry;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
 use cerbo_core::rpc::launch::connect_or_replace;
-use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, OpenState, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
+use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, MessageFile, OpenState, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
 use serde::Serialize;
 use serde_json::Value;
 use std::str::FromStr;
@@ -404,8 +404,46 @@ pub async fn session_send(
     text: String,
     context: Vec<PageRef>,
     open: Option<OpenState>,
+    attachments: Option<Vec<MessageFile>>,
 ) -> Result<Value, CommandError> {
-    call(link, Call::SessionSend { session, text, context, open }).await
+    call(link, Call::SessionSend { session, text, context, open, attachments: attachments.unwrap_or_default() }).await
+}
+
+/// Read files dropped on the agent panel (the OS gives their paths), within
+/// the limits of a message (change `agent-attachments`). A file that is too
+/// large is refused by name before it is read.
+#[tauri::command]
+pub async fn agent_read_files(paths: Vec<String>) -> Result<Vec<MessageFile>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || read_dropped(&paths)).await.map_err(|e| CommandError::from(format!("the files were not read: {e}")))?.map_err(CommandError::from)
+}
+
+fn read_dropped(paths: &[String]) -> Result<Vec<MessageFile>, String> {
+    use cerbo_core::rpc::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENT_BYTES};
+    const MIB: u64 = 1024 * 1024;
+    if paths.len() > MAX_ATTACHMENTS {
+        return Err(format!("a message takes at most {MAX_ATTACHMENTS} attachments"));
+    }
+    let mut total = 0u64;
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = std::path::Path::new(path);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".to_string());
+        let meta = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?;
+        if !meta.is_file() {
+            return Err(format!("{name} is not a file"));
+        }
+        if meta.len() > MAX_ATTACHMENT_BYTES {
+            return Err(format!("{name} is over {} MiB", MAX_ATTACHMENT_BYTES / MIB));
+        }
+        total += meta.len();
+        if total > MAX_MESSAGE_ATTACHMENT_BYTES {
+            return Err(format!("the attachments of a message may be {} MiB together at most", MAX_MESSAGE_ATTACHMENT_BYTES / MIB));
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+        // The type is told by the name: the daemon knows the extensions.
+        files.push(MessageFile::from_bytes(name, "", &bytes));
+    }
+    Ok(files)
 }
 
 #[tauri::command]
@@ -661,6 +699,25 @@ mod tests {
     };
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn dropped_files_are_read_within_the_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("notes 137.txt");
+        std::fs::write(&small, b"net 137 days").unwrap();
+        let files = read_dropped(&[small.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].name.as_str(), files[0].mime_type.as_str()), ("notes 137.txt", ""));
+        assert_eq!(files[0].bytes().unwrap(), b"net 137 days");
+
+        let big = dir.path().join("big.bin");
+        std::fs::File::create(&big).unwrap().set_len(cerbo_core::rpc::MAX_ATTACHMENT_BYTES + 1).unwrap();
+        assert_eq!(read_dropped(&[big.to_string_lossy().into_owned()]).unwrap_err(), "big.bin is over 10 MiB");
+        assert!(read_dropped(&[dir.path().to_string_lossy().into_owned()]).unwrap_err().ends_with("is not a file"));
+        assert!(read_dropped(&[dir.path().join("gone").to_string_lossy().into_owned()]).unwrap_err().starts_with("gone: "));
+        let many: Vec<String> = (0..11).map(|_| small.to_string_lossy().into_owned()).collect();
+        assert!(read_dropped(&many).unwrap_err().contains("at most 10"));
+    }
 
     fn fast() -> Timing {
         Timing {

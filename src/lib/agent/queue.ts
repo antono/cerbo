@@ -4,12 +4,15 @@
  */
 
 import { addContext } from './composer';
+import type { Attachment } from './attachments';
 import type { PageRef, SessionState } from './types';
 
 export interface QueuedMessage {
   id: number;
   text: string;
   context: PageRef[];
+  /** The files that go with the message. */
+  attachments?: Attachment[];
 }
 
 export type MessageQueues = Readonly<Record<string, readonly QueuedMessage[]>>;
@@ -55,14 +58,14 @@ export function mustQueue(state: SessionState | null, waiting: number): boolean 
 /**
  * Text and context to put back in the composer from messages taken off the
  * queue: their texts in order, then what was already typed; their context,
- * without duplicates.
+ * without duplicates; their files.
  */
 export function restoreDraft(
   messages: readonly QueuedMessage[],
   typed: string,
-): { text: string; context: PageRef[] } {
+): { text: string; context: PageRef[]; attachments: Attachment[] } {
   const text = [...messages.map((m) => m.text), typed].filter((t) => t.trim()).join('\n\n');
   let context: PageRef[] = [];
   for (const ref of messages.flatMap((m) => m.context)) context = addContext(context, ref);
-  return { text, context };
+  return { text, context, attachments: messages.flatMap((m) => m.attachments ?? []) };
 }

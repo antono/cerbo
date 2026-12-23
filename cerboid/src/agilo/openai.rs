@@ -82,6 +82,9 @@ pub struct ModelInfo {
     pub efforts: Option<Vec<String>>,
     /// The model's context window, when the list gives it (`context_length`).
     pub context_length: Option<u64>,
+    /// Whether the model reads images (`architecture.input_modalities`), when
+    /// the list says; `None` when it does not.
+    pub images: Option<bool>,
 }
 
 /// How long the model list may take.
@@ -113,6 +116,7 @@ pub fn parse_models(text: &str) -> Result<Vec<ModelInfo>, String> {
                     .or_else(|| m.pointer("/top_provider/context_length"))
                     .and_then(Value::as_u64)
                     .filter(|n| *n > 0),
+                images: m.pointer("/architecture/input_modalities").and_then(Value::as_array).map(|a| a.iter().any(|v| v.as_str() == Some("image"))),
             })
         })
         .collect())
@@ -241,6 +245,15 @@ pub fn api_error(status: u16, body: &str) -> String {
         })
         .unwrap_or_else(|| body.trim().chars().take(500).collect());
     if detail.is_empty() { format!("the API answered HTTP {status}") } else { format!("the API answered HTTP {status}: {detail}") }
+}
+
+/// Whether `error` is [`api_error`]'s message for a request the API refused
+/// (HTTP 4xx, but not a wrong key or a rate limit, which another request
+/// would not mend).
+pub fn is_refusal(error: &str) -> bool {
+    let Some(rest) = error.strip_prefix("the API answered HTTP ") else { return false };
+    let status: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    matches!(status.parse::<u16>(), Ok(s) if (400..500).contains(&s) && !matches!(s, 401 | 403 | 429))
 }
 
 /// An answer that came as one JSON body (a server that does not stream).
@@ -456,6 +469,17 @@ mod tests {
         assert_eq!(models[0].name.as_deref(), Some("Auto Router"));
         assert_eq!(models[1].efforts.as_deref(), Some(&["low".to_string(), "high".to_string()][..]));
         assert!(parse_models("[]").is_err());
+        let seeing = parse_models(
+            r#"{"data":[{"id":"v","architecture":{"input_modalities":["text","image"]}},{"id":"t","architecture":{"input_modalities":["text"]}},{"id":"u"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(seeing.iter().map(|m| m.images).collect::<Vec<_>>(), [Some(true), Some(false), None]);
+        assert!(is_refusal(&api_error(400, r#"{"error":{"message":"image input is not supported"}}"#)));
+        assert!(is_refusal(&api_error(404, "")));
+        for status in [401, 403, 429, 500] {
+            assert!(!is_refusal(&api_error(status, "")), "{status}");
+        }
+        assert!(!is_refusal("the connection was reset"));
     }
 
     #[test]
