@@ -65,6 +65,19 @@ import { installLinkGuard } from '#lib/link-guard.js';
 
   // Focusable panel refs
   let sidebarEl = $state<HTMLElement | null>(null);
+  // The hidden sidebar comes back while the pointer rests at the left edge
+  // (spec `sidebar-navigation`, "The hidden sidebar comes back at the left
+  // edge"); it is not a change of the person's show/hide choice.
+  let sidebarPeek = $state(false);
+  // A pointer only: a touch screen has no resting pointer at an edge.
+  $effect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      if (!app.showLeftSidebar && app.widthClass !== 'narrow' && e.clientX <= 8) sidebarPeek = true;
+    };
+    window.addEventListener('pointermove', onMove);
+    return () => window.removeEventListener('pointermove', onMove);
+  });
   let mainEl = $state<HTMLElement | null>(null);
   let vaultSelectorEl = $state<HTMLElement | null>(null);
   let selectedVaultIndex = $state(0);
@@ -362,12 +375,13 @@ import { installLinkGuard } from '#lib/link-guard.js';
 <div class="app-shell" class:is-resizing={isResizingSidebar}>
   <!-- Sidebar: hidden with Ctrl+\ (spec `keyboard-shortcuts`). Docked in the
        wide and medium layouts; a drawer (PanelOverlay) in the narrow one. -->
-  {#if app.showLeftSidebar && app.widthClass !== 'narrow'}
+  {#if (app.showLeftSidebar || sidebarPeek) && app.widthClass !== 'narrow'}
   <aside 
     class="sidebar" 
     style="width: {treeWidth}px;"
     bind:this={sidebarEl}
     tabindex="-1"
+    onmouseleave={() => (sidebarPeek = false)}
   >
     <!-- Page list -->
     <div class="page-list-wrap">
