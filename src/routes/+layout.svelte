@@ -73,7 +73,17 @@ import { installLinkGuard } from '#lib/link-guard.js';
   $effect(() => {
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
-      if (!app.showLeftSidebar && app.widthClass !== 'narrow' && e.clientX <= 8) sidebarPeek = true;
+      if (app.widthClass === 'narrow') return;
+      if (!app.showLeftSidebar && e.clientX <= 8) {
+        sidebarPeek = true;
+        return;
+      }
+      // The sidebar appeared under a still pointer: a leave is judged by the
+      // pointer moving past its right edge, not by mouseleave alone.
+      if (sidebarPeek) {
+        const right = sidebarEl?.getBoundingClientRect().right ?? 0;
+        if (e.clientX > right) sidebarPeek = false;
+      }
     };
     window.addEventListener('pointermove', onMove);
     return () => window.removeEventListener('pointermove', onMove);
