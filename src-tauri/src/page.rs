@@ -170,6 +170,21 @@ pub async fn page_delete(app: AppHandle, uuid: String) -> Result<(), String> {
     off_main(&app, move || cerbo_core::page::page_delete(&ctx, uuid)).await
 }
 
+/// The open vault's trash, newest first: `{uuid, kind, title, deleted,
+/// entry}` each (spec `trash-view`).
+#[tauri::command]
+pub async fn trash_list(app: AppHandle) -> Result<serde_json::Value, String> {
+    let ctx = get_vault_ctx(&app)?;
+    off_main(&app, move || cerbo_core::trash::list(&ctx)).await
+}
+
+/// Put the newest trash entry of object `uuid` back into the open vault.
+#[tauri::command]
+pub async fn trash_restore(app: AppHandle, uuid: String) -> Result<serde_json::Value, String> {
+    let ctx = get_vault_ctx(&app)?;
+    off_main(&app, move || cerbo_core::trash::restore(&ctx, &uuid)).await
+}
+
 #[tauri::command]
 #[allow(non_snake_case)]
 pub fn page_list(app: AppHandle) -> Result<Vec<cerbo_core::page::PageMeta>, String> {

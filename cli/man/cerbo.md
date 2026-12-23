@@ -201,7 +201,7 @@ Usage: `cerbo page <SUBCOMMAND>`
 
 Trashed objects are outside the live set: they do not appear in `cerbo page list`, do not resolve, are not indexed, and get no symlink. A page that still links to a trashed object reports a broken link — the object is never resurrected.
 
-Nothing prunes the trash. Remove entries yourself when you are sure, for example with `rm -rf trash/<entry>`.
+Nothing prunes the trash. Remove entries yourself when you are sure: with **Empty trash** in the desktop app's trash view (the Trash button in the toolbar), or with `rm -rf trash/<entry>`. Agents cannot empty it.
 
 ## folder
 

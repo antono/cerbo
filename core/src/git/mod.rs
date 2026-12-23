@@ -65,7 +65,7 @@ pub use sync::{
     SYNC_STATE_FILE,
 };
 pub use show::{
-    build_draft_request, is_commit_id, text_diff, CommitShow, DraftRequest, FileVersions, ObjectAt, ObjectVersions, OmittedPage, PageDiff, VERSION_TEXT_MAX,
+    build_draft_request, is_commit_id, text_diff, CommitShow, DraftRequest, FileVersions, HeadObject, ObjectAt, ObjectVersions, OmittedPage, PageDiff, VERSION_TEXT_MAX,
     RemoteCounts,
     DRAFT_DIFF_LIMIT,
 };

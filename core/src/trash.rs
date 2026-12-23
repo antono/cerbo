@@ -2,8 +2,9 @@
 //! put back.
 //!
 //! Entries are named `<timestamp>-<uuid>` (a suffix `-<n>` when the same object
-//! went twice in one instant), see `object::object_delete`. Nothing here
-//! removes anything from the trash: emptying it stays the user's call.
+//! went twice in one instant), see `object::object_delete`. Nothing prunes
+//! the trash on its own: [`empty`] runs only when a person asks (spec
+//! `object-trash`, "Emptying the trash").
 
 use crate::object::{object_path, trash_dir, ObjectMeta};
 use crate::CerboContext;
@@ -51,20 +52,70 @@ fn title_of(entry: &Entry) -> String {
     ObjectMeta::read_from_file(&entry.path.join("meta.ttl")).map(|m| m.title).unwrap_or_default()
 }
 
-/// The trash, newest first, as `{uuid, title, deleted}`; `deleted` is the
-/// timestamp in the entry's name (UTC, `YYYYMMDDTHHMMSS…Z`).
+/// The trash, newest first, as `{uuid, kind, title, deleted, entry}`: `kind`
+/// is the object's type as `git_status` names it (`page` when its `meta.ttl`
+/// does not read), `deleted` the timestamp in the entry's name (UTC,
+/// `YYYYMMDDTHHMMSS…Z`) and `entry` that name.
 pub fn list(ctx: &CerboContext) -> Result<Value, String> {
     let rows: Vec<Value> = entries(ctx)?
         .iter()
         .map(|e| {
+            let meta = ObjectMeta::read_from_file(&e.path.join("meta.ttl")).ok();
+            let kind = meta
+                .as_ref()
+                .map(|m| crate::git::ObjectKind::from_object_type(m.object_type.clone()))
+                .unwrap_or(crate::git::ObjectKind::Page);
             json!({
                 "uuid": e.uuid,
-                "title": title_of(e),
+                "kind": kind.as_str(),
+                "title": meta.map(|m| m.title).unwrap_or_default(),
                 "deleted": e.name.split_once('-').map(|(stamp, _)| stamp).unwrap_or_default(),
+                "entry": e.name,
             })
         })
         .collect();
     Ok(Value::Array(rows))
+}
+
+/// Make object `uuid` live again from `files` (every file of its folder, by
+/// path relative to it), for an object that is neither live nor in the
+/// trash: one removed for good that a commit still holds. Refuses when it is
+/// live.
+pub fn recreate(ctx: &CerboContext, uuid: &str, files: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    uuid::Uuid::parse_str(uuid).map_err(|_| format!("not a page UUID: {uuid}"))?;
+    let target = object_path(ctx, uuid);
+    if target.exists() {
+        return Err(format!("{uuid} already exists in the vault; nothing was brought back"));
+    }
+    for (path, bytes) in files {
+        let file = target.join(path);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("cannot bring back {uuid}: {e}"))?;
+        }
+        crate::fsio::write_atomic(&file, bytes).map_err(|e| format!("cannot bring back {uuid}: {e}"))?;
+    }
+    crate::object::sync_index(ctx, uuid);
+    crate::guide::after_structure_change(ctx);
+    Ok(())
+}
+
+/// The name of the newest trash entry of `uuid`, when the trash holds one.
+pub fn entry_of(ctx: &CerboContext, uuid: &str) -> Result<Option<String>, String> {
+    Ok(entries(ctx)?.into_iter().find(|e| e.uuid == uuid).map(|e| e.name))
+}
+
+/// Remove every trash entry with all its files; how many were removed. Only
+/// folders named as trash entries go: anything else in `trash/` stays. Live
+/// objects and the index are not touched (trashed objects are in neither).
+pub fn empty(ctx: &CerboContext) -> Result<usize, String> {
+    let all = entries(ctx)?;
+    let mut removed = 0;
+    for entry in &all {
+        std::fs::remove_dir_all(&entry.path)
+            .map_err(|e| format!("cannot remove {} from the trash ({removed} removed before it): {e}", entry.name))?;
+        removed += 1;
+    }
+    Ok(removed)
 }
 
 /// Put the newest trash entry of `uuid` back. Refuses when an object with that
@@ -183,5 +234,37 @@ mod tests {
         assert!(uuid_of("20261120T101010.123456Z-00000000-0000-4000-8000-000000000137-2").is_some());
         assert!(uuid_of("20261120T101010.123456Z-00000000-0000-4000-8000-000000000137-x").is_none());
         assert!(uuid_of("notes").is_none());
+    }
+
+    #[test]
+    fn the_list_names_the_type_and_the_entry() {
+        let (_tmp, ctx) = ctx();
+        let id = crate::page::page_create(&ctx, "Typed".to_string()).unwrap();
+        crate::object::object_delete(&ctx, &id).unwrap();
+        let listed = list(&ctx).unwrap();
+        assert_eq!(listed[0]["kind"], "page");
+        assert!(listed[0]["entry"].as_str().unwrap().ends_with(&id));
+    }
+
+    #[test]
+    fn emptying_removes_every_entry_and_nothing_else() {
+        let (_tmp, ctx) = ctx();
+        let keep = crate::page::page_create(&ctx, "Keep".to_string()).unwrap();
+        crate::page::page_write(&ctx, keep.clone(), "kept\n".to_string()).unwrap();
+        for n in 0..137 {
+            let id = crate::page::page_create(&ctx, format!("Gone {n}")).unwrap();
+            crate::object::object_delete(&ctx, &id).unwrap();
+        }
+        // Not a trash entry: left alone.
+        std::fs::write(trash_dir(&ctx).join("notes.txt"), "mine").unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(list(&ctx).unwrap().as_array().unwrap().len(), 137);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "listing 137 entries took {:?}", started.elapsed());
+
+        assert_eq!(empty(&ctx).unwrap(), 137);
+        assert!(list(&ctx).unwrap().as_array().unwrap().is_empty());
+        assert!(trash_dir(&ctx).join("notes.txt").exists());
+        assert_eq!(std::fs::read_to_string(object_path(&ctx, &keep).join("page.md")).unwrap(), "kept\n");
+        assert_eq!(empty(&ctx).unwrap(), 0);
     }
 }

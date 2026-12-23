@@ -4,6 +4,8 @@
   import PageEditor from '#lib/PageEditor.svelte';
   import ObjectViewer from '#lib/viewers/ObjectViewer.svelte';
   import ObjectDiff from '#lib/ObjectDiff.svelte';
+  import VaultHistory from '#lib/VaultHistory.svelte';
+  import TrashView from '#lib/TrashView.svelte';
   import RightSidebarPanel from '#lib/RightSidebarPanel.svelte';
   import { actionAvailable, actionById, actionIcon, actionLabel } from '#lib/actions.js';
   import { appActions } from '#lib/action-host.js';
@@ -72,7 +74,7 @@
   {/if}
 {/snippet}
 
-{#if app.diff || app.viewer || app.currentUuid}
+{#if app.diff || app.mainView || app.viewer || app.currentUuid}
   <div class="editor-area" class:is-resizing={isResizingBacklinks}>
     {#if app.diff}
       <!-- A change to an object, the agent's turn or a commit's (spec
@@ -80,6 +82,16 @@
            brings it back. Opening any object closes it. -->
       <div class="editor-wrap">
         <ObjectDiff files={app.diff.files} title={app.diff.title} />
+      </div>
+    {:else if app.mainView === 'history'}
+      <!-- The vault history or the trash, in place of the editor or viewer
+           (change `add-vault-history`); opening any object closes it. -->
+      <div class="editor-wrap">
+        <VaultHistory />
+      </div>
+    {:else if app.mainView === 'trash'}
+      <div class="editor-wrap">
+        <TrashView />
       </div>
     {:else if app.viewer}
       <!-- An object a viewer plugin shows (a database, say) takes the editor's

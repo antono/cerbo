@@ -46,6 +46,16 @@ pub struct ObjectVersions {
     pub files: Vec<FileVersions>,
 }
 
+/// An object as HEAD has it (see [`VaultRepo::head_object`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadObject {
+    /// The name of the trash entry HEAD holds it in; `None` when it is live.
+    pub trashed: Option<String>,
+    /// Every file of the object's folder, by path relative to it, with its
+    /// bytes (an attachment's from the local LFS store); `meta.ttl` included.
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
 /// An object's files as a commit left them (see [`VaultRepo::object_at`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectAt {
@@ -212,6 +222,48 @@ fn work_page_text(root: &Path, uuid: &str) -> Result<Option<Vec<u8>>, GitError> 
     }
 }
 
+/// Every file of object `uuid` in the working tree, by path relative to its
+/// folder: the live folder, else its newest trash entry; empty when it is
+/// in neither.
+fn work_object_files(root: &Path, uuid: &str) -> Result<BTreeMap<String, Vec<u8>>, GitError> {
+    let live = root.join(layout::OBJECTS_DIR).join(uuid);
+    let dir = if live.is_dir() {
+        live
+    } else {
+        let newest = std::fs::read_dir(root.join(layout::TRASH_DIR))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|name| crate::trash::uuid_of(name).as_deref() == Some(uuid))
+            .max();
+        match newest {
+            Some(name) => root.join(layout::TRASH_DIR).join(name),
+            None => return Ok(BTreeMap::new()),
+        }
+    };
+    let io = |e: std::io::Error| GitError::Other(format!("cannot read {}: {e}", dir.display()));
+    let mut files = BTreeMap::new();
+    let mut stack = vec![dir.clone()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder).map_err(io)? {
+            let entry = entry.map_err(io)?;
+            let path = entry.path();
+            if entry.file_type().map_err(io)?.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if crate::fsio::is_temp_name(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(&dir) else { continue };
+            files.insert(rel.to_string_lossy().replace('\\', "/"), std::fs::read(&path).map_err(io)?);
+        }
+    }
+    Ok(files)
+}
+
 impl VaultRepo {
     /// The blob text of object `uuid`'s page among `blobs`.
     fn blob_page_text(&self, blobs: &BTreeMap<String, Oid>, uuid: &str) -> Result<Option<Vec<u8>>, GitError> {
@@ -251,10 +303,16 @@ impl VaultRepo {
     /// Every file of object `uuid`'s folder in `tree`, by path relative to
     /// the folder; empty when the tree has no such object.
     fn object_files(&self, tree: &git2::Tree<'_>, uuid: &str) -> Result<BTreeMap<String, Vec<u8>>, GitError> {
+        self.folder_files(tree, &format!("{}/{uuid}", layout::OBJECTS_DIR))
+    }
+
+    /// Every file of the folder `dir` (relative to the vault root, no
+    /// trailing `/`) in `tree`, by path relative to it; empty when the tree
+    /// has no such folder.
+    fn folder_files(&self, tree: &git2::Tree<'_>, dir: &str) -> Result<BTreeMap<String, Vec<u8>>, GitError> {
         let repo = self.repository();
         let mut files = BTreeMap::new();
-        let dir = format!("{}/{uuid}", layout::OBJECTS_DIR);
-        let entry = match tree.get_path(Path::new(&dir)) {
+        let entry = match tree.get_path(Path::new(dir)) {
             Ok(entry) => entry,
             Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(files),
             Err(e) => return Err(e.into()),
@@ -309,11 +367,18 @@ impl VaultRepo {
             Ok(parent) => self.object_files(&parent.tree()?, uuid)?,
             Err(_) => BTreeMap::new(),
         };
-        let Some(kind) = Self::type_of(uuid, &after).or_else(|| Self::type_of(uuid, &before)) else {
-            return Ok(ObjectVersions { diffable: false, files: Vec::new() });
+        Ok(Self::versions_between(uuid, &before, &after))
+    }
+
+    /// The text files of object `uuid` that differ between its files
+    /// `before` and `after`, in the order of the object type (the one
+    /// `after` records, else the one `before` does).
+    fn versions_between(uuid: &str, before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> ObjectVersions {
+        let Some(kind) = Self::type_of(uuid, after).or_else(|| Self::type_of(uuid, before)) else {
+            return ObjectVersions { diffable: false, files: Vec::new() };
         };
         if !kind.diffable() {
-            return Ok(ObjectVersions { diffable: false, files: Vec::new() });
+            return ObjectVersions { diffable: false, files: Vec::new() };
         }
         let mut paths = kind.text_files(before.keys().chain(after.keys()).map(String::as_str));
         paths.dedup();
@@ -335,7 +400,45 @@ impl VaultRepo {
                 too_large: false,
             });
         }
-        Ok(ObjectVersions { diffable: true, files })
+        ObjectVersions { diffable: true, files }
+    }
+
+    /// The text files of object `uuid` whose text now differs from HEAD:
+    /// their text in HEAD (`""` when HEAD lacks the file or the object) and
+    /// in the working tree (`""` when the file is gone), in the order of the
+    /// object type (the vault history's View diff; spec `vault-git`, "An
+    /// object's uncommitted versions"). On either side the object is read
+    /// where it lies: its live folder, else its newest trash entry.
+    pub fn object_changes(&self, uuid: &str) -> Result<ObjectVersions, GitError> {
+        let before = self.head_object(uuid)?.map(|at| at.files).unwrap_or_default();
+        let after = work_object_files(self.root(), uuid)?;
+        Ok(Self::versions_between(uuid, &before, &after))
+    }
+
+    /// Object `uuid` as HEAD has it: in its live folder, else in its newest
+    /// trash entry (`trashed` is then the entry's name). `None` before the
+    /// first commit and when HEAD holds no such object.
+    pub fn head_object(&self, uuid: &str) -> Result<Option<HeadObject>, GitError> {
+        let repo = self.repository();
+        let tree = match repo.head() {
+            Ok(head) => head.peel_to_tree()?,
+            Err(e) if e.code() == git2::ErrorCode::UnbornBranch => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let live = self.object_files(&tree, uuid)?;
+        if live.contains_key("meta.ttl") {
+            return Ok(Some(HeadObject { trashed: None, files: live }));
+        }
+        let Ok(entry) = tree.get_path(Path::new(layout::TRASH_DIR)) else { return Ok(None) };
+        let Ok(trash) = repo.find_tree(entry.id()) else { return Ok(None) };
+        let newest = trash
+            .iter()
+            .filter_map(|e| e.name().ok().map(str::to_string))
+            .filter(|name| crate::trash::uuid_of(name).as_deref() == Some(uuid))
+            .max();
+        let Some(name) = newest else { return Ok(None) };
+        let files = self.folder_files(&tree, &format!("{}/{name}", layout::TRASH_DIR))?;
+        Ok(Some(HeadObject { trashed: Some(name), files }))
     }
 
     /// Object `uuid` as commit `commit` left it in its live folder: every

@@ -1075,9 +1075,16 @@ pub fn git_show(vault: &VaultHandle, commit: Option<&str>) -> OpResult {
 
 /// What commit `commit` changed in object `object`'s text files (the History
 /// tab's Preview, spec `vault-git`).
-pub fn git_object_versions(vault: &VaultHandle, object: &str, commit: &str) -> OpResult {
+pub fn git_object_versions(vault: &VaultHandle, object: &str, commit: Option<&str>) -> OpResult {
     let id = page_id(object)?;
-    let versions = git_repo(vault)?.object_versions(commit, &id).map_err(git_failed)?;
+    let repo = git_repo(vault)?;
+    // Without a commit: how the object now differs from HEAD (the vault
+    // history's View diff).
+    let versions = match commit {
+        Some(commit) => repo.object_versions(commit, &id),
+        None => repo.object_changes(&id),
+    }
+    .map_err(git_failed)?;
     serde_json::to_value(&versions).map_err(failed)
 }
 
@@ -1105,36 +1112,8 @@ pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
         Ok(meta) => meta,
         Err(e) => return refused(failed(e)),
     };
-    let now = match meta_of(vault, &id) {
-        Ok(meta) => meta,
-        Err(e) => return refused(e),
-    };
-    if now.title != old.title {
-        let w = page_rename(vault, &id, old.title.clone());
-        if w.result.is_err() {
-            return w;
-        }
-    }
-    if now.virtual_path != old.virtual_path {
-        let w = page_move(vault, &id, old.virtual_path.clone());
-        if w.result.is_err() {
-            return w;
-        }
-    }
-    let page = at.files.get(cerbo_core::layout::PAGE_FILE).map(|b| String::from_utf8_lossy(b).into_owned());
-    if let Some(text) = page.as_ref() {
-        if object::object_read(&vault.page_ctx, &id).ok().as_deref() != Some(text.as_str()) {
-            let w = page_edit_if(vault, &id, text.clone(), None);
-            if w.result.is_err() {
-                return w;
-            }
-        }
-    }
-    let _gate = vault.index_guard();
-    match restore_files(&object::object_path(&vault.page_ctx, &id), &at.files, page.is_some()) {
-        Ok(true) => semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id)),
-        Ok(false) => {}
-        Err(e) => return refused(RpcError::failed(format!("cannot restore the files of {id}: {e}"))),
+    if let Err(w) = revert_object(vault, &id, &old, &at.files) {
+        return w;
     }
     let short = &at.commit[..at.commit.len().min(7)];
     let body = format!("Restored from {short}.");
@@ -1162,19 +1141,252 @@ pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
     }
 }
 
+/// Bring the live object `id` to the state `old` (its metadata) and `files`
+/// (every file of its folder) describe, as a commit left it: its title and
+/// folder through a person's rename and move, its `page.md` through the page
+/// write, every other file as stored ([`restore_files`]); then its index.
+/// Whether anything changed; the refusal of the write that failed otherwise.
+fn revert_object(
+    vault: &VaultHandle,
+    id: &str,
+    old: &ObjectMeta,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> Result<bool, Written> {
+    let now = meta_of(vault, id).map_err(refused)?;
+    let mut changed = false;
+    if now.title != old.title {
+        let w = page_rename(vault, id, old.title.clone());
+        if w.result.is_err() {
+            return Err(w);
+        }
+        changed = true;
+    }
+    if now.virtual_path != old.virtual_path {
+        let w = page_move(vault, id, old.virtual_path.clone());
+        if w.result.is_err() {
+            return Err(w);
+        }
+        changed = true;
+    }
+    let page = files.get(cerbo_core::layout::PAGE_FILE).map(|b| String::from_utf8_lossy(b).into_owned());
+    if let Some(text) = page.as_ref() {
+        if object::object_read(&vault.page_ctx, id).ok().as_deref() != Some(text.as_str()) {
+            let w = page_edit_if(vault, id, text.clone(), None);
+            if w.result.is_err() {
+                return Err(w);
+            }
+            changed = true;
+        }
+    }
+    let _gate = vault.index_guard();
+    let has_page = page.is_some();
+    let left = |path: &str| {
+        path == "meta.ttl" || (has_page && (path == cerbo_core::layout::PAGE_FILE || path == "annotations.ttl"))
+    };
+    match restore_files(&object::object_path(&vault.page_ctx, id), files, &left) {
+        Ok(true) => {
+            semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id.to_string()));
+            changed = true;
+        }
+        Ok(false) => {}
+        Err(e) => return Err(refused(RpcError::failed(format!("cannot restore the files of {id}: {e}")))),
+    }
+    Ok(changed)
+}
+
+/// Put object `object` back as HEAD has it, committing nothing (the vault
+/// history's Discard changes; spec `vault-git`, "Discarding an object's
+/// uncommitted changes"). By where HEAD and the vault hold the object:
+///
+/// | HEAD | now | does | answer |
+/// |---|---|---|---|
+/// | live | live | [`revert_object`] | `reverted` / `unchanged` |
+/// | live | trash | restore from the trash, then revert | `restored` |
+/// | live | gone | recreate the folder from HEAD | `restored` |
+/// | absent | live | move to the trash | `trashed` |
+/// | absent | trash | nothing | `unchanged` |
+/// | trash | live | move to the trash, as HEAD's entry | `trashed` |
+/// | trash | trash | the entry's files from HEAD | `reverted` / `unchanged` |
+/// | trash | gone | recreate HEAD's entry | `restored` |
+///
+/// Works on a detached HEAD (no commit is made); refused while a sync waits
+/// on conflicts.
+pub fn git_discard(vault: &VaultHandle, object: &str) -> Written {
+    use cerbo_core::layout::TRASH_DIR;
+    let id = match page_id(object) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    let repo = match git_repo(vault) {
+        Ok(repo) => repo,
+        Err(e) => return refused(e),
+    };
+    match repo.sync_state() {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            return refused(RpcError::failed(
+                "a sync is waiting on conflicts: resolve or abort it first; nothing was discarded",
+            ))
+        }
+        Err(e) => return refused(git_failed(e)),
+    }
+    let head = match repo.head_object(&id) {
+        Ok(head) => head,
+        Err(e) => return refused(git_failed(e)),
+    };
+    let live = object::object_path(&vault.page_ctx, &id).is_dir();
+    let trashed = match cerbo_core::trash::entry_of(&vault.page_ctx, &id) {
+        Ok(entry) => entry,
+        Err(e) => return refused(failed(e)),
+    };
+    let done = |result: &str| written(&id, json!({ "uuid": id, "result": result }));
+    let io = |what: &str, e: std::io::Error| refused(RpcError::failed(format!("cannot {what} {id}: {e}")));
+    let all = |_: &str| false;
+
+    let result = match head {
+        None if live => {
+            let w = page_trash(vault, &id);
+            if w.result.is_err() {
+                return w;
+            }
+            "trashed"
+        }
+        None if trashed.is_some() => "unchanged",
+        None => {
+            return refused(RpcError::failed(format!(
+                "neither the last commit nor the vault holds an object {id}; nothing was discarded"
+            )))
+        }
+        Some(head) if head.trashed.is_none() => {
+            let old = match head.files.get("meta.ttl").map(|b| String::from_utf8_lossy(b).into_owned()) {
+                Some(text) => match ObjectMeta::from_turtle(&text, Some(&id)) {
+                    Ok(meta) => meta,
+                    Err(e) => return refused(failed(e)),
+                },
+                None => return refused(RpcError::failed(format!("the last commit holds no metadata of {id}"))),
+            };
+            let mut restored = false;
+            if !live {
+                if trashed.is_some() {
+                    let w = page_restore(vault, &id);
+                    if w.result.is_err() {
+                        return w;
+                    }
+                } else {
+                    // Gone for good (the trash was emptied): the folder as
+                    // HEAD has it, then its index.
+                    let _gate = vault.index_guard();
+                    if let Err(e) = cerbo_core::trash::recreate(&vault.page_ctx, &id, &head.files) {
+                        return refused(failed(e));
+                    }
+                    semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id));
+                }
+                restored = true;
+            }
+            let mut changed = match revert_object(vault, &id, &old, &head.files) {
+                Ok(changed) => changed,
+                Err(w) => return w,
+            };
+            // The writes above stamp `meta.ttl` (its modification time), and
+            // a retype or an annotation lives there too: the file itself as
+            // HEAD has it, so the object leaves the status.
+            if let Some(meta) = head.files.get("meta.ttl") {
+                let _gate = vault.index_guard();
+                let path = object::object_path(&vault.page_ctx, &id).join("meta.ttl");
+                if std::fs::read(&path).ok().as_deref() != Some(meta.as_slice()) {
+                    if let Err(e) = cerbo_core::fsio::write_atomic(&path, meta) {
+                        return io("restore the metadata of", e);
+                    }
+                    semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id));
+                    changed = true;
+                }
+            }
+            match (restored, changed) {
+                (true, _) => "restored",
+                (false, true) => "reverted",
+                (false, false) => "unchanged",
+            }
+        }
+        Some(head) => {
+            // HEAD holds it in the trash: back there, under the entry's name.
+            let name = head.trashed.clone().unwrap_or_default();
+            let entry = vault.root.join(TRASH_DIR).join(&name);
+            let _gate = vault.index_guard();
+            let result = if live {
+                if let Err(e) = cerbo_core::page::page_delete(&vault.page_ctx, id.clone()) {
+                    return refused(failed(e));
+                }
+                if !entry.exists() {
+                    let moved = match cerbo_core::trash::entry_of(&vault.page_ctx, &id) {
+                        Ok(Some(new)) => std::fs::rename(vault.root.join(TRASH_DIR).join(new), &entry),
+                        Ok(None) => Ok(()),
+                        Err(e) => return refused(failed(e)),
+                    };
+                    if let Err(e) = moved {
+                        return io("move to the trash", e);
+                    }
+                }
+                "trashed"
+            } else if entry.is_dir() {
+                "reverted"
+            } else {
+                "restored"
+            };
+            match restore_files(&entry, &head.files, &all) {
+                Ok(false) if result == "reverted" => "unchanged",
+                Ok(_) => result,
+                Err(e) => return io("bring back", e),
+            }
+        }
+    };
+    // Agent edits noted for the object were discarded with the rest: a later
+    // commit must not credit them.
+    if result != "unchanged" {
+        if let Err(e) = cerbo_core::git::journal::clear_objects(&git_journal_path(vault), [id.as_str()]) {
+            eprintln!("cerboid: cannot update the agent journal: {e}");
+        }
+    }
+    done(result)
+}
+
+/// Remove every entry of the vault trash for good (spec `object-trash`,
+/// "Emptying the trash"): `{"removed": n}`. Refused while a sync of a
+/// git-backed vault waits on conflicts, whose files may lie in the trash.
+pub fn trash_empty(vault: &VaultHandle) -> Written {
+    let _gate = vault.index_guard();
+    if cerbo_core::git::is_git_backed(&vault.root) {
+        match cerbo_core::git::open(&vault.root).and_then(|repo| repo.sync_state()) {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                return refused(RpcError::failed(
+                    "a sync is waiting on conflicts: resolve or abort it first; the trash was not emptied",
+                ))
+            }
+            Err(e) => return refused(git_failed(e)),
+        }
+    }
+    match cerbo_core::trash::empty(&vault.page_ctx) {
+        Ok(removed) => Written { page: None, result: Ok(json!({ "removed": removed })) },
+        Err(e) => refused(failed(e)),
+    }
+}
+
 /// Make object folder `dir` hold `files` (as a commit left them): write each
 /// file whose bytes differ and remove the files it has that `files` has not.
-/// `meta.ttl` is left to rename and move, and `page.md` (with its
-/// `annotations.ttl`, which the page write remakes) to the page write when
-/// the commit has one. Whether anything changed.
+/// The paths `left` names are not touched: for a live object `meta.ttl`,
+/// left to rename and move, and `page.md` (with its `annotations.ttl`, which
+/// the page write remakes), left to the page write when the commit has one.
+/// A folder that is not there is made. Whether anything changed.
 fn restore_files(
     dir: &std::path::Path,
     files: &std::collections::BTreeMap<String, Vec<u8>>,
-    has_page: bool,
+    left: &dyn Fn(&str) -> bool,
 ) -> std::io::Result<bool> {
-    use cerbo_core::layout::PAGE_FILE;
-    let left = |path: &str| path == "meta.ttl" || (has_page && (path == PAGE_FILE || path == "annotations.ttl"));
     let mut changed = false;
+    if !dir.is_dir() {
+        std::fs::create_dir_all(dir)?;
+        changed = true;
+    }
     for (path, bytes) in files {
         if left(path) {
             continue;

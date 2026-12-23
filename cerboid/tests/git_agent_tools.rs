@@ -568,7 +568,7 @@ fn a_person_restores_a_page_from_a_commit_as_a_new_commit_on_top() {
 
     // Preview reads the text before and after a commit.
     let versions = person
-        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: old_id.clone() })
+        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: Some(old_id.clone()) })
         .unwrap();
     assert_eq!(
         versions,
@@ -653,7 +653,7 @@ fn a_person_restores_a_database_with_all_its_files() {
     assert_eq!(tables().len(), 2, "{:?}", tables());
 
     let versions = person
-        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: db.clone(), commit: old_id.clone() })
+        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: db.clone(), commit: Some(old_id.clone()) })
         .unwrap();
     assert_eq!(versions["diffable"], true);
     let paths: Vec<&str> = versions["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
@@ -685,7 +685,7 @@ fn a_person_restores_an_attachment_with_its_bytes() {
 
     // Not diffable: no versions to show, Restore only (spec `object-types`).
     let versions = person
-        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: file.clone(), commit: old_id.clone() })
+        .call(Call::GitObjectVersions { vault: vault.id.clone(), object: file.clone(), commit: Some(old_id.clone()) })
         .unwrap();
     assert_eq!(versions, json!({"diffable": false, "files": []}));
 
@@ -695,4 +695,193 @@ fn a_person_restores_an_attachment_with_its_bytes() {
     assert_eq!(restored["committed"], true, "{restored}");
     // The bytes come back, not the LFS pointer git holds.
     assert_eq!(std::fs::read(&path).unwrap(), [0, 137, 255]);
+}
+
+// ── Discard and the trash (change `add-vault-history`) ──────────────────────
+
+fn status_uuids(person: &mut Client, vault: &Vault) -> Vec<String> {
+    let status = person.call(Call::GitStatus { vault: vault.id.clone() }).unwrap();
+    status["objects"].as_array().unwrap().iter().map(|o| o["uuid"].as_str().unwrap().to_string()).collect()
+}
+
+fn discard(person: &mut Client, vault: &Vault, object: &str) -> Value {
+    person.call(Call::GitDiscard { vault: vault.id.clone(), object: object.to_string() }).unwrap()
+}
+
+/// Spec `vault-git`, "An object's uncommitted versions" and "Discarding an
+/// object's uncommitted changes": an edit and a rename go back to HEAD, no
+/// commit is made, and another changed object keeps its edits.
+#[test]
+fn a_person_sees_and_discards_the_uncommitted_changes_of_one_object() {
+    let env = env();
+    let vault = env.vault("discard", true);
+    let _daemon = env.start();
+    let mut person = env.person();
+    let other = person
+        .call(Call::PageCreate { vault: vault.id.clone(), title: "Visa".into(), content: Some("form\n".into()), path: None, temporary: false })
+        .unwrap()["uuid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    write_page(&vault, &vault.berlin, "old\n");
+    person_commit(&mut person, &vault, "Old.");
+    let (head_id, _) = head(&vault.root);
+
+    // Nothing changed: no files.
+    let none = person.call(Call::GitObjectVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: None }).unwrap();
+    assert_eq!(none, json!({ "diffable": true, "files": [] }));
+
+    person.call(Call::PageEdit { vault: vault.id.clone(), page: vault.berlin.clone(), content: "new\n".into(), base_version: None }).unwrap();
+    person.call(Call::PageRename { vault: vault.id.clone(), page: vault.berlin.clone(), title: "Munich trip".into() }).unwrap();
+    person.call(Call::PageEdit { vault: vault.id.clone(), page: other.clone(), content: "form, filled\n".into(), base_version: None }).unwrap();
+
+    let versions = person.call(Call::GitObjectVersions { vault: vault.id.clone(), object: vault.berlin.clone(), commit: None }).unwrap();
+    assert_eq!(versions, json!({ "diffable": true, "files": [{ "path": "page.md", "before": "old\n", "after": "new\n" }] }));
+
+    // An agent cannot discard, at any level.
+    cerbo_core::agent::set_permission(&env.ctx, &vault.id, cerbo_core::agent::AgentPermission::Auto).unwrap();
+    let mut claude = env.agent("claude", &vault.id);
+    let refused = claude.call(Call::GitDiscard { vault: vault.id.clone(), object: vault.berlin.clone() }).unwrap_err();
+    assert!(refused.message.contains("not offered to agents"), "{}", refused.message);
+    assert_eq!(std::fs::read_to_string(vault.root.join("vault").join(&vault.berlin).join("page.md")).unwrap(), "new\n");
+
+    assert_eq!(discard(&mut person, &vault, &vault.berlin)["result"], "reverted");
+    let page = person.call(Call::PageRead { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert_eq!(page["content"], "old\n");
+    assert_eq!(page["title"], "Berlin trip", "{page}");
+    assert_eq!(head(&vault.root).0, head_id, "no commit is made");
+    // Only that object: the other keeps its edit and stays in the status.
+    assert_eq!(status_uuids(&mut person, &vault), [other.clone()]);
+    let kept = person.call(Call::PageRead { vault: vault.id.clone(), page: other.clone() }).unwrap();
+    assert_eq!(kept["content"], "form, filled\n");
+
+    // Again: nothing to discard.
+    assert_eq!(discard(&mut person, &vault, &vault.berlin)["result"], "unchanged");
+    // An object nobody knows is refused.
+    let err = person
+        .call(Call::GitDiscard { vault: vault.id.clone(), object: "00000000-0000-4000-8000-000000000137".into() })
+        .unwrap_err();
+    assert!(err.message.contains("nothing was discarded"), "{}", err.message);
+}
+
+/// A new object goes to the trash, a trashed one comes back, and one removed
+/// for good is made again from HEAD; emptying the trash is a person's call
+/// that leaves live objects and the commits alone.
+#[test]
+fn discard_trashes_a_new_object_and_brings_back_a_trashed_or_deleted_one() {
+    let env = env();
+    let vault = env.vault("trash", true);
+    let _daemon = env.start();
+    let mut person = env.person();
+    write_page(&vault, &vault.berlin, "kept text\n");
+    person_commit(&mut person, &vault, "Berlin.");
+    let (head_id, _) = head(&vault.root);
+    let trash_len = |person: &mut Client| person.call(Call::TrashList { vault: vault.id.clone() }).unwrap().as_array().unwrap().len();
+
+    // Created since the last commit: to the trash, restorable from there.
+    let draft = person
+        .call(Call::PageCreate { vault: vault.id.clone(), title: "Draft".into(), content: Some("idea\n".into()), path: None, temporary: false })
+        .unwrap()["uuid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(discard(&mut person, &vault, &draft)["result"], "trashed");
+    let listed = person.call(Call::TrashList { vault: vault.id.clone() }).unwrap();
+    assert_eq!(listed[0]["uuid"], draft.as_str());
+    assert_eq!(listed[0]["kind"], "page");
+    assert_eq!(listed[0]["title"], "Draft");
+    assert!(listed[0]["entry"].as_str().unwrap().ends_with(&draft), "{listed}");
+    assert_eq!(discard(&mut person, &vault, &draft)["result"], "unchanged");
+
+    // Trashed after an edit: back in the vault as HEAD has it.
+    person.call(Call::PageEdit { vault: vault.id.clone(), page: vault.berlin.clone(), content: "scribble\n".into(), base_version: None }).unwrap();
+    person.call(Call::PageTrash { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert_eq!(trash_len(&mut person), 2);
+    assert_eq!(discard(&mut person, &vault, &vault.berlin)["result"], "restored");
+    let page = person.call(Call::PageRead { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert_eq!(page["content"], "kept text\n");
+    assert!(!status_uuids(&mut person, &vault).contains(&vault.berlin));
+
+    // An agent cannot empty the trash, even at `auto`.
+    cerbo_core::agent::set_permission(&env.ctx, &vault.id, cerbo_core::agent::AgentPermission::Auto).unwrap();
+    let mut claude = env.agent("claude", &vault.id);
+    let refused = claude.call(Call::TrashEmpty { vault: vault.id.clone() }).unwrap_err();
+    assert!(refused.message.contains("not offered to agents"), "{}", refused.message);
+    assert_eq!(trash_len(&mut person), 1);
+
+    // Emptying: the count, an empty list, live pages and commits untouched.
+    person.call(Call::PageTrash { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    let emptied = person.call(Call::TrashEmpty { vault: vault.id.clone() }).unwrap();
+    assert_eq!(emptied["removed"], 2, "{emptied}");
+    assert_eq!(trash_len(&mut person), 0);
+    assert_eq!(person.call(Call::TrashEmpty { vault: vault.id.clone() }).unwrap()["removed"], 0);
+    assert_eq!(head(&vault.root).0, head_id);
+    // The committed page shows as deleted until that is committed…
+    let status = person.call(Call::GitStatus { vault: vault.id.clone() }).unwrap();
+    let berlin = status["objects"].as_array().unwrap().iter().find(|o| o["uuid"] == vault.berlin.as_str()).expect("listed");
+    assert_eq!(berlin["changes"], json!(["deleted"]), "{status}");
+    // …and discarding that makes it again from HEAD.
+    assert_eq!(discard(&mut person, &vault, &vault.berlin)["result"], "restored");
+    let page = person.call(Call::PageRead { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert_eq!(page["content"], "kept text\n");
+    assert_eq!(page["title"], "Berlin trip");
+    assert!(!status_uuids(&mut person, &vault).contains(&vault.berlin));
+}
+
+/// HEAD holds the object in the trash: restoring it from there is an
+/// uncommitted change, and discarding that puts it back in the trash.
+#[test]
+fn discard_puts_an_object_restored_from_a_committed_trash_back_there() {
+    let env = env();
+    let vault = env.vault("back", true);
+    let _daemon = env.start();
+    let mut person = env.person();
+    person.call(Call::PageTrash { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    person_commit(&mut person, &vault, "Trash Berlin.");
+    person.call(Call::PageRestore { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert!(status_uuids(&mut person, &vault).contains(&vault.berlin));
+
+    assert_eq!(discard(&mut person, &vault, &vault.berlin)["result"], "trashed");
+    assert!(!vault.root.join("vault").join(&vault.berlin).exists());
+    assert!(status_uuids(&mut person, &vault).is_empty(), "the trash entry is HEAD's again");
+}
+
+/// A table added to a database since the last commit goes with the discard.
+#[test]
+fn discard_removes_a_table_added_to_a_database() {
+    use cerbo_core::database_edit::{DatabaseEdit, FIRST_TABLE};
+    let env = env();
+    let vault = env.vault("tables", true);
+    let _daemon = env.start();
+    let mut person = env.person();
+    let db = person
+        .call(Call::DatabaseCreate { vault: vault.id.clone(), title: "Tasks".into(), path: None, temporary: false })
+        .unwrap()["uuid"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    person_commit(&mut person, &vault, "Tasks.");
+    let dir = vault.root.join("vault").join(&db);
+    let schema = std::fs::read(dir.join("schema.toml")).unwrap();
+    person.call(Call::DatabaseEdit { vault: vault.id.clone(), database: db.clone(), edit: DatabaseEdit::AddTable }).unwrap();
+    assert_eq!(std::fs::read_dir(dir.join("tables")).unwrap().count(), 2);
+
+    assert_eq!(discard(&mut person, &vault, &db)["result"], "reverted");
+    let names: Vec<String> =
+        std::fs::read_dir(dir.join("tables")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, [format!("{FIRST_TABLE}.csv")]);
+    assert_eq!(std::fs::read(dir.join("schema.toml")).unwrap(), schema);
+    assert!(status_uuids(&mut person, &vault).is_empty());
+}
+
+/// Emptying the trash works in a vault without git too.
+#[test]
+fn the_trash_of_a_vault_without_git_is_emptied() {
+    let env = env();
+    let vault = env.vault("plain", false);
+    let _daemon = env.start();
+    let mut person = env.person();
+    person.call(Call::PageTrash { vault: vault.id.clone(), page: vault.berlin.clone() }).unwrap();
+    assert_eq!(person.call(Call::TrashEmpty { vault: vault.id.clone() }).unwrap()["removed"], 1);
+    assert!(person.call(Call::TrashList { vault: vault.id.clone() }).unwrap().as_array().unwrap().is_empty());
 }

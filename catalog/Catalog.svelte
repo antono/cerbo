@@ -27,6 +27,7 @@
   import TemporarySection from '#lib/TemporarySection.svelte';
   import TemporaryQuitList from '#lib/TemporaryQuitList.svelte';
   import type { UnsavedTemporary } from '#lib/temporary.js';
+  import ObjectRow from '#lib/ObjectRow.svelte';
   import { icons } from './icons';
   import logo from '../src-tauri/icons/logo.svg';
   import favicon from '../src/favicon.svg';
@@ -55,6 +56,7 @@
     { id: 'dialog', label: 'Dialog' },
     { id: 'conflict', label: 'Conflict diff' },
     { id: 'temporary', label: 'Temporary' },
+    { id: 'history', label: 'History & trash' },
     { id: 'brand', label: 'Brand' },
     { id: 'icons', label: 'Icons' },
   ] as const;
@@ -452,6 +454,57 @@
         {#if temporaryAction}
           <pre class="rounded-md border border-border p-3 text-xs">{temporaryAction}</pre>
         {/if}
+      </section>
+    {:else if group === 'history'}
+      <section id="panel-history" role="tabpanel" aria-labelledby="tab-history" class="flex flex-col gap-6">
+        <div class="flex flex-col gap-2">
+          <h2 class="text-base font-semibold">Uncommitted objects</h2>
+          <p class="text-muted-foreground text-sm">
+            The vault history lists changed objects with their type, title and what changed. Buttons wrap under the
+            text on a narrow screen.
+          </p>
+          <ul class="m-0 max-w-3xl p-0">
+            <ObjectRow kind="Note" title="Berlin trip" note="edited, renamed">
+              <Button variant="outline" size="sm"><icons.Eye size={14} /> View diff</Button>
+              <Button variant="outline" size="sm"><icons.Undo2 size={14} /> Discard changes</Button>
+            </ObjectRow>
+            <ObjectRow kind="Attachment" title="photo.png" note="created">
+              <Button variant="outline" size="sm"><icons.Undo2 size={14} /> Discard changes</Button>
+            </ObjectRow>
+            <ObjectRow kind="Note" title="A draft that is already in the trash" note="created, trashed" />
+            <ObjectRow kind="File" title="cerbo.toml" note="modified" path />
+          </ul>
+        </div>
+        <div class="flex flex-col gap-2">
+          <h2 class="text-base font-semibold">Objects of a commit</h2>
+          <ul class="m-0 max-w-3xl p-0">
+            <ObjectRow kind="Database" title="Tasks" note="created" onOpen={() => {}}>
+              <Button variant="outline" size="sm"><icons.Eye size={14} /> Preview</Button>
+            </ObjectRow>
+            <ObjectRow kind="Note" title="A note that no longer exists" note="edited">
+              <Button variant="outline" size="sm"><icons.Eye size={14} /> Preview</Button>
+            </ObjectRow>
+          </ul>
+        </div>
+        <div class="flex flex-col gap-2">
+          <h2 class="text-base font-semibold">Trash</h2>
+          <ul class="m-0 max-w-3xl p-0">
+            <ObjectRow kind="Note" title="Old idea" note="deleted 5 min ago">
+              <Button variant="outline" size="sm"><icons.RotateCcw size={14} /> Restore</Button>
+            </ObjectRow>
+            <ObjectRow kind="Note" title="Old idea" note="deleted 4 days ago">
+              <span class="text-muted-foreground text-xs">older copy</span>
+            </ObjectRow>
+          </ul>
+          <div class="flex gap-2">
+            <Button variant="outline" size="sm"><icons.Trash2 size={14} /> Empty trash</Button>
+            <Button variant="destructive" size="sm">Empty trash</Button>
+          </div>
+          <p class="text-muted-foreground text-sm">
+            Discard changes and Empty trash ask first, in the dialog of the Dialog tab with a destructive primary
+            button.
+          </p>
+        </div>
       </section>
     {:else if group === 'brand'}
       <section id="panel-brand" role="tabpanel" aria-labelledby="tab-brand" class="flex flex-col gap-6">

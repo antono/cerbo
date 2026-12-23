@@ -215,6 +215,13 @@ export const app = $state({
   // changed (History's Preview; spec `object-types`). `title` names it in the
   // bar over it. null: no diff.
   diff: null as { uuid: string; title: string; files: DiffFile[] } | null,
+  // A vault-wide view in place of the editor or viewer (change
+  // `add-vault-history`): the vault history or the trash. Opening any object
+  // closes it; a diff opened from the history leaves it set, so "Close diff"
+  // comes back to it. null: the open object shows.
+  mainView: null as 'history' | 'trash' | null,
+  // The commit open in the vault history, kept while a diff covers it.
+  historyCommit: null as string | null,
   backlinks: [] as BacklinkEntry[],
   backlinksStatus: 'ready' as BacklinksStatus,
   backlinksMessage: '',
@@ -729,6 +736,7 @@ export async function openVault(vaultId: string): Promise<void> {
       app.currentUuid = null;
       app.viewer = null;
       app.diff = null;
+      app.mainView = null;
       app.currentContent = '';
       app.backlinks = [];
       app.outgoingLinks = [];
@@ -759,6 +767,7 @@ export function cancelFolderRename(): void {
     app.currentUuid = null;
     app.viewer = null;
     app.diff = null;
+    app.mainView = null;
     app.currentContent = '';
   }
 }
@@ -893,6 +902,7 @@ function closeOpenVault(): void {
   app.currentUuid = null;
   app.viewer = null;
   app.diff = null;
+  app.mainView = null;
   app.currentContent = '';
 }
 
@@ -949,6 +959,7 @@ export function cancelMigration(): void {
     app.currentUuid = null;
     app.viewer = null;
     app.diff = null;
+    app.mainView = null;
     app.currentContent = '';
   }
 }
@@ -988,6 +999,7 @@ export function cancelFetch(): void {
     app.currentUuid = null;
     app.viewer = null;
     app.diff = null;
+    app.mainView = null;
     app.currentContent = '';
   }
 }
@@ -1362,6 +1374,7 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 
   // Opening any object closes the diff (change `agent-change-diff`).
   app.diff = null;
+  app.mainView = null;
   try {
     const content = await invoke<string>('page_read', { uuid });
     app.viewer = null;
@@ -1397,6 +1410,7 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 export async function openDiff(uuid: string, files: DiffFile[], title: string): Promise<void> {
   if (!canOpenObject(uuid)) return;
   await openCerboObject(uuid);
+  app.mainView = null;
   app.diff = { uuid, title, files };
   if (app.overlay) closeOverlay();
 }
@@ -1404,6 +1418,70 @@ export async function openDiff(uuid: string, files: DiffFile[], title: string): 
 /** Leave the diff: the object shows in its editor or viewer again, as it is now. */
 export function closeDiff(): void {
   app.diff = null;
+}
+
+/**
+ * Show or hide a vault-wide view (the vault history, the trash) in the main
+ * area, in place of the editor or viewer. Asking for the one that shows
+ * closes it. Dialogs and a floating panel over the editor close so it is
+ * seen.
+ */
+export function toggleMainView(view: 'history' | 'trash'): void {
+  const next = app.mainView === view && !app.diff ? null : view;
+  closeAllDialogs();
+  app.diff = null;
+  app.mainView = next;
+  if (next !== 'history') app.historyCommit = null;
+  if (next && app.overlay) closeOverlay();
+}
+
+/**
+ * After object `uuid` changed on disk under the window (a discard, a restore
+ * from the trash): the lists again, and the open object when it is that one,
+ * with its content as it is now, or the page behind it when it left the
+ * vault. The vault-wide view in the main area stays.
+ */
+export async function refreshAfterObjectChange(uuid: string): Promise<void> {
+  const view = app.mainView;
+  const commit = app.historyCommit;
+  await Promise.all([loadPages(), loadVaultObjects()]);
+  const exists = canOpenObject(uuid);
+  if (app.viewer?.uuid === uuid && !exists) app.viewer = null;
+  if (app.currentUuid === uuid) {
+    if (exists) {
+      try {
+        app.currentContent = await invoke<string>('page_read', { uuid });
+      } catch (e) {
+        setError(String(e));
+      }
+    } else if (app.pages.length > 0) {
+      await openPage(app.pages[0].uuid, { pushToHistory: false });
+    } else {
+      app.currentUuid = null;
+      app.currentContent = '';
+      app.backlinks = [];
+      app.outgoingLinks = [];
+    }
+  }
+  app.mainView = view;
+  app.historyCommit = commit;
+}
+
+export function closeMainView(): void {
+  app.diff = null;
+  app.mainView = null;
+  app.historyCommit = null;
+}
+
+/**
+ * Show a change, named `title`, as a word diff over the vault history: of an
+ * object that may be trashed or gone, so nothing is opened. "Close diff"
+ * comes back to the history.
+ */
+export function openHistoryDiff(uuid: string, files: DiffFile[], title: string): void {
+  app.mainView = 'history';
+  app.diff = { uuid, title, files };
+  if (app.overlay) closeOverlay();
 }
 
 /**
@@ -1435,6 +1513,7 @@ export async function openCerboObject(uuid: string): Promise<void> {
     case 'viewer':
       pushHistory(target.uuid);
       app.diff = null;
+      app.mainView = null;
       app.viewer = { uuid: target.uuid, viewer: target.viewer };
       break;
     case 'attachment':
@@ -1446,6 +1525,7 @@ export async function openCerboObject(uuid: string): Promise<void> {
       break;
     case 'view':
       app.diff = null;
+      app.mainView = null;
       await setActiveView(target.uuid);
       break;
     case 'missing':
@@ -2008,7 +2088,7 @@ export async function deleteView(uuid: string): Promise<void> {
 
 // Page changes run off the main thread in the desktop layer; queue them so they
 // reach the vault in the order they were made.
-const vaultWrite = serialQueue();
+export const vaultWrite = serialQueue();
 
 export async function savePage(uuid: string, content: string): Promise<string | undefined> {
   if (!app.activeVaultId) return;
@@ -2047,6 +2127,7 @@ export async function deletePage(uuid: string): Promise<void> {
         app.currentUuid = null;
         app.viewer = null;
         app.diff = null;
+        app.mainView = null;
         app.currentContent = '';
         app.backlinks = [];
         app.outgoingLinks = [];
@@ -2245,6 +2326,7 @@ async function goToStep(dir: -1 | 1): Promise<void> {
     await openPage(target.uuid, { pushToHistory: false });
   } else if (target.kind === 'viewer') {
     app.diff = null;
+    app.mainView = null;
     app.viewer = { uuid: target.uuid, viewer: target.viewer };
   }
 }

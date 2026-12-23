@@ -1589,8 +1589,11 @@ impl Shared {
             };
             return self.queue_write(vault, call, client.client.into(), None, given, None);
         }
-        if call.is_person_only_git() {
+        if call.is_person_only() {
             let message = match &call {
+                Call::GitRestore { .. } => "restoring from a commit is not offered to agents: ask the user to restore the object",
+                Call::GitDiscard { .. } => "discarding changes is not offered to agents: ask the user to discard them",
+                Call::TrashEmpty { .. } => "emptying the trash is not offered to agents: ask the user to empty it",
                 Call::GitInit { .. } => "enabling git is not offered to agents: ask the user to enable git for the vault",
                 Call::GitRemote { .. } => "setting the remote is not offered to agents: ask the user to set the vault's remote",
                 _ => "abort is not offered to agents: ask the user to abort the sync",
@@ -2159,7 +2162,7 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::GitStatus { .. } => ops::git_status(vault),
         Call::GitLog { object, limit, .. } => ops::git_log(vault, object.as_deref(), limit),
         Call::GitShow { commit, .. } => ops::git_show(vault, commit.as_deref()),
-        Call::GitObjectVersions { object, commit, .. } => ops::git_object_versions(vault, &object, &commit),
+        Call::GitObjectVersions { object, commit, .. } => ops::git_object_versions(vault, &object, commit.as_deref()),
         Call::GitDraftRequest { .. } => ops::git_draft_request(vault),
         Call::GitConflicts { .. } => ops::git_conflicts(vault),
         other => Err(RpcError::failed(format!("not a read: {other:?}"))),
@@ -2219,6 +2222,8 @@ fn write(
         }
         Call::GitAbort { .. } => ops::git_abort(vault),
         Call::GitRestore { object, commit, .. } => ops::git_restore(vault, &object, &commit),
+        Call::GitDiscard { object, .. } => ops::git_discard(vault, &object),
+        Call::TrashEmpty { .. } => ops::trash_empty(vault),
         Call::GitInit { remote, .. } => ops::git_init(vault, remote.as_deref()),
         Call::GitRemote { url, .. } => ops::git_remote(vault, &url),
         Call::PageCreate { title, content, path, .. } => ops::page_create(vault, title, content, path),

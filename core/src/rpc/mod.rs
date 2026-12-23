@@ -82,7 +82,11 @@ pub mod launch;
 ///    into the vault; [`Call::TemporaryList`], [`Call::TemporarySave`],
 ///    [`Call::TemporaryDiscard`], [`Call::TemporaryClear`] and
 ///    [`Event::TemporaryChanged`].
-pub const PROTOCOL_VERSION: u32 = 23;
+/// 24: [`Call::GitDiscard`] and [`Call::TrashEmpty`], the `commit` of
+///    [`Call::GitObjectVersions`] is optional, and [`Call::TrashList`]
+///    entries carry `kind` and `entry` (change `add-vault-history`); an older
+///    daemon would answer the new calls with a parse error.
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -974,7 +978,8 @@ pub enum Call {
     // Reads
     /// Whether the semantic index is built, usable and current, and how many pages have embeddings.
     IndexStatus { vault: String },
-    /// The pages in the vault trash, newest first.
+    /// The objects in the vault trash, newest first: `{"uuid", "kind",
+    /// "title", "deleted", "entry"}` each.
     TrashList { vault: String },
     /// The prefixes the vault can annotate with.
     OntologyList { vault: String },
@@ -1344,8 +1349,24 @@ pub enum Call {
     },
     /// What commit `commit` changed in object `object`'s text files: a
     /// [`crate::git::ObjectVersions`] (the History tab's Preview, spec
-    /// `vault-git`). Reads only.
-    GitObjectVersions { vault: String, object: String, commit: String },
+    /// `vault-git`). Without `commit`: how the object now differs from HEAD
+    /// (the vault history's View diff). Reads only.
+    GitObjectVersions {
+        vault: String,
+        object: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
+    /// Put object `object` back as HEAD has it and commit nothing (the vault
+    /// history's Discard changes, spec `vault-git`): `{"result"}`, one of
+    /// `reverted`, `trashed` (an object HEAD does not hold in the vault goes
+    /// to the trash), `restored` (it was trashed or gone) and `unchanged`. A
+    /// person's client only.
+    GitDiscard { vault: String, object: String },
+    /// Remove every entry of the vault trash for good: `{"removed": n}`
+    /// (spec `object-trash`, "Emptying the trash"). A person's client only,
+    /// at every agent level.
+    TrashEmpty { vault: String },
     /// Bring object `object` back as commit `commit` left it (all its files,
     /// its title and folder) and commit that alone as a new commit on top: a
     /// [`crate::git::CommitReport`], or `{"committed": false}` when nothing
@@ -1503,7 +1524,16 @@ impl Call {
                 | Call::GitInit { .. }
                 | Call::GitRemote { .. }
                 | Call::GitRestore { .. }
+                | Call::GitDiscard { .. }
+                | Call::TrashEmpty { .. }
         )
+    }
+
+    /// True for the calls that only a person's client may make, whatever the
+    /// vault's agent level: the person-only git calls, and emptying the
+    /// trash, which destroys what an agent's delete only moved there.
+    pub fn is_person_only(&self) -> bool {
+        self.is_person_only_git() || matches!(self, Call::TrashEmpty { .. })
     }
 
     /// True for the git calls that only a person's client may make: abort
@@ -1515,7 +1545,11 @@ impl Call {
     pub fn is_person_only_git(&self) -> bool {
         matches!(
             self,
-            Call::GitAbort { .. } | Call::GitInit { .. } | Call::GitRemote { .. } | Call::GitRestore { .. }
+            Call::GitAbort { .. }
+                | Call::GitInit { .. }
+                | Call::GitRemote { .. }
+                | Call::GitRestore { .. }
+                | Call::GitDiscard { .. }
         )
     }
 
@@ -1534,6 +1568,7 @@ impl Call {
                 | Call::GitShow { .. }
                 | Call::GitObjectVersions { .. }
                 | Call::GitRestore { .. }
+                | Call::GitDiscard { .. }
                 | Call::GitDraftRequest { .. }
                 | Call::GitConflicts { .. }
         )
@@ -1580,6 +1615,8 @@ impl Call {
             Call::GitInit { .. } => "git_init",
             Call::GitRemote { .. } => "git_remote",
             Call::GitRestore { .. } => "git_restore",
+            Call::GitDiscard { .. } => "git_discard",
+            Call::TrashEmpty { .. } => "trash_empty",
             _ => return None,
         })
     }
@@ -1672,6 +1709,8 @@ impl Call {
             | Call::GitShow { vault, .. }
             | Call::GitObjectVersions { vault, .. }
             | Call::GitRestore { vault, .. }
+            | Call::GitDiscard { vault, .. }
+            | Call::TrashEmpty { vault }
             | Call::GitDraftRequest { vault }
             | Call::GitConflicts { vault } => Some(vault),
         }
@@ -1879,6 +1918,25 @@ mod tests {
         let back: T = serde_json::from_str(&line).unwrap();
         assert_eq!(back, value);
         line
+    }
+
+    #[test]
+    fn discard_and_trash_empty_are_person_only_writes() {
+        let discard = Call::GitDiscard { vault: "abc".into(), object: "o".into() };
+        let line = round_trip(Request { id: 137, call: discard.clone() });
+        assert_eq!(line, r#"{"id":137,"method":"git_discard","params":{"vault":"abc","object":"o"}}"#);
+        assert!(discard.is_write() && discard.is_git() && discard.is_person_only_git() && discard.is_person_only());
+        let empty = Call::TrashEmpty { vault: "abc".into() };
+        let line = round_trip(Request { id: 137, call: empty.clone() });
+        assert_eq!(line, r#"{"id":137,"method":"trash_empty","params":{"vault":"abc"}}"#);
+        assert!(empty.is_write() && !empty.is_git() && !empty.is_person_only_git() && empty.is_person_only());
+        assert_eq!(empty.vault(), Some("abc"));
+        // The uncommitted versions: no commit.
+        let line = round_trip(Request {
+            id: 137,
+            call: Call::GitObjectVersions { vault: "abc".into(), object: "o".into(), commit: None },
+        });
+        assert_eq!(line, r#"{"id":137,"method":"git_object_versions","params":{"vault":"abc","object":"o"}}"#);
     }
 
     #[test]
