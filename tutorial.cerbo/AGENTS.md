@@ -2,7 +2,9 @@
 # Working in this Cerbo vault
 
 This folder is a Cerbo vault: Markdown pages with RDF metadata, each page
-stored under its UUID.
+stored under its UUID. A vault folder is always named `<name>.cerbo` and its
+git repository `<name>.cerbo.git`; `cerbo vault rename` renames the vault and
+its folder together.
 
 ## Layout
 
