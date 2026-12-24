@@ -40,7 +40,7 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
 ## Quick start
 
 ```bash
-nix develop                        # dev shell with Rust, Bun, Tauri (or `direnv allow`)
+devenv shell                       # dev shell with Rust, Bun, Tauri (or `direnv allow`)
 nix build .#cerbo-desktop          # desktop app  -> result/bin/cerbo-desktop
 nix build .#cerbo                  # CLI          -> result/bin/cerbo
 ```

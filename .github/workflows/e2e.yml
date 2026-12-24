@@ -22,22 +22,25 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@v16
 
       # Same closure-archive cache as release.yml, under its own key: this
-      # devshell also carries tauri-driver, which is built from source.
+      # dev shell (devenv.nix) also carries tauri-driver, which is built from source.
       - name: Restore Nix closure cache
         id: nix-closure-cache
         uses: actions/cache/restore@v4
         with:
           path: .tmp/nix-closure.tar.zst
-          key: ${{ runner.os }}-e2e-nix-closure-${{ hashFiles('flake.lock', 'nix/*.nix') }}
+          key: ${{ runner.os }}-e2e-nix-closure-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv.nix', 'nix/*.nix') }}
 
       - name: Import cached Nix closure
         if: steps.nix-closure-cache.outputs.cache-hit == 'true'
         run: zstd -d --stdout .tmp/nix-closure.tar.zst | nix-store --import
 
-      - name: Build Nix devshell
+      - name: Install devenv
+        run: nix profile install nixpkgs#devenv
+
+      - name: Build dev shell
         id: devshell
         run: |
-          DEVSHELL_PATH=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
+          DEVSHELL_PATH=$(devenv build shell | jq -r .shell)
           echo "path=$DEVSHELL_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Export Nix closure archive (cache miss)
@@ -77,12 +80,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-
 
-      # Built with cargo inside the devshell (as release.yml does) rather than
+      # Built with cargo inside the dev shell (as release.yml does) rather than
       # `nix build .#cerbo-desktop`, so target/ is cached between runs and the
       # workspace test suite is not rerun here.
       - name: Build desktop app
         run: |
-          nix develop --command bash -euo pipefail <<'BASH'
+          devenv shell -- bash -euo pipefail <<'BASH'
           bun install --frozen-lockfile
           bun run tauri build --no-bundle
           # The daemon the app starts and the scripted agent of the Agent tab
@@ -94,7 +97,7 @@ jobs:
         env:
           CERBO_DESKTOP_BIN: target/release/cerbo-desktop
         run: |
-          nix develop --command bash -euo pipefail <<'BASH'
+          devenv shell -- bash -euo pipefail <<'BASH'
           unset DISPLAY
           bun run test:e2e
           BASH

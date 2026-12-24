@@ -109,6 +109,6 @@ tools=()
 command -v xvfb-run xdotool import xcompmgr > /dev/null ||
   tools=(nix shell nixpkgs#xvfb-run nixpkgs#xdotool nixpkgs#imagemagick nixpkgs#xcompmgr -c)
 WORK=$work BIN=$bin OUT=$out W=$width H=$height CLICK=$click SETTLE=$settle \
-  "${tools[@]}" xvfb-run -a -s "-screen 0 ${width}x${height}x24 -dpi 96" "$work/shoot.sh"
+  "${tools[@]}" xvfb-run -d -s "-screen 0 ${width}x${height}x24 -dpi 96" "$work/shoot.sh"
 
 echo "$out"

@@ -1,6 +1,9 @@
 {
   description = "Cerbo: A minimalist personal knowledge base";
 
+  # Packages, checks and the Home Manager module only. The development shell
+  # is devenv.nix (`devenv shell`); it takes its tools from this flake's lock.
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
@@ -11,7 +14,8 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     # Builds the Rust dependencies once and reuses them (nix/pkgs.nix).
     crane.url = "github:ipetkov/crane";
-    # Rust with the Android standard library, for `devShells.android` only.
+    # Rust with the Android standard library. The flake itself does not use
+    # it: the Android dev shell (devenv.nix) reads its revision from flake.lock.
     rust-overlay.url = "github:oxalica/rust-overlay";
     rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
@@ -24,7 +28,7 @@
       bun2nix,
       home-manager,
       crane,
-      rust-overlay,
+      ...
     }:
     {
       # `services.cerbo.daemon`: see nix/home-manager.nix.
@@ -39,7 +43,7 @@
         };
 
         deps = import ./nix/deps.nix { inherit pkgs; };
-        inherit (deps) tauri-deps dev-deps;
+        inherit (deps) tauri-deps;
 
         cerbo-pkgs = import ./nix/pkgs.nix {
           inherit pkgs tauri-deps;
@@ -261,15 +265,6 @@
         apps.release-workflow-check = {
           type = "app";
           program = "${releaseWorkflowCheck}/bin/release-workflow-check";
-        };
-
-        devShells.default = import ./nix/devshell.nix {
-          inherit pkgs tauri-deps dev-deps tauri-driver;
-        };
-
-        # `nix develop .#android`: building the app for Android phones.
-        devShells.android = import ./nix/android-shell.nix {
-          inherit system nixpkgs rust-overlay dev-deps;
         };
       }
     );

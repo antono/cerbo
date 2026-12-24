@@ -24,7 +24,7 @@ Inside this repository there is usually no `cerbo` on `PATH`. Pick one:
 
 ```bash
 nix build .#cerbo && ./result/bin/cerbo --help      # packaged binary (sets ORT_DYLIB_PATH for search)
-nix develop --command cargo run -p cerbo -- --help  # from source, inside the dev shell
+devenv shell -- cargo run -p cerbo -- --help  # from source, inside the dev shell
 ```
 
 Below, `cerbo …` stands for whichever of these you use.

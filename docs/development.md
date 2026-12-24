@@ -2,25 +2,57 @@
 
 ## Environment
 
-The project uses [Nix Flakes](https://nixos.org/explore/#nix-flakes) for every
-dependency: Rust, Bun, Tauri, WebKit, `tauri-driver` and the rest.
+The development shell is [devenv](https://devenv.sh) (`devenv.nix`): Rust,
+Bun, Tauri, WebKit, `tauri-driver` and the rest. The Nix flake (`flake.nix`)
+builds and installs Cerbo and has no dev shell. `devenv.nix` takes its tools
+from the nixpkgs revision in `flake.lock`, so the shell and `nix build` use
+the same WebKitGTK and Rust, and `nix flake update` updates both.
 
 ```bash
-nix develop        # enter the dev shell
-nix flake show     # list packages, checks and shells
+devenv shell                      # enter the dev shell
+devenv --profile android shell    # the same with the Android SDK, NDK and Rust target
+nix flake show                    # list packages and checks
 ```
 
 With [direnv](https://direnv.net/) installed, `direnv allow` loads the shell
 automatically whenever you enter the directory.
 
 Everything below runs inside that shell (or via
-`nix develop --command bash -c "<command>"`).
+`devenv shell -- bash -c "<command>"`).
+
+### Ports and git worktrees
+
+Several checkouts of the repository (the main one and git worktrees, for
+example one per coding agent) can run the dev server and the e2e suite at the
+same time. On entry the shell runs `scripts/dev-ports.sh`, which gives the
+checkout a slot and exports its ports:
+
+| Variable | Used by | Port |
+|---|---|---|
+| `CERBO_DEV_PORT` | Vite dev server, Tauri's `devUrl` | 1420 + 10 × slot |
+| `CERBO_DEV_HMR_PORT` | Vite HMR with `TAURI_DEV_HOST` | 1421 + 10 × slot |
+| `CERBO_E2E_DRIVER_PORT` | `tauri-driver` of the e2e suite | 4444 + 10 × slot |
+| `CERBO_E2E_NATIVE_PORT` | WebKitWebDriver behind it | 4445 + 10 × slot |
+| `CERBO_CATALOG_PORT` | design system showcase | 6100 + 10 × slot |
+| `CERBO_INSPECTOR_PORT` | WebKit inspector of `dev-debug` | 9222 + 10 × slot |
+
+The main checkout is slot 0 and keeps the well-known ports. A worktree takes
+the lowest free slot the first time its shell starts and keeps it: the slots
+are files in `.git/cerbo-dev-ports/` of the main checkout, each holding the
+path of its worktree, and a removed worktree frees its slot. `CERBO_PORT_SLOT`
+set before the shell starts forces a slot. Outside the dev shell everything
+uses the slot 0 ports.
+
+devenv's own port allocation (`processes.<name>.ports.<port>.allocate`) is
+not used for this: it only steps over ports that something listens on while
+the shell is evaluated, and the WebDriver ports are taken only during a test
+run, so two idle checkouts would get the same ones.
 
 ## Day-to-day commands
 
 ```bash
 bun run tauri dev          # desktop app with hot reload
-bun run dev-debug          # same, with the WebKit inspector on 127.0.0.1:9222
+bun run dev-debug          # same, with the WebKit inspector on 127.0.0.1:$CERBO_INSPECTOR_PORT (9222)
 cargo run -p cerbo -- vault list   # run the CLI from source
 cargo check --workspace    # type-check all crates
 bun run check              # svelte-check
@@ -69,6 +101,11 @@ nix build .#cerboid -o result-cerboid   # the daemon the app starts
 cargo build -p cerbo --bins # cerbo-fake-agent, the scripted ACP agent of the Agent tab specs
 bun run test:e2e            # runs e2e/specs on Xvfb (CERBO_E2E_SHOW=1: on the real display)
 ```
+
+A run starts its own `tauri-driver` and WebKitWebDriver on this checkout's
+ports (see [Ports and git worktrees](#ports-and-git-worktrees)) and its own
+Xvfb display, so runs in different worktrees do not meet. A second run in
+the same checkout stops at once, saying that the port is taken.
 
 For day-to-day runs, `bun run test:e2e:local` (in the dev shell) builds the
 three binaries with cargo instead and runs the suite against them; arguments
@@ -178,7 +215,8 @@ src-tauri/   cerbo-desktop: Tauri commands, window, icons
 src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
 test-vault.cerbo/  fixture vault (flat layout) copied by the e2e suite
-nix/         packages, dev shell, bun manifest
+nix/         packages, Android shell profile, bun manifest
+devenv.nix   the development shell
 docs/        this documentation
 openspec/    feature proposals, designs and specs (archived once shipped)
 ```

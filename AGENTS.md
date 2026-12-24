@@ -12,21 +12,46 @@ Every feature (and every change of behaviour) starts as an OpenSpec change in
 first, then implement it task by task and tick `tasks.md` as you go. Only a
 pure refactor, tooling or docs change goes without one.
 
-## Nix Development Environment
+## Development Environment (devenv)
 
-The project uses Nix Flakes for managing dependencies and development
-environments.
+The development shell is [devenv](https://devenv.sh) (`devenv.nix`). The
+flake (`flake.nix`) only builds and installs Cerbo and has no dev shell;
+`devenv.nix` takes its tools from the nixpkgs revision in `flake.lock`.
 
 ```bash
 # Enter the development shell
-nix develop
+devenv shell
 
-# List all available outputs (packages, devShells)
+# One command in it (from outside)
+devenv shell -- bash -c "<command>"
+
+# List the flake's packages and checks
 nix flake show
 ```
 
 Agents should load `direnv` if they know how (e.g. by running `direnv allow` or
 using a tool that supports it) as the project includes a `.envrc` file.
+
+### Ports: one set per checkout
+
+The shell gives every checkout (the main one and each git worktree) its own
+ports, so agents on different branches run the dev server and the e2e suite
+at the same time (`scripts/dev-ports.sh`). The main checkout keeps the
+well-known ports; a worktree gets them shifted by 10 times its slot:
+
+| Variable | Used by | Main checkout |
+|---|---|---|
+| `CERBO_DEV_PORT` | Vite dev server, Tauri's `devUrl` | 1420 |
+| `CERBO_E2E_DRIVER_PORT` | `tauri-driver` of the e2e suite | 4444 |
+| `CERBO_E2E_NATIVE_PORT` | WebKitWebDriver behind it | 4445 |
+| `CERBO_CATALOG_PORT` | design system showcase | 6100 |
+| `CERBO_INSPECTOR_PORT` | WebKit inspector of `dev-debug` | 9222 |
+
+Never write one of these ports in a command, a config or a test: read the
+variable. Run dev servers and e2e only from the dev shell of the checkout you
+work in, and start the Tauri CLI with `bun run tauri` (it passes the port
+on). An e2e run starts its own `tauri-driver` and WebKitWebDriver and stops
+if its ports are taken; never stop a driver that another checkout started.
 
 ## Package Management
 
@@ -34,13 +59,13 @@ using a tool that supports it) as the project includes a `.envrc` file.
 removing dependencies). Run them inside the Nix development shell:
 
 ```bash
-# Native bun commands (inside devshell)
+# Native bun commands (inside the dev shell)
 bun install
 bun add <package>
 bun add -d <package> # for dev dependencies
 
-# Or via nix develop --command (from outside)
-nix develop --command bash -c "bun install"
+# Or via devenv shell (from outside)
+devenv shell -- bash -c "bun install"
 ```
 
 ## Bun Nix Manifest
@@ -49,7 +74,7 @@ When `package.json` or `bun.lock` changes, regenerate `nix/bun.nix` from the
 current lockfile with:
 
 ```bash
-nix develop --command bunx bun2nix -o nix/bun.nix
+devenv shell -- bunx bun2nix -o nix/bun.nix
 ```
 
 Use `bun install` first if the lockfile needs to be refreshed, then rerun the
@@ -80,15 +105,15 @@ The backend is split into three crates:
 
 ### CLI usage (cerbo)
 
-**ALWAYS run cargo commands inside `nix develop`**.
+**ALWAYS run cargo commands inside the dev shell (`devenv shell`)**.
 
 ```bash
-# Run the CLI tool for vault management (inside devshell)
+# Run the CLI tool for vault management (inside the dev shell)
 cargo run -p cerbo -- vault list
 cargo run -p cerbo -- vault add 'My Vault' /path/to/vault
 
-# Or via nix develop --command (from outside)
-nix develop --command bash -c "cargo run -p cerbo -- vault list"
+# Or via devenv shell (from outside)
+devenv shell -- bash -c "cargo run -p cerbo -- vault list"
 ```
 
 ### CLI API Changes
@@ -112,7 +137,7 @@ point `tsconfig.json` at `./.svelte-kit/tsconfig.json` while it runs and put
 it back afterwards:
 
 ```bash
-nix develop --command bunx shadcn-svelte@latest add <component> -y --no-deps-install
+devenv shell -- bunx shadcn-svelte@latest add <component> -y --no-deps-install
 ```
 
 The CLI writes `$lib/...` imports; this app imports through `#lib/*`
@@ -126,7 +151,8 @@ rewrite them. New UI uses these components (for a dropdown,
 `#lib/components/OptionSelect.svelte`); no native `<select>`.
 
 The widgets and their states are cataloged in the design system showcase:
-`bun run catalog` (dev shell) serves it at http://localhost:6100, and its
+`bun run catalog` (dev shell) serves it at http://localhost:6100 (in a
+worktree at `$CERBO_CATALOG_PORT`), and its
 sources live in `catalog/` (a standalone Vite page, not part of the app's
 build). A widget change is looked at there in both themes before it ships.
 Dialogs also share the global widget classes at the end of `src/app.css`

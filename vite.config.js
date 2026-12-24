@@ -10,6 +10,9 @@ import { configDefaults } from "vitest/config";
 import { sveltekit } from "@sveltejs/kit/vite";
 
 const host = process.env.TAURI_DEV_HOST;
+// This checkout's own ports in the dev shell (scripts/dev-ports.sh).
+const devPort = Number(process.env.CERBO_DEV_PORT ?? 1420);
+const hmrPort = Number(process.env.CERBO_DEV_HMR_PORT ?? 1421);
 
 // A mobile build: the Tauri CLI sets TAURI_ENV_PLATFORM for the frontend build
 // it runs (`tauri android build` gives "android"). CERBO_MOBILE=1 forces the
@@ -38,14 +41,14 @@ export default defineConfig(async () => ({
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
-    port: 1420,
+    port: devPort,
     strictPort: true,
     host: host || false,
     hmr: host
       ? {
           protocol: "ws",
           host,
-          port: 1421,
+          port: hmrPort,
         }
       : undefined,
     watch: {
