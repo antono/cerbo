@@ -16,6 +16,7 @@ mod object;
 mod ontology;
 mod page;
 mod paths;
+mod remote_notification;
 mod search_history;
 mod semantic;
 mod storage;
@@ -251,6 +252,7 @@ pub fn run_with_link(link: Option<String>) {
         .manage(WatcherState::default())
         .manage(ActiveVaultState::default())
         .manage(IndexGate::default())
+        .manage(remote_notification::RemoteNotifications::default())
         .setup(|app| {
             #[cfg(target_os = "android")]
             android::use_app_dirs(app.handle());
@@ -341,6 +343,7 @@ pub fn run_with_link(link: Option<String>) {
             // remote changes, sync and its conflicts
             git_sync::git_watch_remote_changes,
             git_sync::git_remote_notification,
+            git_sync::git_clear_remote_notification,
             git_sync::git_sync,
             git_sync::git_resolve,
             git_sync::git_abort,

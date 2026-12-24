@@ -681,6 +681,7 @@ dependencies = [
  "clap",
  "gtk",
  "notify",
+ "notify-rust",
  "serde",
  "serde_json",
  "tauri",

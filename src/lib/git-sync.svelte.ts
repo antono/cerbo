@@ -104,7 +104,7 @@ async function onGitEvent(event: GitDaemonEvent): Promise<void> {
     void refreshGitStatus(app.activeVaultId);
     const { title, body } = remoteNotification(event, vaultName(event.vault));
     try {
-      await invoke<boolean>('git_remote_notification', { title, body });
+      await invoke<boolean>('git_remote_notification', { vaultId: event.vault, title, body });
     } catch (e) {
       console.warn('git: no OS notification:', errorText(e));
     }
@@ -121,10 +121,18 @@ function setOutcome(vaultId: string, outcome: SyncOutcome | null): void {
   syncState.outcome = outcome ? { ...rest, [vaultId]: outcome } : rest;
 }
 
-/** Hide the notice of `vaultId` (Later). */
-export function dismissNotice(vaultId: string): void {
+/** Forget the remote changes of `vaultId`, and withdraw their OS notification. */
+function forgetRemote(vaultId: string): void {
   const { [vaultId]: _gone, ...rest } = syncState.remote;
   syncState.remote = rest;
+  invoke('git_clear_remote_notification', { vaultId }).catch((e) => {
+    console.warn('git: cannot withdraw the OS notification:', errorText(e));
+  });
+}
+
+/** Hide the notice of `vaultId` (Later). */
+export function dismissNotice(vaultId: string): void {
+  forgetRemote(vaultId);
   setOutcome(vaultId, null);
 }
 
@@ -204,15 +212,12 @@ async function afterSync(vaultId: string, report: SyncReport): Promise<void> {
     void loadVaultObjects();
     if (app.currentUuid) void loadAttachments(app.currentUuid);
   }
+  forgetRemote(vaultId);
   if (report.status === 'conflicts') {
-    const { [vaultId]: _gone, ...rest } = syncState.remote;
-    syncState.remote = rest;
     setOutcome(vaultId, { kind: 'conflicts', text: conflictsText(report.conflicts.length) });
     await openConflicts(vaultId);
     return;
   }
-  const { [vaultId]: _gone, ...rest } = syncState.remote;
-  syncState.remote = rest;
   setOutcome(vaultId, { kind: 'done', text: syncDoneText(report) });
   if (syncState.conflictsVault === vaultId) syncState.conflicts = null;
 }

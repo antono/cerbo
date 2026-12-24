@@ -43,6 +43,8 @@ cerbo-core = { path = "../core", features = ["embeddings", "ssh"] }
 # Reads files copied in a file manager when the webview's paste event lacks them.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+# Updates a shown notification, which tauri-plugin-notification cannot do here.
+notify-rust = "4"
 
 [dev-dependencies]
 tempfile = "3"
