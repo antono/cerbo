@@ -29,6 +29,10 @@ devenv shell -- bash -c "<command>"
 nix flake show
 ```
 
+How to work with it (worktrees, ports, the Android profile, changing the
+shell, troubleshooting) is in [docs/devenv.md](docs/devenv.md): read it before
+you start a dev server or the e2e suite, or change `devenv.nix`.
+
 Agents should load `direnv` if they know how (e.g. by running `direnv allow` or
 using a tool that supports it) as the project includes a `.envrc` file.
 

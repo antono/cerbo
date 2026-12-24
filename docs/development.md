@@ -20,6 +20,9 @@ automatically whenever you enter the directory.
 Everything below runs inside that shell (or via
 `devenv shell -- bash -c "<command>"`).
 
+The task-by-task guide to the shell (worktrees, Android, changing it,
+troubleshooting) is [devenv.md](devenv.md).
+
 ### Ports and git worktrees
 
 Several checkouts of the repository (the main one and git worktrees, for
