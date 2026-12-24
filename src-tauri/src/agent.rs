@@ -267,7 +267,14 @@ fn set_status(shared: &Shared, sink: &Sink, status: ConnectionStatus) {
 /// Whether the window wants to hear of `event`: the Agent tab, or the git
 /// notifications ([`is_git_event`]).
 fn forwarded(event: &Event) -> bool {
-    matches!(event, Event::Session { .. } | Event::ApprovalRequested { .. } | Event::ApprovalResolved { .. } | Event::Resync)
+    matches!(
+        event,
+        Event::Session { .. }
+            | Event::ApprovalRequested { .. }
+            | Event::ApprovalResolved { .. }
+            | Event::TemporaryChanged { .. }
+            | Event::Resync
+    )
         || is_git_event(event)
 }
 

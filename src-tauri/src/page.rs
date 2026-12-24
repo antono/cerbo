@@ -42,7 +42,7 @@ pub async fn page_create_of_class(
 #[tauri::command]
 #[allow(non_snake_case)]
 pub fn page_read(app: AppHandle, uuid: String) -> Result<String, String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     cerbo_core::page::page_read(&ctx, uuid)
 }
 
@@ -53,7 +53,7 @@ pub async fn page_write(
     uuid: String,
     content: String,
 ) -> Result<String, String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     off_main(&app, move || cerbo_core::page::page_write(&ctx, uuid, content)).await
 }
 
@@ -64,7 +64,7 @@ pub async fn page_update_title(
     uuid: String,
     newTitle: String,
 ) -> Result<(), String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     off_main(&app, move || cerbo_core::page::page_update_title(&ctx, uuid, newTitle)).await
 }
 

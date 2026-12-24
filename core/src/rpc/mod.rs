@@ -76,7 +76,13 @@ pub mod launch;
 ///    [`Call::CanvasEdit`] and the object type `Canvas` (spec
 ///    `agent-canvas-tools`); an older daemon would answer them with a parse
 ///    error.
-pub const PROTOCOL_VERSION: u32 = 22;
+/// 23: temporary objects (spec `temporary-objects`): the `temporary` flag of
+///    [`Call::PageCreate`], [`Call::DatabaseCreate`] and
+///    [`Call::CanvasCreate`], which an older daemon would ignore and write
+///    into the vault; [`Call::TemporaryList`], [`Call::TemporarySave`],
+///    [`Call::TemporaryDiscard`], [`Call::TemporaryClear`] and
+///    [`Event::TemporaryChanged`].
+pub const PROTOCOL_VERSION: u32 = 23;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -283,6 +289,19 @@ impl std::error::Error for RpcError {}
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
     Changed,
+    Removed,
+}
+
+/// What happened to a temporary object, as told in an
+/// [`Event::TemporaryChanged`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemporaryChange {
+    /// An agent made it: the window opens it.
+    Created,
+    Changed,
+    /// It is an object of the vault now.
+    Saved,
     Removed,
 }
 
@@ -559,6 +578,9 @@ pub struct OpenRef {
     pub title: String,
     #[serde(rename = "objectType", default)]
     pub object_type: String,
+    /// A temporary object (spec `temporary-objects`): not in the vault.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub temporary: bool,
 }
 
 /// One agent session, as listed.
@@ -761,6 +783,10 @@ pub enum Event {
     /// An object of a vault changed: written, created, trashed, or edited
     /// outside Cerbo.
     PageChanged { vault: String, page: String, change: ChangeKind, origin: Origin },
+    /// A temporary object of a vault was made, changed, saved into the vault
+    /// or deleted (spec `temporary-objects`). Sent to app and CLI connections
+    /// only.
+    TemporaryChanged { vault: String, object: String, change: TemporaryChange },
     /// The list of served vaults changed.
     VaultsChanged,
     /// An agent asked for a change that waits for a person.
@@ -817,6 +843,7 @@ impl Event {
     pub fn vault(&self) -> Option<&str> {
         match self {
             Event::PageChanged { vault, .. }
+            | Event::TemporaryChanged { vault, .. }
             | Event::ApprovalResolved { vault, .. }
             | Event::Session { vault, .. }
             | Event::RemoteAhead { vault, .. }
@@ -1048,6 +1075,10 @@ pub enum Call {
         /// The page's virtual path (its folder).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Make a temporary object, outside the vault (spec
+        /// `temporary-objects`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        temporary: bool,
     },
     /// Replace the page's text. With `base_version`, the `version` that
     /// [`Call::PageRead`] returned for the text the new content was written
@@ -1137,6 +1168,10 @@ pub enum Call {
         /// The database's virtual path (its folder).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Make a temporary object, outside the vault (spec
+        /// `temporary-objects`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        temporary: bool,
     },
     /// Apply one edit to a database: a table, a column or a row. The answer
     /// is the database after the edit, with the id of a row `addRow` made.
@@ -1148,7 +1183,23 @@ pub enum Call {
         /// The canvas's virtual path (its folder).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Make a temporary object, outside the vault (spec
+        /// `temporary-objects`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        temporary: bool,
     },
+    /// The temporary objects of a vault, oldest first: `[{uuid, title,
+    /// type, virtualPath}]` (spec `temporary-objects`). A person's clients
+    /// only.
+    TemporaryList { vault: String },
+    /// Make a temporary object an object of the vault, with the same uuid. A
+    /// person's clients only.
+    TemporarySave { vault: String, object: String },
+    /// Delete a temporary object at once. A person's clients only.
+    TemporaryDiscard { vault: String, object: String },
+    /// Delete every vault's temporary objects (the app quits or starts). A
+    /// person's clients only.
+    TemporaryClear {},
     /// Apply operations to a canvas, all or none (design D5). With
     /// `base_version`, the `version` the operations were made against, a
     /// canvas changed since is refused with [`CODE_CONFLICT`]. The answer is
@@ -1542,6 +1593,7 @@ impl Call {
             | Call::VaultFetch { .. }
             | Call::VaultClose { .. }
             | Call::Stop
+            | Call::TemporaryClear {}
             | Call::Subscribe { .. }
             | Call::ApprovalList { .. }
             | Call::ApprovalAnswer { .. }
@@ -1561,6 +1613,9 @@ impl Call {
             | Call::HostRead { vault, .. }
             | Call::HostWrite { vault, .. }
             | Call::PageList { vault }
+            | Call::TemporaryList { vault }
+            | Call::TemporarySave { vault, .. }
+            | Call::TemporaryDiscard { vault, .. }
             | Call::PageRead { vault, .. }
             | Call::AttachmentList { vault, .. }
             | Call::AttachmentInfo { vault, .. }
@@ -1923,7 +1978,7 @@ mod tests {
         });
         round_trip(Request {
             id: 4,
-            call: Call::PageCreate { vault: "v".into(), title: "T".into(), content: None, path: Some("a/b".into()) },
+            call: Call::PageCreate { vault: "v".into(), title: "T".into(), content: None, path: Some("a/b".into()), temporary: false },
         });
         round_trip(Request { id: 5, call: Call::PageMove { vault: "v".into(), page: "p".into(), path: None } });
         round_trip(Request {
@@ -1950,7 +2005,7 @@ mod tests {
         use crate::database_edit::DatabaseEdit;
         let list = Call::DatabaseList { vault: "v".into() };
         let read = Call::DatabaseRead { vault: "v".into(), database: "d".into() };
-        let create = Call::DatabaseCreate { vault: "v".into(), title: "Library".into(), path: Some("home".into()) };
+        let create = Call::DatabaseCreate { vault: "v".into(), title: "Library".into(), path: Some("home".into()), temporary: false };
         let edit = Call::DatabaseEdit {
             vault: "v".into(),
             database: "d".into(),
@@ -1983,12 +2038,46 @@ mod tests {
     }
 
     #[test]
+    fn temporary_calls_and_flag_round_trip() {
+        const { assert!(PROTOCOL_VERSION >= 23, "temporary objects came with protocol 23") };
+        let create = Call::PageCreate { vault: "v".into(), title: "T".into(), content: None, path: None, temporary: true };
+        assert_eq!(
+            round_trip(Request { id: 1, call: create }),
+            r#"{"id":1,"method":"page_create","params":{"vault":"v","title":"T","temporary":true}}"#
+        );
+        // A request without the flag makes a vault object.
+        let plain: Request = serde_json::from_str(r#"{"id":2,"method":"database_create","params":{"vault":"v","title":"T"}}"#).unwrap();
+        assert!(matches!(plain.call, Call::DatabaseCreate { temporary: false, .. }));
+        let save = Call::TemporarySave { vault: "v".into(), object: "o".into() };
+        assert_eq!(
+            round_trip(Request { id: 3, call: save.clone() }),
+            r#"{"id":3,"method":"temporary_save","params":{"vault":"v","object":"o"}}"#
+        );
+        let list = Call::TemporaryList { vault: "v".into() };
+        let discard = Call::TemporaryDiscard { vault: "v".into(), object: "o".into() };
+        for call in [&save, &list, &discard] {
+            round_trip(Request { id: 4, call: call.clone() });
+            assert_eq!(call.vault(), Some("v"));
+            // They never go through the vault's write path.
+            assert!(!call.is_write());
+        }
+        assert_eq!(round_trip(Request { id: 5, call: Call::TemporaryClear {} }), r#"{"id":5,"method":"temporary_clear","params":{}}"#);
+        assert_eq!(Call::TemporaryClear {}.vault(), None);
+        let event = Event::TemporaryChanged { vault: "v".into(), object: "o".into(), change: TemporaryChange::Created };
+        assert_eq!(event.vault(), Some("v"));
+        assert_eq!(
+            round_trip(ServerMessage::Event { event }),
+            r#"{"type":"event","event":{"kind":"temporary_changed","vault":"v","object":"o","change":"created"}}"#
+        );
+    }
+
+    #[test]
     fn canvas_calls_round_trip_and_only_create_and_edit_are_writes() {
         use crate::canvas_edit::CanvasOp;
         const { assert!(PROTOCOL_VERSION >= 22, "the canvas calls came with protocol 22") };
         let list = Call::CanvasList { vault: "v".into() };
         let read = Call::CanvasRead { vault: "v".into(), canvas: "c".into() };
-        let create = Call::CanvasCreate { vault: "v".into(), title: "Map".into(), path: Some("projects".into()) };
+        let create = Call::CanvasCreate { vault: "v".into(), title: "Map".into(), path: Some("projects".into()), temporary: false };
         let edit = Call::CanvasEdit {
             vault: "v".into(),
             canvas: "c".into(),

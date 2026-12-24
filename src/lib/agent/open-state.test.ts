@@ -30,6 +30,16 @@ describe('openState', () => {
     expect(open.view?.title).toBe('Work');
   });
 
+  it('says that the open object is temporary', () => {
+    expect(openState({ ...base, temporary: [{ uuid: 'p1' }] }).object).toEqual({
+      uuid: 'p1',
+      title: 'Index',
+      objectType: 'Note',
+      temporary: true,
+    });
+    expect(openState({ ...base, temporary: [{ uuid: 'other' }] }).object?.temporary).toBeUndefined();
+  });
+
   it('has no object when nothing (known) is open', () => {
     expect(openState({ ...base, currentUuid: null }).object).toBeUndefined();
     expect(openState({ ...base, currentUuid: 'gone' }).object).toBeUndefined();

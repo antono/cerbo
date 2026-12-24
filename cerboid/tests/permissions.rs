@@ -153,7 +153,7 @@ fn a_vault_nobody_configured_is_read_only_for_an_agent() {
     // Every kind of write is refused with a message that says why.
     let writes = [
         edit_call(&id, &page, "changed\n"),
-        Call::PageCreate { vault: id.clone(), title: "New".into(), content: None, path: None },
+        Call::PageCreate { vault: id.clone(), title: "New".into(), content: None, path: None, temporary: false },
         Call::PageRename { vault: id.clone(), page: page.clone(), title: "Other".into() },
         Call::PageMove { vault: id.clone(), page: page.clone(), path: Some("a".into()) },
         Call::PageTrash { vault: id.clone(), page: page.clone() },
@@ -479,7 +479,7 @@ fn an_agent_that_hangs_up_cancels_what_it_left_pending() {
     person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
     let mut agent = env.agent("opencode", &id);
     agent.send(edit_call(&id, &page, "after\n")).unwrap();
-    agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None }).unwrap();
+    agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None, temporary: false }).unwrap();
     wait_queue(&mut person, 2);
 
     drop(agent);
@@ -537,14 +537,14 @@ fn a_write_queued_behind_others_is_dropped_when_its_agent_went_away() {
     // The person's write holds the queue; the agents' writes wait behind it.
     let mut person = env.connect(ClientKind::Cli, "person");
     let blocker = person
-        .send(Call::PageCreate { vault: id.clone(), title: "Blocker".into(), content: None, path: None })
+        .send(Call::PageCreate { vault: id.clone(), title: "Blocker".into(), content: None, path: None, temporary: false })
         .unwrap();
     let mut gone = env.agent("opencode", &id);
     gone.send(edit_call(&id, &page, "the agent's text\n")).unwrap();
-    gone.send(Call::PageCreate { vault: id.clone(), title: "Abandoned".into(), content: None, path: None }).unwrap();
+    gone.send(Call::PageCreate { vault: id.clone(), title: "Abandoned".into(), content: None, path: None, temporary: false }).unwrap();
     let mut kept = env.agent("kept", &id);
     let kept_write =
-        kept.send(Call::PageCreate { vault: id.clone(), title: "Kept".into(), content: None, path: None }).unwrap();
+        kept.send(Call::PageCreate { vault: id.clone(), title: "Kept".into(), content: None, path: None, temporary: false }).unwrap();
     // Let the daemon queue all three, then lose one agent.
     std::thread::sleep(Duration::from_millis(300));
     drop(gone);
@@ -727,7 +727,7 @@ fn an_agent_cannot_reach_a_vault_it_is_not_bound_to() {
             Call::SearchText { vault: selector.clone(), query: "b".into(), limit: 5, types: vec![], annotated: vec![] },
             Call::Permission { vault: selector.clone() },
             edit_call(&selector, &page_b, "overwritten\n"),
-            Call::PageCreate { vault: selector.clone(), title: "Planted".into(), content: None, path: None },
+            Call::PageCreate { vault: selector.clone(), title: "Planted".into(), content: None, path: None, temporary: false },
             Call::Subscribe { vault: Some(selector.clone()), remote_changes: false },
         ] {
             let err = agent.call(call.clone()).unwrap_err();
@@ -826,7 +826,7 @@ fn an_exit_for_an_update_finishes_queued_writes_and_rejects_waiting_requests() {
     let mut person = env.connect(ClientKind::App, "app");
     person.call(Call::Subscribe { vault: None, remote_changes: false }).unwrap();
     let mut agent = env.agent("opencode", &id);
-    let asked = agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None }).unwrap();
+    let asked = agent.send(Call::PageCreate { vault: id.clone(), title: "Extra".into(), content: None, path: None, temporary: false }).unwrap();
     wait_queue(&mut person, 1);
     // A person's write sits in the queue, held before it touches the file.
     let mut writer = env.connect(ClientKind::Cli, "cli");

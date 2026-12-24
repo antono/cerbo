@@ -55,6 +55,16 @@ A canvas is a board of cards and arrows (JSON Canvas); its file is `canvas.json`
 - To state a fact between two objects, put a `file` card for each and join them with an edge labelled with a prefixed name, such as `schema:author` from the book to the person: it becomes a triple in the vault graph. Lay cards out so they do not overlap (a card is often 250 by 60, a grid step of 300 is enough), and put a whole layout in one call so the user approves it once.
 - `page_delete` moves a canvas to the trash like a page, and `page_restore` puts it back with its cards.
 
+## Temporary objects
+
+`page_create`, `database_create` and `canvas_create` take `temporary: true`. The object is then made outside the vault and shown to the user at once, for a detailed report they did not ask to keep (the `usage` guide says when). The answer carries its UUID and `temporary: true`.
+
+- Read and change it with the usual tools by that UUID; what they return also carries `temporary: true`. None of this waits for approval or is entered in the change log.
+- It is not in `page_list`, the searches, backlinks or the graph, and `page_add_link` is refused for it: write links in its text.
+- It is deleted when Cerbo closes. Only the user makes it an object of the vault, with "Save to Vault"; its UUID stays the same, so a link you gave keeps working.
+- `page_delete` deletes it at once: there is no trash for it.
+- A view, a memory and an ontology cannot be temporary. Without an open Cerbo window the call fails and nothing is made: answer in text.
+
 ## After a change
 
 Reading the page again with `page_read` confirms the result. Page changes are entered in the agent change log with your name, so the user can see what you did.

@@ -16,6 +16,11 @@ const session = (id: string, state: SessionInfo['state']): SessionInfo => ({
 });
 
 describe('applyApprovalEvent', () => {
+  it('keeps the list on an event that is not about approvals', () => {
+    const pending = applyApprovalEvent([], { kind: 'approval_requested', approval: EDIT_APPROVAL });
+    expect(applyApprovalEvent(pending, { kind: 'temporary_changed', vault: 'v', object: 'o', change: 'created' })).toEqual(pending);
+  });
+
   it('adds a request once and drops it when resolved', () => {
     const asked = applyApprovalEvent([], { kind: 'approval_requested', approval: EDIT_APPROVAL });
     expect(applyApprovalEvent(asked, { kind: 'approval_requested', approval: EDIT_APPROVAL })).toHaveLength(1);

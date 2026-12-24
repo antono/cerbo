@@ -43,6 +43,15 @@ import { systemLink } from './system-link';
 import { panelSubjectOf, type PanelSubject } from './panel-subject';
 import { viewerFor } from './viewers/registry';
 import { parseZoom } from './zoom';
+import {
+  isTemporaryChangedEvent,
+  objectsWithTemporary,
+  pagesWithTemporary,
+  TEMPORARY_TEXT,
+  withoutTemporary,
+  type TemporaryObject,
+  type UnsavedTemporary,
+} from './temporary';
 // Mobile builds have no folder picker; their vaults live in the app's own storage.
 import { IS_MOBILE } from './platform';
 import { applyZoom } from './zoom-host';
@@ -187,6 +196,15 @@ export const app = $state({
   hiddenTypes: ['Attachment', 'Memory'] as string[],
   // The open vault's `prefix → namespace` map for mentions; null until loaded.
   prefixMap: null as PrefixMap | null,
+  // The open vault's temporary objects (spec `temporary-objects`), oldest
+  // first: made by an agent outside the vault, gone when Cerbo closes. They
+  // are also in `pages` and `vaultObjects` so lookups by UUID find them, and
+  // never in `treeObjects`.
+  temporary: [] as TemporaryObject[],
+  // The temporary object whose discard is being confirmed.
+  confirmDiscardTemporary: null as string | null,
+  // The temporary object being saved to the vault (its buttons wait).
+  savingTemporary: null as string | null,
   currentUuid: null as string | null,
   currentContent: '',
   // An object shown by a viewer plugin in place of the page editor (a
@@ -400,6 +418,7 @@ export function closeAllDialogs() {
   app.renameUuid = null;
   app.renameTitle = '';
   app.confirmDeleteUuid = null;
+  app.confirmDiscardTemporary = null;
   app.confirmRemoveVault = null;
   app.showSparqlConsole = false;
   app.showGitCredentials = false;
@@ -570,7 +589,8 @@ export function pageUuids(): string[] {
 }
 
 export function pageTitles(): string[] {
-  return app.pages.map((p) => p.title);
+  // Link autocomplete: a vault page does not link to a temporary object.
+  return vaultOnlyPages().map((p) => p.title);
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -677,6 +697,11 @@ export async function openVault(vaultId: string): Promise<void> {
     app.activeVaultId = vaultId;
     await invoke('vault_set_active', { id: vaultId });
     await loadHiddenTypes(vaultId);
+    // Another vault's temporary objects stay in their store; this vault's are
+    // listed before its pages, so the first lookup finds them.
+    app.temporary = [];
+    vaultPages = [];
+    vaultObjectsOnly = [];
     await loadPages();
     app.collapsedFolders = pruneCollapsed(app.uiCollapsedFolders[vaultId] ?? [], treeEntries(), app.layout);
     await restoreActiveView(vaultId);
@@ -688,18 +713,18 @@ export async function openVault(vaultId: string): Promise<void> {
     if (!vault) return;
 
     // Create Index page if vault is completely empty
-    if (app.pages.length === 0) {
+    if (vaultPages.length === 0) {
       await createPage('Index');
       return;
     }
 
     // Restore last-open page
     const last = vault.lastOpenPage;
-    if (last && app.pages.find((p) => p.uuid === last)) {
+    if (last && vaultPages.find((p) => p.uuid === last)) {
       await openPage(last);
-    } else if (app.pages.length > 0) {
-      const indexPage = app.pages.find((p) => p.title === 'Index');
-      await openPage(indexPage ? indexPage.uuid : app.pages[0].uuid);
+    } else if (vaultPages.length > 0) {
+      const indexPage = vaultPages.find((p) => p.title === 'Index');
+      await openPage(indexPage ? indexPage.uuid : vaultPages[0].uuid);
     } else {
       app.currentUuid = null;
       app.viewer = null;
@@ -727,6 +752,9 @@ export function cancelFolderRename(): void {
   if (pending && app.activeVaultId === pending.id) {
     app.activeVaultId = null;
     app.pages = [];
+    vaultPages = [];
+    vaultObjectsOnly = [];
+    app.temporary = [];
     app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
@@ -858,6 +886,9 @@ export function askRemoveVaults(ids: string[], opts: { missing?: boolean; fromSe
 function closeOpenVault(): void {
   app.activeVaultId = null;
   app.pages = [];
+  vaultPages = [];
+  vaultObjectsOnly = [];
+  app.temporary = [];
   app.treeObjects = null;
   app.currentUuid = null;
   app.viewer = null;
@@ -911,6 +942,9 @@ export function cancelMigration(): void {
   if (pending && app.activeVaultId === pending.vaultId) {
     app.activeVaultId = null;
     app.pages = [];
+    vaultPages = [];
+    vaultObjectsOnly = [];
+    app.temporary = [];
     app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
@@ -947,6 +981,9 @@ export function cancelFetch(): void {
   if (pending && app.activeVaultId === pending.vaultId) {
     app.activeVaultId = null;
     app.pages = [];
+    vaultPages = [];
+    vaultObjectsOnly = [];
+    app.temporary = [];
     app.treeObjects = null;
     app.currentUuid = null;
     app.viewer = null;
@@ -1027,9 +1064,11 @@ export async function quickAddVault(): Promise<void> {
 
 export async function loadPages(): Promise<void> {
   if (!app.activeVaultId) return;
+  // First, so a temporary object renamed in the window shows its new title.
+  await loadTemporary();
   try {
-    const pages = await invoke<PageMeta[]>('page_list');
-    app.pages = pages;
+    vaultPages = await invoke<PageMeta[]>('page_list');
+    mergeTemporary();
   } catch (e) {
     setError(String(e));
   }
@@ -1050,6 +1089,210 @@ export async function loadPages(): Promise<void> {
   }
   // Titles and missing pages in the active view follow the pages.
   if (app.activeViewId) void loadActiveView();
+}
+
+// ── Temporary objects (spec `temporary-objects`) ─────────────────────────────
+
+// The vault's own pages and objects, without the temporary ones that
+// `app.pages` and `app.vaultObjects` also hold.
+let vaultPages: PageMeta[] = [];
+let vaultObjectsOnly: VaultObject[] = [];
+
+/** Whether `uuid` was a temporary object that is deleted now (`temporary_gone`). */
+async function wasTemporary(uuid: string): Promise<boolean> {
+  try {
+    return await invoke<boolean>('temporary_gone', { uuid });
+  } catch {
+    return false;
+  }
+}
+
+function mergeTemporary(): void {
+  app.pages = pagesWithTemporary(vaultPages, app.temporary) as PageMeta[];
+  app.vaultObjects = objectsWithTemporary(vaultObjectsOnly, app.temporary) as VaultObject[];
+}
+
+/** Whether `uuid` is a temporary object of the open vault. */
+export function isTemporary(uuid: string | null | undefined): boolean {
+  return !!uuid && app.temporary.some((t) => t.uuid === uuid);
+}
+
+/** The pages of the vault itself: what search and link autocomplete offer. */
+export function vaultOnlyPages(): PageMeta[] {
+  return withoutTemporary(app.pages, app.temporary);
+}
+
+/** The objects of the vault itself, without the temporary ones. */
+export function vaultOnlyObjects(): VaultObject[] {
+  return withoutTemporary(app.vaultObjects, app.temporary);
+}
+
+/** The object in the main area, when it is temporary. */
+export function openTemporary(): TemporaryObject | null {
+  const uuid = app.viewer?.uuid ?? app.currentUuid;
+  return app.temporary.find((t) => t.uuid === uuid) ?? null;
+}
+
+/** Read the open vault's temporary objects again. */
+export async function loadTemporary(): Promise<void> {
+  const vaultId = app.activeVaultId;
+  if (!vaultId) return;
+  try {
+    const list = await invoke<TemporaryObject[]>('temporary_list', { vaultId });
+    if (app.activeVaultId !== vaultId) return;
+    app.temporary = list;
+    mergeTemporary();
+  } catch (e) {
+    // No daemon: there are no temporary objects to show either.
+    console.error('Failed to list temporary objects:', e);
+  }
+}
+
+/** The temporary objects of every registered vault, for the quit dialog. */
+export async function listUnsavedTemporary(): Promise<UnsavedTemporary[]> {
+  const found: UnsavedTemporary[] = [];
+  for (const vault of app.vaults) {
+    try {
+      const list = await invoke<TemporaryObject[]>('temporary_list', { vaultId: vault.id });
+      for (const object of list) {
+        found.push({
+          ...object,
+          vaultId: vault.id,
+          vaultName: vault.id === app.activeVaultId ? null : vault.name,
+          saved: false,
+          error: null,
+        });
+      }
+    } catch {
+      // A vault the daemon does not serve has no temporary objects.
+    }
+  }
+  return found;
+}
+
+/**
+ * Make temporary object `uuid` of vault `vaultId` (default: the open one) an
+ * object of that vault, after the editor saved what was typed into it.
+ * Rejects with the reason when it cannot be written.
+ */
+export async function saveTemporary(uuid: string, vaultId: string | null = app.activeVaultId): Promise<void> {
+  if (!vaultId) return;
+  app.savingTemporary = uuid;
+  try {
+    await runEditorLeaveHooks();
+    await invoke('temporary_save', { vaultId, uuid });
+    if (vaultId === app.activeVaultId) {
+      await Promise.all([loadPages(), loadVaultObjects()]);
+      if (app.currentUuid === uuid) {
+        revealPage(uuid);
+        void loadAttachments(uuid);
+      }
+    }
+  } finally {
+    app.savingTemporary = null;
+  }
+}
+
+/** `saveTemporary` for a button: a failure shows as the app's error. */
+export async function saveTemporaryHere(uuid: string): Promise<void> {
+  try {
+    await saveTemporary(uuid);
+  } catch (e) {
+    setError(`Could not save to the vault: ${errorMessage(e)}`);
+  }
+}
+
+/** Delete temporary object `uuid` of the open vault at once (after the confirmation). */
+export async function discardTemporary(uuid: string): Promise<void> {
+  const vaultId = app.activeVaultId;
+  if (!vaultId) return;
+  try {
+    await invoke('temporary_discard', { vaultId, uuid });
+    await afterTemporaryGone(uuid);
+  } catch (e) {
+    setError(`Could not discard: ${errorMessage(e)}`);
+  }
+}
+
+/** A temporary object is gone: leave it for what was open before it. */
+async function afterTemporaryGone(uuid: string): Promise<void> {
+  const wasOpen = app.viewer?.uuid === uuid || (!app.viewer && app.currentUuid === uuid);
+  await loadTemporary();
+  if (!wasOpen) return;
+  app.diff = null;
+  const before = previousStep(uuid);
+  if (before) {
+    await openCerboObject(before);
+  } else if (vaultPages.length > 0) {
+    app.viewer = null;
+    await openPage(vaultPages[0].uuid);
+  } else {
+    app.viewer = null;
+    app.currentUuid = null;
+    app.currentContent = '';
+  }
+}
+
+/** The newest history step before the current one that still opens and is not `uuid`. */
+function previousStep(uuid: string): string | null {
+  for (let i = Math.min(app.historyIndex, app.history.length - 1); i >= 0; i--) {
+    const step = app.history[i];
+    if (step === uuid) continue;
+    const kind = targetOf(step).kind;
+    if (kind === 'page' || kind === 'viewer') return step;
+  }
+  return null;
+}
+
+function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'object' && e !== null && 'message' in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
+
+/**
+ * Follow the daemon's `temporary_changed` events: a temporary object an agent
+ * made opens in the main area at once (after the open object's edits are
+ * saved), a changed one is read again, a saved or removed one leaves the list.
+ * Returns the unlisten function.
+ */
+export function initTemporary(eventName: string): Promise<UnlistenFn> {
+  return listen<unknown>(eventName, (message) => {
+    const event = message.payload;
+    if (!isTemporaryChangedEvent(event) || event.vault !== app.activeVaultId) return;
+    void (async () => {
+      switch (event.change) {
+        case 'created':
+          await loadTemporary();
+          if (isTemporary(event.object)) {
+            await runEditorLeaveHooks();
+            await openCerboObject(event.object);
+          }
+          break;
+        case 'changed':
+          await loadTemporary();
+          await refreshOpenPage(event.object);
+          break;
+        case 'saved':
+          await Promise.all([loadPages(), loadVaultObjects()]);
+          break;
+        case 'removed':
+          await afterTemporaryGone(event.object);
+          break;
+      }
+    })();
+  });
+}
+
+/** Show page `uuid`'s text as it is on disk now, when it is open and has no unsaved edits. */
+async function refreshOpenPage(uuid: string): Promise<void> {
+  if (app.viewer || app.currentUuid !== uuid || app.pageUnsaved) return;
+  try {
+    const content = await invoke<string>('page_read', { uuid });
+    if (app.currentUuid === uuid && !app.pageUnsaved && content !== app.currentContent) app.currentContent = content;
+  } catch (e) {
+    console.error('Failed to read the temporary page again:', e);
+  }
 }
 
 export async function loadPrefixMap(): Promise<void> {
@@ -1077,8 +1320,8 @@ export async function runSparqlQuery(query: string): Promise<SparqlResponse> {
 export async function loadVaultObjects(): Promise<void> {
   if (!app.activeVaultId) return;
   try {
-    const objects = await invoke<VaultObject[]>('vault_objects_list', { vaultId: app.activeVaultId });
-    app.vaultObjects = objects;
+    vaultObjectsOnly = await invoke<VaultObject[]>('vault_objects_list', { vaultId: app.activeVaultId });
+    mergeTemporary();
   } catch (e) {
     setError(String(e));
   }
@@ -1124,6 +1367,12 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
     app.viewer = null;
     app.currentUuid = uuid;
     app.currentContent = content;
+    // A temporary object is not in the tree, is not what the vault reopens
+    // with, and has no attachments of its own.
+    if (isTemporary(uuid)) {
+      app.attachments = [];
+      return;
+    }
     revealPage(uuid);
     await invoke('vault_update_last_page', { vaultId: app.activeVaultId, uuid });
     const v = activeVault();
@@ -1200,7 +1449,9 @@ export async function openCerboObject(uuid: string): Promise<void> {
       await setActiveView(target.uuid);
       break;
     case 'missing':
-      setError(`Nothing in this vault has the id ${target.uuid}.`);
+      // A link from the chat to a temporary object that was deleted, in this
+      // run or when Cerbo closed.
+      setError((await wasTemporary(target.uuid)) ? TEMPORARY_TEXT.gone : `Nothing in this vault has the id ${target.uuid}.`);
       break;
   }
 }
@@ -1790,8 +2041,8 @@ export async function deletePage(uuid: string): Promise<void> {
       void loadVaultObjects();
     }
     if (app.currentUuid === uuid) {
-      if (app.pages.length > 0) {
-        await openPage(app.pages[0].uuid);
+      if (vaultPages.length > 0) {
+        await openPage(vaultPages[0].uuid);
       } else {
         app.currentUuid = null;
         app.viewer = null;
@@ -1846,6 +2097,11 @@ export function triggerDelete(uuid?: string) {
   const targetUuid = uuid || app.currentUuid;
   if (!targetUuid) return;
   closeAllDialogs();
+  // A temporary object has no trash: deleting it is discarding it.
+  if (isTemporary(targetUuid)) {
+    app.confirmDiscardTemporary = targetUuid;
+    return;
+  }
   app.confirmDeleteUuid = targetUuid;
 }
 

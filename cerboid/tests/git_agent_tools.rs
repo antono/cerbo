@@ -622,7 +622,7 @@ fn a_person_restores_a_database_with_all_its_files() {
     let mut person = env.person();
 
     let db = person
-        .call(Call::DatabaseCreate { vault: vault.id.clone(), title: "Tasks".into(), path: None })
+        .call(Call::DatabaseCreate { vault: vault.id.clone(), title: "Tasks".into(), path: None, temporary: false })
         .unwrap()["uuid"]
         .as_str()
         .unwrap()

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
 
   let {
     title,
@@ -8,6 +8,9 @@
     onConfirm,
     onClose,
     confirmDisabled = false,
+    confirmTestid,
+    cancelTestid,
+    children,
   }: {
     title: string;
     message: string;
@@ -15,6 +18,14 @@
     onConfirm: () => void | Promise<void>;
     onClose: () => void;
     confirmDisabled?: boolean;
+    confirmTestid?: string;
+    cancelTestid?: string;
+    /**
+     * More content between the text and the buttons (the quit prompt's list
+     * of temporary objects). Its buttons are reached with `Tab` and pressed
+     * with `Enter` or `Space`; the arrows keep choosing Cancel or confirm.
+     */
+    children?: Snippet;
   } = $props();
 
   let selectedIndex = $state(0);
@@ -25,6 +36,21 @@
 
     function handleWindowKeydown(e: KeyboardEvent) {
       e.stopPropagation();
+
+      // With more content, `Tab` walks its buttons and the dialog's own,
+      // staying inside the dialog; a focused button takes Enter and Space.
+      if (children && modalEl) {
+        const buttons = Array.from(modalEl.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          if (buttons.length === 0) return;
+          const next = at === -1 ? (e.shiftKey ? buttons.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+          buttons[next].focus();
+          return;
+        }
+        if ((e.key === 'Enter' || e.key === ' ') && at !== -1) return;
+      }
 
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
@@ -84,10 +110,15 @@
       </div>
     </div>
 
+    {#if children}
+      <div class="modal-extra">{@render children()}</div>
+    {/if}
+
     <div class="modal-actions">
       <button
         class="btn btn-ghost"
         class:selected={selectedIndex === 0}
+        data-testid={cancelTestid}
         onclick={onClose}
       >
         Cancel
@@ -95,6 +126,7 @@
       <button
         class="btn btn-danger"
         class:selected={selectedIndex === 1}
+        data-testid={confirmTestid}
         onclick={onConfirm}
         disabled={confirmDisabled}
       >
@@ -130,6 +162,10 @@
     display: flex;
     flex-direction: column;
     outline: none;
+  }
+
+  .modal-extra {
+    padding: 0 1.5rem 1.25rem;
   }
 
   .modal-content {

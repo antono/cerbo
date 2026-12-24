@@ -2715,6 +2715,7 @@ async fn main() -> Result<(), String> {
                     title: title.clone(),
                     content: None,
                     path: None,
+                    temporary: false,
                 }) {
                     let uuid = answer?["uuid"].as_str().unwrap_or_default().to_string();
                     if json {

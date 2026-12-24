@@ -19,6 +19,7 @@ mod paths;
 mod search_history;
 mod semantic;
 mod storage;
+mod temporary;
 mod vault;
 mod view;
 mod window;
@@ -272,6 +273,9 @@ pub fn run_with_link(link: Option<String>) {
                 .inspect_err(|e| eprintln!("Warning: could not take the app lock: {e}"))
                 .ok();
             app.manage(AppPresence(presence));
+            // What an earlier run left of its temporary objects goes before
+            // anything is shown (spec `temporary-objects`).
+            temporary::clear(app.handle());
             agent::start(app.handle());
             // A missing or unreadable size only means the default one. A phone
             // has no window size to restore.
@@ -330,6 +334,10 @@ pub fn run_with_link(link: Option<String>) {
             git_commit::git_draft_body,
             git_commit::git_commit,
             git_commit::git_exit_commit,
+            temporary::temporary_list,
+            temporary::temporary_save,
+            temporary::temporary_discard,
+            temporary::temporary_gone,
             // remote changes, sync and its conflicts
             git_sync::git_watch_remote_changes,
             git_sync::git_remote_notification,
@@ -446,6 +454,8 @@ fn app_exit(app: tauri::AppHandle) {
     if let Err(e) = window::save_size(&app) {
         eprintln!("Warning: could not save the window size: {e}");
     }
+    // Temporary objects that were not saved go with the app.
+    temporary::clear(&app);
     app.exit(0);
 }
 

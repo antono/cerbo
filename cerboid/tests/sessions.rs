@@ -487,14 +487,14 @@ fn writes_on_the_session_socket_follow_the_vaults_permission() {
 
     // A new page's text starts empty.
     let made = agent_conn
-        .call(Call::PageCreate { vault: vault.clone(), title: "New".into(), content: Some("hello".into()), path: None })
+        .call(Call::PageCreate { vault: vault.clone(), title: "New".into(), content: Some("hello".into()), path: None, temporary: false })
         .unwrap();
     let made = made["uuid"].as_str().unwrap().to_string();
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == made));
     assert_eq!(files(&events), [t("page.md", "", "hello")]);
 
     // A database diffs too: its schema and its table.
-    let db = agent_conn.call(Call::DatabaseCreate { vault: vault.clone(), title: "Books".into(), path: None }).unwrap();
+    let db = agent_conn.call(Call::DatabaseCreate { vault: vault.clone(), title: "Books".into(), path: None, temporary: false }).unwrap();
     let db = db["uuid"].as_str().unwrap().to_string();
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == db));
     let paths: Vec<String> = files(&events).into_iter().map(|(p, b, _)| { assert!(b.is_empty()); p }).collect();

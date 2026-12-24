@@ -54,6 +54,10 @@ import { installLinkGuard } from '#lib/link-guard.js';
   import WindowToolbar from '#lib/WindowToolbar.svelte';
   import PanelOverlay from '#lib/PanelOverlay.svelte';
   import { agentStore, initAgentStore } from '#lib/agent/store.svelte.js';
+  import ConfirmationDialog from '#lib/ConfirmationDialog.svelte';
+  import { AGENT_EVENT } from '#lib/agent/events.js';
+  import { TEMPORARY_TEXT } from '#lib/temporary.js';
+  import { initTemporary, discardTemporary } from '#lib/stores.svelte.js';
   import { maxPanelWidth } from '#lib/layout.js';
   import { splitVaultPath } from '#lib/vault-path.js';
   import { isInputFocused, confirmationOpen, anyDialogOpen as transientOpen } from '#lib/hotkeys.js';
@@ -165,6 +169,14 @@ import { installLinkGuard } from '#lib/link-guard.js';
   $effect(() => {
     const vault = app.activeVaultId;
     untrack(() => void agentStore.setVault(vault));
+  });
+
+  // Temporary objects an agent makes open at once (spec `temporary-objects`).
+  onMount(() => {
+    const unlisten = initTemporary(AGENT_EVENT);
+    return () => {
+      unlisten.then((stop) => stop());
+    };
   });
 
   // Objects added, removed or renamed outside the app (spec `vault-outside-changes`).
@@ -477,6 +489,24 @@ import { installLinkGuard } from '#lib/link-guard.js';
 {/if}
 {#if app.confirmDeleteViewUuid}
   <DeleteViewDialog />
+{/if}
+<!-- "Discard" on a temporary object (spec `temporary-objects`): it has no trash. -->
+{#if app.confirmDiscardTemporary}
+  {@const uuid = app.confirmDiscardTemporary}
+  <ConfirmationDialog
+    title={TEMPORARY_TEXT.discardTitle}
+    message={TEMPORARY_TEXT.discardMessage(app.temporary.find((t) => t.uuid === uuid)?.title ?? uuid)}
+    confirmLabel={TEMPORARY_TEXT.discard}
+    confirmTestid="temporary-discard-confirm"
+    cancelTestid="temporary-discard-cancel"
+    onClose={() => (app.confirmDiscardTemporary = null)}
+    onConfirm={() => {
+      // Read before the dialog closes: `uuid` follows `confirmDiscardTemporary`.
+      const target = uuid;
+      app.confirmDiscardTemporary = null;
+      return discardTemporary(target);
+    }}
+  />
 {/if}
 <VaultRemoveDialog />
 

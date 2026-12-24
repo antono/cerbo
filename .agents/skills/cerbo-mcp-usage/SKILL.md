@@ -50,6 +50,19 @@ Example: "Two pages mention Berlin: [Trip 2026](cerbo://<vault>/<uuid of Trip 20
 
 Prefer a table or a diagram to a long list when it makes the answer clearer. Raw HTML in replies is stripped.
 
+### A detailed report goes into a temporary object
+
+The chat is narrow and its text cannot be edited or kept. When the answer is a detailed report (several sections, a comparison of many things, a table with more than a few rows, a diagram to study), do not write it into the chat. Make a temporary object and put the report there:
+
+- Choose the object that fits the report: a page (`page_create`) for prose with headings, a database (`database_create`) for rows to sort and filter, a canvas (`canvas_create`) for cards joined by arrows.
+- Create it with `temporary: true`. It opens for the user at once, beside the chat, and never waits for approval.
+- Fill it with the tools of its type (`page_update`, `database_edit`, `canvas_edit`), by the UUID you got.
+- Reply in the chat with a short summary (the conclusion in a few sentences) and a link to the object.
+
+A temporary object is not part of the vault: it is in no list or search, is never committed, and is deleted when Cerbo closes. The user keeps it with "Save to Vault"; you cannot save it. Create a vault object instead only when the user asked to keep the result ("write this down", "add a page for"). A short answer stays in the chat.
+
+If the tool says no Cerbo window is open, answer in text.
+
 ## Views
 
 `view_list` lists the user's views, alternative sidebar trees over the pages, and `view_read` reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.

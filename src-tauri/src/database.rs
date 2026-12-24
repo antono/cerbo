@@ -1,7 +1,6 @@
 //! Commands for databases: objects of type `Database` that hold tables of rows
 //! (`schema.toml` and `tables/*.csv`). The logic is `cerbo_core::database`.
 
-use crate::get_vault_ctx;
 use cerbo_core::database::{self, Database};
 use cerbo_core::database_edit::{self, DatabaseEdit, EditResult};
 use tauri::AppHandle;
@@ -10,7 +9,7 @@ use tauri::AppHandle;
 /// columns and rows. Reads only.
 #[tauri::command]
 pub async fn database_read(app: AppHandle, uuid: String) -> Result<Database, String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     tauri::async_runtime::spawn_blocking(move || database::database_read(&ctx, &uuid))
         .await
         .map_err(|e| e.to_string())?
@@ -21,6 +20,6 @@ pub async fn database_read(app: AppHandle, uuid: String) -> Result<Database, Str
 /// own lock, and returns the database after the edit.
 #[tauri::command]
 pub async fn database_edit(app: AppHandle, uuid: String, edit: DatabaseEdit) -> Result<EditResult, String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     crate::off_main_reporting(app, move || database_edit::database_edit(&ctx, &uuid, edit)).await
 }

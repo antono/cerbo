@@ -116,7 +116,12 @@ const INSTRUCTIONS: &str = "Tools for one Cerbo vault: a local-first markdown wi
 link to each other as cerbo:///<uuid>. Read tools always work. Tools that change the vault are only offered when the \
 user allowed it; a change may wait for the user's approval, and deleting a page moves it to the vault trash. A view is \
 an alternative sidebar tree over the same pages (folders, page references, SPARQL queries): make one to group pages \
-for a task instead of moving them.";
+for a task instead of moving them. When an answer is a detailed report that does not fit a chat reply (long, with \
+sections, a big table, a diagram) and you have the create tools, do not write it into the chat: choose the object \
+that fits it (page_create for prose, database_create for rows, canvas_create for a diagram of cards and arrows), \
+create it with `temporary: true`, fill it, and reply with a short summary and a link to it. A temporary object opens \
+for the user at once, never waits for approval, is not part of the vault and is deleted when Cerbo closes unless the \
+user saves it; create a vault object only when the user asked to keep the result.";
 
 /// One vault's link to the daemon: idle connections, reused and replaced as
 /// needed. A call takes a connection for its whole duration, so a change that
@@ -253,6 +258,8 @@ struct MemoryCreateParams {
     kind: String,
     /// The memory in markdown. Link the pages it is about as [title](cerbo:///<uuid>).
     body: String,
+    /// Not for this tool: only pages, databases and canvases can be temporary.
+    temporary: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -313,6 +320,8 @@ struct OntologyCreateParams {
     prefix: String,
     /// A human title for the vocabulary. Default: `Vocabulary: <prefix>`.
     title: Option<String>,
+    /// Not for this tool: only pages, databases and canvases can be temporary.
+    temporary: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -381,6 +390,9 @@ struct CreateParams {
     content: Option<String>,
     /// Folder of the page, such as `projects/2026`. Default: the root.
     path: Option<String>,
+    /// `true` makes a temporary object: shown to the person at once, kept outside the vault and deleted when
+    /// Cerbo closes unless they save it. For a detailed report. Default: an object of the vault.
+    temporary: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -431,6 +443,9 @@ struct DatabaseCreateParams {
     title: String,
     /// Folder of the database, such as `projects/2026`. Default: the root.
     path: Option<String>,
+    /// `true` makes a temporary object: shown to the person at once, kept outside the vault and deleted when
+    /// Cerbo closes unless they save it. For a detailed report. Default: an object of the vault.
+    temporary: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -467,6 +482,9 @@ struct CanvasCreateParams {
     title: String,
     /// Folder of the canvas, such as `projects/2026`. Default: the root.
     path: Option<String>,
+    /// `true` makes a temporary object: shown to the person at once, kept outside the vault and deleted when
+    /// Cerbo closes unless they save it. For a detailed report. Default: an object of the vault.
+    temporary: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -501,6 +519,8 @@ struct ViewCreateParams {
     /// `{"kind": "page", "uuid": "..."}` (an existing page; the same page may appear many
     /// times) and `{"kind": "query", "name": "...", "sparql": "SELECT ?page WHERE {...}"}`.
     nodes: Vec<Value>,
+    /// Not for this tool: only pages, databases and canvases can be temporary.
+    temporary: Option<bool>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -576,6 +596,17 @@ struct VaultServer {
 
 /// A tool answer: the daemon's JSON as text, or an error result carrying the
 /// daemon's message (an unknown page is an error naming the UUID, not a crash).
+/// The refusal of `temporary: true` on a tool whose objects cannot be
+/// temporary (spec `temporary-objects`); nothing is created.
+fn not_temporary(flag: Option<bool>, what: &str) -> Option<Result<CallToolResult, ErrorData>> {
+    flag.unwrap_or(false).then(|| {
+        answer(Err(RpcError::failed(format!(
+            "{what} cannot be temporary, so nothing was created: only page_create, database_create and \
+             canvas_create take `temporary`"
+        ))))
+    })
+}
+
 fn answer(result: Result<Value, RpcError>) -> Result<CallToolResult, ErrorData> {
     Ok(match result {
         Ok(value) => {
@@ -610,6 +641,9 @@ impl VaultServer {
                        `cerbo:///<uuid>`. See the `memory` guide for what is worth remembering."
     )]
     async fn memory_create(&self, Parameters(p): Parameters<MemoryCreateParams>) -> Result<CallToolResult, ErrorData> {
+        if let Some(refusal) = not_temporary(p.temporary, "a memory") {
+            return refusal;
+        }
         answer(
             self.link
                 .call(Call::MemoryWrite {
@@ -764,6 +798,9 @@ impl VaultServer {
                        user's approval."
     )]
     async fn view_create(&self, Parameters(p): Parameters<ViewCreateParams>) -> Result<CallToolResult, ErrorData> {
+        if let Some(refusal) = not_temporary(p.temporary, "a view") {
+            return refusal;
+        }
         let call = view_nodes(p.nodes).map(|nodes| Call::ViewCreate { vault: self.vault(), title: p.title, nodes });
         match call {
             Ok(call) => answer(self.link.call(call).await),
@@ -811,13 +848,20 @@ impl VaultServer {
 
     #[tool(
         description = "Create a database with one table \"Table\" and one column \"Name\". Returns its uuid; add \
-                       columns and rows with database_edit. May wait for the user's approval."
+                       columns and rows with database_edit. May wait for the user's approval. With \
+                       `temporary: true` it is a temporary database for a detailed report: opened for the person at \
+                       once, never waiting for approval, not part of the vault."
     )]
     async fn database_create(
         &self,
         Parameters(p): Parameters<DatabaseCreateParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        answer(self.link.call(Call::DatabaseCreate { vault: self.vault(), title: p.title, path: p.path }).await)
+        answer(self.link.call(Call::DatabaseCreate {
+            vault: self.vault(),
+            title: p.title,
+            path: p.path,
+            temporary: p.temporary.unwrap_or(false),
+        }).await)
     }
 
     #[tool(
@@ -860,10 +904,17 @@ impl VaultServer {
 
     #[tool(
         description = "Create an empty canvas, in an optional folder `path`. Returns its uuid; add cards and \
-                       arrows with canvas_edit. May wait for the user's approval."
+                       arrows with canvas_edit. May wait for the user's approval. With `temporary: true` it is a \
+                       temporary canvas for a detailed report: opened for the person at once, never waiting for \
+                       approval, not part of the vault."
     )]
     async fn canvas_create(&self, Parameters(p): Parameters<CanvasCreateParams>) -> Result<CallToolResult, ErrorData> {
-        answer(self.link.call(Call::CanvasCreate { vault: self.vault(), title: p.title, path: p.path }).await)
+        answer(self.link.call(Call::CanvasCreate {
+            vault: self.vault(),
+            title: p.title,
+            path: p.path,
+            temporary: p.temporary.unwrap_or(false),
+        }).await)
     }
 
     #[tool(
@@ -994,6 +1045,9 @@ impl VaultServer {
                        Returns its prefix and namespace. May wait for the user's approval."
     )]
     async fn ontology_create(&self, Parameters(p): Parameters<OntologyCreateParams>) -> Result<CallToolResult, ErrorData> {
+        if let Some(refusal) = not_temporary(p.temporary, "an ontology") {
+            return refusal;
+        }
         answer(self.link.call(Call::OntologyCreate { vault: self.vault(), prefix: p.prefix, title: p.title }).await)
     }
 
@@ -1017,11 +1071,19 @@ impl VaultServer {
         )
     }
 
-    #[tool(description = "Create a page. Returns its UUID. May wait for the user's approval.")]
+    #[tool(description = "Create a page. Returns its UUID. May wait for the user's approval. With `temporary: true` it is \
+                           a temporary page for a detailed report: opened for the person at once, never waiting for \
+                           approval, not part of the vault.")]
     async fn page_create(&self, Parameters(p): Parameters<CreateParams>) -> Result<CallToolResult, ErrorData> {
         answer(
             self.link
-                .call(Call::PageCreate { vault: self.vault(), title: p.title, content: p.content, path: p.path })
+                .call(Call::PageCreate {
+                    vault: self.vault(),
+                    title: p.title,
+                    content: p.content,
+                    path: p.path,
+                    temporary: p.temporary.unwrap_or(false),
+                })
                 .await,
         )
     }
@@ -1433,6 +1495,39 @@ mod tests {
         let old = instructions(None, None);
         assert!(old.contains("link it as [title](cerbo:///<uuid>)"), "{old}");
         assert!(!old.contains("vault's id"), "{old}");
+    }
+
+    #[test]
+    fn the_instructions_say_to_put_a_detailed_report_into_a_temporary_object() {
+        let text = instructions(None, None);
+        assert!(text.contains("detailed report"), "{text}");
+        assert!(text.contains("`temporary: true`"), "{text}");
+        assert!(text.contains("a short summary and a link"), "{text}");
+        for tool in ["page_create", "database_create", "canvas_create"] {
+            assert!(text.contains(tool), "{tool} is not named: {text}");
+        }
+    }
+
+    #[test]
+    fn only_pages_databases_and_canvases_take_temporary() {
+        assert!(not_temporary(None, "a view").is_none());
+        assert!(not_temporary(Some(false), "a view").is_none());
+        let refused = not_temporary(Some(true), "a memory").unwrap().unwrap();
+        assert_eq!(refused.is_error, Some(true));
+        let said = serde_json::to_string(&refused.content).unwrap();
+        assert!(said.contains("a memory cannot be temporary, so nothing was created"), "{said}");
+        // The three create tools that take it say so in their schema.
+        let tools = VaultServer::tool_router().list_all();
+        let takes = |name: &str| {
+            let tool = tools.iter().find(|t| t.name == name).unwrap();
+            serde_json::to_string(&tool.input_schema).unwrap().contains("temporary object")
+        };
+        for name in ["page_create", "database_create", "canvas_create"] {
+            assert!(takes(name), "{name} does not describe `temporary`");
+        }
+        for name in ["memory_create", "view_create", "ontology_create"] {
+            assert!(!takes(name), "{name} must not offer `temporary`");
+        }
     }
 
     #[test]

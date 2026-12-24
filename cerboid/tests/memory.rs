@@ -255,7 +255,7 @@ fn reading_a_database_view_or_ontology_brings_the_memories_that_link_to_it() {
     let mut agent = env.agent(&v.id);
     let uuid = |answer: Value| answer["uuid"].as_str().unwrap().to_string();
 
-    let db = uuid(agent.call(Call::DatabaseCreate { vault: v.id.clone(), title: "Expenses".into(), path: None }).unwrap());
+    let db = uuid(agent.call(Call::DatabaseCreate { vault: v.id.clone(), title: "Expenses".into(), path: None, temporary: false }).unwrap());
     let view = uuid(agent.call(Call::ViewCreate { vault: v.id.clone(), title: "Trips".into(), nodes: vec![] }).unwrap());
     let onto = uuid(
         agent.call(Call::OntologyCreate { vault: v.id.clone(), prefix: "ex".into(), title: Some("Example".into()) }).unwrap(),

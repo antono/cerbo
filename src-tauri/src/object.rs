@@ -46,6 +46,6 @@ pub async fn object_move(app: AppHandle, uuid: String, path: Option<String>) -> 
 /// Give an object a new title; a page's first heading follows.
 #[tauri::command]
 pub async fn object_rename(app: AppHandle, uuid: String, title: String) -> Result<(), String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     crate::off_main_reporting(app, move || object::object_rename(&ctx, &uuid, &title)).await
 }

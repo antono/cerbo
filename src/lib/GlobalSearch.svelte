@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { Search, FileText, File, Command, TextSearch as TextIcon, LoaderCircle } from 'lucide-svelte';
-  import { app, openPage, openCerboObject, canOpenObject, createPage, closeAllDialogs } from './stores.svelte';
+  import { app, openPage, openCerboObject, canOpenObject, createPage, closeAllDialogs, vaultOnlyPages, vaultOnlyObjects } from './stores.svelte';
   import { searchHits, type SearchHit } from './search-results';
   import { kindForObjectType } from './object-kinds/registry';
   import { objectTypeLabel } from './object-label';
@@ -67,7 +67,7 @@
     if (!title) return;
 
     try {
-      const existing = app.pages.find(p => p.title.toLowerCase() === title.toLowerCase());
+      const existing = vaultOnlyPages().find(p => p.title.toLowerCase() === title.toLowerCase());
       if (existing) {
         openPage(existing.uuid);
       } else {
@@ -164,12 +164,12 @@
   // Every object type by title (spec `object-search`): pages first, then
   // databases, files, views and the rest.
   const results = $derived(() =>
-    searchHits(query, { pages: app.pages, objects: app.vaultObjects, views: app.views, openable: canOpenObject, history }),
+    searchHits(query, { pages: vaultOnlyPages(), objects: vaultOnlyObjects(), views: app.views, openable: canOpenObject, history }),
   );
 
   /** Text mode with nothing typed: the search history's pages. */
   const historyPages = $derived(
-    searchHits('', { pages: app.pages, objects: [], views: [], history }, 20)
+    searchHits('', { pages: vaultOnlyPages(), objects: [], views: [], history }, 20)
       .filter((hit) => history.has(hit.uuid))
       .map((hit): TextHit => ({ uuid: hit.uuid, title: hit.title, score: 0, matched: [] })),
   );

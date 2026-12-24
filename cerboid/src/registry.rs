@@ -27,15 +27,45 @@ pub struct VaultHandle {
     /// and its writer never fight over the index lock.
     pub index_gate: Mutex<()>,
     _watcher: Option<notify::RecommendedWatcher>,
-    /// The background fetch timer; it stops when the handle is dropped.
-    _fetcher: FetchTimer,
+    /// The background fetch timer; it stops when the handle is dropped. None
+    /// for a store of temporary objects, which has no repository.
+    _fetcher: Option<FetchTimer>,
+    /// The vault's temporary objects as a handle of their own (spec
+    /// `temporary-objects`), made when first asked for.
+    temporary: std::sync::OnceLock<Arc<VaultHandle>>,
 }
 
 impl VaultHandle {
     /// Stop the background fetch and wait for one that is running, so no git
     /// write reaches the vault folder from it afterwards.
     pub async fn stop_fetch(&self) {
-        self._fetcher.stop().await;
+        if let Some(fetcher) = &self._fetcher {
+            fetcher.stop().await;
+        }
+    }
+
+    /// The store of this vault's temporary objects (spec
+    /// `temporary-objects`): a handle whose root is a folder in the cache,
+    /// shaped like a vault but with no `cerbo.toml`, so every operation works
+    /// on it while the index, the guide files and git never see it. It has
+    /// its own write queue; nothing watches or fetches it.
+    pub fn temporary(&self) -> Result<Arc<VaultHandle>, String> {
+        // `temporary_clear` removes the folder: it is made again here.
+        let page_ctx = cerbo_core::temporary::ctx(&self.vault_ctx.global.cache_dir, &self.info.id)?;
+        Ok(Arc::clone(self.temporary.get_or_init(|| {
+            let root = page_ctx.config_dir.clone();
+            Arc::new(VaultHandle {
+                info: self.info.clone(),
+                vault_ctx: VaultContext { vault_path: root.clone(), global: self.vault_ctx.global.clone() },
+                root,
+                page_ctx,
+                queue: WriteQueue::new(),
+                index_gate: Mutex::new(()),
+                _watcher: None,
+                _fetcher: None,
+                temporary: std::sync::OnceLock::new(),
+            })
+        })))
     }
 
     /// Hold the index gate for the duration of an index operation.
@@ -308,7 +338,8 @@ impl Registry {
             queue: WriteQueue::new(),
             index_gate: Mutex::new(()),
             _watcher: watcher,
-            _fetcher: fetcher,
+            _fetcher: Some(fetcher),
+            temporary: std::sync::OnceLock::new(),
         }
     }
 

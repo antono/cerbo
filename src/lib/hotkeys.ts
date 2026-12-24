@@ -26,9 +26,11 @@ export function confirmationOpen(state: {
   confirmDeleteUuid: string | null;
   confirmRemoveVault?: unknown;
   confirmDeleteViewUuid?: string | null;
+  confirmDiscardTemporary?: string | null;
 }): boolean {
   return (
     state.showExitPrompt ||
+    !!state.confirmDiscardTemporary ||
     state.confirmDeleteUuid !== null ||
     !!state.confirmRemoveVault ||
     !!state.confirmDeleteViewUuid
@@ -62,6 +64,8 @@ export interface TransientState {
   confirmDeleteViewUuid?: string | null;
   /** The tree object (not a page) being renamed. */
   renameObjectUuid?: string | null;
+  /** The temporary object "Discard" asks about. */
+  confirmDiscardTemporary?: string | null;
 }
 
 /**
@@ -78,6 +82,7 @@ export function anyDialogOpen(s: TransientState): boolean {
     s.toolbarMenu !== null ||
     s.renameUuid !== null ||
     s.confirmDeleteUuid !== null ||
+    !!s.confirmDiscardTemporary ||
     !!s.confirmRemoveVault ||
     s.showSparqlConsole ||
     !!s.showGitCredentials ||

@@ -366,7 +366,7 @@ fn in_process_agilo_runs_the_real_vault_tools() {
     env.set_up(&url);
     let _daemon = env.start_in_process();
     let mut person = env.client();
-    person.call(Call::PageCreate { vault: vault.clone(), title: "Garden 137".into(), content: None, path: None }).unwrap();
+    person.call(Call::PageCreate { vault: vault.clone(), title: "Garden 137".into(), content: None, path: None, temporary: false }).unwrap();
     let mut viewer = viewer(&env);
     let info = session(&mut person, &vault);
     assert_eq!(info.state, SessionState::Idle, "{info:?}");

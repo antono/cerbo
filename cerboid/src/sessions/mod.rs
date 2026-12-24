@@ -1659,7 +1659,14 @@ fn open_note(open: &OpenState) -> String {
                 "View" => "the view",
                 _ => "the object",
             };
-            format!("{kind} {}", link(object))
+            if object.temporary {
+                // "the note" → "the temporary note": it is found by its UUID
+                // only, and is not in the vault's lists or searches.
+                let kind = kind.replacen("the ", "the temporary ", 1);
+                format!("{kind} {} (not part of the vault unless they save it)", link(object))
+            } else {
+                format!("{kind} {}", link(object))
+            }
         }
         None => "no object".to_string(),
     };
@@ -1830,8 +1837,8 @@ mod tests {
     fn the_open_note_names_the_object_and_the_view_before_the_text() {
         use cerbo_core::rpc::OpenRef;
         let open = OpenState {
-            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Note".into() }),
-            view: Some(OpenRef { uuid: "v".into(), title: "All notes".into(), object_type: "View".into() }),
+            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Note".into(), temporary: false }),
+            view: Some(OpenRef { uuid: "v".into(), title: "All notes".into(), object_type: "View".into(), temporary: false }),
         };
         let note = open_note(&open);
         assert_eq!(
@@ -1840,8 +1847,18 @@ mod tests {
         );
         let nothing = open_note(&OpenState { object: None, view: None });
         assert!(nothing.contains("has no object open."), "{nothing}");
-        let db = OpenState { object: Some(OpenRef { uuid: "d".into(), title: "Books".into(), object_type: "Database".into() }), view: None };
+        let db = OpenState { object: Some(OpenRef { uuid: "d".into(), title: "Books".into(), object_type: "Database".into(), temporary: false }), view: None };
         assert!(open_note(&db).contains("the database [Books](cerbo:///d)"));
+
+        let report = OpenState {
+            object: Some(OpenRef { uuid: "r".into(), title: "Q4 report".into(), object_type: "Note".into(), temporary: true }),
+            view: None,
+        };
+        assert!(
+            open_note(&report).contains("has the temporary note [Q4 report](cerbo:///r) (not part of the vault unless they save it) open."),
+            "{}",
+            open_note(&report)
+        );
 
         let blocks = build_prompt("hi", VAULT, &[], &AgentCapabilities::default(), Some("old".into()), Some(note.clone()), &|_| None);
         let texts: Vec<String> = blocks

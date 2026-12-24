@@ -23,6 +23,10 @@
   import * as InputGroup from '#lib/components/ui/input-group/index.js';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
   import ConflictDiff from '#lib/ConflictDiff.svelte';
+  import TemporaryBar from '#lib/TemporaryBar.svelte';
+  import TemporarySection from '#lib/TemporarySection.svelte';
+  import TemporaryQuitList from '#lib/TemporaryQuitList.svelte';
+  import type { UnsavedTemporary } from '#lib/temporary.js';
   import { icons } from './icons';
   import logo from '../src-tauri/icons/logo.svg';
   import favicon from '../src/favicon.svg';
@@ -50,6 +54,7 @@
     { id: 'feedback', label: 'Feedback' },
     { id: 'dialog', label: 'Dialog' },
     { id: 'conflict', label: 'Conflict diff' },
+    { id: 'temporary', label: 'Temporary' },
     { id: 'brand', label: 'Brand' },
     { id: 'icons', label: 'Icons' },
   ] as const;
@@ -67,6 +72,19 @@
     { value: 'old', label: 'Old vault', disabled: true },
   ];
   /** A text conflict of a stopped sync, as `git_conflicts` gives it. */
+  // Temporary objects (spec `temporary-objects`).
+  const sampleTemporary = [
+    { uuid: 't1', title: 'Q4 report', objectType: 'Note', virtualPath: null },
+    { uuid: 't2', title: 'Costs by team', objectType: 'Database', virtualPath: null },
+    { uuid: 't3', title: 'How the 137 pages link to each other', objectType: 'Canvas', virtualPath: null },
+  ];
+  let temporaryAction = $state('');
+  let quitRows = $state<UnsavedTemporary[]>([
+    { ...sampleTemporary[0], vaultId: 'v', vaultName: null, saved: true, error: null },
+    { ...sampleTemporary[1], vaultId: 'v', vaultName: null, saved: false, error: null },
+    { ...sampleTemporary[2], vaultId: 'w', vaultName: 'Work', saved: false, error: 'The vault folder is read-only.' },
+  ]);
+
   const sampleConflict = {
     object: '00000000-0000-4000-8000-000000000137',
     title: 'Berlin trip',
@@ -390,6 +408,49 @@
         </div>
         {#if conflictResult}
           <pre class="rounded-md border border-border p-3 text-xs whitespace-pre-wrap">{conflictResult}</pre>
+        {/if}
+      </section>
+    {:else if group === 'temporary'}
+      <section id="panel-temporary" role="tabpanel" aria-labelledby="tab-temporary" class="flex flex-col gap-4">
+        <h2 class="text-base font-semibold">Temporary objects</h2>
+        <p class="text-sm text-muted-foreground">
+          An object an agent made to show a detailed answer: it is drawn on <code>--temporary-bg</code> under a bar
+          (<code>TemporaryBar</code>), listed in the sidebar's section (<code>TemporarySection</code>) and, when not
+          saved, in the quit prompt (<code>TemporaryQuitList</code>).
+        </p>
+        <div class="overflow-hidden rounded-md border border-border" style="max-width: 860px">
+          <TemporaryBar objectType="Note" onSave={() => (temporaryAction = 'Save to Vault')} onDiscard={() => (temporaryAction = 'Discard')} />
+          <div class="p-6 text-sm" style="background: var(--temporary-bg); color: var(--fg)">
+            <h3 class="mb-2 text-lg font-semibold">Q4 report</h3>
+            <p>The page under the bar takes the temporary background, in the editor and in a viewer.</p>
+          </div>
+        </div>
+        <div class="overflow-hidden rounded-md border border-border" style="max-width: 860px">
+          <TemporaryBar objectType="Database" saving onSave={() => {}} onDiscard={() => {}} />
+        </div>
+        <div class="overflow-hidden rounded-md border border-border" style="max-width: 360px">
+          <TemporaryBar objectType="Canvas" onSave={() => {}} onDiscard={() => {}} />
+        </div>
+        <h2 class="text-base font-semibold">Sidebar section</h2>
+        <div class="rounded-md border border-border" style="width: 260px; background: var(--sidebar-bg)">
+          <TemporarySection
+            objects={sampleTemporary}
+            activeUuid="t2"
+            onOpen={(uuid) => (temporaryAction = `Open ${uuid}`)}
+            onSave={(uuid) => (temporaryAction = `Save ${uuid}`)}
+            onDiscard={(uuid) => (temporaryAction = `Discard ${uuid}`)}
+          />
+          <div class="p-3 text-sm text-muted-foreground">The tree follows here.</div>
+        </div>
+        <h2 class="text-base font-semibold">Quit prompt list</h2>
+        <div style="max-width: 400px">
+          <TemporaryQuitList
+            objects={quitRows}
+            onSave={(row) => (quitRows = quitRows.map((r) => (r.uuid === row.uuid ? { ...r, saved: true, error: null } : r)))}
+          />
+        </div>
+        {#if temporaryAction}
+          <pre class="rounded-md border border-border p-3 text-xs">{temporaryAction}</pre>
         {/if}
       </section>
     {:else if group === 'brand'}

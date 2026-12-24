@@ -322,7 +322,7 @@ fn vault_permission_and_host_access_are_independent() {
     assert_eq!(state["host"], true);
     agent.call(write(&env, &env.out.join("ok.txt"), "fine")).unwrap();
     let err = agent
-        .call(Call::PageCreate { vault: env.vault.clone(), title: "t".into(), content: None, path: None })
+        .call(Call::PageCreate { vault: env.vault.clone(), title: "t".into(), content: None, path: None, temporary: false })
         .unwrap_err();
     assert_eq!(err.code, cerbo_core::rpc::CODE_READ_ONLY);
 }

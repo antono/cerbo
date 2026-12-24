@@ -560,6 +560,7 @@ export class AgentStore {
         objects: app.vaultObjects,
         views: app.views,
         activeViewId: app.activeViewId,
+        temporary: app.temporary,
       });
       // The bytes become base64 only now, when the message goes.
       const files = await Promise.all(attachments.map(toMessageFile));
@@ -691,6 +692,8 @@ export class AgentStore {
       void this.resync();
       return;
     }
+    // Events of other parts of the window travel on the same Tauri event.
+    if (event.kind !== 'session' && event.kind !== 'approval_requested' && event.kind !== 'approval_resolved') return;
     // Approvals are tracked at once: the tab mark must not wait for a batch.
     this.pending = applyApprovalEvent(this.pending, event);
     this.#queue.push(event);
