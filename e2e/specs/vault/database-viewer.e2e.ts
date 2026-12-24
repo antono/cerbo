@@ -1,6 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { DATABASE_PAGE_UUID } from '../../fixtures/database.ts';
-import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { asDesktop, asPhone, expectOnScreen, waitForSettled } from '../phone.ts';
 import { editorInput } from '../editor-helpers.ts';
 
 // The database viewer plugin (`src/lib/viewers/database`): a `cerbo:` link to
@@ -113,7 +113,9 @@ describe('database viewer', () => {
       await browser.execute(() =>
         document.querySelector<HTMLElement>('.row-menu .menu-item[data-action="panel.right"]')!.click(),
       );
-      await $('[data-testid="right-panel-sheet"]').waitForExist({ timeout: 5_000 });
+      // The sheet slides up: measured before it stops, its panel is still
+      // partly under the screen.
+      await waitForSettled('[data-testid="right-panel-sheet"]');
       expect(await tabIds()).toEqual(['links', 'agent', 'history']);
       await expectOnScreen('[data-testid="right-panel-sheet"] #right-tab-agent');
       await browser.execute(() => document.querySelector<HTMLElement>('#right-tab-agent')!.click());

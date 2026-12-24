@@ -1266,13 +1266,17 @@ function errorMessage(e: unknown): string {
  * Follow the daemon's `temporary_changed` events: a temporary object an agent
  * made opens in the main area at once (after the open object's edits are
  * saved), a changed one is read again, a saved or removed one leaves the list.
+ * The events are handled one after another, in the order they came: an agent
+ * that makes two objects in a row ends on the second, also when the first is
+ * slower to open.
  * Returns the unlisten function.
  */
 export function initTemporary(eventName: string): Promise<UnlistenFn> {
+  let queue: Promise<void> = Promise.resolve();
   return listen<unknown>(eventName, (message) => {
     const event = message.payload;
     if (!isTemporaryChangedEvent(event) || event.vault !== app.activeVaultId) return;
-    void (async () => {
+    queue = queue.then(async () => {
       switch (event.change) {
         case 'created':
           await loadTemporary();
@@ -1292,7 +1296,7 @@ export function initTemporary(eventName: string): Promise<UnlistenFn> {
           await afterTemporaryGone(event.object);
           break;
       }
-    })();
+    }).catch((e) => console.error('Failed to follow a temporary object:', e));
   });
 }
 

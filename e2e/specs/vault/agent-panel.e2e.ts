@@ -211,7 +211,10 @@ async function titledToolFlow(uuid: string, tag: string, phone = false) {
   expect(meta).toContain('mcp__cerbo__page_read');
   expect(meta).toContain(`t-${tag}`);
   expect(await row.$('[data-testid="agent-tool-input"]').getText()).toContain(uuid);
-  if (phone) await expectOnScreen('[data-testid="agent-tool-input"]');
+  // The opened row grows downwards, so its input may start under the feed's
+  // lower edge (it does with the fonts of the CI runner): the person scrolls
+  // to it.
+  if (phone) await expectReachable('[data-testid="agent-tool-input"]');
 }
 
 /**
