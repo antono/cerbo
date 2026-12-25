@@ -138,7 +138,7 @@ jobs:
             path: |
               node_modules/
               ~/.bun/install/cache/
-            key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lockb') }}
+            key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
             restore-keys: |
               ${{ runner.os }}-bun-
 
@@ -237,15 +237,10 @@ jobs:
                       "",
                       "### Nix users",
                       f"- Desktop: `nix profile install github:{repo}#cerbo-desktop`",
+                      f"- CLI: `nix profile install github:{repo}#cerbo`",
                       "",
                       "### Debian users",
                   "- Install the `.deb` artifact with `sudo dpkg -i <artifact>.deb`",
-                  "",
-                  "### Red Hat users",
-                  "- Install the `.rpm` artifact with `sudo rpm -Uvh <artifact>.rpm`",
-                  "",
-                  "### macOS users",
-                  "- Open the `.dmg` artifact and drag Cerbo into Applications.",
                   "",
                   generated,
               ]
