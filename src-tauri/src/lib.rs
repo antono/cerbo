@@ -256,10 +256,10 @@ pub fn run_with_link(link: Option<String>) {
         // The window manager's close (Alt+F4) never runs `app_exit`: keep the
         // size before the window goes.
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event
-                && let Err(e) = window::save_size_for(window)
-            {
-                eprintln!("Warning: could not save the window size: {e}");
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Err(e) = window::save_size_for(window) {
+                    eprintln!("Warning: could not save the window size: {e}");
+                }
             }
         })
         .setup(|app| {
