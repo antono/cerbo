@@ -1575,7 +1575,9 @@ fn an_agent_adds_a_file_of_its_message_to_the_vault() {
     // A file elsewhere is out of reach while host access is off, and the
     // feed of the session is never an attachment source... it is not a file
     // the person sent.
-    let err = agent_conn.call(create_from("/etc/hostname".into(), None)).unwrap_err();
+    let outside = env.tmp.path().join("outside.txt");
+    std::fs::write(&outside, b"not in the vault").unwrap();
+    let err = agent_conn.call(create_from(outside.to_string_lossy().into_owned(), None)).unwrap_err();
     assert!(err.message.contains("host access is off"), "{}", err.message);
     let feed = stored.parent().unwrap().with_extension("jsonl");
     assert!(agent_conn.call(create_from(feed.to_string_lossy().into_owned(), None)).is_err());
