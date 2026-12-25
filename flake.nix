@@ -73,7 +73,7 @@
         } ''
           install -Dm755 ${./scripts/screenshot.sh} $out/bin/cerbo-screenshot
           wrapProgram $out/bin/cerbo-screenshot \
-            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.xvfb-run pkgs.xdotool pkgs.imagemagick ]} \
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.xvfb-run pkgs.xdotool pkgs.imagemagick pkgs.xcompmgr ]} \
             --set-default CERBO_DESKTOP_BIN ${cerbo-desktop}/bin/cerbo-desktop
         '';
       in
