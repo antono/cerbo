@@ -317,6 +317,55 @@ fn a_message_makes_a_turn_and_the_feed_is_stored_and_listed() {
     assert_eq!(err.code, CODE_FORBIDDEN);
 }
 
+/// Change `agent-session-history-tools`: an agent reads the session histories
+/// of its bound vault (all agents of it) and nothing of another vault, and no
+/// session-changing call becomes available to it.
+#[test]
+fn an_agent_reads_only_session_histories_of_its_bound_vault() {
+    let env = env();
+    let (vault, _) = env.add_vault("Notes");
+    let (other, _) = env.add_vault("Other");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let own = create(&mut person, &vault);
+    send(&mut person, &own.id, "own message");
+    collect(&mut viewer, &own.id, turn_ended);
+    let foreign = create(&mut person, &other);
+    send(&mut person, &foreign.id, "foreign secret");
+    collect(&mut viewer, &foreign.id, turn_ended);
+
+    let mut agent = Client::connect_bound(&env.agent_socket(&own.id), ClientKind::Agent, Some("x"), &vault).unwrap();
+    let list: Vec<SessionInfo> = serde_json::from_value(agent.call(Call::SessionList { vault: Some(vault.clone()) }).unwrap()).unwrap();
+    assert!(list.iter().any(|s| s.id == own.id), "{list:?}");
+    assert!(!list.iter().any(|s| s.id == foreign.id), "another vault's session leaked: {list:?}");
+    assert_eq!(agent.call(Call::SessionList { vault: None }).unwrap_err().code, CODE_FORBIDDEN);
+    assert_eq!(agent.call(Call::SessionList { vault: Some(other.clone()) }).unwrap_err().code, CODE_FORBIDDEN);
+
+    let events: Vec<SessionEvent> =
+        serde_json::from_value(agent.call(Call::SessionEvents { session: own.id.clone(), after_seq: None, limit: 100 }).unwrap()).unwrap();
+    assert!(events.iter().any(|e| matches!(&e.body, SessionEventBody::UserMessage { text, .. } if text == "own message")));
+    let after = events[0].seq;
+    let rest: Vec<SessionEvent> =
+        serde_json::from_value(agent.call(Call::SessionEvents { session: own.id.clone(), after_seq: Some(after), limit: 100 }).unwrap()).unwrap();
+    assert!(!rest.is_empty() && rest.iter().all(|e| e.seq > after), "{rest:?}");
+
+    // Another vault's session and an unknown one are refused.
+    let err = agent
+        .call(Call::SessionEvents { session: foreign.id.clone(), after_seq: None, limit: 100 })
+        .unwrap_err();
+    assert_eq!(err.code, CODE_FORBIDDEN);
+    let err = agent
+        .call(Call::SessionEvents { session: "00000000-0000-4000-8000-000000000139".into(), after_seq: None, limit: 100 })
+        .unwrap_err();
+    assert_eq!(err.code, CODE_FORBIDDEN);
+
+    // Every other session call stays for a person's connection.
+    assert_eq!(agent.call(Call::SessionDelete { session: own.id.clone() }).unwrap_err().code, CODE_FORBIDDEN);
+    let send_call = Call::SessionSend { session: own.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() };
+    assert_eq!(agent.call(send_call).unwrap_err().code, CODE_FORBIDDEN);
+}
+
 fn replay_after(client: &mut Client, session: &str, after: u64) -> Vec<SessionEvent> {
     let value = client.call(Call::SessionEvents { session: session.into(), after_seq: Some(after), limit: 10_000 }).unwrap();
     serde_json::from_value(value).unwrap()
@@ -1583,6 +1632,73 @@ fn an_agent_adds_a_file_of_its_message_to_the_vault() {
     assert!(agent_conn.call(create_from(feed.to_string_lossy().into_owned(), None)).is_err());
     let listed = person.call(Call::AttachmentList { vault: vault.clone(), page: None }).unwrap();
     assert_eq!(listed.as_array().unwrap().len(), 2, "{listed}");
+}
+
+/// Change `agent-sees-host-paths`: the agent is told which host paths are
+/// shared, and told again when the list, a mode or the switch changes.
+#[test]
+fn the_agent_is_told_the_shared_host_paths_when_they_change() {
+    let env = env();
+    env.script(json!({"turns": [[{"do": "echo"}]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let inbox = env.tmp.path().join("shared-in");
+    let out = env.tmp.path().join("shared-out");
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+
+    // Off from the start: nothing is added to the prompt.
+    send(&mut person, &info.id, "one");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("echo: one") && !text.contains("(Cerbo:"), "{text}");
+
+    // Turning host access on tells the paths and their modes before the text.
+    agent::set_host_enabled(&env.ctx, &vault, true).unwrap();
+    agent::add_host_path(&env.ctx, &vault, inbox.clone(), false).unwrap();
+    send(&mut person, &info.id, "two");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains(&format!("{} (read only)", inbox.display())), "{text}");
+    assert!(text.find("(Cerbo:").unwrap() < text.find("two").unwrap(), "the note comes before the text: {text}");
+
+    // Nothing changed: no note.
+    send(&mut person, &info.id, "three");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("echo: three") && !text.contains("(Cerbo:"), "{text}");
+
+    // Lowering/raising a mode and adding a path are told.
+    agent::add_host_path(&env.ctx, &vault, inbox.clone(), true).unwrap();
+    agent::add_host_path(&env.ctx, &vault, out.clone(), true).unwrap();
+    send(&mut person, &info.id, "four");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains(&format!("{} (read and write)", inbox.display())), "{text}");
+    assert!(text.contains(&format!("{} (read and write)", out.display())), "{text}");
+
+    // Turning host access off after it was on is told; the feed keeps only
+    // the person's words.
+    agent::set_host_enabled(&env.ctx, &vault, false).unwrap();
+    send(&mut person, &info.id, "five");
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let text = texts(&events);
+    assert!(text.contains("host access is now off") && text.ends_with("five"), "{text}");
+    let said = events.iter().find_map(|e| match e {
+        SessionEventBody::UserMessage { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    assert_eq!(said.as_deref(), Some("five"));
+
+    // Changing the hidden list while off stays silent; turning it on again
+    // reports the whole list.
+    agent::add_host_path(&env.ctx, &vault, inbox.parent().unwrap().join("hidden"), false).unwrap();
+    send(&mut person, &info.id, "six");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("echo: six") && !text.contains("(Cerbo:"), "{text}");
+    agent::set_host_enabled(&env.ctx, &vault, true).unwrap();
+    send(&mut person, &info.id, "seven");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("hidden (read only)"), "{text}");
 }
 
 #[test]

@@ -247,6 +247,16 @@ struct GuideParams {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct SessionReadParams {
+    /// Session id from `session_list`.
+    session: String,
+    /// Return events whose `seq` is greater than this (the last `seq` you read).
+    after_seq: Option<u64>,
+    /// Most events to return: default 100, at most 1000.
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct MemoryParams {
     /// UUID of the memory.
     memory: String,
@@ -729,6 +739,26 @@ impl VaultServer {
 
     fn vault(&self) -> String {
         self.link.vault.clone()
+    }
+
+    #[tool(
+        description = "List the stored sessions of this vault, newest first, with their id, agent, title, state \
+                       and times. Read one session's history with session_read. Sessions of other agents in this \
+                       vault are included; other vaults are not."
+    )]
+    async fn session_list(&self) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::SessionList { vault: Some(self.vault()) }).await)
+    }
+
+    #[tool(
+        description = "Read the stored history of one session of this vault, including sessions of other agents: \
+                       messages, tool calls, page changes, approvals and outcomes, as {seq, at, body} events. Pass \
+                       the last `seq` as `after_seq` to continue and `limit` to cap one answer (default 100, at \
+                       most 1000)."
+    )]
+    async fn session_read(&self, Parameters(p): Parameters<SessionReadParams>) -> Result<CallToolResult, ErrorData> {
+        let limit = p.limit.map(|l| l as usize).filter(|l| *l > 0).unwrap_or(100).min(1000);
+        answer(self.link.call(Call::SessionEvents { session: p.session, after_seq: p.after_seq, limit }).await)
     }
 
     #[tool(

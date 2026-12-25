@@ -69,7 +69,27 @@ impl Env {
             let dim = cerbo_core::semantic::Embedder::dim(&MockEmbedder::default());
             LazyEmbedder::new(dim, || Ok(Box::new(MockEmbedder::default())))
         });
+        // The session store under the temp dir, not the test user's.
+        config.agents = cerboid::sessions::Settings {
+            host: cerboid::agents::HostEnv {
+                path: Some(self.xdg.path().join("bin").into_os_string()),
+                home: Some(self.xdg.path().join("home")),
+                xdg_data_home: Some(self.xdg.path().join("data")),
+                claude_config_dir: None,
+                ..Default::default()
+            },
+            bwrap_env: None,
+            cerbo_bin_env: None,
+            current_exe: None,
+            sockets_dir: self.paths.dir.join("sessions"),
+            feed_cap: cerboid::sessions::store::FEED_CAP_BYTES,
+            agilo_in_process: false,
+        };
         cerboid::spawn(config).unwrap().expect("no other daemon runs")
+    }
+
+    fn sessions_store(&self) -> cerboid::sessions::store::Store {
+        cerboid::sessions::store::Store::new(self.xdg.path().join("data/cerbo/sessions"))
     }
 
     fn add_vault(&self, name: &str) -> (String, PathBuf) {
@@ -218,7 +238,7 @@ impl Drop for Mcp {
     }
 }
 
-const READ_TOOLS: [&str; 23] = [
+const READ_TOOLS: [&str; 25] = [
     "attachment_list",
     "attachment_read",
     "canvas_list",
@@ -238,6 +258,8 @@ const READ_TOOLS: [&str; 23] = [
     "search_hybrid",
     "search_semantic",
     "search_text",
+    "session_list",
+    "session_read",
     "sparql_query",
     "trash_list",
     "view_list",
@@ -296,6 +318,71 @@ fn a_read_only_vault_lists_no_write_tool_and_refuses_a_write_call() {
     let pages = mcp.call_ok("page_list", json!({}));
     assert_eq!(pages.as_array().unwrap().len(), 0, "no page was created");
     drop(id);
+}
+
+/// Change `agent-session-history-tools`: the MCP server lets an agent list
+/// and read the stored histories of its vault's sessions, including other
+/// agents', and none from another vault.
+#[test]
+fn session_tools_list_and_read_histories_of_the_vault_only() {
+    use cerbo_core::rpc::{AgentKind, SessionEventBody, SessionState};
+    let env = Env::new();
+    let (id, _) = env.add_vault("notes");
+    let (other_id, _) = env.add_vault("other");
+    let store = env.sessions_store();
+    let session = "00000000-0000-4000-8000-000000000137";
+    let foreign = "00000000-0000-4000-8000-000000000138";
+    let meta = |sid: &str, vault: &str, title: &str| cerboid::sessions::store::Meta {
+        id: sid.into(),
+        vault: vault.into(),
+        agent: AgentKind::Claude,
+        title: title.into(),
+        state: SessionState::Ended,
+        created_at: "2026-01-01T00:00:00.000Z".into(),
+        updated_at: "2026-01-01T00:00:01.000Z".into(),
+        resumable: true,
+        sandboxed: true,
+        warning: None,
+        acp_session_id: None,
+    };
+    store.write_meta(&meta(session, &id, "Plan the trip")).unwrap();
+    let mut log = store.open_log(&id, session).unwrap();
+    log.append(SessionEventBody::UserMessage { text: "Plan the trip".into(), context: vec![], attachments: vec![] }).unwrap();
+    log.append(SessionEventBody::AgentText { text: "Sure, here is the plan.".into() }).unwrap();
+    store.write_meta(&meta(foreign, &other_id, "Elsewhere")).unwrap();
+    let mut log = store.open_log(&other_id, foreign).unwrap();
+    log.append(SessionEventBody::AgentText { text: "secret elsewhere".into() }).unwrap();
+
+    let _daemon = env.start_daemon();
+    let mut mcp = env.mcp("notes", None);
+    assert_eq!(mcp.tools(), sorted(READ_TOOLS), "the session tools are read-only and always offered");
+
+    let listed = mcp.call_ok("session_list", json!({}));
+    let sessions = listed.as_array().unwrap();
+    assert_eq!(sessions.len(), 1, "{listed}");
+    assert_eq!(sessions[0]["id"], session);
+    assert_eq!(sessions[0]["agent"], "claude");
+    assert_eq!(sessions[0]["title"], "Plan the trip");
+    assert_eq!(sessions[0]["state"], "ended");
+
+    let first = mcp.call_ok("session_read", json!({ "session": session, "limit": 1 }));
+    assert_eq!(first.as_array().unwrap().len(), 1, "{first}");
+    assert_eq!(first[0]["seq"], 1);
+    assert_eq!(first[0]["body"]["type"], "user_message");
+    assert_eq!(first[0]["body"]["text"], "Plan the trip");
+    let rest = mcp.call_ok("session_read", json!({ "session": session, "after_seq": 1 }));
+    let rest = rest.as_array().unwrap();
+    assert_eq!(rest.len(), 1, "{rest:?}");
+    assert_eq!(rest[0]["seq"], 2);
+    assert_eq!(rest[0]["body"]["type"], "agent_text");
+    assert_eq!(rest[0]["body"]["text"], "Sure, here is the plan.");
+
+    // Another vault's session and an unknown one are refused.
+    let (is_error, text) = mcp.call("session_read", json!({ "session": foreign }));
+    assert!(is_error, "{text}");
+    assert!(text.contains("bound to"), "{text}");
+    let (is_error, text) = mcp.call("session_read", json!({ "session": "00000000-0000-4000-8000-000000000139" }));
+    assert!(is_error, "{text}");
 }
 
 #[test]

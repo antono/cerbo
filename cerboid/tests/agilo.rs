@@ -489,6 +489,51 @@ fn agilo_knows_its_soul_its_session_and_a_model_switch() {
     assert_eq!(users[2], "again", "told once");
 }
 
+/// Change `agent-sees-host-paths`: Agilo, like every agent, is told the
+/// shared host paths and told again when they change.
+#[test]
+fn agilo_is_told_the_shared_host_paths_when_they_change() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let answer = (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#.to_string());
+    let (url, seen) = mock_api(vec![answer]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+
+    turn(&mut viewer, &mut person, &info.id, "first");
+    let (_, users) = request_parts(&seen.lock().unwrap()[0].body);
+    assert_eq!(users, ["first"]);
+
+    cerbo_core::agent::set_host_enabled(&env.ctx, &vault, true).unwrap();
+    cerbo_core::agent::add_host_path(&env.ctx, &vault, "/data/in".into(), false).unwrap();
+    cerbo_core::agent::add_host_path(&env.ctx, &vault, "/data/out".into(), true).unwrap();
+    turn(&mut viewer, &mut person, &info.id, "paths?");
+    let (_, users) = request_parts(&seen.lock().unwrap()[1].body);
+    let note = users.last().unwrap();
+    assert!(note.starts_with("(Cerbo: host access is on"), "{note}");
+    assert!(note.contains("/data/in (read only)") && note.contains("/data/out (read and write)"), "{note}");
+    assert!(note.ends_with("paths?"), "{note}");
+
+    // Nothing changed: no note on the next prompt.
+    turn(&mut viewer, &mut person, &info.id, "again");
+    let (_, users) = request_parts(&seen.lock().unwrap()[2].body);
+    assert_eq!(users.last().unwrap(), "again");
+
+    // A changed path and turning host access off are told too.
+    cerbo_core::agent::add_host_path(&env.ctx, &vault, "/data/reports".into(), false).unwrap();
+    turn(&mut viewer, &mut person, &info.id, "more");
+    let (_, users) = request_parts(&seen.lock().unwrap()[3].body);
+    assert!(users.last().unwrap().contains("/data/reports (read only)"), "{users:?}");
+    cerbo_core::agent::set_host_enabled(&env.ctx, &vault, false).unwrap();
+    turn(&mut viewer, &mut person, &info.id, "off?");
+    let (_, users) = request_parts(&seen.lock().unwrap()[4].body);
+    let note = users.last().unwrap();
+    assert!(note.contains("host access is now off") && note.ends_with("off?"), "{note}");
+}
+
 #[test]
 fn a_vaults_soul_replaces_agilos_own() {
     let env = Env::new();

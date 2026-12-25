@@ -222,6 +222,9 @@ struct Live {
     /// What is open in the window, as the agent was last told; none before
     /// the first message (change `agent-sees-open-object`).
     told_open: Mutex<Option<OpenState>>,
+    /// The vault's host access as the agent was last told; none before the
+    /// first message (change `agent-sees-host-paths`).
+    told_host: Mutex<Option<cerbo_core::host_access::HostSettings>>,
 }
 
 impl Live {
@@ -1007,6 +1010,7 @@ impl Manager {
             searches: Mutex::new(HashMap::new()),
             choices: Mutex::new(choices.clone()),
             told_open: Mutex::new(None),
+            told_host: Mutex::new(None),
         });
         // The live part is installed under the lock that `end_session` takes
         // it with, and only if nobody ended the session since: either this sees
@@ -1396,7 +1400,14 @@ impl Manager {
             }
         }
         let vault = session.vault.clone();
-        let note = open.and_then(|open| {
+        let host = {
+            let current = agent::get_host(&self.ctx, &session.vault);
+            let mut told = live.told_host.lock().unwrap_or_else(|e| e.into_inner());
+            let note = host_note_if_changed(told.as_ref(), &current);
+            *told = Some(current);
+            note
+        };
+        let open = open.and_then(|open| {
             let mut told = live.told_open.lock().unwrap_or_else(|e| e.into_inner());
             (told.as_ref() != Some(&open)).then(|| {
                 let note = open_note(&open);
@@ -1404,6 +1415,11 @@ impl Manager {
                 note
             })
         });
+        let note = match (host, open) {
+            (Some(host), Some(open)) => Some(format!("{host}\n{open}")),
+            (Some(host), None) => Some(host),
+            (None, open) => open,
+        };
         let transcript = live.context.lock().unwrap_or_else(|e| e.into_inner()).take();
         // The agent's text also names the stored files; the feed keeps the
         // person's own words.
@@ -1650,6 +1666,56 @@ fn build_prompt(
     blocks
 }
 
+/// Whether two host access settings look the same to an agent: while host
+/// access is off, its kept path list is not shared, so edits to it do not
+/// count as a change.
+fn same_host_access(a: &cerbo_core::host_access::HostSettings, b: &cerbo_core::host_access::HostSettings) -> bool {
+    a.enabled == b.enabled && (!a.enabled || a.paths == b.paths)
+}
+
+/// The host access note to add to this message, or `None` when nothing the
+/// agent was told changed, or while host access is (and was) off.
+fn host_note_if_changed(
+    told: Option<&cerbo_core::host_access::HostSettings>,
+    current: &cerbo_core::host_access::HostSettings,
+) -> Option<String> {
+    if told.is_some_and(|previous| same_host_access(previous, current)) {
+        return None;
+    }
+    if !current.enabled && !told.is_some_and(|previous| previous.enabled) {
+        return None;
+    }
+    Some(host_note(current))
+}
+
+/// The note that tells the agent which paths outside the vault are shared
+/// with it, each with its mode.
+fn host_note(settings: &cerbo_core::host_access::HostSettings) -> String {
+    if !settings.enabled {
+        return "(Cerbo: host access is now off for this vault: files outside the vault are not shared with you. \
+                This is not part of the message.)"
+            .to_string();
+    }
+    if settings.paths.is_empty() {
+        return "(Cerbo: host access is on for files outside the vault, but the person shared no paths with you: \
+                every path asks the person first. Use host_list, host_read and host_write with absolute paths. \
+                This is not part of the message.)"
+            .to_string();
+    }
+    let mut note = String::from(
+        "(Cerbo: host access is on for files outside the vault. The person shared these paths with you:",
+    );
+    for path in &settings.paths {
+        let mode = if path.write { "read and write" } else { "read only" };
+        note.push_str(&format!("\n- {} ({mode})", path.path.display()));
+    }
+    note.push_str(
+        "\nPaths under them work with host_list, host_read and host_write without asking; any other path asks \
+         the person first. This is not part of the message.)",
+    );
+    note
+}
+
 /// The note that tells the agent what is open in Cerbo: the object in the
 /// main area and the sidebar view, as `[title](cerbo:///<uuid>)` links.
 fn open_note(open: &OpenState) -> String {
@@ -1882,6 +1948,56 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, ["old".to_string(), note, "hi".to_string()]);
+    }
+
+    #[test]
+    fn the_host_note_lists_shared_paths_and_modes() {
+        use cerbo_core::host_access::{HostPath, HostSettings};
+        let settings = HostSettings {
+            enabled: true,
+            paths: vec![
+                HostPath { path: "/data/in".into(), write: false },
+                HostPath { path: "/data/out".into(), write: true },
+            ],
+        };
+        let note = host_note(&settings);
+        assert!(note.contains("/data/in (read only)"), "{note}");
+        assert!(note.contains("/data/out (read and write)"), "{note}");
+        assert!(note.contains("any other path asks the person first"), "{note}");
+        assert!(note.contains("not part of the message"), "{note}");
+        let none = host_note(&HostSettings { enabled: true, paths: vec![] });
+        assert!(none.contains("shared no paths") && none.contains("every path asks"), "{none}");
+        let off = host_note(&HostSettings::default());
+        assert!(off.contains("host access is now off") && off.contains("not shared"), "{off}");
+    }
+
+    #[test]
+    fn the_host_note_is_added_only_when_the_setting_changes() {
+        use cerbo_core::host_access::{HostPath, HostSettings};
+        let path = |p: &str, write| HostPath { path: p.into(), write };
+        let off = HostSettings::default();
+        let on = HostSettings { enabled: true, paths: vec![path("/data/in", false)] };
+        let wider = HostSettings { enabled: true, paths: vec![path("/data/in", true), path("/data/out", false)] };
+
+        // Off from the start: nothing is told and nothing is shared.
+        assert!(host_note_if_changed(None, &off).is_none());
+        // Turning on (even before any path is added) tells the agent.
+        let first = host_note_if_changed(Some(&off), &on).unwrap();
+        assert!(first.contains("/data/in (read only)"), "{first}");
+        // Same setting again: no note.
+        assert!(host_note_if_changed(Some(&on), &on).is_none());
+        // A changed path or mode is told.
+        let second = host_note_if_changed(Some(&on), &wider).unwrap();
+        assert!(second.contains("/data/in (read and write)") && second.contains("/data/out (read only)"), "{second}");
+        // Turning off after being on tells the agent.
+        let stopped = host_note_if_changed(Some(&wider), &off).unwrap();
+        assert!(stopped.contains("host access is now off"), "{stopped}");
+        // Editing paths while off stays silent.
+        let hidden = HostSettings { enabled: false, paths: vec![path("/data/x", true)] };
+        assert!(host_note_if_changed(Some(&off), &hidden).is_none());
+        // Turning it back on reports the hidden list.
+        let back = host_note_if_changed(Some(&hidden), &wider).unwrap();
+        assert!(back.contains("/data/out (read only)"), "{back}");
     }
 
     #[test]

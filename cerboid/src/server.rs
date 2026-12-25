@@ -1068,8 +1068,24 @@ impl Shared {
     /// Why an agent connection may not make `call`, if it may not.
     fn agent_refusal(&self, conn: &Conn, call: &Call) -> Option<RpcError> {
         let bound = conn.bound.as_deref()?;
-        if call.is_session_call() {
-            return Some(forbidden("agent connections cannot use agent sessions"));
+        // Reading session histories is allowed within the bound vault only
+        // (change `agent-session-history-tools`); every other session call
+        // stays for a person's connection.
+        match call {
+            Call::SessionList { vault: Some(_) } => {}
+            Call::SessionList { vault: None } => {
+                return Some(forbidden("agent connections cannot list every vault's sessions"));
+            }
+            Call::SessionEvents { session, .. } => {
+                return match self.sessions.vault_of(session).as_deref() {
+                    Some(vault) if vault == bound => None,
+                    _ => Some(forbidden("agent connections can only read sessions of the vault they are bound to")),
+                };
+            }
+            call if call.is_session_call() => {
+                return Some(forbidden("agent connections cannot use agent sessions"));
+            }
+            _ => {}
         }
         if matches!(
             call,
