@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasBoard, CanvasCard } from './canvas';
 import { isStale, newId, STALE_VERSION } from './canvas';
-import { boardOps, canvasToFlow, flowToCanvas, groupParents, reparent, type FlowEdge, type FlowNode } from './flow';
+import {
+  BOARD_MAX_ZOOM,
+  BOARD_MIN_ZOOM,
+  boardOps,
+  canvasToFlow,
+  flowToCanvas,
+  groupParents,
+  pinchWheelFactor,
+  reparent,
+  zoomViewportAt,
+  type FlowEdge,
+  type FlowNode,
+} from './flow';
 
 const OBJECT = 'cerbo:///0137ab00-0000-4000-8000-000000000137';
 
@@ -195,6 +207,32 @@ describe('reparent', () => {
     const after = reparent(dropped);
     expect(node(after, 'web')).toMatchObject({ parentId: 'g', position: { x: 50, y: 150 } });
     expect(after.findIndex((n) => n.id === 'g')).toBeLessThan(after.findIndex((n) => n.id === 'web'));
+  });
+});
+
+describe('zoomViewportAt', () => {
+  it('keeps the board point under the pointer fixed while zooming', () => {
+    const viewport = { x: 20, y: -10, zoom: 1 };
+    const at = { x: 137, y: 70 };
+    const flowPoint = { x: (at.x - viewport.x) / viewport.zoom, y: (at.y - viewport.y) / viewport.zoom };
+    const next = zoomViewportAt(viewport, 2, at);
+    expect(next.zoom).toBe(2);
+    expect(next.x + flowPoint.x * next.zoom).toBeCloseTo(at.x);
+    expect(next.y + flowPoint.y * next.zoom).toBeCloseTo(at.y);
+  });
+
+  it('clamps to the board zoom limits', () => {
+    expect(zoomViewportAt({ x: 0, y: 0, zoom: 1 }, 1000, { x: 0, y: 0 }).zoom).toBe(BOARD_MAX_ZOOM);
+    expect(zoomViewportAt({ x: 0, y: 0, zoom: 1 }, 0.00001, { x: 0, y: 0 }).zoom).toBe(BOARD_MIN_ZOOM);
+  });
+
+  it('turns a pinch or Ctrl+wheel delta into a zoom factor', () => {
+    expect(pinchWheelFactor(-100)).toBeGreaterThan(1);
+    expect(pinchWheelFactor(100)).toBeLessThan(1);
+    expect(pinchWheelFactor(0)).toBe(1);
+    // Line mode (16px per line) and page mode (400px per page) are normalized.
+    expect(pinchWheelFactor(-1, 1)).toBeCloseTo(pinchWheelFactor(-16));
+    expect(pinchWheelFactor(-1, 2)).toBeCloseTo(pinchWheelFactor(-400));
   });
 });
 

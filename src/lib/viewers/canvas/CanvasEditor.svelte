@@ -50,7 +50,18 @@
   } from './canvas';
   import { CARD_SIZE, centeredBox, normalizeUrl, textCardHeight, withoutElements } from './cards';
   import { setCanvasEditor } from './context';
-  import { boardOps, canvasToFlow, edgeToFlow, reparent, type FlowEdge, type FlowNode } from './flow';
+  import {
+    BOARD_MAX_ZOOM,
+    BOARD_MIN_ZOOM,
+    boardOps,
+    canvasToFlow,
+    edgeToFlow,
+    pinchWheelFactor,
+    reparent,
+    zoomViewportAt,
+    type FlowEdge,
+    type FlowNode,
+  } from './flow';
 
   let { object }: ViewerProps = $props();
 
@@ -74,6 +85,7 @@
   /** Said under the toolbar: a refused save, a reload, a link that would not open. */
   let message = $state<string | null>(null);
   let container = $state<HTMLDivElement | null>(null);
+  let editorEl = $state<HTMLDivElement | null>(null);
 
   type Dialog =
     | { kind: 'text'; id: string | null; value: string }
@@ -364,9 +376,36 @@
   function closeDialog() {
     dialog = null;
   }
+
+  // ── Pinch and Ctrl+wheel zoom the board, never the interface ─────────────
+
+  /**
+   * Capture phase on the whole editor: Svelte Flow ignores ctrl+wheel over a
+   * card (`nopan`), and the WebView would otherwise zoom its own page.
+   */
+  function pinchWheel(e: WheelEvent) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const board = container?.getBoundingClientRect();
+    if (!board) return;
+    const at = {
+      x: Math.min(board.width, Math.max(0, e.clientX - board.left)),
+      y: Math.min(board.height, Math.max(0, e.clientY - board.top)),
+    };
+    const next = zoomViewportAt(flow.getViewport(), pinchWheelFactor(e.deltaY, e.deltaMode), at);
+    void flow.setViewport(next);
+  }
+
+  $effect(() => {
+    const el = editorEl;
+    if (!el) return;
+    el.addEventListener('wheel', pinchWheel, { passive: false, capture: true });
+    return () => el.removeEventListener('wheel', pinchWheel, { capture: true });
+  });
 </script>
 
-<div class="canvas-editor" class:narrow data-testid="canvas-viewer">
+<div class="canvas-editor" class:narrow bind:this={editorEl} data-testid="canvas-viewer">
   <ViewerHeader {object} icon={Waypoints} />
   <div class="toolbar" role="toolbar" aria-label="Canvas" data-testid="canvas-toolbar">
     <Button
@@ -458,8 +497,8 @@
         class="canvas-flow"
         fitView
         fitViewOptions={{ padding: 0.1 }}
-        minZoom={0.05}
-        maxZoom={4}
+        minZoom={BOARD_MIN_ZOOM}
+        maxZoom={BOARD_MAX_ZOOM}
         connectionMode={ConnectionMode.Loose}
         panOnScroll
         zoomOnDoubleClick={false}
@@ -588,6 +627,8 @@
     position: relative;
     flex: 1;
     min-height: 0;
+    /* Pinch on a card must not magnify the WebView; Svelte Flow owns touch. */
+    touch-action: none;
   }
 
   .load-error,
