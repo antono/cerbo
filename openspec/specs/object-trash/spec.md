@@ -14,8 +14,8 @@ resolution, or the materialised symlink tree.
 
 #### Scenario: Delete a page
 - **WHEN** the user deletes the page with UUID `<uuid>`
-- **THEN** `.cerbo/objects/<uuid>/` SHALL no longer exist
-- **THEN** the object's files SHALL exist under `.cerbo/trash/`
+- **THEN** `vault/<uuid>/` SHALL no longer exist
+- **THEN** the object's files SHALL exist under `trash/`
 - **THEN** `page.md`, `meta.ttl`, and any other files in the object SHALL be preserved byte-for-byte
 
 #### Scenario: Deleted page disappears from listings
@@ -57,7 +57,7 @@ resolution, the semantic index, and symlink materialisation SHALL ignore it.
 
 #### Scenario: Links to a trashed object are broken, not resurrecting
 - **WHEN** a live page still contains a link to a trashed object and that page is saved
-- **THEN** the trashed object SHALL NOT be recreated under `.cerbo/objects/`
+- **THEN** the trashed object SHALL NOT be recreated under `vault/`
 - **THEN** the link SHALL be reported as broken
 
 ### Requirement: Read-only objects cannot be deleted
@@ -78,9 +78,9 @@ explicit user action, and the vault SHALL remain fully functional while trash is
 - **WHEN** the vault is used normally over many sessions with trash present
 - **THEN** no trash entry SHALL be removed without an explicit user request
 
-#### Scenario: Trash is excluded from version control by default
+#### Scenario: Trash is committed
 - **WHEN** a vault is initialised
-- **THEN** the vault's ignore rules SHALL exclude the trash area from version control
+- **THEN** its ignore rules SHALL NOT exclude `trash/`, which is vault data and is committed in a git-backed vault
 
 ### Requirement: The trash list names each object's type
 

@@ -13,11 +13,11 @@ derivable entirely from the objects in the vault.
 
 #### Scenario: Exact title match
 - **WHEN** the wikilink text is "Rust Ownership" and an object's `meta.ttl` records that title
-- **THEN** the link resolves to `.cerbo/objects/<uuid>/page.md`
+- **THEN** the link resolves to `vault/<uuid>/page.md`
 
 #### Scenario: Lowercase link text
 - **WHEN** the wikilink text is "rust ownership" (case-insensitive match for "Rust Ownership")
-- **THEN** the link resolves to `.cerbo/objects/<uuid>/page.md`
+- **THEN** the link resolves to `vault/<uuid>/page.md`
 
 #### Scenario: No matching page
 - **WHEN** the wikilink text does not match the title of any object in the vault
@@ -40,7 +40,7 @@ can be rebuilt from the objects at any time, and SHALL never be the authority.
 
 #### Scenario: Resolve UUID to path
 - **WHEN** the system needs the path for UUID `<uuid-page>`
-- **THEN** it SHALL derive the path `objects/<uuid-page>/` from the UUID
+- **THEN** it SHALL derive the path `vault/<uuid-page>/` from the UUID
 - **THEN** no stored mapping SHALL be consulted
 
 #### Scenario: Duplicate titles

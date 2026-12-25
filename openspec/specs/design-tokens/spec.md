@@ -13,11 +13,11 @@ Modal confirmation dialogs MUST use the same surface, border, radius, shadow, an
 - **THEN** its surface, border, radius, shadow and spacing SHALL use the same tokens as the quit confirmation dialog
 
 ### Requirement: Modal confirmation action tokens
-Modal confirmation dialogs MUST use a consistent primary/ghost action treatment that matches the quit confirmation dialog.
+Modal confirmation dialogs MUST use a consistent action treatment that matches the quit confirmation dialog: a filled danger-colour button to confirm and an outline (ghost) button to cancel.
 
 #### Scenario: Confirmation dialog actions
 - **WHEN** a modal confirmation dialog shows its actions
-- **THEN** they SHALL use the primary/ghost treatment of the quit confirmation dialog
+- **THEN** they SHALL use the filled danger and outline treatment of the quit confirmation dialog
 
 ### Requirement: Modal confirmation focus state tokens
 Focused or selected actions in modal confirmation dialogs MUST use the same visible focus treatment as the quit confirmation dialog.

@@ -6,7 +6,7 @@ Establish a unified vector icon system for consistent visual identity and automa
 ## Requirements
 
 ### Requirement: Standardized Icon Components
-The system SHALL use `lucide-svelte` components for all UI navigation and action icons.
+The system SHALL use Lucide Svelte components (from `lucide-svelte` or `@lucide/svelte`) for all UI navigation and action icons.
 
 #### Scenario: Icon usage in buttons
 - **WHEN** a component renders a UI action (e.g., "Add Vault")

@@ -7,10 +7,10 @@ Automatically resolve the effective vault from the current working directory at 
 ## Requirements
 
 ### Requirement: CWD vault auto-discovery
-The system SHALL walk up from the current working directory at CLI startup to find the nearest ancestor directory containing `.cerbo/`. If found, that directory SHALL be used as the effective vault root for the invocation, unless `--vault` is explicitly provided. The walk SHALL use the same mount-point-aware helper defined in the `vault-management` capability.
+The system SHALL walk up from the current working directory at CLI startup to find the nearest ancestor directory containing `cerbo.toml`. If found, that directory SHALL be used as the effective vault root for the invocation, unless `--vault` is explicitly provided. `page`, `folder`, `view`, `resolve`, `import-ontology` and `git` fall back as described in "Effective vault resolution priority"; `index` without `--vault` works on every registered vault and the discovered one; `sparql`, `search`, `similar` and `symlink` use `--vault <PATH>` or the current directory only. The walk SHALL use the same mount-point-aware helper defined in the `vault-management` capability.
 
 #### Scenario: CWD is inside a registered vault
-- **WHEN** the user runs any cerbo command from inside a directory tree rooted at a registered vault
+- **WHEN** the user runs a cerbo command that works on a vault from inside a directory tree rooted at a registered vault
 - **THEN** the command operates on that vault without requiring `--vault`
 
 #### Scenario: CWD is inside a vault subdirectory (not the root)
@@ -18,17 +18,24 @@ The system SHALL walk up from the current working directory at CLI startup to fi
 - **THEN** the walk-up locates the vault root and the command operates on that vault
 
 #### Scenario: Explicit --vault overrides CWD discovery
-- **WHEN** the user provides `--vault <id>` on any command
-- **THEN** the explicitly provided vault ID SHALL be used regardless of CWD
-- **THEN** CWD discovery is not performed
+- **WHEN** the user provides `--vault` on a command that has it
+- **THEN** the explicitly provided vault SHALL be used regardless of CWD
 
 #### Scenario: CWD vault not in registry
-- **WHEN** the walk-up finds a `.cerbo/` at an ancestor but no registered vault matches that path
-- **THEN** the system SHALL emit a warning to stderr: `warning: vault at <path> is not registered; run 'cerbo vault add'`
+- **WHEN** the walk-up finds a vault that no registry lists
+- **THEN** it is silently auto-registered and used (see `vault-auto-registration`)
+
+#### Scenario: CWD vault in a temporary folder
+- **WHEN** the unregistered vault lies in a temporary folder
+- **THEN** it is used without being registered and without a warning
+
+#### Scenario: CWD vault is a copy of a registered vault
+- **WHEN** the unregistered vault has the id of a registered vault
+- **THEN** the system SHALL warn on stderr that the vault at `<path>` is not registered
 - **THEN** the system SHALL fall through to the active-vault state and single-vault fallback
 
 #### Scenario: CWD not inside any vault
-- **WHEN** no `.cerbo/` is found in CWD or any ancestor up to the mount-point boundary
+- **WHEN** no vault is found in CWD or any ancestor up to the mount-point boundary
 - **THEN** CWD discovery yields no vault
 - **THEN** the system falls through to the active-vault state, then single-vault fallback, then error
 
@@ -42,9 +49,9 @@ The system SHALL canonicalize both the discovered vault root path and the regist
 ### Requirement: Effective vault resolution priority
 The system SHALL resolve the effective vault for each command invocation using the following priority order (highest to lowest):
 
-1. Explicit `--vault <id>` flag
-2. CWD-discovered vault (walk-up, path matched to registry)
-3. Active vault from persisted state (`cerbo vault active`)
+1. Explicit `--vault` flag (where the command has one)
+2. CWD-discovered vault (walk-up, registered or not; a refused copy is skipped)
+3. Active vault from persisted state (`cerbo vault active <ID>`)
 4. Single registered vault (when only one vault is registered)
 5. Error
 

@@ -1,31 +1,31 @@
 # object-creation Specification
 
 ## Purpose
-Lets the person create an object of any kind the app knows (page, view, folder, and later kinds such as databases) from one place, in the same way for every kind.
+Lets the person create an object of any kind the app knows (note, view, database, canvas, folder) from one place, in the same way for every kind.
 
 ## Requirements
 
 ### Requirement: Object kinds
-The desktop app SHALL know a fixed set of object kinds, each with a label, an icon and a way to be created. The kinds SHALL be Note, View, Database and Folder; a kind that makes an object type SHALL take its label from the object type table (spec `object-types`). Every place that offers to create something SHALL list the same kinds, in the same order.
+The desktop app SHALL know a fixed set of object kinds, each with a label, an icon and, for those the person can make, a way to be created. The kinds that can be created SHALL be Note, View, Database, Canvas and Folder; a kind that makes an object type SHALL take its label from the object type table (spec `object-types`). Every place that offers to create something SHALL list the kinds it offers in that order.
 
 #### Scenario: Same kinds everywhere
 - **WHEN** the person opens the toolbar's New menu and the Add menu of empty sidebar space
-- **THEN** both list Note, View, Database and Folder, in that order
+- **THEN** both offer Note, View, Database, Canvas and Folder, in that order
 
 #### Scenario: Database in a folder
-- **WHEN** the person chooses New ▸ Database in the row menu of folder `projects/2026`
+- **WHEN** the person chooses "New database here" in the row menu of folder `projects/2026`
 - **THEN** a database is created with the virtual path `projects/2026`
 
 ### Requirement: New menu
-The toolbar's new button SHALL open a New menu that lists every object kind. A folder row's menu SHALL offer New with the kinds that live in the tree (Note, Folder and later kinds), creating the object inside that folder. The empty-sidebar Add menu SHALL offer the same kinds at the root.
+The toolbar's New button SHALL open a New menu that lists every kind that can be created; in a narrow window the button is in the tree drawer. A folder row's menu SHALL have one entry per kind that lives in the tree ("New note here", "New database here", "New canvas here", "New folder here"), creating the object inside that folder. The empty-sidebar Add menu SHALL offer every kind ("New note", …) at the root.
 
 #### Scenario: New page inside a folder
-- **WHEN** the person chooses New ▸ Note in the row menu of folder `projects/2026`
+- **WHEN** the person chooses "New note here" in the row menu of folder `projects/2026`
 - **THEN** a note is created with the virtual path `projects/2026`
 
 #### Scenario: View is not offered in a folder
-- **WHEN** the person opens New in a folder row's menu
-- **THEN** View is not listed
+- **WHEN** the person opens a folder row's menu
+- **THEN** no "New view here" entry is listed
 
 ### Requirement: Commands for every kind
 The command palette SHALL offer one "New <kind>" command per object kind ("New note" for a note). `Ctrl+N` SHALL keep creating a note.
@@ -42,15 +42,19 @@ The command palette SHALL offer one "New <kind>" command per object kind ("New n
 Creating an object of any kind except Folder SHALL create it at once, titled "Untitled <kind>" ("Untitled" for a page), and open it with its title selected for editing. Creating a folder SHALL ask for its name.
 
 #### Scenario: New view
-- **WHEN** the person chooses New ▸ View
+- **WHEN** the person chooses View in the New menu
 - **THEN** a view titled "Untitled view" with no nodes exists, becomes the active view, and its title is ready to edit
 
 #### Scenario: New database
-- **WHEN** the person chooses New ▸ Database
+- **WHEN** the person chooses Database in the New menu
 - **THEN** a database titled "Untitled database" exists, opens in the database viewer, and its title is ready to edit
 
+#### Scenario: New canvas
+- **WHEN** the person chooses Canvas in the New menu
+- **THEN** a canvas titled "Untitled canvas" exists, opens in the canvas viewer, and its title is ready to edit
+
 #### Scenario: New folder
-- **WHEN** the person chooses New ▸ Folder
+- **WHEN** the person chooses Folder in the New menu
 - **THEN** the New folder dialog asks for the name, and nothing is created until it is confirmed
 
 ### Requirement: Rename and delete a view

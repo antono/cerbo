@@ -6,10 +6,14 @@ Provide a keyboard shortcuts help view with a discoverable entry point and consi
 ## Requirements
 
 ### Requirement: Hotkeys help entry point
-The application MUST expose a help icon near the theme toggle that opens keyboard shortcuts help.
+The desktop application MUST open keyboard shortcuts help from the "Keyboard shortcuts" entry of the toolbar's ⋯ menu, from the same command in command mode, and with `F1`. A mobile build, which has no keyboard, MUST NOT offer it.
 
-#### Scenario: Open shortcuts help
-- **WHEN** the user activates the help icon next to the theme toggle
+#### Scenario: Open shortcuts help from the menu
+- **WHEN** the user opens the ⋯ menu and chooses "Keyboard shortcuts"
+- **THEN** the keyboard shortcuts help SHALL open
+
+#### Scenario: Open shortcuts help with F1
+- **WHEN** the user presses `F1`
 - **THEN** the keyboard shortcuts help SHALL open
 
 ### Requirement: Hotkeys help content

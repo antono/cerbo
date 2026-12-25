@@ -88,7 +88,7 @@ editing spec, write nothing when an edit breaks one, and say which rule.
 `database_create` and `database_edit` SHALL NOT be offered when the vault's
 agent permission is `read`, and a call made anyway SHALL be refused. Under
 `approve` each call SHALL wait for a person, who sees a summary naming the
-database, the table and the change; under `auto` it SHALL apply at once. A
+database, the table and the change; under `auto` it SHALL apply at once. A temporary database (`database_create` with `temporary: true`) is not part of the vault and SHALL NOT wait for approval. A
 database the agent changed SHALL be entered in the agent change log and
 credited to the agent in the next commit, as a page is.
 
@@ -106,10 +106,10 @@ credited to the agent in the next commit, as a page is.
 
 ### Requirement: Deleting a database
 
-`delete_page` SHALL move a database to the vault trash as it does a page, and
-`restore_page` SHALL put it back with its tables.
+`page_delete` SHALL move a database to the vault trash as it does a page, and
+`page_restore` SHALL put it back with its tables.
 
 #### Scenario: Delete and restore
 
-- **WHEN** the agent calls `delete_page` with a database's uuid and then `restore_page` with the same uuid
+- **WHEN** the agent calls `page_delete` with a database's uuid and then `page_restore` with the same uuid
 - **THEN** the database is in `database_list` again with all its tables and rows

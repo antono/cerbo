@@ -87,12 +87,17 @@ The keyboard shortcuts list MUST continue to document the existing page search, 
 - **THEN** it SHALL include shortcuts for page search, new page, theme toggle, help, and quit
 
 ### Requirement: Sidebar Navigation Shortcuts
-The system MUST provide keyboard shortcuts for efficient navigation within the sidebar's page list.
+The system MUST provide keyboard shortcuts for efficient navigation within the sidebar, and the shortcuts help MUST list them in the groups "Navigation", "Sidebar tree" and "Preview mode".
 
-#### Scenario: Sidebar shortcuts listed in help
+#### Scenario: Navigation shortcuts listed in help
 - **WHEN** the Shortcuts Help modal is opened
-- **THEN** it SHALL include a section for "Sidebar Navigation"
-- **AND** it SHALL list `J` for "Next page", `K` for "Previous page", `j` for "Scroll down", `k` for "Scroll up", and `Tab` for "Cycle pages"
+- **THEN** its "Navigation" group SHALL list `Alt+←` and `Alt+→` for back and forward, `J` for "Next page", `K` for "Previous page" and `Tab` for "Cycle pages in sidebar"
+
+#### Scenario: Tree and preview keys listed in help
+- **WHEN** the Shortcuts Help modal is opened
+- **THEN** its "Sidebar tree" group SHALL list the keys that move between rows (`j`/`↓`, `k`/`↑`), collapse and expand folders (`h`/`←`, `l`/`→`), open a row (`Enter`), move a row (`Alt+↑`, `Alt+↓`), and move, rename and delete (`m`, `r`, `Del`)
+- **AND** its "Preview mode" group SHALL list `j`/`↓` for "Scroll down" and `k`/`↑` for "Scroll up", and `i` for starting to write
+- **AND** its "Write mode" group SHALL list `Ctrl+B` for bold, `Ctrl+I` for italic and `Esc` for going back to preview
 
 ### Requirement: Preview Mode Page Operations
 The system MUST provide keyboard shortcuts for common page operations while in "Preview" mode.
@@ -110,17 +115,22 @@ The system MUST provide keyboard shortcuts for common page operations while in "
 #### Scenario: Navigate to next page with J
 - **WHEN** the user is in preview mode and not focusing an input
 - **AND** the user presses `J` (uppercase)
-- **THEN** the system SHALL open the next page in the sidebar list
+- **THEN** the system SHALL open the next item of the sidebar's visible rows that opens in Cerbo (a page, or an object with a viewer), going back to the first after the last
 
 #### Scenario: Navigate to previous page with K
 - **WHEN** the user is in preview mode and not focusing an input
 - **AND** the user presses `K` (uppercase)
-- **THEN** the system SHALL open the previous page in the sidebar list
+- **THEN** the system SHALL open the previous such item of the sidebar, going to the last before the first
 
 #### Scenario: Trigger rename in preview mode
 - **WHEN** the user is in preview mode and not focusing an input
 - **AND** the user presses `r`
 - **THEN** the system SHALL open the rename dialog for the current page
+
+#### Scenario: Trigger move in preview mode
+- **WHEN** the user is in preview mode and not focusing an input
+- **AND** the user presses `m`
+- **THEN** the system SHALL open the move dialog for the current page
 
 #### Scenario: Trigger delete in preview mode
 - **WHEN** the user is in preview mode and not focusing an input
@@ -128,19 +138,23 @@ The system MUST provide keyboard shortcuts for common page operations while in "
 - **THEN** the system SHALL open the delete confirmation dialog for the current page
 
 ### Requirement: Go Back Shortcut
-The system MUST provide a global keyboard shortcut to navigate back in the page history.
+The system MUST provide a keyboard shortcut to navigate back in the history of opened pages and objects. It MUST work when no input or editor has focus and no dialog is open.
 
 #### Scenario: Navigate back via Alt+Left
-- **WHEN** the user presses `Alt+Left` (Linux/Windows) or `Option+Left` (Mac)
-- **THEN** the system SHALL navigate to the previously viewed page
+- **WHEN** the user presses `Alt+Left` (Linux/Windows) or `Option+Left` (Mac) outside the editor and inputs
+- **THEN** the system SHALL navigate to the previously viewed page or object
 - **AND** the forward history SHALL be preserved for forward navigation
 
+#### Scenario: Back key while typing
+- **WHEN** the editor or an input has focus and the user presses `Alt+Left`
+- **THEN** the system SHALL NOT navigate
+
 ### Requirement: Go Forward Shortcut
-The system MUST provide a global keyboard shortcut to navigate forward in the page history.
+The system MUST provide a keyboard shortcut to navigate forward in the history of opened pages and objects. It MUST work when no input or editor has focus and no dialog is open.
 
 #### Scenario: Navigate forward via Alt+Right
-- **WHEN** the user presses `Alt+Right` (Linux/Windows) or `Option+Right` (Mac)
-- **THEN** the system SHALL navigate to the next page in history (if available)
+- **WHEN** the user presses `Alt+Right` (Linux/Windows) or `Option+Right` (Mac) outside the editor and inputs
+- **THEN** the system SHALL navigate to the next page or object in history (if available)
 - **AND** the back history SHALL be preserved for back navigation
 
 ### Requirement: SPARQL Console Shortcut

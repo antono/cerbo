@@ -1,39 +1,39 @@
 # UUID Object Storage
 
 ## Purpose
-Define the core UUID-based object storage model for Cerbo vaults, replacing slug-based page storage with `.cerbo/objects/<uuid>/` layout.
+Define the core UUID-based object storage model for Cerbo vaults, replacing slug-based page storage with a `vault/<uuid>/` layout.
 
 ## Requirements
 
 ### Requirement: Object Storage Layout
-The system SHALL store all objects (pages, attachments, ontologies) under
-`.cerbo/objects/<uuid>/` directory within the vault root. Each object MUST have a `meta.ttl`
-file. Pages MUST have `page.md`. Ontologies MUST have `ontology.ttl` and SHALL NOT have
-`page.md`. Attachments store their binary file. Objects MAY have `annotations.ttl`. Objects
-SHALL NOT have a `backrefs.ttl`; backlinks are derived data held only in the semantic index.
+The system SHALL store every object under the `vault/<uuid>/` directory within the vault root.
+Each object MUST have a `meta.ttl` file. Notes and agent memories MUST have `page.md`. A
+database has `schema.toml` and `tables/<name>.csv`, a canvas `canvas.json`, a view `view.toml`.
+Ontologies MUST have `ontology.ttl` and SHALL NOT have `page.md`. Attachments store their binary
+file. Objects MAY have `annotations.ttl`. Objects SHALL NOT have a `backrefs.ttl`; backlinks are
+derived data held only in the semantic index.
 
-An object's class SHALL be exactly one of four schema.org classes, which also decides its
-behaviour: `schema:NoteDigitalDocument` for a user-created page (formerly `:Product`),
-`schema:WebPage` for imported read-only content (formerly `:Source`), `schema:MediaObject`
-for a binary file (formerly `:Attachment`), and `schema:DefinedTermSet` for an imported
-ontology (formerly `:Ontology`). In the rest of the specifications, "Product", "Source",
-"Attachment" and "Ontology" name these four classes.
+An object's class SHALL be exactly one of seven classes, which also decides its behaviour:
+`schema:NoteDigitalDocument` (Note), `cerbo:AgentMemory` (Memory), `schema:Dataset` (Database),
+`cerbo:Canvas` (Canvas), `schema:DefinedTermSet` (Ontology), `schema:ItemList` (View) and
+`schema:MediaObject` (Attachment). See the `object-types` capability. An object that records
+`schema:WebPage` (an imported page of an older version) SHALL read as a Note.
 
 #### Scenario: Create new page object
-- **WHEN** user runs `cerbo create "My Page"`
+- **WHEN** user runs `cerbo page create "My Page"`
 - **THEN** a new UUID is generated (v4)
-- **THEN** directory `.cerbo/objects/<uuid>/` is created
+- **THEN** directory `vault/<uuid>/` is created
 - **THEN** `page.md` is created with `# My Page` as content
 - **THEN** `meta.ttl` is created recording the class `schema:NoteDigitalDocument`
 
 #### Scenario: Object directory structure
-- **WHEN** listing `.cerbo/objects/<uuid>/` contents
+- **WHEN** listing `vault/<uuid>/` contents
 - **THEN** `meta.ttl` MUST exist
-- **THEN** `page.md` exists for Product/Source types
+- **THEN** `page.md` exists for Note and Memory objects
 - **THEN** `ontology.ttl` exists for the Ontology type, and `page.md` does not
 - **THEN** binary file exists for Attachment type
 - **THEN** `backrefs.ttl` SHALL NOT exist, however many objects link to this one
-- **THEN** `annotations.ttl` exists if object has HackMD annotations
+- **THEN** `annotations.ttl` exists if the object has HackMD annotations
 
 ### Requirement: Link Format
 The system SHALL use `cerbo:///<uuid>` for every link from a `page.md` to an object of the same vault, and `cerbo://<vault>/<uuid>` for an object of another vault. The system SHALL NOT include `/page.md` or `/image.png` suffix. Link type (page vs attachment) is determined by the target object's `meta.ttl` type.
@@ -49,19 +49,19 @@ The system SHALL use `cerbo:///<uuid>` for every link from a `page.md` to an obj
 - **THEN** the link SHALL NOT include the filename
 
 ### Requirement: Meta TTL Structure
-The system SHALL store object metadata in `meta.ttl` using Turtle RDF syntax. The file MUST contain, with `schema:` meaning `https://schema.org/`: exactly one object class as `rdf:type` (see "Object Storage Layout"); `schema:name` (the title); `schema:dateCreated` and `schema:dateModified`. Sources MUST include `schema:url`. Attachments MUST include `schema:encodingFormat`. Other `rdf:type` values MAY be present and SHALL NOT change behaviour.
+The system SHALL store object metadata in `meta.ttl` using Turtle RDF syntax. The file MUST contain, with `schema:` meaning `https://schema.org/`: exactly one object class as `rdf:type` (see "Object Storage Layout"); `schema:name` (the title); `schema:dateCreated` and `schema:dateModified`. Imported ontologies record the address they came from as `schema:url`. Attachments MUST include `schema:encodingFormat`. Other `rdf:type` values MAY be present and SHALL NOT change behaviour.
 
 The system SHALL read only the standard forms. The legacy forms `cerbo:type`, `cerbo:title`, `cerbo:original-url`, `cerbo:mime-type`, `schema:` bound to `cerbo://ontology/schema/` and the legacy `cerbo:` classes SHALL NOT be read.
 
-Page and Source objects MAY include two additional Turtle predicates that govern how the object is exposed in the materialised symlink tree (see the `vault-symlink` capability):
+Objects MAY include two additional Turtle predicates that govern where the object is shown: in the sidebar tree and, for Notes, in the materialised symlink tree (see the `vault-symlink` capability):
 
-- `cerbo:slug` — string, kebab-case ASCII, no `/`, no leading or trailing `-`, 1..=80 characters. Identifies the leaf name in the symlink tree.
+- `cerbo:slug` — string of ASCII letters, digits and `-`, no leading or trailing `-`, 1..=80 characters. Identifies the leaf name in the symlink tree. Slugs that Cerbo derives are lowercase kebab-case.
 - `cerbo:virtualPath` — string, POSIX-style relative path, no leading or trailing `/`, no `.` or `..` segments, no empty segments, no NUL bytes. Identifies the nested directory structure that contains the leaf. An empty string or a missing predicate means the page lives directly at the symlink-tree root.
 
-These two predicates are **independent**: changing one does not constrain the other. The combined value `<virtualPath>/<slug>` SHALL be unique repository-wide. Objects without these predicates remain valid; the symlink command derives `slug` from the title (`schema:name`) at materialisation time and treats `virtualPath` as empty.
+These two predicates are **independent**: changing one does not constrain the other. The combined value `<virtualPath>/<slug>` SHALL be unique repository-wide. A value that does not have this shape SHALL be ignored when read. Objects without these predicates remain valid; the symlink command derives `slug` from the title (`schema:name`) at materialisation time and treats `virtualPath` as empty.
 
 #### Scenario: Page meta.ttl content
-- **WHEN** reading `meta.ttl` for a product page
+- **WHEN** reading `meta.ttl` for a note
 - **THEN** it SHALL contain `rdf:type <https://schema.org/NoteDigitalDocument>`
 - **THEN** it SHALL NOT contain any `cerbo://system/ontology/` class
 - **THEN** it SHALL contain `<https://schema.org/name>` with the page title
@@ -71,12 +71,13 @@ These two predicates are **independent**: changing one does not constrain the ot
 - **WHEN** a page's `meta.ttl` is loaded into any SPARQL engine
 - **THEN** `SELECT ?s ?n WHERE { ?s a <https://schema.org/NoteDigitalDocument> ; <https://schema.org/name> ?n }` SHALL return the page's IRI and title
 
-#### Scenario: Legacy meta.ttl is still readable
-- **WHEN** `meta.ttl` contains `cerbo:type cerbo:Product`, `cerbo:title "Index"` and dates under `cerbo://ontology/schema/`
-- **THEN** reading the object SHALL fail with an error naming the UUID, since legacy forms are no longer read
+#### Scenario: Old pre-Turtle meta.ttl is refused
+- **WHEN** `meta.ttl` is in the old form that is not valid Turtle (`:type :Source`, `:title "Both"`)
+- **THEN** reading the object SHALL fail with an error naming the UUID
+- **THEN** the file SHALL NOT be changed
 
 #### Scenario: Ambiguous object class
-- **WHEN** a `meta.ttl` has both `rdf:type schema:NoteDigitalDocument` and `rdf:type schema:WebPage`
+- **WHEN** a `meta.ttl` has both `rdf:type schema:NoteDigitalDocument` and `rdf:type schema:Dataset`
 - **THEN** reading the object SHALL fail with an error naming the UUID and both classes
 - **THEN** the object SHALL NOT be written or treated as either class
 
@@ -84,11 +85,9 @@ These two predicates are **independent**: changing one does not constrain the ot
 - **WHEN** a user adds `rdf:type <https://schema.org/Recipe>` to a note's `meta.ttl` by hand
 - **THEN** the note SHALL keep behaving as a note
 
-#### Scenario: Source meta.ttl content
-- **WHEN** reading `meta.ttl` for an imported source
-- **THEN** it SHALL contain `rdf:type <https://schema.org/WebPage>`
-- **THEN** it SHALL contain `<https://schema.org/url>` with the source URL
-- **THEN** the object SHALL be read-only
+#### Scenario: Old imported page
+- **WHEN** reading `meta.ttl` that records `rdf:type <https://schema.org/WebPage>`
+- **THEN** the object SHALL read as a Note and SHALL NOT be read-only
 
 #### Scenario: Attachment meta.ttl content
 - **WHEN** reading `meta.ttl` for an attachment
@@ -102,7 +101,7 @@ These two predicates are **independent**: changing one does not constrain the ot
 
 #### Scenario: Slug shape constraint
 - **WHEN** any `cerbo:slug` value is read or written
-- **THEN** the value SHALL be 1..=80 characters, lowercase ASCII kebab-case, with no `/` and no leading or trailing `-`
+- **THEN** the value SHALL be 1..=80 ASCII letters, digits and `-`, with no `/` and no leading or trailing `-`
 
 #### Scenario: virtualPath shape constraint
 - **WHEN** any `cerbo:virtualPath` value is read or written
@@ -111,7 +110,7 @@ These two predicates are **independent**: changing one does not constrain the ot
 - **THEN** the value SHALL NOT contain empty segments or NUL bytes
 
 #### Scenario: Combined path uniqueness
-- **WHEN** two or more Page or Source objects in the same repository each declare a `cerbo:slug` (and optionally a `cerbo:virtualPath`)
+- **WHEN** two or more Note objects in the same repository each declare a `cerbo:slug` (and optionally a `cerbo:virtualPath`)
 - **THEN** their rendered combined paths `<virtualPath>/<slug>` SHALL be distinct
 
 #### Scenario: Backwards compatibility with pages lacking the new predicates
@@ -177,7 +176,7 @@ never be interpreted as a predicate, a type, or any other structural element.
 
 #### Scenario: Title that looks like a type assertion
 - **WHEN** a page title is `RDF :type :Source notes`
-- **THEN** the object's type SHALL remain its actual type, not `Source`
+- **THEN** the object's type SHALL remain its actual type, taken from its class only
 - **THEN** the title SHALL read back as exactly `RDF :type :Source notes`
 - **THEN** the page SHALL remain writable and deletable
 

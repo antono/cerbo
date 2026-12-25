@@ -2,12 +2,12 @@
 
 ## Purpose
 
-On user click, open the page a `cerbo:///<uuid>` (or `cerbo://<this vault>/<uuid>`) link names, and keep every other non-web link from navigating the app.
+On user click, open the object a `cerbo:///<uuid>` (or `cerbo://<this vault>/<uuid>`) link names, and keep every other non-web link from navigating the app.
 
 ## Requirements
 
 ### Requirement: Cerbo URL rendering and click handling
-The desktop preview SHALL render `cerbo:///<uuid>` and `cerbo://<current-vault>/<uuid>` as object links and open the target page on click. A link to another vault SHALL render as a link and, on click, show a notice that links between vaults cannot be opened yet. A click on any link that is not `http://` or `https://` SHALL NOT navigate the webview.
+The desktop preview SHALL render `cerbo:///<uuid>` and `cerbo://<current-vault>/<uuid>` as object links and, on click, open the target object the way its kind is opened. A link to another vault SHALL render as a link and, on click, show a notice that links between vaults cannot be opened yet. A click on any link that is not `http://` or `https://` SHALL NOT navigate the webview.
 
 #### Scenario: Cerbo link renders with semantic href
 - **WHEN** rendered page contains `[Page Name](cerbo:///<valid-uuid>)`
@@ -17,7 +17,7 @@ The desktop preview SHALL render `cerbo:///<uuid>` and `cerbo://<current-vault>/
 
 #### Scenario: Valid UUID resolves on click
 - **WHEN** user clicks `cerbo:///<uuid>` or `cerbo://<current-vault>/<uuid>` with a valid UUID
-- **THEN** the app SHALL open that page
+- **THEN** the app SHALL open that object
 
 #### Scenario: Page renamed, link still works on click
 - **WHEN** a linked page is renamed and user clicks the cerbo link
@@ -26,7 +26,7 @@ The desktop preview SHALL render `cerbo:///<uuid>` and `cerbo://<current-vault>/
 
 #### Scenario: Invalid or missing UUID
 - **WHEN** user clicks a cerbo link with a non-existent UUID
-- **THEN** user sees that the page was not found
+- **THEN** user sees that nothing in the vault has that id
 - **AND** rendering is not affected and the app stays on the current page
 
 #### Scenario: Resolve handles vault context
@@ -42,23 +42,16 @@ The desktop preview SHALL render `cerbo:///<uuid>` and `cerbo://<current-vault>/
 - **THEN** the webview SHALL stay on the app page
 
 ### Requirement: Click handler attachment
-Click handlers for cerbo:// links SHALL be reliably attached during page rendering and work in both desktop and web contexts.
+Clicks on cerbo links SHALL be handled for every rendered page preview in the app, without a page load of the webview.
 
 #### Scenario: Click handler initialized
 - **WHEN** page renders with cerbo:// links
-- **THEN** all cerbo:// links have click handlers attached
-- **AND** clicking triggers resolution and navigation
+- **THEN** a click on any of them triggers resolution and navigation
 - **AND** no console errors from handler initialization
 
 #### Scenario: Handler works in desktop app
 - **WHEN** user clicks cerbo:// link in desktop app (Tauri)
 - **THEN** navigation happens within the app
-- **AND** resolved path is correctly interpreted for app context
-
-#### Scenario: Handler works in web context
-- **WHEN** user clicks cerbo:// link in web editor
-- **THEN** navigation happens via app router (e.g., SvelteKit)
-- **AND** resolved path is interpreted as relative/absolute route
 
 ### Requirement: Link text preservation
 Link text in the `[...]` portion of cerbo links SHALL be preserved during rendering and MAY diverge from the actual page title.
@@ -71,7 +64,7 @@ Link text in the `[...]` portion of cerbo links SHALL be preserved during render
 
 #### Scenario: Custom link text
 - **WHEN** user writes `[Custom Label](cerbo:///<uuid>)`
-- **THEN** renders as `<a href="/path/to/uuid">Custom Label</a>`
+- **THEN** renders as `<a href="cerbo:///<uuid>">Custom Label</a>`
 - **AND** custom text is preserved even if it doesn't match the page title
 
 ### Requirement: Editor inserts the vault-relative form

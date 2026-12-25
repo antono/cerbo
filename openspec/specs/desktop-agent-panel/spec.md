@@ -19,15 +19,15 @@ The Agent tab SHALL show the session as a feed: the user's messages, the agent's
 
 ### Requirement: Header controls
 
-The tab header SHALL show the agent picker (OpenCode, Claude Code), the connection state, a New session action and a Sessions list. Changing the agent SHALL start a new session.
+The tab header SHALL show the name of the chosen agent, the connection state, a New session action, a Sessions list and an Agent settings button. Agent settings SHALL hold the agent picker (OpenCode, Claude Code, and Cerbo's built-in agent Agilo) together with the other settings of the agent, the permission control among them. Picking another agent SHALL start a new session with it, unless that agent is not set up or signed in, in which case the tab SHALL show how to do that.
 
 #### Scenario: Switch agent
-- **WHEN** the user picks Claude Code
+- **WHEN** the user opens Agent settings and picks Claude Code
 - **THEN** a new session SHALL start with Claude Code
 
 ### Requirement: Composer
 
-The composer SHALL send on Enter and add a new line on Shift+Enter. A new message SHALL start with no context: the open page SHALL NOT be added on its own. The composer SHALL show the context the person added as removable chips: pages and objects as a chip with their title, passages as a quote chip with the start of the passage and its source. Typing `@` SHALL offer vault pages; choosing one SHALL put the page into the message text, in place of the typed `@query`, as a pill with its title that is removed as a whole. The message SHALL be sent with each pill as the Markdown link `[Title](cerbo:///<uuid>)` in its text and SHALL NOT add the page as context. A sent or waiting message SHALL show each `cerbo:///` link of its text as a pill with the title that opens the object. Pasted content SHALL be inserted as plain text. While the agent works, the send action SHALL become a cancel action. While the agent is still starting, the send action SHALL be disabled.
+The composer SHALL send on Enter and add a new line on Shift+Enter. A new message SHALL start with no context: the open page SHALL NOT be added on its own. The composer SHALL show the context the person added as removable chips: pages and objects as a chip with their title, passages as a quote chip with the start of the passage and its source. Typing `@` SHALL offer vault pages; choosing one SHALL put the page into the message text, in place of the typed `@query`, as a pill with its title that is removed as a whole. The message SHALL be sent with each pill as the Markdown link `[Title](cerbo:///<uuid>)` in its text and SHALL NOT add the page as context. A sent or waiting message SHALL show each `cerbo:///` link of its text as a pill with the title that opens the object. Pasted content SHALL be inserted as plain text. While the agent works or is still starting, a message that is sent SHALL wait in a queue and go out when the agent is free, and the person SHALL be able to take a waiting message out of the queue. While the agent works, a cancel action SHALL be shown beside send; cancelling SHALL put the waiting messages back into the composer.
 
 #### Scenario: No context by default
 - **WHEN** a page is open and the person types a message and sends it without adding context
@@ -49,6 +49,10 @@ The composer SHALL send on Enter and add a new line on Shift+Enter. A new messag
 #### Scenario: Remove a pill
 - **WHEN** the caret is right after a pill and the user presses Backspace
 - **THEN** the whole pill SHALL be removed
+
+#### Scenario: Send while the agent works
+- **WHEN** the agent is working and the user sends a message
+- **THEN** the message SHALL be listed as waiting and SHALL be sent when the turn ends
 
 #### Scenario: Window fell behind
 - **WHEN** the daemon tells the window it dropped events for it (`resync`)
@@ -72,7 +76,7 @@ In `approve` mode, each pending change SHALL appear in the feed as a card showin
 
 ### Requirement: Permission control
 
-The tab SHALL show the vault's agent permission and let the user switch between read-only, auto and approve. Switching to a wider permission (read-only to auto or approve, approve to auto) SHALL ask for confirmation.
+Agent settings SHALL show the vault's agent permission and let the user switch between read-only, auto and approve. Switching to a wider permission (read-only to auto or approve, approve to auto) SHALL ask for confirmation.
 
 #### Scenario: Widen asks
 - **WHEN** the user switches from approve to auto
@@ -110,14 +114,14 @@ When the turn's `page_changed` events for that object carry files, clicking the 
 
 ### Requirement: Vault objects in replies are links
 
-The agent SHALL be told, in its MCP server instructions and its `usage` guide, to write every page, attachment, view or vocabulary it names as a `[title](cerbo:///<uuid>)` link with a UUID taken from a tool result. Clicking a `cerbo:` link in a reply SHALL open the object as a page link does: a page in the editor, an attachment in its default application, a view in the sidebar, the vocabulary of a `…#Term` link. A link to an object of another registered vault SHALL switch to that vault first.
+The agent SHALL be told, in its MCP server instructions and its `usage` guide, to write every page, attachment, view or vocabulary it names as a `[title](cerbo://<vault>/<uuid>)` link, with the vault's id and a UUID taken from a tool result (never an invented one). The vault-local form `cerbo:///<uuid>` stays the form of links in page text. Clicking a `cerbo:` link in a reply SHALL open the object as a page link does: a page in the editor, an image or PDF attachment and an object with a viewer in that viewer, any other attachment in its default application, a view in the sidebar, the vocabulary of a `…#Term` link. A link to an object of another registered vault SHALL switch to that vault first.
 
 #### Scenario: Open a page from a reply
 - **WHEN** the user clicks `[Trip](cerbo:///P)` in a reply and `P` is a page of the open vault
 - **THEN** page `P` SHALL open in the editor
 
 #### Scenario: Open an attachment from a reply
-- **WHEN** the user clicks a link to an attachment of the open vault
+- **WHEN** the user clicks a link to an attachment of the open vault that no viewer shows
 - **THEN** the file SHALL open in its default application
 
 #### Scenario: Object of another vault
@@ -126,11 +130,15 @@ The agent SHALL be told, in its MCP server instructions and its `usage` guide, t
 
 ### Requirement: Empty and error states
 
-With no agent installed the tab SHALL explain how to install one and which commands Cerbo looks for. With the daemon unreachable it SHALL show the daemon-unavailable message with Retry.
+With no agent available the tab SHALL explain how to install one and which commands Cerbo looks for. With the chosen agent not signed in the tab SHALL say how to sign in; for Agilo it SHALL show the form for its settings instead. With the daemon unreachable it SHALL show the daemon-unavailable message with Retry.
 
 #### Scenario: No agent installed
-- **WHEN** neither agent is found
+- **WHEN** no agent is found
 - **THEN** the tab SHALL explain what to install and offer a recheck action
+
+#### Scenario: Agilo not set up
+- **WHEN** Agilo is chosen and has no settings yet
+- **THEN** the tab SHALL show the form for its base URL, model and API key
 
 ### Requirement: Add a selection to the chat context
 

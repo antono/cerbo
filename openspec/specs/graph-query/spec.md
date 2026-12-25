@@ -31,7 +31,7 @@ The CLI SHALL provide `cerbo sparql <query>`, which runs a SPARQL 1.1 query agai
 
 ### Requirement: Common prefixes are predeclared
 
-Queries SHALL be able to use, without declaring them, the prefixes `cerbo:` (`cerbo://system/ontology/`), every built-in well-known prefix (including `schema:` as `https://schema.org/`, `rdf:`, `rdfs:` and `xsd:`), and every prefix in the vault's `ontology-map.json`. A vault map entry SHALL override a built-in prefix, and a `PREFIX` declared in the query SHALL override both.
+Queries SHALL be able to use, without declaring them, the prefixes `cerbo:` (`cerbo://system/ontology/`), every built-in well-known prefix (including `schema:` as `https://schema.org/`, `rdf:`, `rdfs:` and `xsd:`), and every prefix in the `[prefixes.*]` tables of the vault's `cerbo.toml`. A vault map entry SHALL override a built-in prefix, and a `PREFIX` declared in the query SHALL override both.
 
 #### Scenario: Undeclared cerbo prefix
 - **WHEN** a query uses `schema:name` without a `PREFIX` line

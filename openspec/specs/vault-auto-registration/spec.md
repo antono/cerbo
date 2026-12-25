@@ -4,11 +4,11 @@
 TBD - created by archiving change vault-auto-registration. Update Purpose after archive.
 ## Requirements
 ### Requirement: Auto-register CWD-discovered vault
-When the CWD walk-up finds a vault root that is not present in either the manual registry (`vaults.toml`) or the auto registry (`vaults.auto.toml`), the system SHALL silently record it in `vaults.auto.toml` with a generated ID and a name derived from the directory name. This registration SHALL be idempotent: if the vault path is already in `vaults.auto.toml`, no write occurs.
+When the CWD walk-up finds a vault root that is not present in either the manual registry (`vaults.toml`) or the auto registry (`vaults.auto.toml`), the system SHALL silently record it in `vaults.auto.toml` with the id from its `cerbo.toml` (see `vault-identity`) and the directory name without `.cerbo` as its name. This registration SHALL be idempotent: if the vault path is already in `vaults.auto.toml`, no write occurs. A refused registration (for example a copy of a registered vault) SHALL be a warning on stderr. An old-layout folder is never registered, and `init`, `migrate`, `import-vault`, `daemon`, `mcp`, `agent` and `approvals` SHALL NOT register the vault around the current directory.
 
 #### Scenario: New vault discovered from CWD
-- **WHEN** the CLI starts and CWD walk-up finds a `.cerbo/` directory not in any registry
-- **THEN** the vault is added to `vaults.auto.toml` with a new UUID and name from the directory
+- **WHEN** the CLI starts and CWD walk-up finds a vault not in any registry
+- **THEN** the vault is added to `vaults.auto.toml` with its own id and the name from the directory
 - **THEN** no warning or output is produced
 - **THEN** subsequent invocations do not add duplicate entries
 
@@ -27,7 +27,7 @@ When the CWD walk-up finds a vault root that is not present in either the manual
 - **THEN** `cerbo vault add` can still register it by hand
 
 ### Requirement: Unified vault list with is_auto flag
-The `vault_list` function in `cerbo_core::vault` SHALL return a single `Vec<Vault>` that merges entries from both `vaults.toml` (manual) and `vaults.auto.toml` (auto), with `is_auto: bool` set accordingly. Manual entries take precedence: if the same vault path appears in both files, only the manual entry is returned.
+The `vault_list` function in `cerbo_core::vault` SHALL return a single list of vaults that merges entries from both `vaults.toml` (manual) and `vaults.auto.toml` (auto), with `is_auto: bool` set accordingly. Manual entries take precedence: if the same vault path appears in both files, only the manual entry is returned.
 
 #### Scenario: Mixed registry
 - **WHEN** `vault_list` is called and both files contain entries

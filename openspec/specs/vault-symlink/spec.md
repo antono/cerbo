@@ -7,27 +7,27 @@ TBD - created by archiving change add-vault-symlink-command. Update Purpose afte
 
 ### Requirement: Repository discovery for `cerbo symlink`
 
-The system SHALL discover the cerbo vault by walking up from the current working directory looking for a directory containing a `.cerbo/` subdirectory. The first such directory found is the vault root. If no `.cerbo/` is found before reaching the filesystem root or a mount-point boundary, the command SHALL abort with the message `not a cerbo vault (or any parent up to mount point)` written to stderr and exit non-zero. The command SHALL NOT accept a positional argument for vault selection.
+The system SHALL use the vault given with `--vault <path>`, else discover the vault by walking up from the current working directory looking for a directory containing `cerbo.toml`. The first such directory found is the vault root. If no vault is found before reaching the filesystem root or a mount-point boundary, the command SHALL abort with a message containing `not a cerbo vault (or any parent up to mount point)` written to stderr and exit non-zero. A folder with the old `.cerbo/` layout SHALL be refused with a pointer to `cerbo migrate`. The command SHALL NOT accept a positional argument for vault selection.
 
 #### Scenario: Run from vault root
-- **WHEN** user runs `cerbo symlink` in a directory containing `.cerbo/`
+- **WHEN** user runs `cerbo symlink` in a directory containing `cerbo.toml`
 - **THEN** that directory is treated as the vault root
 - **THEN** the command proceeds against it
 
 #### Scenario: Run from nested subdirectory
 - **WHEN** user runs `cerbo symlink` from `<vault-root>/notes/rust/`
-- **THEN** the command walks up, finds `.cerbo/` at `<vault-root>/`
+- **THEN** the command walks up, finds `cerbo.toml` at `<vault-root>/`
 - **THEN** the command proceeds with `<vault-root>/` as the root
 
 #### Scenario: Run outside any cerbo vault
-- **WHEN** user runs `cerbo symlink` from a directory with no `.cerbo/` in any ancestor
+- **WHEN** user runs `cerbo symlink` from a directory with no `cerbo.toml` in any ancestor
 - **THEN** the command exits non-zero
 - **THEN** stderr contains `not a cerbo vault (or any parent up to mount point)`
 
 #### Scenario: Mount-point boundary
-- **WHEN** the walk-up would cross a filesystem mount-point boundary before finding `.cerbo/`
+- **WHEN** the walk-up would cross a filesystem mount-point boundary before finding `cerbo.toml`
 - **THEN** the command stops at the boundary
-- **THEN** exits as if no repository was found
+- **THEN** exits as if no vault was found
 
 #### Scenario: Reject positional argument
 - **WHEN** user runs `cerbo symlink some-name`
@@ -35,7 +35,7 @@ The system SHALL discover the cerbo vault by walking up from the current working
 
 ### Requirement: Fixed output location at `<vault-root>/cerbo/`
 
-The system SHALL materialise the symlink tree at the fixed path `<vault-root>/cerbo/`. The output directory name SHALL be the literal string `cerbo`, independent of the repository's basename. The tree SHALL always live inside the repository (the same directory tree that contains `.cerbo/`).
+The system SHALL materialise the symlink tree at the fixed path `<vault-root>/cerbo/`. The output directory name SHALL be the literal string `cerbo`, independent of the repository's basename. The tree SHALL always live inside the repository (the directory that contains `cerbo.toml`).
 
 #### Scenario: Output directory path
 - **WHEN** `cerbo symlink` succeeds in a repository at `/home/anton/my-notes/`
@@ -63,30 +63,21 @@ The system SHALL build the symlink tree by reading each Note object's `meta.ttl`
 - **THEN** `<vault-root>/cerbo/notes/rust/` is a single real directory
 - **THEN** both `ownership.md` and `lifetimes.md` exist as symlinks inside it
 
-### Requirement: Skip ontology objects
-
-The system SHALL skip objects whose `meta.ttl` declares `type :Ontology` when building the symlink tree. Ontology objects exist for internal vocabulary registration and are not user-authored content.
-
-#### Scenario: Ontology object is not symlinked
-- **WHEN** the repository contains an ontology object (e.g. Schema.org, FOAF) and a page object
-- **THEN** the page is symlinked under `<vault-root>/cerbo/`
-- **THEN** the ontology object has no corresponding symlink anywhere in `<vault-root>/cerbo/`
-
 ### Requirement: Symlink target form
 
-The system SHALL set each leaf symlink's target to the page file `<vault-root>/.cerbo/objects/<uuid>/page.md` (NOT to the object directory). The target SHALL be expressed as a relative path computed from the symlink's parent directory.
+The system SHALL set each leaf symlink's target to the page file `<vault-root>/vault/<uuid>/page.md` (NOT to the object directory). The target SHALL be expressed as a relative path computed from the symlink's parent directory.
 
 #### Scenario: Relative target from root leaf
 - **WHEN** a symlink is created at `<vault-root>/cerbo/home.md` for object `<uuid>`
-- **THEN** its `readlink` value is `../.cerbo/objects/<uuid>/page.md`
+- **THEN** its `readlink` value is `../vault/<uuid>/page.md`
 
 #### Scenario: Relative target from nested leaf
 - **WHEN** a symlink is created at `<vault-root>/cerbo/notes/rust/ownership.md` for object `<uuid>`
-- **THEN** its `readlink` value is `../../../.cerbo/objects/<uuid>/page.md`
+- **THEN** its `readlink` value is `../../../vault/<uuid>/page.md`
 
 #### Scenario: Target is page.md, not the object directory
 - **WHEN** any leaf symlink is created
-- **THEN** its target SHALL end with `/.cerbo/objects/<uuid>/page.md`
+- **THEN** its target SHALL end with `/vault/<uuid>/page.md`
 - **THEN** its target SHALL NOT point to the object directory itself
 
 #### Scenario: Repository is portable
@@ -104,9 +95,9 @@ The system SHALL detect two kinds of conflicts before building the tree and SHAL
 - **THEN** `<vault-root>/cerbo/` is unmodified
 
 #### Scenario: Dir-vs-leaf collision
-- **WHEN** page A has `(virtualPath="notes", slug="rust")` and page B has `(virtualPath="notes/rust", slug="ownership")`
+- **WHEN** page A has `(virtualPath="notes", slug="rust")` and page B has `(virtualPath="notes/rust.md", slug="ownership")`
 - **THEN** the command exits non-zero
-- **THEN** stderr explains that `notes/rust` would have to be both a symlink and a directory
+- **THEN** stderr names `notes/rust.md`, which would have to be both a symlink and a directory
 - **THEN** stderr lists both UUIDs
 - **THEN** `<vault-root>/cerbo/` is unmodified
 
@@ -116,7 +107,7 @@ The system SHALL detect two kinds of conflicts before building the tree and SHAL
 
 ### Requirement: Full rebuild semantics
 
-The system SHALL rebuild the entire symlink tree on every run. There SHALL be no partial or incremental mode. `.cerbo/` is the single source of truth — anything previously materialised that no longer matches the current metadata SHALL be removed.
+The system SHALL rebuild the entire symlink tree on every run. There SHALL be no partial or incremental mode. `vault/` is the single source of truth — anything previously materialised that no longer matches the current metadata SHALL be removed.
 
 #### Scenario: Stale slug is removed on rebuild
 - **WHEN** a page previously had `cerbo:slug "old-name"` and now has `cerbo:slug "new-name"`
@@ -125,7 +116,7 @@ The system SHALL rebuild the entire symlink tree on every run. There SHALL be no
 - **THEN** a symlink named `new-name` exists at the corresponding location
 
 #### Scenario: Deleted page leaves no orphan symlink
-- **WHEN** an object directory is removed from `.cerbo/objects/`
+- **WHEN** an object directory is removed from `vault/`
 - **AND** `cerbo symlink` is run
 - **THEN** no symlink in `<vault-root>/cerbo/` points to the removed UUID
 
@@ -153,10 +144,10 @@ The system SHALL build the new tree in a sibling temp directory `<vault-root>/ce
 
 ### Requirement: Safe-wipe rule
 
-Before removing or replacing `<vault-root>/cerbo/`, the system SHALL walk it recursively and verify EVERY entry is either a directory containing only safe entries OR a symlink whose canonicalised target lives under `<vault-root>/.cerbo/objects/`. If any other entry is found (regular file, symlink to elsewhere, device node, etc.), the system SHALL abort with an error listing offending paths and SHALL leave the existing tree untouched.
+Before removing or replacing `<vault-root>/cerbo/`, the system SHALL walk it recursively and verify EVERY entry is either a directory containing only safe entries OR a symlink whose canonicalised target lives under `<vault-root>/vault/`. If any other entry is found (regular file, symlink to elsewhere, device node, etc.), the system SHALL abort with an error listing offending paths and SHALL leave the existing tree untouched.
 
 #### Scenario: All entries are this repository's symlinks
-- **WHEN** every leaf under `<vault-root>/cerbo/` is a symlink resolving inside `<vault-root>/.cerbo/objects/`
+- **WHEN** every leaf under `<vault-root>/cerbo/` is a symlink resolving inside `<vault-root>/vault/`
 - **THEN** the safe-wipe check passes
 - **THEN** the rebuild proceeds
 
@@ -167,22 +158,22 @@ Before removing or replacing `<vault-root>/cerbo/`, the system SHALL walk it rec
 - **THEN** `<vault-root>/cerbo/` is unmodified
 
 #### Scenario: Symlink to foreign target
-- **WHEN** a symlink under `<vault-root>/cerbo/` points outside `<vault-root>/.cerbo/objects/`
+- **WHEN** a symlink under `<vault-root>/cerbo/` points outside `<vault-root>/vault/`
 - **THEN** the command exits non-zero
 - **THEN** stderr lists that symlink and its target
 - **THEN** `<vault-root>/cerbo/` is unmodified
 
 #### Scenario: Symlink to another repository's objects
-- **WHEN** a symlink under `<vault-root>/cerbo/` points into a DIFFERENT cerbo vault's `.cerbo/objects/`
-- **THEN** the command exits non-zero (the safe-wipe check is scoped to this repository's `.cerbo/objects/` only)
+- **WHEN** a symlink under `<vault-root>/cerbo/` points into a DIFFERENT cerbo vault's `vault/`
+- **THEN** the command exits non-zero (the safe-wipe check is scoped to this repository's `vault/` only)
 - **THEN** `<vault-root>/cerbo/` is unmodified
 
 ### Requirement: Slug fallback for pages without `cerbo:slug`
 
-The system SHALL accept pages that have no `cerbo:slug` predicate by deriving a slug at materialisation time from the page's `cerbo:title` using the project slug algorithm (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters). If the derived slug is empty, the system SHALL fall back to `untitled-<first-8-chars-of-uuid>`.
+The system SHALL accept pages that have no `cerbo:slug` predicate by deriving a slug at materialisation time from the page's title (`schema:name`) using the project slug algorithm (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters). If the derived slug is empty, the system SHALL fall back to `untitled-<first-8-chars-of-uuid>`.
 
 #### Scenario: Missing slug, derivable from title
-- **WHEN** a page has `cerbo:title "Rust Ownership"` and no `cerbo:slug`
+- **WHEN** a page has the title "Rust Ownership" and no `cerbo:slug`
 - **THEN** the leaf in `<vault-root>/cerbo/` is named `rust-ownership`
 
 #### Scenario: Empty derived slug

@@ -7,11 +7,11 @@ The daemon runs agent sessions so they continue without the window and can be re
 
 ### Requirement: Supported agents
 
-The daemon SHALL be able to run OpenCode and Claude Code as ACP agents, found by their command on the user's `PATH` or by a configured path. An agent that is not installed SHALL be shown as unavailable with the reason.
+The daemon SHALL be able to run OpenCode, Claude Code and Agilo, Cerbo's built-in agent, as ACP agents. OpenCode and Claude Code SHALL be found by their command on the user's `PATH` or by a configured path; Agilo also beside the daemon's own executable. An agent that is not installed SHALL be shown as unavailable with the reason. On Android, Agilo SHALL be the only agent, and SHALL run inside the app's process.
 
 #### Scenario: Agent missing
 - **WHEN** `opencode` is not installed
-- **THEN** OpenCode SHALL be listed as unavailable and Claude Code SHALL still be usable
+- **THEN** OpenCode SHALL be listed as unavailable and the other installed agents SHALL still be usable
 
 ### Requirement: A session works on one vault
 
@@ -23,7 +23,7 @@ A session SHALL be tied to one vault and given that vault only, through `cerbo m
 
 ### Requirement: The agent runs in a sandbox
 
-The daemon SHALL start every agent process inside a bubblewrap sandbox in which the vault is read-only, the rest of the user's home is hidden except the agent's login file, and the main daemon socket is not reachable. The agent SHALL be able to change pages only through the session's own socket.
+The daemon SHALL start every agent process inside a bubblewrap sandbox in which the vault is read-only, the rest of the user's home is hidden, and the main daemon socket is not reachable. Of the user's setup the sandbox SHALL show only what the agent needs: its login file (Agilo's settings file read-only), the files of its own session, the user's SSH folder (read-only) and SSH agent socket, decrypted secrets of the runtime directory (read-only) and, for Claude Code, the user's personal plugins (read-only). The agent SHALL be able to change pages only through the session's own socket.
 
 #### Scenario: Direct write is refused
 - **WHEN** the agent tries to write a file in the vault folder with its own tools
@@ -43,7 +43,7 @@ The daemon SHALL start every agent process inside a bubblewrap sandbox in which 
 
 ### Requirement: The agent can search the web and run commands
 
-Of its own tools the agent SHALL get only the shell and the web (search and fetching a page); its tools for reading and writing files SHALL stay denied. Each use SHALL be a permission request answered by the vault's agent permission: under `auto` web use SHALL be allowed without asking, and shell commands SHALL be allowed without asking only while the agent runs in the sandbox; under `read` and `approve`, and for every command without the sandbox, the person SHALL be asked.
+Of its own tools, OpenCode and Claude Code SHALL get only the shell and the web (search and fetching a page); their tools for reading and writing files SHALL stay denied. Agilo SHALL have no file, shell or web tools of its own. Each use SHALL be a permission request answered by the vault's agent permission: under `auto` web use SHALL be allowed without asking, and shell commands SHALL be allowed without asking only while the agent runs in the sandbox; under `read` and `approve`, and for every command without the sandbox, the person SHALL be asked.
 
 #### Scenario: Web search under auto
 - **WHEN** an agent in an `auto` vault searches the web
@@ -59,7 +59,7 @@ Of its own tools the agent SHALL get only the shell and the web (search and fetc
 
 ### Requirement: A vault cannot configure its agent
 
-The daemon SHALL start each agent so that files inside the vault cannot add tools, add MCP servers (a server named `cerbo` included), change the agent's permissions or choose its permission mode. For OpenCode the vault's `opencode.json` and `.opencode/` SHALL NOT be read. For Claude Code the session SHALL use only the MCP server the daemon passes, only the agent home's user settings, and SHALL be put into its `default` permission mode when it starts, never `bypassPermissions`.
+The daemon SHALL start each agent so that files inside the vault cannot add tools, define MCP servers (a server named `cerbo` included), change the agent's permissions or choose its permission mode. A session SHALL get the `cerbo` server the daemon passes; besides it, OpenCode and Claude Code SHALL get only those MCP servers of the user's own setup on this host that the vault's `mcp.toml` switches on. For OpenCode the vault's `opencode.json` and `.opencode/` SHALL NOT be read. For Claude Code the session SHALL use only the agent home's user settings, and SHALL be put into its `default` permission mode when it starts, never `bypassPermissions`.
 
 #### Scenario: Hostile vault configuration
 - **WHEN** a vault holds a `.mcp.json` with a server named `cerbo` and `.claude/settings.json` and `.claude/settings.local.json` asking for `bypassPermissions`
@@ -163,7 +163,7 @@ If the agent process exits or fails to start, the session SHALL show the reason 
 
 ### Requirement: Headless run
 
-`cerbo agent run --vault <vault> [--agent opencode|claude] "<prompt>"` SHALL start a session, send the prompt, wait for the turn to finish, print the agent's final answer, and exit 0 on success. Under `approve`, approvals SHALL follow the daemon's approval rules (wait for any client, reject at the deadline); under `read` and `auto` it SHALL need no person. `--json` SHALL print the transcript as JSON.
+`cerbo agent run --vault <vault> [--agent opencode|claude|agilo] "<prompt>"` SHALL start a session, send the prompt, wait for the turn to finish, print the agent's final answer, and exit 0 on success. Under `approve`, approvals SHALL follow the daemon's approval rules (wait for any client, reject at the deadline); under `read` and `auto` it SHALL need no person. `--json` SHALL print the transcript as JSON.
 
 #### Scenario: Interrupted command
 - **WHEN** `cerbo agent run` is interrupted with `SIGINT` or `SIGTERM`, or is killed
