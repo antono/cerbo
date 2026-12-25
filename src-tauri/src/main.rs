@@ -97,7 +97,8 @@ fn main() {
 
     if args.debug {
         println!("Debug mode enabled");
-        std::env::set_var("RUST_BACKTRACE", "1");
+        // `set_var` is unsafe from Rust 2024 (edition of this crate).
+        unsafe { std::env::set_var("RUST_BACKTRACE", "1") };
     }
 
     // A link goes to the Cerbo already running, if any (spec `os-link-handler`).

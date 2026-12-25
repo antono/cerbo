@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { fade } from 'svelte/transition';
+  import { fade, fly } from 'svelte/transition';
   import { ModeWatcher, mode, setMode } from 'mode-watcher';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { FolderOpen, FolderPlus, FolderX, GitBranch, Plus, X } from 'lucide-svelte';
@@ -83,9 +83,13 @@ import { installLinkGuard } from '#lib/link-guard.js';
         return;
       }
       // The sidebar appeared under a still pointer: a leave is judged by the
-      // pointer moving past its right edge, not by mouseleave alone.
+      // pointer moving past its right edge, not by mouseleave alone. While
+      // the peeked panel slides in, its live right edge is still travelling:
+      // judge by where the settled panel ends.
       if (sidebarPeek) {
-        const right = sidebarEl?.getBoundingClientRect().right ?? 0;
+        const right = app.showLeftSidebar
+          ? (sidebarEl?.getBoundingClientRect().right ?? 0)
+          : peekWidth;
         if (e.clientX > right) sidebarPeek = false;
       }
     };
@@ -400,15 +404,7 @@ import { installLinkGuard } from '#lib/link-guard.js';
 <div class="app-shell" class:is-resizing={isResizingSidebar}>
   <!-- Sidebar: hidden with Ctrl+\ (spec `keyboard-shortcuts`). Docked in the
        wide and medium layouts; a drawer (PanelOverlay) in the narrow one. -->
-  {#if (app.showLeftSidebar || sidebarPeek) && app.widthClass !== 'narrow'}
-  <aside 
-    class="sidebar"
-    class:peek={!app.showLeftSidebar}
-    style="width: {app.showLeftSidebar ? treeWidth : peekWidth}px;"
-    bind:this={sidebarEl}
-    tabindex="-1"
-    onmouseleave={() => (sidebarPeek = false)}
-  >
+  {#snippet pageList()}
     <!-- Page list -->
     <div class="page-list-wrap">
       {#if vault}
@@ -420,19 +416,41 @@ import { installLinkGuard } from '#lib/link-guard.js';
         </div>
       {/if}
     </div>
+  {/snippet}
+  {#if (app.showLeftSidebar || sidebarPeek) && app.widthClass !== 'narrow'}
+    {#if app.showLeftSidebar}
+    <aside
+      class="sidebar"
+      style="width: {treeWidth}px;"
+      bind:this={sidebarEl}
+      tabindex="-1"
+    >
+      {@render pageList()}
+    </aside>
 
-  </aside>
-
-  <!-- Resize Handle -->
-  {#if app.showLeftSidebar}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div 
-    class="resize-handle" 
-    onmousedown={startSidebarResize}
-    role="separator"
-    aria-orientation="vertical"
-  ></div>
-  {/if}
+    <!-- Resize Handle -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="resize-handle"
+      onmousedown={startSidebarResize}
+      role="separator"
+      aria-orientation="vertical"
+    ></div>
+    {:else}
+    <!-- The peeked copy of the tree slides in over the page (spec
+         `sidebar-navigation`, "The hidden sidebar comes back at the left
+         edge"): quick and solid, no fade that would show the page through. -->
+    <aside
+      class="sidebar peek"
+      style="width: {peekWidth}px;"
+      transition:fly={{ x: -peekWidth, duration: 150, opacity: 1 }}
+      bind:this={sidebarEl}
+      tabindex="-1"
+      onmouseleave={() => (sidebarPeek = false)}
+    >
+      {@render pageList()}
+    </aside>
+    {/if}
   {/if}
 
   <!-- Main content -->
@@ -725,9 +743,17 @@ import { installLinkGuard } from '#lib/link-guard.js';
     top: 0;
     bottom: 0;
     left: 0;
+    /* Not `.sidebar`'s `height: 100%`: with top and bottom set, the panel
+       stretches to the shell's full height in every engine — a percentage
+       height resolved short of it, leaving a gap at the bottom that showed
+       the page under the panel. */
+    height: auto;
     z-index: 70;
     border-right: 1px solid var(--border);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    /* Own compositor layer for the slide, and no layout leaking out of it. */
+    will-change: transform;
+    contain: layout paint;
   }
 
   .resize-handle {

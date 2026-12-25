@@ -33,6 +33,22 @@ width comes from the stored width clamped to the window, not from
 `dockedPanelWidths()` (which is 0 while the sidebar is hidden). It has no
 resize handle while peeked.
 
+### D4: A quick, solid slide
+
+The peeked panel is its own `{#if}` branch with a Svelte `fly` transition
+(150 ms, the default cubic-out easing): quick, but a glide instead of a
+flash. `opacity: 1` keeps the panel solid while it travels — a fade would
+show the page through the moving panel. While it slides, a leave is judged
+by the settled width (`peekWidth`), not by the travelling live right edge,
+so a fast move to the middle does not cut the reveal short.
+
+### D5: Full height by stretch, not by percentage
+
+The panel gets `top: 0; bottom: 0; height: auto` (not `.sidebar`'s
+`height: 100%`): with both edges set, the panel stretches to the shell's
+full height in every engine. A percentage height resolved short of it in
+WebKitGTK and left a gap at the bottom through which the page showed.
+
 ## Risks / Trade-offs
 
 - [The strip steals clicks near the left edge] → it is 8px wide and only exists while the sidebar is hidden.
