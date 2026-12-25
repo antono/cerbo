@@ -607,7 +607,9 @@ fn agilo_shows_a_picture_to_the_model_and_falls_back_to_its_link() {
     assert_eq!(log.len(), 1);
     let (text, pictures) = last_user(&log[0].body);
     assert_eq!(pictures, 1, "{text}");
-    assert!(text.starts_with("what is this?\nAttached picture: file://") && text.ends_with("1-shot.png"), "{text}");
+    assert!(text.starts_with("what is this?\n\nFiles sent with this message, stored outside the vault"), "{text}");
+    assert!(text.contains("\n- shot.png (image/png, 4 bytes): "), "the note names the stored file: {text}");
+    assert!(text.contains("Attached picture: file://") && text.ends_with("1-shot.png"), "{text}");
     assert_eq!(texts(&events), "a cat");
 
     let events = turn_with(&mut viewer, &mut person, &info.id, "and this?", shot());
