@@ -1,4 +1,4 @@
-# Spec Delta
+# agent-memory Specification
 
 ## Purpose
 
@@ -6,7 +6,7 @@ What an agent remembers about a vault is kept in the vault itself, as Memory
 objects, so a checkout of the vault on any device gives the agent the same
 memory.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Memory object
 
@@ -38,38 +38,39 @@ no file outside its own object folder.
 
 The `cerbo` MCP server SHALL offer `memory_list` (every memory as uuid, title,
 description, kind), `memory_read` (one memory with its body),
-`memory_write` (create a memory, or replace the title, description, kind or
-body of an existing one given its uuid) and `memory_delete` (move a memory to
+`memory_create` (a new memory; returns its uuid), `memory_update` (replace the
+title, description, kind and body of an existing one given its uuid and the
+`version` that `memory_read` returned as `base_version`) and `memory_delete` (move a memory to
 the vault trash).
 
 #### Scenario: Updating a memory
 
-- **WHEN** the agent calls `memory_write` with the uuid of an existing memory and a new body
+- **WHEN** the agent calls `memory_update` with the uuid of an existing memory and a new body
 - **THEN** that memory's body is replaced and its uuid, created time and links from other objects stay
 
 ### Requirement: Memory write validation
 
-`memory_write` SHALL refuse a kind outside the four kinds, an empty title, and
+`memory_create` and `memory_update` SHALL refuse a kind outside the four kinds, an empty title, and
 a description that spans more than one line, write nothing, and say which.
 
 #### Scenario: Bad kind
 
-- **WHEN** the agent calls `memory_write` with kind `note`
+- **WHEN** the agent calls `memory_create` with kind `note`
 - **THEN** nothing is written and the error names the four kinds
 
 ### Requirement: Page tools skip memories
 
-The page tools (`list_pages`, `search_text`, `search_semantic`, `read_page`,
-`edit_page` and the others) SHALL NOT list, return or change memories.
+The page tools (`page_list`, `search_text`, `search_semantic`, `page_read`,
+`page_update` and the others) SHALL NOT list, return or change memories.
 
 #### Scenario: Pages and memories are apart
 
-- **WHEN** the agent calls `list_pages`
+- **WHEN** the agent calls `page_list`
 - **THEN** no memory is in the answer
 
 ### Requirement: Memory changes need no approval
 
-A call of `memory_write` or `memory_delete` SHALL be applied at once, without
+A call of `memory_create`, `memory_update` or `memory_delete` SHALL be applied at once, without
 an approval card, when the vault's agent permission is `approve` or `auto`.
 Under `read` it SHALL be refused like any other change, and the error SHALL
 say that the vault's agent permission does not allow writing. It SHALL change
@@ -78,17 +79,17 @@ keep its permission as before.
 
 #### Scenario: Approve mode
 
-- **WHEN** the vault's agent permission is `approve` and the agent calls `memory_write`
+- **WHEN** the vault's agent permission is `approve` and the agent calls `memory_create`
 - **THEN** the memory is written at once and no approval card is shown
 
 #### Scenario: Read mode
 
-- **WHEN** the vault's agent permission is `read` and the agent calls `memory_write`
+- **WHEN** the vault's agent permission is `read` and the agent calls `memory_create`
 - **THEN** nothing is written and the error says the vault's agent permission is read-only
 
 ### Requirement: Each memory change is its own commit
 
-When the vault has git, every applied `memory_write` and `memory_delete` SHALL
+When the vault has git, every applied `memory_create`, `memory_update` and `memory_delete` SHALL
 be committed at once in a commit that holds only that memory's files, with
 Cerbo's own message and `Cerbo-*` trailers naming the memory. Other
 uncommitted changes of the vault SHALL stay uncommitted. Without git the

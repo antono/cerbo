@@ -4,15 +4,14 @@
 
 ### Requirement: Sidebar renders pages as a tree
 
-The sidebar SHALL render pages as a tree. Each segment of a page's
-`virtualPath` is a folder row; the page is a leaf row under the last segment.
-Pages with no `virtualPath` are leaves at the root. Folders pinned in the
-vault's tree layout (the "All notes" default view object,
-`vault/<uuid>/view.toml`, see `vault-tree-view`) also render, with their ancestors,
-even when no page lives under them. Within one level, children named in the
-layout's order list for that folder come first, in that order; the other
-children follow with folders before pages, each group sorted by name
-in the default name order of `vault-tree-layout`.
+The sidebar SHALL render the tree of the active view (see
+`desktop-view-switcher`). In the default view "All notes" it SHALL render
+pages as before: each segment of a page's `virtualPath` is a folder row, the
+page is a leaf under the last segment, pinned folders render even when empty,
+and order follows the tree layout (the default view's `view.toml`, see
+`vault-tree-view`) then the default name order. In any other
+view it SHALL render that view's nodes in file order. Both build the same row
+model, so keyboard navigation and drag behave identically.
 
 #### Scenario: Nested pages render as nested rows
 - **WHEN** the vault has pages at `notes/rust` ("Ownership"), `notes` ("Index") and at the root ("Home"), and no tree layout
@@ -46,6 +45,14 @@ in the default name order of `vault-tree-layout`.
 - **WHEN** the user hovers a page row
 - **THEN** the Rename, Move and Delete actions are visible
 - **THEN** clicking the row opens the page, as in the flat list
+
+#### Scenario: Default view is unchanged
+- **WHEN** "All notes" is active
+- **THEN** the tree is the same as before views existed
+
+#### Scenario: Other view shows its own structure
+- **WHEN** a view with folder "Flights" containing one page is active
+- **THEN** the sidebar shows folder "Flights" with that page, regardless of the page's `virtualPath`
 
 ### Requirement: Tree refreshes after every change
 
