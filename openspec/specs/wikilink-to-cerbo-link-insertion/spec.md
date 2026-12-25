@@ -30,14 +30,14 @@ When a user triggers link insertion via `[[` autocomplete, the editor SHALL inse
 - **AND** if manually typed with a non-existent UUID, link renders as broken during render phase
 
 ### Requirement: Wikilink autocomplete
-The existing wikilink autocomplete behavior is modified to support the new cerbo:// insertion format and display UUID alongside page names for clarity.
+The wikilink autocomplete SHALL insert links in the cerbo:// format. Its list SHALL tell objects apart as the `wikilink-autocomplete` spec says (type, title and virtual path) and SHALL NOT show UUIDs as text.
 
-#### Scenario: Autocomplete list shows UUIDs
+#### Scenario: Autocomplete list shows no UUIDs
 - **WHEN** user types `[[` to trigger autocomplete
-- **THEN** autocomplete list displays each page with its name and UUID (or compact UUID display)
-- **AND** user can still identify pages by name
+- **THEN** autocomplete list displays each object with its type, title and virtual path
+- **AND** no UUID is shown as text in the list
 
 #### Scenario: Multi-page matches
 - **WHEN** user types `[[Task` and multiple pages match (e.g., "Task List", "Tasks Overview")
-- **THEN** autocomplete shows all matching pages with names and UUIDs
+- **THEN** autocomplete shows all matching pages with their titles and virtual paths
 - **AND** user can select the correct one to insert the matching link
