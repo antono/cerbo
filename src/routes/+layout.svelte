@@ -58,7 +58,7 @@ import { installLinkGuard } from '#lib/link-guard.js';
   import { AGENT_EVENT } from '#lib/agent/events.js';
   import { TEMPORARY_TEXT } from '#lib/temporary.js';
   import { initTemporary, discardTemporary } from '#lib/stores.svelte.js';
-  import { maxPanelWidth } from '#lib/layout.js';
+  import { dockedWidths, maxPanelWidth } from '#lib/layout.js';
   import { splitVaultPath } from '#lib/vault-path.js';
   import { isInputFocused, confirmationOpen, anyDialogOpen as transientOpen } from '#lib/hotkeys.js';
   import { dispatchHotkey, pressedKey } from '#lib/actions.js';
@@ -277,6 +277,9 @@ import { installLinkGuard } from '#lib/link-guard.js';
   let vault = $derived(app.vaults.find((v) => v.id === app.activeVaultId));
   // Drawn width of the docked tree: re-clamped whenever the window resizes.
   let treeWidth = $derived(dockedPanelWidths().tree);
+  // A peeked tree floats over the editor, so `dockedPanelWidths` (0 while the
+  // sidebar is hidden) is not its width: it uses the stored width, clamped.
+  let peekWidth = $derived(dockedWidths(app.windowWidth, app.sidebarWidth, 0).tree);
 
   $effect(() => {
     if (!app.showVaultSelector) return;
@@ -399,8 +402,9 @@ import { installLinkGuard } from '#lib/link-guard.js';
        wide and medium layouts; a drawer (PanelOverlay) in the narrow one. -->
   {#if (app.showLeftSidebar || sidebarPeek) && app.widthClass !== 'narrow'}
   <aside 
-    class="sidebar" 
-    style="width: {treeWidth}px;"
+    class="sidebar"
+    class:peek={!app.showLeftSidebar}
+    style="width: {app.showLeftSidebar ? treeWidth : peekWidth}px;"
     bind:this={sidebarEl}
     tabindex="-1"
     onmouseleave={() => (sidebarPeek = false)}
@@ -420,6 +424,7 @@ import { installLinkGuard } from '#lib/link-guard.js';
   </aside>
 
   <!-- Resize Handle -->
+  {#if app.showLeftSidebar}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div 
     class="resize-handle" 
@@ -427,6 +432,7 @@ import { installLinkGuard } from '#lib/link-guard.js';
     role="separator"
     aria-orientation="vertical"
   ></div>
+  {/if}
   {/if}
 
   <!-- Main content -->
@@ -710,6 +716,18 @@ import { installLinkGuard } from '#lib/link-guard.js';
     flex-direction: column;
     overflow: hidden;
     height: 100%;
+  }
+
+  /* The revealed-while-hidden sidebar floats over the editor: it is out of
+     flow, so the page keeps its width and does not reflow. */
+  .sidebar.peek {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 70;
+    border-right: 1px solid var(--border);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   }
 
   .resize-handle {

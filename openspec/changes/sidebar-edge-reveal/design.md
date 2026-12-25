@@ -25,6 +25,14 @@ it clears the flag. A pinned sidebar ignores the flag entirely.
 
 The strip is hidden behind `@media (hover: none)`, so phones never see it.
 
+### D3: An overlay, not a docked panel
+
+The peeked sidebar is positioned absolutely over `.app-shell` (like the narrow
+tree drawer), out of the flex flow. Docking it would reflow the editor, and its
+width comes from the stored width clamped to the window, not from
+`dockedPanelWidths()` (which is 0 while the sidebar is hidden). It has no
+resize handle while peeked.
+
 ## Risks / Trade-offs
 
 - [The strip steals clicks near the left edge] → it is 8px wide and only exists while the sidebar is hidden.
