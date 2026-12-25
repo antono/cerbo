@@ -135,7 +135,7 @@ impl FileChange {
 }
 
 /// A changed vault file that is not part of an object (`cerbo.toml`,
-/// `README.md`, `AGENTS.md`, `.gitignore`, `.gitattributes`, or a stray file
+/// `README.md`, `AGENTS.md`, `.gitignore`, `.gitattributes`, `mcp.toml`, or a stray file
 /// under `vault/` or `trash/` outside any object folder).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FileStatus {

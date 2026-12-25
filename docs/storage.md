@@ -45,7 +45,7 @@ my-vault.cerbo/
 │       └── rust.md -> ../../vault/<uuid>/page.md
 ├── .gitignore                   # Ignores /cerbo/ only
 ├── .gitattributes               # Written by `cerbo git init`: attachments in Git LFS, .ttl merged by triples
-├── mcp.toml                     # Which of your MCP servers this vault's agents get (once set; never committed by Cerbo)
+├── mcp.toml                     # Which of your MCP servers this vault's agents get (once set; committed with the vault)
 ├── actual-content.md            # Regular files in the vault (not managed by Cerbo, never committed by `cerbo git`)
 └── other-files/
 ```
