@@ -46,6 +46,7 @@ well-known ports; a worktree gets them shifted by 10 times its slot:
 | Variable | Used by | Main checkout |
 |---|---|---|
 | `CERBO_DEV_PORT` | Vite dev server, Tauri's `devUrl` | 1420 |
+| `CERBO_DEV_HMR_PORT` | Vite HMR with `TAURI_DEV_HOST` | 1421 |
 | `CERBO_E2E_DRIVER_PORT` | `tauri-driver` of the e2e suite | 4444 |
 | `CERBO_E2E_NATIVE_PORT` | WebKitWebDriver behind it | 4445 |
 | `CERBO_CATALOG_PORT` | design system showcase | 6100 |
@@ -86,7 +87,8 @@ command above so the generated Nix manifest stays in sync.
 
 ## Building the App
 
-**ALWAYS use nix build** for all build commands:
+**ALWAYS use nix build** for release builds and to verify a change before it
+merges (day-to-day cargo builds in the dev shell are fine):
 
 ```bash
 # Build the CLI tool
@@ -95,16 +97,22 @@ nix build .#cerbo
 # Build the Desktop App
 nix build .#cerbo-desktop
 
-# Run build checks
-nix build .#cerbo .#cerbo-desktop
+# Build the daemon
+nix build .#cerboid
+
+# Run build checks (each package build also runs its Rust tests)
+nix build .#cerbo .#cerbo-desktop .#cerboid
+nix flake check
 ```
 
 ### Rust Workspace
 
-The backend is split into three crates:
+The backend is split into four crates:
 
 - `core`: Shared domain logic (indexing, renames, CRUD).
 - `cli`: Standalone `cerbo` binary.
+- `cerboid`: The daemon that owns the vaults, with the MCP server and the
+  agent sessions.
 - `src-tauri`: Desktop GUI (`cerbo-desktop`).
 
 ### CLI usage (cerbo)
@@ -114,7 +122,7 @@ The backend is split into three crates:
 ```bash
 # Run the CLI tool for vault management (inside the dev shell)
 cargo run -p cerbo -- vault list
-cargo run -p cerbo -- vault add 'My Vault' /path/to/vault
+cargo run -p cerbo -- vault add 'My Vault' /path/to/my-vault.cerbo
 
 # Or via devenv shell (from outside)
 devenv shell -- bash -c "cargo run -p cerbo -- vault list"
@@ -127,9 +135,9 @@ removing, or modifying CLI commands or arguments, update the man page
 accordingly. The man page ships with the `cerbo` CLI tool.
 
 **Primary source: `cli/man/cerbo.md`** — edit this Markdown file only.
-`cli/man/cerbo.1` is generated at build time by `build.rs` using `mandown`
-and is **not committed to git** (listed in `.gitignore`). Never edit `cerbo.1`
-directly; changes will be lost on the next build.
+`build.rs` converts it at build time with the `mandown` program into
+`cerbo.1` in cargo's `OUT_DIR`, and the `cerbo` Nix package installs that
+page. Nothing generated is committed.
 
 ## UI Components (shadcn-svelte)
 
@@ -177,24 +185,30 @@ is not done until its phone test passes.
 
 ## MCP Tool Naming
 
-The vault's MCP tools (`cerboid/src/mcp/mod.rs`, spec `mcp-tool-naming`) are
+The vault's MCP tools (`cerboid/src/mcp/mod.rs`; spec `mcp-tool-naming` in
+change `consistent-mcp-tool-names`) are
 named `<object>_<verb>`, object first, lowercase with underscores:
 `page_read`, `memory_update`, `view_list`. A tool about a part of an object
-keeps the object first: `ontology_add_type`, `page_backlinks`. Verbs come only
-from this set:
+keeps the object first: `ontology_add_type`, `page_backlinks`. Verbs on an
+object come only from this set:
 
 | Verb | Meaning |
 |---|---|
 | `list` | several objects, short entries |
 | `read` | one whole object (never `get`) |
 | `create` | a new object; returns its uuid |
-| `update` | replace an existing object as a whole; takes `read`'s `version` as `base_version` |
+| `update` | replace an existing object as a whole; takes `read`'s `version` as `base_version` where `read` returns one (pages and memories; not views) |
 | `edit` | apply one small edit (an operation) to an object too large to resend |
 | `delete` / `restore` | to the vault trash / back from it |
 | `rename` / `move` | change the title / the virtual path |
 
-Files outside the vault (`host_*`) are files, not objects: they use `read`
-and `write`. A new object type gets the full set it needs (`list`, `read`,
+Tools that are not operations on one object keep their own words: `guide`,
+`search_hybrid`, `search_text`, `search_semantic`, `sparql_query`,
+`index_status`, `index_rebuild`, `ontology_import`, `trash_list` and the
+`git_*` tools. Files outside the vault (`host_*`) are files, not objects:
+they use `list`, `read` and `write`. `page_delete` and `page_restore` also
+serve databases and canvases, which have no `delete` of their own. A new
+object type gets the full set it needs (`list`, `read`,
 `create`, `update` or `edit`, `delete`) under these names. Renaming a tool
 renames it everywhere (guides, skills, `AGENTS.md` text, man page, tests),
 with no alias for the old name. The daemon's own calls (`Call::*`) and their

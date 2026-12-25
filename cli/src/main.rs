@@ -298,7 +298,7 @@ enum Commands {
     },
     /// Work with views, alternative sidebar trees over the same pages: list, show, create, set, delete
     View {
-        /// The vault: a registered vault's name or ID, or its path
+        /// The vault: a registered vault's ID
         #[arg(long, global = true)]
         vault: Option<String>,
         #[command(subcommand)]
@@ -1385,7 +1385,7 @@ enum PageCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Move a page to the trash (trash/); imported Source objects cannot be deleted
+    /// Move a page to the trash (trash/)
     Delete {
         /// UUID of the page
         uuid: String,

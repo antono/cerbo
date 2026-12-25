@@ -204,7 +204,7 @@ describe('add vault from git', () => {
   it('clones over SSH after asking whether to trust the host', async function () {
     const server = await SshServer.start();
     if (!server) {
-      console.warn('sshd is not on PATH: the SSH clone e2e test is skipped (run it in `nix develop`)');
+      console.warn('sshd is not on PATH: the SSH clone e2e test is skipped (run it in `devenv shell`)');
       this.skip();
     }
     try {

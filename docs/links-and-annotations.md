@@ -24,7 +24,8 @@ UUID that does not exist (or was moved to the trash) is a **broken link**: it is
 reported, and nothing is created for it.
 
 Backlinks are not stored in the vault. They are a query over the semantic
-index in the user cache: the pages citing X are X's backlinks
+index in the user cache: the objects whose links cite X (pages, canvases)
+and the views that list it are X's backlinks
 ([storage.md](storage.md#the-semantic-index-outside-the-vault)).
 
 Titles are resolved by reading the vault's `meta.ttl` files; there is no title

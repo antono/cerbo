@@ -21,4 +21,4 @@ _:m3 schema:name "Bob" ;
 <cerbo:///04b567d3-b3ab-4f91-b257-77700c0b4a5d> schema:mentions _:m4 .
 _:m4 schema:name "schema.org" ;
 	a schema:DefinedTermSet ;
-	cerbo:position "13:102" .
+	cerbo:position "13:156" .

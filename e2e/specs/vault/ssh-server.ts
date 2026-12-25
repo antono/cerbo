@@ -58,7 +58,7 @@ export class SshServer {
     private readonly child: ChildProcess,
   ) {}
 
-  /** Start one, or `null` when `sshd` or `ssh-keygen` is not on PATH (outside `nix develop`). */
+  /** Start one, or `null` when `sshd` or `ssh-keygen` is not on PATH (outside `devenv shell`). */
   static async start(): Promise<SshServer | null> {
     const sshd = which('sshd');
     const gitBin = which('git');

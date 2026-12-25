@@ -12,7 +12,7 @@ This is the [agent's](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) main way to
 
 ## In the desktop app
 
-`Ctrl+P` searches page titles. Start the query with `?` (or press the **Text** button) to search the text of pages: each hit shows the section it was found in and a snippet. An empty search box shows your recent searches on this device. **Clear search history** in the command list (`Ctrl+Shift+P`) forgets them.
+`Ctrl+P` searches the titles of pages and other objects. Start the query with `?` (or press the **Text** button) to search the text of pages: each hit shows the section it was found in and a snippet. An empty search box lists first what you recently opened from search on this device. **Clear search history** in the command list (`Ctrl+Shift+P`) forgets them.
 
 ## Turning it on
 

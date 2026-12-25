@@ -76,21 +76,24 @@ Release builds go through Nix:
 ```bash
 nix build .#cerbo            # CLI binary          -> result/bin/cerbo
 nix build .#cerbo-desktop    # desktop app         -> result/bin/cerbo-desktop
-nix flake check              # release-workflow, version-script and atomic-writes checks
+nix build .#cerboid          # daemon              -> result/bin/cerboid
+nix flake check              # release workflow, version script, atomic writes, Home Manager module, daemon socket activation
 ```
 
 The e2e suite runs `result/bin/cerbo-desktop`: build it with
 `nix build .#cerbo-desktop` (not `--no-link`) before `bun run test:e2e`, or
-set `CERBO_DESKTOP_BIN`.
+set `CERBO_DESKTOP_BIN`. It needs the daemon and the fake agent too: see
+[End-to-end](#end-to-end).
 
 ## Tests
 
 | Suite | Command | Notes |
 |-------|---------|-------|
-| Rust (core, CLI, desktop crate) | `cargo test --workspace` | core tests share temp dirs; add `-- --test-threads=1` when isolating a flaky one |
+| Rust (core, CLI, daemon, desktop crate) | `cargo test --workspace` | core tests share temp dirs; add `-- --test-threads=1` when isolating a flaky one |
 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | `core/clippy.toml` forbids raw `fs::write` outside `fsio.rs` |
 | Atomic-write guard | `python3 scripts/check-atomic-writes.py core/src` | the same rule without cargo; also a flake check |
-| Frontend unit | `bunx vitest run` | `src/lib/*.test.ts` |
+| Frontend unit | `bunx vitest run` | `src/lib/**/*.test.ts`, `e2e/fixtures/*.test.ts` |
+| Version script | `python3 -m unittest discover -s scripts -p 'test_version.py'` | also a flake check |
 | Desktop end-to-end | `bun run test:e2e` | see below |
 
 ### End-to-end
@@ -126,14 +129,16 @@ and the frontend package does not see the crates.
 
 Each spec file gets temporary XDG config, cache, data and runtime
 directories, and its own daemon (`cerboid`) on a socket in them; specs under
-`e2e/specs/vault/` also get a fresh copy of `test-vault.cerbo/`, and specs under
+`e2e/specs/vault/` and `e2e/specs/editor/` also get a fresh copy of
+`test-vault.cerbo/` (editor specs with a generated large page added), and specs under
 `e2e/specs/migration/` an old-layout (`.cerbo/`) copy of it. Your own vaults,
 settings and daemon are never touched. Set `CERBO_DESKTOP_BIN` to test another
 binary, `CERBOID_BIN` and `CERBO_E2E_FAKE_AGENT` for the daemon and the fake
 agent (by default they are looked for beside the desktop binary, in
 `result-cerboid/` and in cargo's `target/`).
 
-The Agent tab specs (`agent-panel*.e2e.ts`) talk to that daemon. The fake agent
+The Agent tab specs (`agent-*.e2e.ts`) talk to that daemon; specs with `agilo`
+in their name get the built-in Agilo agent instead of the fake one. The fake agent
 stands in for OpenCode and does what a script written by the spec says
 (`writeAgentScript` in `e2e/session.ts`; the script format is documented in
 `cerboid/src/bin/fake-acp-agent.rs`). The daemon runs it in the real
@@ -185,8 +190,8 @@ long lists cut).
 Cerbo follows [semver](https://semver.org). `.github/workflows/release.yml` is
 started by hand (workflow dispatch) with a bump: `auto` (the default), `patch`,
 `minor` or `major`. It updates the version-bearing files, tags the commit,
-builds the Linux artifacts with Nix, generates release notes and publishes a
-GitHub Release.
+builds the Linux `.deb` with the Tauri bundler inside the dev shell, generates
+release notes and publishes a GitHub Release.
 
 `auto` reads the [Conventional Commits](https://www.conventionalcommits.org)
 since the last `v*` tag: a breaking change (`type!:` or a `BREAKING CHANGE:`
@@ -214,19 +219,23 @@ the count.
 ```
 core/        cerbo-core: vault store, RDF metadata, semantic index, search
 cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
+cerboid/     the daemon: vault owner, MCP server (`cerbo mcp`), agent sessions
 src-tauri/   cerbo-desktop: Tauri commands, window, icons
 src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
 test-vault.cerbo/  fixture vault (flat layout) copied by the e2e suite
 nix/         packages, Android shell profile, bun manifest
+catalog/     design system showcase (`bun run catalog`)
+scripts/     versioning, dev ports, screenshot and check scripts
+build-support/  version code shared by the build scripts
 devenv.nix   the development shell
 docs/        this documentation
 openspec/    feature proposals, designs and specs (archived once shipped)
 ```
 
 The CLI man page is generated at build time from `cli/man/cerbo.md`; every
-change to a command or flag goes there. `cli/man/cerbo.1` is a build output and
-is not committed.
+change to a command or flag goes there. The generated `cerbo.1` goes to
+cargo's `OUT_DIR` and is not committed.
 
 ## Data on disk
 

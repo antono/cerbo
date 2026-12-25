@@ -5,19 +5,24 @@ what the desktop app's launcher and CI use too. This page is a tour; the
 complete reference with every flag is the man page, `man cerbo`, whose source
 is [cli/man/cerbo.md](../cli/man/cerbo.md).
 
-Every command finds the vault Git-style, by walking up from the current
-directory to a folder holding `cerbo.toml`, so `--vault` is rarely needed. Most
-commands take `--json` for machine-readable output.
+Commands find the vault Git-style, by walking up from the current directory
+to a folder holding `cerbo.toml`, so `--vault` is rarely needed. `page`,
+`folder`, `view`, `resolve`, `import-ontology` and `git` fall back to the
+active vault, or to the only registered one; `index`, `sparql`, `search`,
+`similar` and `symlink` take `--vault <PATH>` or the current directory only.
+Most commands take `--json` for machine-readable output.
 
 ## Create a vault
 
 ```bash
-cerbo init
+cerbo init "My Notes"     # a new vault in ./my-notes.cerbo
+cd my-notes.cerbo
 ```
 
-Creates `cerbo.toml`, `vault/`, `trash/`, `README.md` and `AGENTS.md` in the
-current directory, bundles the Schema.org and FOAF ontologies, and adds
-`/cerbo/` to `.gitignore`. A vault made by an older Cerbo, with everything
+Creates the folder `my-notes.cerbo` with `cerbo.toml`, `vault/`, `trash/`,
+`README.md` and `AGENTS.md` in it, bundles the Schema.org and FOAF ontologies,
+and adds `/cerbo/` to `.gitignore`. Without a name, `cerbo init` brings the
+vault around the current directory up to date and creates nothing. A vault made by an older Cerbo, with everything
 under `.cerbo/`, is converted once with `cerbo migrate` (`--git` commits the
 old state first and the migration after); no other command opens it.
 
@@ -29,20 +34,20 @@ cerbo page list
 cerbo page read  <uuid>
 cerbo page write <uuid> "New content"
 cerbo page delete <uuid>                # moves the object to trash/
-cerbo page backlinks <uuid>             # pages linking here (add --json for an array)
+cerbo page backlinks <uuid>             # pages and views linking here (add --json for an array)
 cerbo page move <uuid> notes/rust       # put the page in a folder of the virtual tree
 cerbo page move <uuid> --root           # back to the root
 cerbo folder rename notes archive       # move every page under notes/ to archive/
 cerbo folder create inbox               # an empty folder that stays until deleted
 cerbo folder order --root inbox <uuid>  # inbox first, then that page, then the rest
 cerbo folder list                       # the tree in sidebar order
-cerbo folder delete inbox               # only while no page is in it
+cerbo folder delete inbox               # only while the folder is empty
 cerbo view create "Berlin trip" --tree tree.json   # an alternative sidebar tree; pages stay where they are
 cerbo view show <uuid>                  # the tree with pages looked up and queries run
 ```
 
 A page's folder is its `cerbo:virtualPath`: it nests the page in the symlink
-tree and in the desktop sidebar. A folder exists while a page is in it or
+tree and in the desktop sidebar. A folder exists while an object is in it or
 while it is pinned with `folder create`. The order of rows and the pinned
 folders live in the "All notes" default view object (`vault/<uuid>/view.toml`,
 written on the first folder change and synced with git), shared with the
@@ -119,8 +124,8 @@ cerbo/
     └── rust-ownership.md -> ../../vault/<uuid>/page.md
 ```
 
-The tree is derived and rebuilt atomically; pages without a `cerbo:slug` are
-skipped (run `cerbo index` first to backfill slugs). Details in
+The tree is derived and rebuilt atomically. Only notes are linked; a note
+without a `cerbo:slug` gets one made from its title. Details in
 [storage.md](storage.md#the-symlink-projection-cerbo).
 
 ## Import
@@ -133,12 +138,19 @@ cerbo import-ontology https://example.org/vocab.ttl --prefix ex --namespace http
 The last form registers `ex` so that `[Bob]{ex:Person}` resolves; see
 [links-and-annotations.md](links-and-annotations.md).
 
+```bash
+cerbo import-vault ~/Obsidian/notes --dry-run          # what an Obsidian or Tolaria vault would become
+cerbo import-vault ~/Obsidian/notes --vault <vault-id> # import it into a registered vault
+```
+
+`import-vault` is described under **import-vault** in `man cerbo`.
+
 ## Vaults
 
 ```bash
 cerbo vault list                         # registered vaults; (auto) marks discovered ones
-cerbo vault add "Work Notes" /path/to/vault
-cerbo vault clone https://forge.example/u/notes.git ~/notes   # clone a vault repository and register it
+cerbo vault add "Work Notes" /path/to/work-notes.cerbo   # the folder name ends in .cerbo
+cerbo vault clone https://forge.example/u/notes.cerbo.git ~/notes.cerbo   # clone a vault repository and register it
 cerbo vault remove <vault-id>
 cerbo vault active <vault-id>
 cerbo vault approve <vault-id>           # promote an auto-registered vault
@@ -190,11 +202,11 @@ A path on the list is open without asking, within its mode. Any other path waits
 action, even when the vault is `auto`. Credentials (`~/.ssh`, `~/.gnupg`, `~/.aws`), Cerbo's own files and other
 vaults are never available, and the agent has no tool to delete or run anything outside the vault. Every host action
 is in the agent change log (`cerbo approvals log`). Host access reduces isolation: keep the list narrow and do not
-list your home folder. The full rules are in `man cerbo`, section AGENT PERMISSIONS.
+list your home folder. The full rules are in `man cerbo`, HOST ACCESS under AGENT PERMISSIONS.
 
 An agent can also extend your vocabulary: with permission it creates a vocabulary owned by the vault and adds types
-to it (`ontology_create`, `ontology_add_type`), after looking at what exists (`ontology_list`, `ontology_read`). It can import an ontology from a URL (`ontology_import`, which always asks you first, even in an `auto` vault), check and rebuild the index (`index_status`, `index_rebuild`) and restore a page you or it deleted (`trash_list`, `page_restore`).
-Its `guide` tool explains the method in three parts (`usage`, `management`, `ontology`), also served as the resources `cerbo://system/guide/<topic>`; the same texts are the skills `.agents/skills/cerbo-mcp-<topic>/SKILL.md`.
+to it (`ontology_create`, `ontology_add_type`), after looking at what exists (`ontology_list`, `ontology_read`). It can import an ontology from a URL (`ontology_import`, which asks you first in an `approve` vault and applies at once in an `auto` one), check and rebuild the index (`index_status`, `index_rebuild`) and restore a page you or it deleted (`trash_list`, `page_restore`).
+Its `guide` tool explains the method in four parts (`usage`, `management`, `ontology`, `memory`), also served as the resources `cerbo://system/guide/<topic>`; the same texts are the skills `.agents/skills/cerbo-mcp-<topic>/SKILL.md`.
 
 ## Utilities
 

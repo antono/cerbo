@@ -7,7 +7,7 @@ description: "Use when finding or reading notes in a Cerbo vault through the cer
 
 A Cerbo vault is a local markdown wiki. Every page has a UUID and a title. Pages link to each other as `cerbo:///<uuid>` (three slashes: an object of this vault). A passage of text can carry a type: `[Berlin]{schema:Place}` says "this text is a Place". The part before the colon is a prefix (`schema`, `foaf`, or one the vault defines), the part after it is the type. The tools work on one vault only.
 
-Other guides: `guide` with `topic` set to `management` (changing the vault) or `ontology` (types, vocabularies and the RDF graph).
+Other guides: `guide` with `topic` set to `management` (changing the vault), `ontology` (types, vocabularies and the RDF graph) or `memory` (what to remember and how).
 
 ## Find things
 

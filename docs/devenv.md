@@ -40,8 +40,8 @@ cd ../cerbo-my-branch
 devenv shell -- bash -c 'echo "slot $CERBO_PORT_SLOT"; env | grep ^CERBO_ | sort'
 ```
 
-- The main checkout is slot 0 and keeps the well-known ports (1420, 4444,
-  4445, 6100, 9222).
+- The main checkout is slot 0 and keeps the well-known ports (1420, 1421,
+  4444, 4445, 6100, 9222).
 - A worktree takes the lowest free slot the first time its shell starts and
   keeps it; its ports are the well-known ones plus 10 times the slot.
 - `git worktree remove` frees the slot. Nothing else needs cleaning.
@@ -50,8 +50,9 @@ devenv shell -- bash -c 'echo "slot $CERBO_PORT_SLOT"; env | grep ^CERBO_ | sort
 Rules that keep checkouts apart:
 
 - Never write a port number in a command, a config or a test. Read the
-  variable: `$CERBO_DEV_PORT`, `$CERBO_E2E_DRIVER_PORT`,
-  `$CERBO_E2E_NATIVE_PORT`, `$CERBO_CATALOG_PORT`, `$CERBO_INSPECTOR_PORT`.
+  variable: `$CERBO_DEV_PORT`, `$CERBO_DEV_HMR_PORT`,
+  `$CERBO_E2E_DRIVER_PORT`, `$CERBO_E2E_NATIVE_PORT`, `$CERBO_CATALOG_PORT`,
+  `$CERBO_INSPECTOR_PORT`.
 - Start servers and tests from the shell of the checkout you work in. A
   shell of another checkout has that checkout's ports.
 - Start the Tauri CLI with `bun run tauri` (not `tauri` directly): it passes

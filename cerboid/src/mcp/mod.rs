@@ -238,7 +238,7 @@ impl Link {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct GuideParams {
-    /// `usage` (default), `management` or `ontology`.
+    /// `usage` (default), `management`, `ontology` or `memory`.
     topic: Option<String>,
 }
 
@@ -694,8 +694,9 @@ impl VaultServer {
     #[tool(
         description = "Read a guide for working with this vault. `topic` is `usage` (finding and reading: which \
                        search to use, how to read scores), `management` (changing pages safely, folders, links, \
-                       deleting, approvals) or `ontology` (types and prefixes, known ontologies, the RDF graph, \
-                       SPARQL recipes, creating types). Without a topic you get `usage`. Each guide describes only \
+                       deleting, approvals), `ontology` (types and prefixes, known ontologies, the RDF graph, \
+                       SPARQL recipes, creating types) or `memory` (what is worth remembering, the four kinds, \
+                       saving and deleting memories). Without a topic you get `usage`. Each guide describes only \
                        the tools you were given. Read the one you need before you start."
     )]
     async fn guide(&self, Parameters(p): Parameters<GuideParams>) -> Result<CallToolResult, ErrorData> {
@@ -763,7 +764,7 @@ impl VaultServer {
         answer(self.link.call(Call::Backlinks { vault: self.vault(), page: p.page }).await)
     }
 
-    #[tool(description = "List the objects a page links to, as {uuid, title, objectType}.")]
+    #[tool(description = "List the objects a page links to, as {uuid, title}.")]
     async fn page_links(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::OutgoingLinks { vault: self.vault(), page: p.page }).await)
     }
@@ -778,7 +779,7 @@ impl VaultServer {
         answer(self.link.call(Call::Sparql { vault: self.vault(), query: p.query }).await)
     }
 
-    #[tool(description = "List the vault's views as {uuid, title}. A view is an alternative sidebar tree over the same pages.")]
+    #[tool(description = "List the vault's views as {uuid, title, default}; the default view \"All notes\" comes first and cannot be changed. A view is an alternative sidebar tree over the same pages.")]
     async fn view_list(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewList { vault: self.vault() }).await)
     }
@@ -985,8 +986,8 @@ impl VaultServer {
 
     #[tool(
         description = "List the types and properties a vocabulary declares, with labels, descriptions and parent \
-                       types. Check this before creating a type. Built-in vocabularies such as `schema` declare \
-                       nothing here, but any of their names still works in an annotation. `memories` lists the memories that link \
+                       types. Check this before creating a type. A prefix with no ontology object (such as `owl`) declares \
+                       nothing here, but any name of a built-in vocabulary still works in an annotation. `memories` lists the memories that link \
                        to the vault's ontology of this prefix ({uuid, title, description, kind})."
     )]
     async fn ontology_read(&self, Parameters(p): Parameters<OntologyTypesParams>) -> Result<CallToolResult, ErrorData> {
@@ -1015,8 +1016,7 @@ impl VaultServer {
 
     #[tool(
         description = "Fetch an ontology file from an http(s) address and store it as an Ontology object, optionally \
-                       registering a prefix for it. It always waits for the user's approval, whatever the vault \
-                       permission, because it reaches the network. Imported ontologies cannot be extended with \
+                       registering a prefix for it. May wait for the user's approval. Imported ontologies cannot be extended with \
                        ontology_add_type."
     )]
     async fn ontology_import(&self, Parameters(p): Parameters<OntologyImportParams>) -> Result<CallToolResult, ErrorData> {
@@ -1027,14 +1027,14 @@ impl VaultServer {
         )
     }
 
-    #[tool(description = "List the pages in the vault trash, newest first, as {uuid, title, deleted}.")]
+    #[tool(description = "List the objects in the vault trash (pages, databases, canvases, views, memories and the rest), newest first, as {uuid, kind, title, deleted, entry}.")]
     async fn trash_list(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::TrashList { vault: self.vault() }).await)
     }
 
     #[tool(
-        description = "Put a page back from the trash (the newest entry of that UUID). Refused when a page with the \
-                       UUID exists. May wait for the user's approval."
+        description = "Put an object (a page, database, canvas, view or memory) back from the trash (the newest \
+                       entry of that UUID). Refused when an object with the UUID exists. May wait for the user's approval."
     )]
     async fn page_restore(&self, Parameters(p): Parameters<PageParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::PageRestore { vault: self.vault(), page: p.page }).await)

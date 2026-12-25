@@ -26,7 +26,7 @@ Common schema.org types: `Person`, `Organization`, `Place`, `Product`, `Event`, 
 
 ## Unknown prefixes
 
-An annotation with an unknown prefix, or with no prefix (`[X]{Product}`), is kept as *unresolved*. It is underlined in the app and reported as a warning. After you register the prefix, rebuild the index and it becomes a real type.
+An annotation with an unknown prefix is kept as *unresolved*. It is underlined in the app and reported as a warning. After you register the prefix, rebuild the index and it becomes a real type. An annotation with no prefix (`[X]{Product}`) is kept as unresolved too, but it never resolves, so always write the prefix.
 
 ## What Cerbo stores
 

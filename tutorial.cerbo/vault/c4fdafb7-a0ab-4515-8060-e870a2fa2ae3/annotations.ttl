@@ -13,8 +13,8 @@ _:m1 schema:name "Cerbo" ;
 <cerbo:///c4fdafb7-a0ab-4515-8060-e870a2fa2ae3> schema:mentions _:m2 .
 _:m2 schema:name "CSV" ;
 	a schema:ComputerLanguage ;
-	cerbo:position "39:38" .
+	cerbo:position "45:38" .
 <cerbo:///c4fdafb7-a0ab-4515-8060-e870a2fa2ae3> schema:mentions _:m3 .
 _:m3 schema:name "Git" ;
 	a schema:SoftwareApplication ;
-	cerbo:position "39:116" .
+	cerbo:position "45:116" .
