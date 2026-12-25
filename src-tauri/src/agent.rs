@@ -453,6 +453,69 @@ fn read_dropped(paths: &[String]) -> Result<Vec<MessageFile>, String> {
     Ok(files)
 }
 
+/// What the system clipboard holds for a message (change
+/// `agent-attachment-tools`): the files a file manager copied, else a picture
+/// as `pasted-image.png`. The composer asks when the webview's paste event
+/// carried neither. GTK's clipboard is read on the main thread; empty off Linux.
+#[tauri::command]
+pub async fn agent_clipboard_files(app: tauri::AppHandle) -> Result<Vec<MessageFile>, CommandError> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(linux_clipboard());
+        })
+        .map_err(|e| CommandError::from(e.to_string()))?;
+        let held = tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string()))
+            .await
+            .map_err(|e| CommandError::from(e.to_string()))?
+            .map_err(CommandError::from)?;
+        match held {
+            Clipboard::Paths(paths) => agent_read_files(paths).await,
+            Clipboard::Picture(png) => Ok(vec![pasted_picture(&png).map_err(CommandError::from)?]),
+            Clipboard::Nothing => Ok(Vec::new()),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
+/// What [`agent_clipboard_files`] found on the clipboard.
+#[cfg(target_os = "linux")]
+enum Clipboard {
+    Paths(Vec<String>),
+    /// A picture, encoded as PNG.
+    Picture(Vec<u8>),
+    Nothing,
+}
+
+#[cfg(target_os = "linux")]
+fn linux_clipboard() -> Clipboard {
+    let paths: Vec<String> =
+        crate::page::linux_clipboard_uris().iter().filter_map(|uri| crate::page::file_uri_to_path(uri)).collect();
+    if !paths.is_empty() {
+        return Clipboard::Paths(paths);
+    }
+    let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    match clipboard.wait_for_image().and_then(|picture| picture.save_to_bufferv("png", &[]).ok()) {
+        Some(png) => Clipboard::Picture(png),
+        None => Clipboard::Nothing,
+    }
+}
+
+/// A picture from the clipboard as a message's file, within a file's limit.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn pasted_picture(png: &[u8]) -> Result<MessageFile, String> {
+    use cerbo_core::rpc::MAX_ATTACHMENT_BYTES;
+    if png.len() as u64 > MAX_ATTACHMENT_BYTES {
+        return Err(format!("the picture on the clipboard is over {} MiB", MAX_ATTACHMENT_BYTES / (1024 * 1024)));
+    }
+    Ok(MessageFile::from_bytes("pasted-image.png".to_string(), "image/png", png))
+}
+
 #[tauri::command]
 pub async fn session_cancel(link: State<'_, DaemonLink>, session: String) -> Result<Value, CommandError> {
     call(link, Call::SessionCancel { session }).await
@@ -724,6 +787,15 @@ mod tests {
         assert!(read_dropped(&[dir.path().join("gone").to_string_lossy().into_owned()]).unwrap_err().starts_with("gone: "));
         let many: Vec<String> = (0..11).map(|_| small.to_string_lossy().into_owned()).collect();
         assert!(read_dropped(&many).unwrap_err().contains("at most 10"));
+    }
+
+    #[test]
+    fn a_pasted_picture_is_a_png_file_within_the_limit() {
+        let file = pasted_picture(&[137, 80, 78, 71]).unwrap();
+        assert_eq!((file.name.as_str(), file.mime_type.as_str()), ("pasted-image.png", "image/png"));
+        assert_eq!(file.bytes().unwrap(), [137, 80, 78, 71]);
+        let big = vec![0u8; cerbo_core::rpc::MAX_ATTACHMENT_BYTES as usize + 1];
+        assert_eq!(pasted_picture(&big).unwrap_err(), "the picture on the clipboard is over 10 MiB");
     }
 
     fn fast() -> Timing {

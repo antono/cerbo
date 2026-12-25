@@ -1006,6 +1006,58 @@ pub fn attachment_add_bytes_to_page(
     })
 }
 
+/// Add the file at `source` as an attachment titled `name` in the tree folder
+/// `folder` (`None` is the root): what an agent's `attachment_create` does
+/// (change `agent-attachment-tools`). Only the last component of `name` is
+/// used; the source is kept.
+pub fn attachment_add_file_in(
+    ctx: &CerboContext,
+    source: &std::path::Path,
+    name: &str,
+    folder: Option<String>,
+) -> Result<String, String> {
+    let file_name = attachment_name(name)?;
+    attachment_create(ctx, &file_name, attachment_folder(folder)?, |dest| {
+        crate::fsio::copy_atomic(source, dest).map(|_| ()).map_err(|e| format!("Failed to copy {}: {}", source.display(), e))
+    })
+}
+
+/// As [`attachment_add_file_in`], from bytes already in memory (a download).
+pub fn attachment_add_bytes_in(
+    ctx: &CerboContext,
+    name: &str,
+    folder: Option<String>,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let file_name = attachment_name(name)?;
+    attachment_create(ctx, &file_name, attachment_folder(folder)?, |dest| {
+        crate::fsio::write_atomic(dest, bytes).map_err(|e| format!("Failed to write {}: {}", file_name, e))
+    })
+}
+
+/// The file name an attachment called `name` gets: its last path component.
+fn attachment_name(name: &str) -> Result<String, String> {
+    std::path::Path::new(name.trim())
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|n| !n.trim().is_empty())
+        .ok_or_else(|| format!("Invalid attachment name: {:?}", name))
+}
+
+/// A folder an agent named, checked; empty is the root.
+fn attachment_folder(folder: Option<String>) -> Result<Option<String>, String> {
+    let folder = folder.map(|f| f.trim().trim_matches('/').to_string()).filter(|f| !f.is_empty());
+    if let Some(f) = &folder {
+        crate::vault::validate_virtual_path(f).map_err(|e| format!("invalid path {f:?}: {e}"))?;
+    }
+    Ok(folder)
+}
+
+/// Whether `uuid` is an Attachment object; an error says what it is not.
+pub fn require_attachment(ctx: &CerboContext, uuid: &str) -> Result<ObjectMeta, String> {
+    attachment_meta(ctx, uuid)
+}
+
 /// The tree folder of the page `page_uuid`, if it has one and can be read.
 fn page_folder(ctx: &CerboContext, page_uuid: Option<&str>) -> Option<String> {
     let uuid = page_uuid.filter(|u| !u.is_empty())?;
@@ -1648,6 +1700,24 @@ mod tests {
         assert_eq!(meta.mime_type.as_deref(), Some("image/png"));
         assert!(!dir.join("page.md").exists(), "attachments have no page.md");
         assert_eq!(object_dir_names(&ctx), vec![uuid], "no staging directory left behind");
+    }
+
+    #[test]
+    fn an_attachment_is_added_from_a_file_into_a_folder() {
+        let (_dir, ctx) = create_test_context();
+        let source = ctx.config_dir.join("source 137.png");
+        fs::write(&source, [137u8, 80, 78, 71]).unwrap();
+        let uuid = attachment_add_file_in(&ctx, &source, "Berlin map.png", Some("trips/berlin/".into())).unwrap();
+        let meta = require_attachment(&ctx, &uuid).unwrap();
+        assert_eq!((meta.title.as_str(), meta.virtual_path.as_deref()), ("Berlin map.png", Some("trips/berlin")));
+        assert_eq!(meta.mime_type.as_deref(), Some("image/png"));
+        assert_eq!(fs::read(attachment_file_path(&ctx, &uuid).unwrap()).unwrap(), [137u8, 80, 78, 71]);
+        assert!(source.exists(), "the source is kept");
+
+        let bytes = attachment_add_bytes_in(&ctx, "a/b/notes.txt", None, b"137").unwrap();
+        assert_eq!(require_attachment(&ctx, &bytes).unwrap().title, "notes.txt");
+        assert!(attachment_add_bytes_in(&ctx, "x.png", Some("../up".into()), b"1").is_err());
+        assert!(attachment_add_file_in(&ctx, &ctx.config_dir.join("gone.png"), "gone.png", None).is_err());
     }
 
     #[test]

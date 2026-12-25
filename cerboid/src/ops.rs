@@ -203,6 +203,8 @@ pub fn attachment_info(vault: &VaultHandle, id: &str) -> OpResult {
         "uuid": id,
         "title": meta.title,
         "mime_type": meta.mime_type,
+        "virtualPath": meta.virtual_path.unwrap_or_default(),
+        "size": std::fs::metadata(&path).ok().map(|m| m.len()),
     });
     // The path of a file that holds only a pointer is not given: reading it
     // would give the pointer as if it were the attachment.
@@ -661,6 +663,166 @@ pub fn page_trash(vault: &VaultHandle, id: &str) -> Written {
         Err(e) => return refused(e),
     };
     match cerbo_core::page::page_delete(&vault.page_ctx, id.clone()) {
+        Ok(()) => written(&id, json!({ "uuid": id, "trashed": true })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+// ── Attachment writes (change `agent-attachment-tools`) ──────────────────────
+
+/// The most bytes `attachment_create` stores from a file or an address.
+pub const ATTACHMENT_SOURCE_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// What `attachment_create` asks for, checked before a person is asked about
+/// it: exactly one source, and a `file` that exists within the size limit.
+pub fn check_attachment_create(file: Option<&str>, url: Option<&str>) -> Result<(), RpcError> {
+    let file = file.filter(|f| !f.trim().is_empty());
+    let url = url.filter(|u| !u.trim().is_empty());
+    match (file, url) {
+        (Some(_), Some(_)) | (None, None) => Err(RpcError::new(
+            cerbo_core::rpc::CODE_BAD_REQUEST,
+            "attachment_create takes exactly one source: `file` (a path) or `url` (an http or https address); \
+             nothing was added",
+        )),
+        (None, Some(url)) => {
+            let url = url.trim();
+            if url.starts_with("https://") || url.starts_with("http://") {
+                Ok(())
+            } else {
+                Err(RpcError::new(
+                    cerbo_core::rpc::CODE_BAD_REQUEST,
+                    format!("only http and https addresses can be fetched, not {url:?}; nothing was added"),
+                ))
+            }
+        }
+        (Some(file), None) => {
+            let meta = std::fs::metadata(file)
+                .map_err(|e| RpcError::failed(format!("cannot read the file {file}: {e}; nothing was added")))?;
+            if !meta.is_file() {
+                return Err(RpcError::failed(format!("{file} is not a file; nothing was added")));
+            }
+            if meta.len() > ATTACHMENT_SOURCE_LIMIT {
+                return Err(RpcError::failed(format!(
+                    "{file} is over {} MiB, the most an attachment may be; nothing was added",
+                    ATTACHMENT_SOURCE_LIMIT / (1024 * 1024)
+                )));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The path a `file://` address names; `None` for anything else.
+pub fn file_uri_path(given: &str) -> Option<String> {
+    let rest = given.trim().strip_prefix("file://")?;
+    // `file:///path` and `file://localhost/path`.
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    path.starts_with('/').then(|| cerbo_core::http::percent_decode(path).unwrap_or_else(|_| path.to_string()))
+}
+
+/// The markdown that references an attachment: an embed for a picture.
+fn attachment_reference(title: &str, uuid: &str, mime: Option<&str>) -> String {
+    let embed = if mime.is_some_and(|m| m.starts_with("image/")) { "!" } else { "" };
+    format!("{embed}[{title}](cerbo:///{uuid})")
+}
+
+pub fn attachment_create(
+    vault: &VaultHandle,
+    file: Option<String>,
+    url: Option<String>,
+    title: Option<String>,
+    path: Option<String>,
+) -> Written {
+    if let Err(e) = check_attachment_create(file.as_deref(), url.as_deref()) {
+        return refused(e);
+    }
+    let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let _gate = vault.index_guard();
+    let added = match (file, url) {
+        (Some(file), _) => {
+            let source = std::path::Path::new(&file);
+            let name = title.or_else(|| source.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+            object::attachment_add_file_in(&vault.page_ctx, source, &name, path)
+        }
+        (None, Some(url)) => {
+            let url = url.trim();
+            cerbo_core::http::fetch_bytes(url, ATTACHMENT_SOURCE_LIMIT).and_then(|(bytes, content_type)| {
+                let name = title
+                    .unwrap_or_else(|| cerbo_core::http::fetched_file_name(url, content_type.as_deref(), "download"));
+                object::attachment_add_bytes_in(&vault.page_ctx, &name, path, &bytes)
+            })
+        }
+        (None, None) => unreachable!("checked above"),
+    };
+    let id = match added {
+        Ok(id) => id,
+        Err(e) => return refused(failed(format!("{e}; nothing was added"))),
+    };
+    match meta_of(vault, &id) {
+        Ok(meta) => {
+            let reference = attachment_reference(&meta.title, &id, meta.mime_type.as_deref());
+            written(
+                &id,
+                json!({
+                    "uuid": id,
+                    "title": meta.title,
+                    "mime_type": meta.mime_type,
+                    "virtualPath": meta.virtual_path.unwrap_or_default(),
+                    "reference": reference,
+                }),
+            )
+        }
+        Err(_) => written(&id, json!({ "uuid": id })),
+    }
+}
+
+/// The id of `attachment` when it is an Attachment object.
+fn existing_attachment(vault: &VaultHandle, attachment: &str) -> Result<String, RpcError> {
+    let id = existing(vault, attachment)?;
+    object::require_attachment(&vault.page_ctx, &id).map_err(failed)?;
+    Ok(id)
+}
+
+pub fn attachment_rename(vault: &VaultHandle, attachment: &str, title: String) -> Written {
+    let _gate = vault.index_guard();
+    let id = match existing_attachment(vault, attachment) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    if title.trim().is_empty() {
+        return refused(RpcError::failed("an attachment needs a title"));
+    }
+    match object::object_rename(&vault.page_ctx, &id, &title) {
+        Ok(()) => written(&id, json!({ "uuid": id, "title": title.trim() })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+pub fn attachment_move(vault: &VaultHandle, attachment: &str, path: Option<String>) -> Written {
+    let _gate = vault.index_guard();
+    let id = match existing_attachment(vault, attachment) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    let path = path.map(|p| p.trim().trim_matches('/').to_string()).filter(|p| !p.is_empty());
+    if let Some(p) = &path
+        && let Err(e) = cerbo_core::vault::validate_virtual_path(p)
+    {
+        return refused(failed(format!("invalid path {p:?}: {e}")));
+    }
+    match object::object_move(&vault.page_ctx, &id, path.clone()) {
+        Ok(()) => written(&id, json!({ "uuid": id, "virtualPath": path.unwrap_or_default() })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+pub fn attachment_trash(vault: &VaultHandle, attachment: &str) -> Written {
+    let _gate = vault.index_guard();
+    let id = match existing_attachment(vault, attachment) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    match object::attachment_delete(&vault.page_ctx, &id) {
         Ok(()) => written(&id, json!({ "uuid": id, "trashed": true })),
         Err(e) => refused(failed(e)),
     }
@@ -2041,6 +2203,38 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
             summary: format!("Move the page \"{}\" to the trash", title_of(vault, page)),
             diff: None,
         },
+        Call::AttachmentCreate { file, url, title, path, .. } => {
+            let source = match (file, url) {
+                (Some(file), _) => {
+                    let size = std::fs::metadata(file).map(|m| format!(" ({} bytes)", m.len())).unwrap_or_default();
+                    format!("the file {file}{size}")
+                }
+                (None, Some(url)) => format!("the address {url}"),
+                (None, None) => "nothing".to_string(),
+            };
+            let name = title.as_deref().filter(|t| !t.trim().is_empty()).map(|t| format!(" as \"{t}\"")).unwrap_or_default();
+            let place = path.as_deref().filter(|p| !p.is_empty()).map(|p| format!(" in {p}")).unwrap_or_default();
+            Preview { page: None, summary: format!("Add {source} to the vault as an attachment{name}{place}"), diff: None }
+        }
+        Call::AttachmentRename { attachment, title, .. } => Preview {
+            page: Some(attachment.clone()),
+            summary: format!("Rename the attachment \"{}\" to \"{title}\"", title_of(vault, attachment)),
+            diff: None,
+        },
+        Call::AttachmentMove { attachment, path, .. } => Preview {
+            page: Some(attachment.clone()),
+            summary: format!(
+                "Move the attachment \"{}\" to {}",
+                title_of(vault, attachment),
+                path.as_deref().filter(|p| !p.is_empty()).unwrap_or("the root")
+            ),
+            diff: None,
+        },
+        Call::AttachmentTrash { attachment, .. } => Preview {
+            page: Some(attachment.clone()),
+            summary: format!("Move the attachment \"{}\" to the trash", title_of(vault, attachment)),
+            diff: None,
+        },
         Call::LinkAdd { from, to, .. } => Preview {
             page: Some(from.clone()),
             summary: format!("Add a link from \"{}\" to \"{}\"", title_of(vault, from), title_of(vault, to)),
@@ -2484,6 +2678,30 @@ fn commit_memory(vault: &VaultHandle, id: &str, agent: Option<&str>, answer: &mu
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_attachment_source_is_one_file_or_one_address() {
+        use super::{attachment_reference, check_attachment_create, file_uri_path};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shot 137.png");
+        std::fs::write(&file, [137u8]).unwrap();
+        let file = file.to_string_lossy().into_owned();
+        assert!(check_attachment_create(Some(&file), None).is_ok());
+        assert!(check_attachment_create(None, Some("https://example.org/a.png")).is_ok());
+        for (f, u) in [(None, None), (Some(file.as_str()), Some("https://example.org/a.png")), (Some(" "), None)] {
+            assert!(check_attachment_create(f, u).unwrap_err().message.contains("exactly one source"));
+        }
+        assert!(check_attachment_create(None, Some("ftp://example.org/a")).unwrap_err().message.contains("only http and https"));
+        let dir_path = dir.path().to_string_lossy().into_owned();
+        assert!(check_attachment_create(Some(&dir_path), None).unwrap_err().message.contains("is not a file"));
+
+        assert_eq!(file_uri_path("file:///tmp/shot%20137.png").as_deref(), Some("/tmp/shot 137.png"));
+        assert_eq!(file_uri_path("file://localhost/tmp/a.png").as_deref(), Some("/tmp/a.png"));
+        assert_eq!(file_uri_path("/tmp/a.png"), None);
+        assert_eq!(file_uri_path("file://host/tmp/a.png"), None);
+        assert_eq!(attachment_reference("a.png", "u", Some("image/png")), "![a.png](cerbo:///u)");
+        assert_eq!(attachment_reference("a.pdf", "u", Some("application/pdf")), "[a.pdf](cerbo:///u)");
+    }
 
     // ── SSH answers (change `add-ssh-remotes`, task 5.1) ──────────────────
 

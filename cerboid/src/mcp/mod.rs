@@ -28,7 +28,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The tools that change the vault. Not listed at `read`.
-pub(crate) const WRITE_TOOLS: [&str; 24] = [
+pub(crate) const WRITE_TOOLS: [&str; 28] = [
+    "attachment_create",
+    "attachment_rename",
+    "attachment_move",
+    "attachment_delete",
     "page_create",
     "page_update",
     "page_rename",
@@ -352,6 +356,42 @@ struct OntologyAddTypeParams {
 struct AttachmentParams {
     /// UUID of a page: list only its attachments. Omit for the whole vault.
     page: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct AttachmentIdParams {
+    /// UUID of the attachment.
+    attachment: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AttachmentCreateParams {
+    /// The absolute path of the file to add (a `file://` address works too): a file the person sent with a
+    /// message of this session, or a file outside the vault. Give `file` or `url`, not both.
+    file: Option<String>,
+    /// An http or https address to download the file from. Give `file` or `url`, not both.
+    url: Option<String>,
+    /// The attachment's title. Default: the file's name. Keep the extension, it tells the media type.
+    title: Option<String>,
+    /// The folder, such as `trips/berlin`. Omit for the root.
+    path: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct AttachmentRenameParams {
+    /// UUID of the attachment.
+    attachment: String,
+    /// The new title.
+    title: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct AttachmentMoveParams {
+    /// UUID of the attachment.
+    attachment: String,
+    /// The new folder, such as `trips/berlin`. Omit to move the attachment to the root.
+    path: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -772,6 +812,62 @@ impl VaultServer {
     #[tool(description = "List attachments of one page, or of the whole vault.")]
     async fn attachment_list(&self, Parameters(p): Parameters<AttachmentParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::AttachmentList { vault: self.vault(), page: p.page }).await)
+    }
+
+    #[tool(
+        description = "Read one attachment: its title, media type, size in bytes, folder and the absolute `path` of \
+                       its stored file, which a file tool can read. The file's content is not returned."
+    )]
+    async fn attachment_read(&self, Parameters(p): Parameters<AttachmentIdParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::AttachmentInfo { vault: self.vault(), attachment: p.attachment }).await)
+    }
+
+    #[tool(
+        description = "Add a file to the vault as an attachment: from `file`, the path of a file the person sent \
+                       with a message or of a file outside the vault, or from `url`, an http(s) address. The source \
+                       is copied and kept. Returns the new uuid and `reference`, the markdown to put into a page \
+                       so the page shows or links the file. May wait for the user's approval; a file outside \
+                       the paths the user allowed always does."
+    )]
+    async fn attachment_create(
+        &self,
+        Parameters(p): Parameters<AttachmentCreateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        answer(
+            self.link
+                .call(Call::AttachmentCreate { vault: self.vault(), file: p.file, url: p.url, title: p.title, path: p.path })
+                .await,
+        )
+    }
+
+    #[tool(
+        description = "Change the title of an attachment; its stored file keeps its name, and links to it keep \
+                       working. May wait for the user's approval."
+    )]
+    async fn attachment_rename(
+        &self,
+        Parameters(p): Parameters<AttachmentRenameParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        answer(
+            self.link
+                .call(Call::AttachmentRename { vault: self.vault(), attachment: p.attachment, title: p.title })
+                .await,
+        )
+    }
+
+    #[tool(description = "Move an attachment to a folder, or to the root without a path. May wait for the user's approval.")]
+    async fn attachment_move(&self, Parameters(p): Parameters<AttachmentMoveParams>) -> Result<CallToolResult, ErrorData> {
+        answer(
+            self.link.call(Call::AttachmentMove { vault: self.vault(), attachment: p.attachment, path: p.path }).await,
+        )
+    }
+
+    #[tool(
+        description = "Delete an attachment by moving it to the vault trash; page_restore puts it back. The pages \
+                       that link to it are not edited. May wait for the user's approval."
+    )]
+    async fn attachment_delete(&self, Parameters(p): Parameters<AttachmentIdParams>) -> Result<CallToolResult, ErrorData> {
+        answer(self.link.call(Call::AttachmentTrash { vault: self.vault(), attachment: p.attachment }).await)
     }
 
     #[tool(description = "Run a read-only SPARQL query over the vault's semantic index; returns SPARQL JSON results.")]

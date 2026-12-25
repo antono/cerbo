@@ -1071,6 +1071,32 @@ pub enum Call {
     PagesOfClass { vault: String, class: String },
 
     // Writes
+    /// Add a file as an Attachment object (change `agent-attachment-tools`):
+    /// from `file`, a path, or from `url`, an http(s) address; exactly one.
+    AttachmentCreate {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        /// The attachment's title; the default is the file's name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The attachment's virtual path (its folder).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Change an attachment's title; its stored file keeps its name.
+    AttachmentRename { vault: String, attachment: String, title: String },
+    /// Move an attachment to a folder, or to the root without `path`.
+    AttachmentMove {
+        vault: String,
+        attachment: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Move an attachment to the vault trash.
+    AttachmentTrash { vault: String, attachment: String },
     PageCreate {
         vault: String,
         title: String,
@@ -1502,6 +1528,10 @@ impl Call {
                 | Call::PageRename { .. }
                 | Call::PageMove { .. }
                 | Call::PageTrash { .. }
+                | Call::AttachmentCreate { .. }
+                | Call::AttachmentRename { .. }
+                | Call::AttachmentMove { .. }
+                | Call::AttachmentTrash { .. }
                 | Call::MemoryWrite { .. }
                 | Call::MemoryDelete { .. }
                 | Call::LinkAdd { .. }
@@ -1593,6 +1623,10 @@ impl Call {
             Call::PageRename { .. } => "rename",
             Call::PageMove { .. } => "move",
             Call::PageTrash { .. } => "trash",
+            Call::AttachmentCreate { .. } => "attachment_create",
+            Call::AttachmentRename { .. } => "attachment_rename",
+            Call::AttachmentMove { .. } => "attachment_move",
+            Call::AttachmentTrash { .. } => "attachment_delete",
             Call::MemoryWrite { .. } => "memory_write",
             Call::MemoryDelete { .. } => "memory_delete",
             Call::LinkAdd { .. } => "link",
@@ -1656,6 +1690,10 @@ impl Call {
             | Call::PageRead { vault, .. }
             | Call::AttachmentList { vault, .. }
             | Call::AttachmentInfo { vault, .. }
+            | Call::AttachmentCreate { vault, .. }
+            | Call::AttachmentRename { vault, .. }
+            | Call::AttachmentMove { vault, .. }
+            | Call::AttachmentTrash { vault, .. }
             | Call::Links { vault }
             | Call::Backlinks { vault, .. }
             | Call::OutgoingLinks { vault, .. }

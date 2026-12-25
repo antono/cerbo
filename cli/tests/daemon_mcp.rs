@@ -218,8 +218,9 @@ impl Drop for Mcp {
     }
 }
 
-const READ_TOOLS: [&str; 22] = [
+const READ_TOOLS: [&str; 23] = [
     "attachment_list",
+    "attachment_read",
     "canvas_list",
     "canvas_read",
     "database_list",
@@ -242,7 +243,11 @@ const READ_TOOLS: [&str; 22] = [
     "view_list",
     "view_read",
 ];
-const WRITE_TOOLS: [&str; 21] = [
+const WRITE_TOOLS: [&str; 25] = [
+    "attachment_create",
+    "attachment_delete",
+    "attachment_move",
+    "attachment_rename",
     "canvas_create",
     "canvas_edit",
     "database_create",
@@ -973,6 +978,112 @@ fn importing_an_ontology_asks_under_approve_and_applies_at_once_under_auto() {
     assert!(list.as_array().unwrap().is_empty(), "{list}");
     let list = mcp.call_ok("ontology_list", json!({}));
     assert!(list.as_array().unwrap().iter().any(|r| r["prefix"] == "ex"), "{list}");
+}
+
+/// The first approval request, once one is asked for.
+fn first_approval(env: &Env) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let list: Value = serde_json::from_str(&env.cerbo_ok(&["approvals", "list", "--json"])).unwrap();
+        if let Some(first) = list.as_array().and_then(|l| l.first()) {
+            return first.clone();
+        }
+        assert!(Instant::now() < deadline, "no approval was asked for");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Change `agent-attachment-tools`: an agent adds a file to the vault and
+/// then reads, renames, moves, deletes and restores the attachment.
+#[test]
+fn an_agent_adds_reads_renames_moves_and_deletes_an_attachment() {
+    let env = Env::new();
+    let (_id, _) = env.add_vault("notes");
+    let _daemon = env.start_daemon();
+    env.cerbo_ok(&["vault", "agent", "notes", "auto"]);
+    let mut mcp = env.mcp("notes", Some("opencode"));
+    let outside = TempDir::new().unwrap();
+    let outside_dir = outside.path().canonicalize().unwrap();
+    let file = outside_dir.join("shot 137.png");
+    std::fs::write(&file, [137u8, 80, 78, 71]).unwrap();
+    let file = file.to_string_lossy().into_owned();
+
+    // Exactly one source, and a file that exists.
+    let (is_error, text) = mcp.call("attachment_create", json!({}));
+    assert!(is_error && text.contains("exactly one source"), "{text}");
+    let (is_error, text) = mcp.call("attachment_create", json!({ "file": file, "url": "https://example.org/a.png" }));
+    assert!(is_error && text.contains("exactly one source"), "{text}");
+    let gone = outside_dir.join("gone.png").to_string_lossy().into_owned();
+    let (is_error, text) = mcp.call("attachment_create", json!({ "file": gone }));
+    assert!(is_error && text.contains(&gone) && text.contains("nothing was added"), "{text}");
+    let (is_error, text) = mcp.call("attachment_create", json!({ "url": "file:///etc/passwd" }));
+    assert!(is_error && text.contains("only http and https"), "{text}");
+
+    // Host access off: a file outside the vault is out of reach.
+    let (is_error, text) = mcp.call("attachment_create", json!({ "file": file }));
+    assert!(is_error && text.contains("host access is off"), "{text}");
+
+    // On, but the folder is not allowed: asked about even under `auto`.
+    env.cerbo_ok(&["vault", "agent", "notes", "host", "on"]);
+    let call = mcp.start_call("attachment_create", json!({ "file": file }));
+    let pending = first_approval(&env);
+    assert!(pending["summary"].as_str().unwrap().contains(&file), "{pending}");
+    env.cerbo_ok(&["approvals", "reject", &pending["id"].to_string()]);
+    let (is_error, text) = mcp.finish(call);
+    assert!(is_error && text.contains("rejected"), "{text}");
+    assert!(mcp.call_ok("attachment_list", json!({})).as_array().unwrap().is_empty());
+
+    // An allowed folder: added at once, with a title and a folder; a file:// address works too.
+    env.cerbo_ok(&["vault", "agent", "notes", "host-path", "add", &outside_dir.to_string_lossy()]);
+    let made = mcp.call_ok(
+        "attachment_create",
+        json!({ "file": format!("file://{}", file.replace(' ', "%20")), "title": "Berlin map.png", "path": "trips/berlin" }),
+    );
+    let uuid = made["uuid"].as_str().unwrap().to_string();
+    assert_eq!(made["reference"], format!("![Berlin map.png](cerbo:///{uuid})"));
+    let read = mcp.call_ok("attachment_read", json!({ "attachment": uuid }));
+    assert_eq!(read["title"], "Berlin map.png");
+    assert_eq!(read["mime_type"], "image/png");
+    assert_eq!(read["size"], 4);
+    assert_eq!(read["virtualPath"], "trips/berlin");
+    let stored = read["path"].as_str().unwrap().to_string();
+    assert_eq!(std::fs::read(&stored).unwrap(), [137u8, 80, 78, 71]);
+    assert!(std::path::Path::new(&file).exists(), "the source is kept");
+
+    mcp.call_ok("attachment_rename", json!({ "attachment": uuid, "title": "Map.png" }));
+    mcp.call_ok("attachment_move", json!({ "attachment": uuid }));
+    let read = mcp.call_ok("attachment_read", json!({ "attachment": uuid }));
+    assert_eq!((read["title"].as_str(), read["virtualPath"].as_str()), (Some("Map.png"), Some("")));
+    assert_eq!(read["path"], stored.as_str(), "the stored file keeps its name");
+
+    // A page is not an attachment.
+    let page = mcp.call_ok("page_create", json!({ "title": "Trip" }))["uuid"].as_str().unwrap().to_string();
+    for tool in ["attachment_read", "attachment_delete"] {
+        let (is_error, text) = mcp.call(tool, json!({ "attachment": page }));
+        assert!(is_error && text.contains("Not an attachment"), "{tool}: {text}");
+    }
+    let (is_error, text) = mcp.call("attachment_rename", json!({ "attachment": page, "title": "x" }));
+    assert!(is_error && text.contains("Not an attachment"), "{text}");
+    assert_eq!(mcp.call_ok("page_read", json!({ "page": page }))["title"], "Trip");
+
+    mcp.call_ok("attachment_delete", json!({ "attachment": uuid }));
+    assert!(mcp.call_ok("attachment_list", json!({})).as_array().unwrap().is_empty());
+    assert_eq!(mcp.call_ok("trash_list", json!({}))[0]["uuid"], uuid.as_str());
+    mcp.call_ok("page_restore", json!({ "page": uuid }));
+    assert_eq!(mcp.call_ok("attachment_list", json!({}))[0]["uuid"], uuid.as_str());
+
+    // From an address: named after it.
+    let url = serve_once("net 137 days");
+    let fetched = mcp.call_ok("attachment_create", json!({ "url": url }));
+    assert_eq!(fetched["title"], "vocab.ttl");
+    let read = mcp.call_ok("attachment_read", json!({ "attachment": fetched["uuid"] }));
+    assert_eq!(std::fs::read_to_string(read["path"].as_str().unwrap()).unwrap(), "net 137 days");
+
+    // Read-only: the write tools are gone and a call is refused.
+    env.cerbo_ok(&["vault", "agent", "notes", "read"]);
+    let (is_error, text) = mcp.call("attachment_delete", json!({ "attachment": uuid }));
+    assert!(is_error, "{text}");
+    assert_eq!(mcp.call_ok("attachment_list", json!({})).as_array().unwrap().len(), 2);
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────

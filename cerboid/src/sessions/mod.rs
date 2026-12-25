@@ -398,6 +398,12 @@ pub fn transcript_summary(events: &[SessionEvent]) -> String {
 }
 
 impl Manager {
+    /// The directory of the files sent with a session's messages (change
+    /// `agent-attachments`); it may not exist yet.
+    pub fn files_dir(&self, vault: &str, session: &str) -> std::path::PathBuf {
+        self.store.files_dir(vault, session)
+    }
+
     pub fn new(
         settings: Settings,
         ctx: CerboContext,
@@ -1399,7 +1405,14 @@ impl Manager {
             })
         });
         let transcript = live.context.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let mut blocks = build_prompt(&text, &vault, &context, &live.caps, transcript, note, read_page);
+        // The agent's text also names the stored files; the feed keeps the
+        // person's own words.
+        let prompt_text = match attachments::note(&stored) {
+            Some(files) if text.trim().is_empty() => files,
+            Some(files) => format!("{text}\n\n{files}"),
+            None => text.clone(),
+        };
+        let mut blocks = build_prompt(&prompt_text, &vault, &context, &live.caps, transcript, note, read_page);
         blocks.extend(stored.iter().map(|file| attachments::block(file, &live.caps)));
         let attachments = stored.into_iter().map(|file| file.info).collect();
         self.emit(&session, SessionEventBody::UserMessage { text, context, attachments });

@@ -92,12 +92,21 @@ fn private_dir(dir: &Path) -> Result<(), String> {
 /// at most, never empty.
 pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let mut safe: String = base.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
-    safe = safe.trim_start_matches('.').to_string();
-    if safe.len() > 80 {
+    // Letters and digits of any script, spaces and a few marks stay, so the
+    // name reads as the person's; anything a path or a shell could trip on goes.
+    let safe: String = base
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_' | '(' | ')') { c } else { '_' })
+        .collect();
+    let mut safe = safe.trim().trim_start_matches('.').to_string();
+    // File names are at most 255 bytes; the `<n>-` prefix needs room too.
+    const MOST: usize = 200;
+    if safe.len() > MOST {
         // Keep the extension: the agent tells the type by it.
         let ext = safe.rfind('.').filter(|i| safe.len() - i <= 10).map(|i| safe[i..].to_string()).unwrap_or_default();
-        safe.truncate(80 - ext.len());
+        while safe.len() > MOST - ext.len() {
+            safe.pop();
+        }
         safe.push_str(&ext);
     }
     if safe.is_empty() { "file".to_string() } else { safe }
@@ -406,13 +415,13 @@ mod tests {
         let store = Store::new(dir.path().join("sessions"));
         let id = "00000000-0000-4000-8000-000000000001";
         let (first, path) = store.write_file(V, id, "../My shot (137).png", b"png").unwrap();
-        assert_eq!(first, "1-My_shot__137_.png");
+        assert_eq!(first, "1-My shot (137).png");
         assert_eq!(std::fs::read(&path).unwrap(), b"png");
         assert_eq!(path.parent().unwrap(), store.files_dir(V, id));
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(std::fs::metadata(store.files_dir(V, id)).unwrap().permissions().mode() & 0o777, 0o700);
         // The same name again is another file.
-        assert_eq!(store.write_file(V, id, "My shot (137).png", b"2").unwrap().0, "2-My_shot__137_.png");
+        assert_eq!(store.write_file(V, id, "My shot (137).png", b"2").unwrap().0, "2-My shot (137).png");
         assert!(store.write_file(V, "a/b", "x", b"x").is_err());
         store.delete(V, id).unwrap();
         assert!(!store.files_dir(V, id).exists());
@@ -421,11 +430,12 @@ mod tests {
     #[test]
     fn file_names_are_made_safe() {
         assert_eq!(safe_file_name(".env"), "env");
-        assert_eq!(safe_file_name("C:\\dir\\a b.txt"), "a_b.txt");
-        assert_eq!(safe_file_name("отчёт.pdf"), "_____.pdf");
+        assert_eq!(safe_file_name("C:\\dir\\a b.txt"), "a b.txt");
+        assert_eq!(safe_file_name("отчёт 137.pdf"), "отчёт 137.pdf");
+        assert_eq!(safe_file_name("a;b$c\n.png"), "a_b_c_.png");
         assert_eq!(safe_file_name("///"), "file");
-        let long = safe_file_name(&format!("{}.pdf", "a".repeat(200)));
-        assert_eq!(long.len(), 80);
+        let long = safe_file_name(&format!("{}.pdf", "я".repeat(300)));
+        assert!(long.len() <= 200 && long.len() > 190, "{}", long.len());
         assert!(long.ends_with(".pdf"));
     }
 

@@ -1523,6 +1523,66 @@ fn attachments_reach_the_agent_in_the_form_it_takes_and_go_with_the_session() {
     assert!(!files.exists(), "the files go with the session");
 }
 
+/// Change `agent-attachment-tools`: the message text names the stored files,
+/// and the agent adds one to the vault by that path with no host access.
+#[test]
+fn an_agent_adds_a_file_of_its_message_to_the_vault() {
+    let env = env();
+    env.script(json!({
+        "prompt_capabilities": {"image": true, "audio": false, "embeddedContext": true},
+        "turns": [[{"do": "echo"}]]
+    }));
+    let (vault, _) = env.add_vault("Notes");
+    env.set(&vault, AgentPermission::Auto);
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    let name = "Снимок 137.png";
+    send_files(&mut person, &info.id, "keep this", vec![MessageFile::from_bytes(name, "image/png", &[137, 80, 78, 71])]).unwrap();
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let stored = env.data.join("cerbo/sessions").join(&vault).join(format!("{}.files", info.id)).join(format!("1-{name}"));
+    let text = texts(&events);
+    assert!(text.contains("echo: keep this"), "{text}");
+    assert!(text.contains(&format!("- {name} (image/png, 4 bytes): {}", stored.display())), "{text}");
+    // The feed keeps the person's own words.
+    let said = events.iter().find_map(|e| match e {
+        SessionEventBody::UserMessage { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    assert_eq!(said.as_deref(), Some("keep this"));
+
+    // The agent's own connection: the file it was sent needs no host access,
+    // also as the `file://` address a resource link gives.
+    let mut agent_conn = Client::connect_bound(&env.agent_socket(&info.id), ClientKind::Agent, Some("fake"), &vault).unwrap();
+    let create_from = |file: String, path: Option<&str>| Call::AttachmentCreate {
+        vault: vault.clone(),
+        file: Some(file),
+        url: None,
+        title: None,
+        path: path.map(str::to_string),
+    };
+    let made = agent_conn.call(create_from(stored.to_string_lossy().into_owned(), Some("trips"))).unwrap();
+    let uuid = made["uuid"].as_str().unwrap().to_string();
+    assert_eq!(made["title"], name, "the attachment gets the name the person's file had");
+    assert_eq!(made["reference"], format!("![{name}](cerbo:///{uuid})"));
+    let read = person.call(Call::AttachmentInfo { vault: vault.clone(), attachment: uuid }).unwrap();
+    assert_eq!(read["virtualPath"], "trips");
+    assert_eq!(std::fs::read(read["path"].as_str().unwrap()).unwrap(), [137, 80, 78, 71]);
+    let uri = cerboid::sessions::attachments::file_uri(&stored);
+    assert_eq!(agent_conn.call(create_from(uri, None)).unwrap()["title"], name);
+
+    // A file elsewhere is out of reach while host access is off, and the
+    // feed of the session is never an attachment source... it is not a file
+    // the person sent.
+    let err = agent_conn.call(create_from("/etc/hostname".into(), None)).unwrap_err();
+    assert!(err.message.contains("host access is off"), "{}", err.message);
+    let feed = stored.parent().unwrap().with_extension("jsonl");
+    assert!(agent_conn.call(create_from(feed.to_string_lossy().into_owned(), None)).is_err());
+    let listed = person.call(Call::AttachmentList { vault: vault.clone(), page: None }).unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 2, "{listed}");
+}
+
 #[test]
 fn an_agent_without_the_capability_gets_links() {
     let env = env();

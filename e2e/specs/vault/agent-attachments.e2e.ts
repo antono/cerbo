@@ -1,3 +1,7 @@
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { $, browser, expect } from '@wdio/globals';
 import { writeAgentScript } from '../../session.ts';
 import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
@@ -201,6 +205,75 @@ describe('Attachments in the agent composer', () => {
       const field = document.querySelector('[data-testid="agent-input"]') as HTMLElement;
       field.replaceChildren();
       field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    });
+  });
+
+  // Change `agent-attachment-tools`: a real clipboard and a real Ctrl+V, on
+  // the suite's own X display. Skipped where there is no X11 `xclip` (some
+  // desktops ship a wrapper around the Wayland clipboard under that name) or
+  // where the suite runs on the person's display, whose clipboard is theirs.
+  describe('from the system clipboard', () => {
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    let dir = '';
+
+    /** Put `file` on the X clipboard as `type`; xclip stays to serve it. */
+    function copy(type: string, file: string) {
+      spawn('xclip', ['-selection', 'clipboard', '-t', type, '-i', file], { stdio: 'ignore', detached: true }).unref();
+      execFileSync('xclip', ['-selection', 'clipboard', '-t', 'TARGETS', '-o'], { timeout: 5_000 });
+    }
+
+    /** A paste event as a webview that hides the clipboard's files sends it. */
+    async function pasteBare(text: string) {
+      await browser.execute((text) => {
+        const field = document.querySelector('[data-testid="agent-input"]') as HTMLElement;
+        field.focus();
+        const transfer = new DataTransfer();
+        if (text) transfer.setData('text/plain', text);
+        field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+      }, text);
+    }
+
+    async function removeChips() {
+      while (await byTestId('agent-attachment-remove').isExisting()) await byTestId('agent-attachment-remove').click();
+      await waitForChips([]);
+    }
+
+    before(function () {
+      const version = spawnSync('xclip', ['-version'], { encoding: 'utf8' });
+      const real = !version.error && /xclip version/.test(`${version.stdout}${version.stderr}`);
+      if (!real || process.env.CERBO_E2E_SHOW === '1' || !process.env.DISPLAY) this.skip();
+      dir = mkdtempSync(join(tmpdir(), 'cerbo-clipboard-'));
+      writeFileSync(join(dir, 'shot.png'), Buffer.from(PNG, 'base64'));
+      writeFileSync(join(dir, 'report 137.pdf'), '%PDF-1.7');
+      writeFileSync(join(dir, 'uris'), `file://${join(dir, 'report 137.pdf').replace(/ /g, '%20')}\n`);
+    });
+
+    afterEach(removeChips);
+
+    it('Ctrl+V of a picture makes one chip', async () => {
+      copy('image/png', join(dir, 'shot.png'));
+      await byTestId('agent-input').click();
+      await browser.keys(['Control', 'v']);
+      await browser.waitUntil(async () => (await chipNames()).length === 1, {
+        timeout: 10_000,
+        timeoutMsg: 'the pasted picture never became a chip',
+      });
+      expect(await byTestId('agent-attachment-thumb').isExisting()).toBe(true);
+      expect((await texts('[data-testid="agent-input"]'))[0]).toBe('');
+    });
+
+    it('a picture the webview did not expose is read from the clipboard', async () => {
+      copy('image/png', join(dir, 'shot.png'));
+      await pasteBare('');
+      await waitForChips(['pasted-image.png']);
+      expect(await byTestId('agent-attachment-thumb').isExisting()).toBe(true);
+    });
+
+    it('files copied in a file manager are attached, not pasted as their path', async () => {
+      copy('text/uri-list', join(dir, 'uris'));
+      await pasteBare(join(dir, 'report 137.pdf'));
+      await waitForChips(['report 137.pdf']);
+      expect((await texts('[data-testid="agent-input"]'))[0]).toBe('');
     });
   });
 

@@ -23,6 +23,13 @@ You may change this vault. Every change goes through the daemon, which may ask t
 - {{tool:trash_list}} shows what is in the trash (UUID, `kind`, title, when it was deleted), newest first, and {{tool:page_restore}} puts a page, or any other object, back with its UUID, so links to it work again. Restoring is refused when an object with that UUID exists. If you deleted something by mistake, restore it at once and say so. You cannot empty the trash; that is the user's call.
 
 
+## Attachments
+
+- An attachment is a file kept in the vault as its own object. A page shows or links it with `![title](cerbo:///<uuid>)` (a picture) or `[title](cerbo:///<uuid>)`; that link is all that ties the two.
+- {{tool:attachment_create}} adds a file: `file` is a path, `url` an http(s) address, never both. A message that came with files ends with the path of each one: pass that path as `file`. A file elsewhere on the computer needs the user's approval unless they allowed its folder. The answer has the new UUID and `reference`, the markdown to write into a page with {{tool:page_update}}. Adding an attachment changes no page.
+- {{tool:attachment_rename}} changes the title, {{tool:attachment_move}} the folder (no path means the root). Keep the extension in the title: it tells what the file is.
+- {{tool:attachment_delete}} moves an attachment to the trash and leaves the pages that link to it as they are; {{tool:page_restore}} puts it back. Check {{tool:page_backlinks}} first and tell the user which pages used it.
+
 ## Views
 
 A view is an alternative sidebar tree over the same pages. Make one to gather pages for a task ("everything for the Berlin trip") instead of moving pages: a view never moves or copies a page, so the vault's own folders stay as they are, and the user switches between views in the sidebar.

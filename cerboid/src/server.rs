@@ -1550,10 +1550,18 @@ impl Shared {
     /// A write. App and CLI connections go straight to the vault's queue; an
     /// agent's is judged by the vault's permission (design D6), read afresh so
     /// a change applies to connected agents at once.
-    fn begin_write(self: &Arc<Self>, vault: Arc<VaultHandle>, call: Call, conn: &Conn) -> Result<Fut, RpcError> {
+    fn begin_write(self: &Arc<Self>, vault: Arc<VaultHandle>, mut call: Call, conn: &Conn) -> Result<Fut, RpcError> {
         let client = &conn.hello;
         if self.shutdown.is_triggered() {
             return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping and takes no more writes"));
+        }
+        // So is a bad attachment source. A `file://` address, as a message's
+        // resource link gives it, is taken as its path.
+        if let Call::AttachmentCreate { file, url, .. } = &mut call {
+            if let Some(path) = file.as_deref().and_then(ops::file_uri_path) {
+                *file = Some(path);
+            }
+            ops::check_attachment_create(file.as_deref(), url.as_deref())?;
         }
         // A bad import is refused before a person is asked about it.
         if let Call::OntologyImport { url, prefix, namespace, .. } = &call {
@@ -1608,8 +1616,41 @@ impl Shared {
                 "invalid argument for git_sync: it takes no arguments; nothing was done",
             ));
         }
+        // The file of an attachment_create (change `agent-attachment-tools`):
+        // one sent with this session's messages is the agent's to use; any
+        // other is judged by host access for reading, and one the person did
+        // not allow is asked about even under `auto`.
+        let mut ask_about_file = false;
+        if let Call::AttachmentCreate { file: Some(given), title, .. } = &mut call {
+            let real = host_access::resolve(given, HostAction::Read).map_err(|e| RpcError::new(rpc::CODE_BAD_REQUEST, e))?;
+            let own = conn.session.as_ref().is_some_and(|session| {
+                let files = self.sessions.files_dir(&vault.info.id, session);
+                real.starts_with(std::fs::canonicalize(&files).unwrap_or(files))
+            });
+            if own && title.as_deref().is_none_or(|t| t.trim().is_empty()) {
+                // A message's file is stored as `<n>-<name>`: the attachment
+                // gets the name the person's file had.
+                let stored = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let name = stored.split_once('-').filter(|(n, _)| n.parse::<u32>().is_ok()).map(|(_, name)| name.to_string());
+                *title = name.filter(|n| !n.is_empty());
+            }
+            if !own {
+                let settings = agent::get_host(&self.ctx, &vault.info.id);
+                match host_access::decide(&settings, &self.host_guard(&vault), &real, HostAction::Read) {
+                    HostDecision::Refuse(why) => {
+                        return Err(RpcError::new(rpc::CODE_FORBIDDEN, format!("{why}; nothing was added")));
+                    }
+                    HostDecision::Ask => ask_about_file = true,
+                    HostDecision::Allow => {}
+                }
+            }
+            *given = real.to_string_lossy().into_owned();
+        }
         let agent_name = client.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "agent".to_string());
-        let level = agent::get_permission(&self.ctx, &vault.info.id);
+        let level = match agent::get_permission(&self.ctx, &vault.info.id) {
+            AgentPermission::Auto if ask_about_file => AgentPermission::Approve,
+            level => level,
+        };
         // A memory change is the agent's own explicit call: applied without
         // approval, but never under `read` (spec `agent-memory`).
         if call.is_memory_write() {
@@ -2097,6 +2138,9 @@ fn target_page(call: &Call) -> Option<String> {
         | Call::PageRename { page, .. }
         | Call::PageMove { page, .. }
         | Call::PageTrash { page, .. } => page,
+        Call::AttachmentRename { attachment, .. }
+        | Call::AttachmentMove { attachment, .. }
+        | Call::AttachmentTrash { attachment, .. } => attachment,
         Call::DatabaseEdit { database, .. } => database,
         Call::CanvasEdit { canvas, .. } => canvas,
         Call::LinkAdd { from, .. } => from,
@@ -2231,6 +2275,10 @@ fn write(
         Call::PageRename { page, title, .. } => ops::page_rename(vault, &page, title),
         Call::PageMove { page, path, .. } => ops::page_move(vault, &page, path),
         Call::PageTrash { page, .. } => ops::page_trash(vault, &page),
+        Call::AttachmentCreate { file, url, title, path, .. } => ops::attachment_create(vault, file, url, title, path),
+        Call::AttachmentRename { attachment, title, .. } => ops::attachment_rename(vault, &attachment, title),
+        Call::AttachmentMove { attachment, path, .. } => ops::attachment_move(vault, &attachment, path),
+        Call::AttachmentTrash { attachment, .. } => ops::attachment_trash(vault, &attachment),
         Call::MemoryWrite { memory, title, description, kind, body, .. } => ops::memory_write(
             vault,
             cerbo_core::memory::MemoryInput { uuid: memory, title, description, kind, body },

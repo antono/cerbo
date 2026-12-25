@@ -626,7 +626,10 @@ impl Agent {
                 }
                 self.update(sid, u);
             }
-            Step::McpCall { server, tool, arguments, id } => self.mcp_call(sid, server.as_deref(), tool, arguments.clone().unwrap_or(json!({})), id.clone()),
+            Step::McpCall { server, tool, arguments, id } => {
+                let arguments = self.with_prompt_file(arguments.clone().unwrap_or(json!({})));
+                self.mcp_call(sid, server.as_deref(), tool, arguments, id.clone())
+            }
             Step::Permission { id, title, options, allow, reject, cancelled, after_cancel } => {
                 if *after_cancel {
                     while !self.cancelled {
@@ -728,6 +731,28 @@ impl Agent {
             }
         }
         Flow::Continue
+    }
+
+    /// `arguments` with every string `$PROMPT_FILE` replaced by the `file://`
+    /// address of the first file the prompt came with, so a script can hand a
+    /// message's file to a tool without knowing the session's directory.
+    fn with_prompt_file(&self, arguments: Value) -> Value {
+        let uri = self.prompt_blocks.iter().find_map(|block| {
+            let direct = block.get("uri").and_then(Value::as_str);
+            let nested = block.get("resource").and_then(|r| r.get("uri")).and_then(Value::as_str);
+            direct.or(nested).filter(|uri| uri.starts_with("file://")).map(str::to_string)
+        });
+        match (arguments, uri) {
+            (Value::Object(map), Some(uri)) => Value::Object(
+                map.into_iter()
+                    .map(|(key, value)| match value.as_str() {
+                        Some("$PROMPT_FILE") => (key, Value::String(uri.clone())),
+                        _ => (key, value),
+                    })
+                    .collect(),
+            ),
+            (arguments, _) => arguments,
+        }
     }
 
     fn mcp_call(&mut self, sid: &str, server: Option<&str>, tool: &str, arguments: Value, id: Option<String>) {

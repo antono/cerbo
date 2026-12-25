@@ -112,7 +112,8 @@ cerbo approvals log Notes --limit 137  # what agents changed, newest last
 | `ontology_list`, `ontology_read` | Which annotation types exist |
 | `view_list`, `view_read`, `database_list`, `database_read`, `canvas_list`, `canvas_read` | Views, databases and canvases |
 | `memory_list`, `memory_read` | What the agent remembers |
-| `trash_list`, `attachment_list`, `index_status` | Housekeeping |
+| `attachment_list`, `attachment_read` | Files kept in the vault |
+| `trash_list`, `index_status` | Housekeeping |
 
 **Only in `approve` or `auto` (write):**
 

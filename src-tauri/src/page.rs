@@ -1,3 +1,4 @@
+use cerbo_core::http::{fetch_bytes, fetched_file_name, percent_decode};
 use crate::get_vault_ctx;
 use cerbo_core::cursor_positions::{self, CursorPosition};
 use cerbo_core::object;
@@ -279,83 +280,12 @@ pub async fn attachment_fetch(
 ) -> Result<FetchedAttachment, String> {
     let ctx = get_vault_ctx(&app)?;
     off_main(&app, move || {
-        let (bytes, content_type) = download(&url)?;
+        let (bytes, content_type) = fetch_bytes(&url, FETCH_LIMIT)?;
         let name = fetched_file_name(&url, content_type.as_deref(), &fallbackName);
         let uuid = object::attachment_add_bytes_to_page(&ctx, pageUuid.as_deref(), &name, &bytes)?;
         Ok(FetchedAttachment { uuid, name })
     })
     .await
-}
-
-/// Body and `Content-Type` of an `http(s)` URL, at most [`FETCH_LIMIT`] bytes.
-fn download(url: &str) -> Result<(Vec<u8>, Option<String>), String> {
-    use std::time::Duration;
-
-    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
-    if !matches!(scheme.as_deref(), Some("http" | "https")) {
-        return Err(format!("Not a web URL: {}", url));
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_global(Some(Duration::from_secs(300)))
-        .build()
-        .into();
-    let response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
-    let content_type = response
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let bytes = response
-        .into_body()
-        .into_with_config()
-        .limit(FETCH_LIMIT)
-        .read_to_vec()
-        .map_err(|e| format!("{url}: {e}"))?;
-    Ok((bytes, content_type))
-}
-
-/// File extension for the `Content-Type`s a dropped URL usually serves.
-fn extension_for(content_type: &str) -> Option<&'static str> {
-    let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    Some(match mime.as_str() {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "image/svg+xml" => "svg",
-        "image/bmp" => "bmp",
-        "text/html" => "html",
-        "text/plain" => "txt",
-        "application/pdf" => "pdf",
-        _ => return None,
-    })
-}
-
-/// Name to store a downloaded URL under: its last path segment, decoded and
-/// without separators, plus the extension `content_type` implies when the
-/// segment lacks it; `fallback` when the URL has no usable segment.
-fn fetched_file_name(url: &str, content_type: Option<&str>, fallback: &str) -> String {
-    let path = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let path = path.split(['?', '#']).next().unwrap_or("");
-    // The first segment is the host.
-    let segment = path.split('/').skip(1).filter(|s| !s.is_empty()).last().unwrap_or("");
-    let decoded = percent_decode(segment).unwrap_or_else(|_| segment.to_string());
-    let cleaned: String = decoded
-        .chars()
-        .map(|c| if matches!(c, '/' | '\\') || c.is_control() { '_' } else { c })
-        .collect();
-    let cleaned = cleaned.trim();
-    let base = if cleaned.is_empty() || cleaned == "." || cleaned == ".." { fallback } else { cleaned };
-
-    let Some(ext) = content_type.and_then(extension_for) else {
-        return base.to_string();
-    };
-    let current = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    match current.as_deref() {
-        Some(e) if e == ext || (ext == "jpg" && e == "jpeg") => base.to_string(),
-        _ => format!("{base}.{ext}"),
-    }
 }
 
 /// Local paths of the files a file manager put on the clipboard. The paste
@@ -386,7 +316,7 @@ pub async fn clipboard_file_paths(app: AppHandle) -> Result<Vec<String>, String>
 /// `text/uri-list` of the clipboard, else its `x-special/gnome-copied-files`
 /// (`copy`/`cut`, then one URI per line).
 #[cfg(target_os = "linux")]
-fn linux_clipboard_uris() -> Vec<String> {
+pub(crate) fn linux_clipboard_uris() -> Vec<String> {
     let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
     let uris: Vec<String> = clipboard.wait_for_uris().iter().map(|u| u.to_string()).collect();
     if !uris.is_empty() {
@@ -408,7 +338,7 @@ fn linux_clipboard_uris() -> Vec<String> {
 
 /// Local path of a `file://` URI (`file:///…` or `file://localhost/…`).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn file_uri_to_path(uri: &str) -> Option<String> {
+pub(crate) fn file_uri_to_path(uri: &str) -> Option<String> {
     let rest = uri.trim().strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     if !rest.starts_with('/') {
@@ -416,27 +346,6 @@ fn file_uri_to_path(uri: &str) -> Option<String> {
     }
     let path = rest.split(['?', '#']).next().unwrap_or(rest);
     percent_decode(path).ok()
-}
-
-/// Decode `encodeURIComponent` output: `%XX` escapes to bytes, read as UTF-8.
-fn percent_decode(encoded: &str) -> Result<String, String> {
-    let raw = encoded.as_bytes();
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        if raw[i] == b'%' {
-            let hex = encoded
-                .get(i + 1..i + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-                .ok_or_else(|| format!("Invalid escape in file name: {}", encoded))?;
-            out.push(hex);
-            i += 3;
-        } else {
-            out.push(raw[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).map_err(|_| format!("File name is not UTF-8: {}", encoded))
 }
 
 #[tauri::command]

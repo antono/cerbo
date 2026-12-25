@@ -34,7 +34,8 @@ in
     ++ dev-deps
     ++ [ gtk3 fpkgs.gtk4 gschema fpkgs.adwaita-icon-theme fpkgs.glib fpkgs.mandown ]
     # e2e: webkitgtk_4_1 (in tauri-deps) ships WebKitWebDriver matching the app.
-    ++ [ tauri-driver fpkgs.xvfb-run ]
+    # xclip puts files on the suite's own X clipboard for the paste tests.
+    ++ [ tauri-driver fpkgs.xvfb-run fpkgs.xclip ]
     # The vault git CLI tests read Cerbo's commits back with the git program;
     # the LFS interop test also needs git-lfs.
     ++ [ fpkgs.git fpkgs.git-lfs ]

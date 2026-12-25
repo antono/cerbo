@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   admit,
   attachmentOf,
+  classifyComposerPaste,
   formatSize,
   fromBase64,
   fromMessageFile,
@@ -88,5 +89,41 @@ describe('the wire form', () => {
     const attachment = fromMessageFile({ name: 'shot.png', mime_type: '', data: 'iVBORw==' });
     expect(attachment).toMatchObject({ name: 'shot.png', mimeType: 'image/png', size: 4 });
     expect((await toMessageFile(attachment)).data).toBe('iVBORw==');
+  });
+});
+
+describe('classifyComposerPaste', () => {
+  const transfer = (data: Record<string, string>, files: File[] = []) =>
+    ({
+      types: [...Object.keys(data), ...(files.length ? ['Files'] : [])],
+      files,
+      items: [],
+      getData: (type: string) => data[type] ?? '',
+    }) as unknown as DataTransfer;
+
+  it('attaches file data', () => {
+    const file = new File([new Uint8Array(137)], 'shot.png', { type: 'image/png' });
+    expect(classifyComposerPaste(transfer({}, [file]))).toEqual({ kind: 'files', files: [file] });
+  });
+
+  it('takes files copied in a file manager by path', () => {
+    const copied = transfer({ 'text/uri-list': 'file:///home/u/report%20137.pdf', 'text/plain': '/home/u/report 137.pdf' });
+    expect(classifyComposerPaste(copied)).toEqual({ kind: 'paths', paths: ['/home/u/report 137.pdf'] });
+  });
+
+  it('asks the system clipboard when the paste carries nothing', () => {
+    expect(classifyComposerPaste(transfer({}))).toEqual({ kind: 'clipboard', text: '' });
+    expect(classifyComposerPaste(null)).toEqual({ kind: 'clipboard', text: '' });
+  });
+
+  it('asks the system clipboard for a bare path list', () => {
+    expect(classifyComposerPaste(transfer({ 'text/plain': '/home/u/shot.png' }))).toEqual({
+      kind: 'clipboard',
+      text: '/home/u/shot.png',
+    });
+  });
+
+  it('pastes other text as text', () => {
+    expect(classifyComposerPaste(transfer({ 'text/plain': 'page 137' }))).toEqual({ kind: 'text', text: 'page 137' });
   });
 });

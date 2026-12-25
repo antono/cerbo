@@ -122,6 +122,29 @@ pub fn file_uri(path: &Path) -> String {
     uri
 }
 
+/// What the message text says about its files (change
+/// `agent-attachment-tools`): one line per file with the stored path, so an
+/// agent that got a picture as an image block still knows where the file is
+/// and can pass it to `attachment_create`. `None` without files.
+pub fn note(stored: &[Stored]) -> Option<String> {
+    if stored.is_empty() {
+        return None;
+    }
+    let mut note = String::from(
+        "Files sent with this message, stored outside the vault (attachment_create with `file` adds one to the vault):",
+    );
+    for file in stored {
+        note.push_str(&format!(
+            "\n- {} ({}, {} bytes): {}",
+            file.info.name,
+            file.info.mime_type,
+            file.info.size,
+            file.path.display()
+        ));
+    }
+    Some(note)
+}
+
 /// The block an agent with `caps` gets for a stored file: the richest form it
 /// declared, else a link to the stored file.
 pub fn block(stored: &Stored, caps: &AgentCapabilities) -> ContentBlock {

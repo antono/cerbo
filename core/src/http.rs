@@ -23,6 +23,97 @@ pub fn fetch_text(url: &str, max_bytes: u64, timeout: Duration) -> Result<String
         .map_err(|e| format!("cannot read {url}: {e}"))
 }
 
+/// Body and `Content-Type` of an `http(s)` URL, at most `max_bytes`: a file
+/// to store as an attachment.
+pub fn fetch_bytes(url: &str, max_bytes: u64) -> Result<(Vec<u8>, Option<String>), String> {
+    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
+    if !matches!(scheme.as_deref(), Some("http" | "https")) {
+        return Err(format!("Not a web URL: {}", url));
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_global(Some(Duration::from_secs(300)))
+        .build()
+        .into();
+    let response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let bytes = response
+        .into_body()
+        .into_with_config()
+        .limit(max_bytes)
+        .read_to_vec()
+        .map_err(|e| format!("{url}: {e}"))?;
+    Ok((bytes, content_type))
+}
+
+/// File extension for the `Content-Type`s a dropped URL usually serves.
+fn extension_for(content_type: &str) -> Option<&'static str> {
+    let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    Some(match mime.as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        "image/bmp" => "bmp",
+        "text/html" => "html",
+        "text/plain" => "txt",
+        "application/pdf" => "pdf",
+        _ => return None,
+    })
+}
+
+/// Name to store a downloaded URL under: its last path segment, decoded and
+/// without separators, plus the extension `content_type` implies when the
+/// segment lacks it; `fallback` when the URL has no usable segment.
+pub fn fetched_file_name(url: &str, content_type: Option<&str>, fallback: &str) -> String {
+    let path = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    // The first segment is the host.
+    let segment = path.split('/').skip(1).filter(|s| !s.is_empty()).last().unwrap_or("");
+    let decoded = percent_decode(segment).unwrap_or_else(|_| segment.to_string());
+    let cleaned: String = decoded
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\') || c.is_control() { '_' } else { c })
+        .collect();
+    let cleaned = cleaned.trim();
+    let base = if cleaned.is_empty() || cleaned == "." || cleaned == ".." { fallback } else { cleaned };
+
+    let Some(ext) = content_type.and_then(extension_for) else {
+        return base.to_string();
+    };
+    let current = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    match current.as_deref() {
+        Some(e) if e == ext || (ext == "jpg" && e == "jpeg") => base.to_string(),
+        _ => format!("{base}.{ext}"),
+    }
+}
+
+/// Decode `encodeURIComponent` output: `%XX` escapes to bytes, read as UTF-8.
+pub fn percent_decode(encoded: &str) -> Result<String, String> {
+    let raw = encoded.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            let hex = encoded
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+                .ok_or_else(|| format!("Invalid escape in file name: {}", encoded))?;
+            out.push(hex);
+            i += 3;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| format!("File name is not UTF-8: {}", encoded))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

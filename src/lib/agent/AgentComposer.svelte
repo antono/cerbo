@@ -30,7 +30,7 @@
   import MessageText from './MessageText.svelte';
   import { restoreDraft, type QueuedMessage } from './queue';
   import { dropPositionToClient } from '../attachment-drop';
-  import { admit, attachmentOf, filesOf, formatSize, fromMessageFile, releaseAttachments, type Attachment, type MessageFile } from './attachments';
+  import { admit, attachmentOf, classifyComposerPaste, filesOf, formatSize, fromMessageFile, releaseAttachments, type Attachment, type MessageFile } from './attachments';
   import type { PageRef } from './types';
 
   let {
@@ -90,6 +90,30 @@
     } catch (e) {
       const message = e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
       attachProblem = message.charAt(0).toUpperCase() + message.slice(1) + '.';
+    }
+  }
+
+  /**
+   * A paste the webview gave no file for: take the copied files or the
+   * picture from the system clipboard, else paste the text it did give.
+   */
+  async function pasteFromClipboard(text: string) {
+    let files: MessageFile[] = [];
+    try {
+      files = await invoke<MessageFile[]>('agent_clipboard_files');
+    } catch (e) {
+      // A refused file says why; outside Tauri there is no clipboard to ask.
+      const refused = !(e instanceof Error);
+      const message = e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
+      if (refused && message) {
+        attachProblem = message.charAt(0).toUpperCase() + message.slice(1) + '.';
+        return;
+      }
+    }
+    if (files.length > 0) attach(files.map(fromMessageFile));
+    else {
+      input?.focus();
+      insertPlain(text);
     }
   }
 
@@ -416,9 +440,11 @@
       onpaste={(e) => {
         e.preventDefault();
         // Files become attachments; anything else is pasted as plain text.
-        const files = filesOf(e.clipboardData);
-        if (files.length > 0) attachFiles(files);
-        else insertPlain(e.clipboardData?.getData('text/plain') ?? '');
+        const pasted = classifyComposerPaste(e.clipboardData);
+        if (pasted.kind === 'files') attachFiles(pasted.files);
+        else if (pasted.kind === 'paths') void attachPaths(pasted.paths);
+        else if (pasted.kind === 'clipboard') void pasteFromClipboard(pasted.text);
+        else insertPlain(pasted.text);
       }}
       ondrop={(e) => {
         e.preventDefault();

@@ -3,6 +3,8 @@
  * limits, what the composer holds and what goes to the daemon.
  */
 
+import { classifyPaste, looksLikeCopiedPaths } from '../attachment-drop';
+
 /** The most files one message carries. */
 export const MAX_ATTACHMENTS = 10;
 /** The most bytes of one attached file. */
@@ -157,4 +159,30 @@ export function filesOf(transfer: DataTransfer | null | undefined): File[] {
     .filter((item) => item.kind === 'file')
     .map((item) => item.getAsFile())
     .filter((file): file is File => file !== null);
+}
+
+/** What a paste into the composer brings. */
+export type Pasted =
+  | { kind: 'files'; files: File[] }
+  | { kind: 'paths'; paths: string[] }
+  /** Nothing the webview exposed: ask the system clipboard, else paste `text`. */
+  | { kind: 'clipboard'; text: string }
+  | { kind: 'text'; text: string };
+
+/**
+ * Sort a paste: files copied in a file manager go by path, file data is
+ * attached, text is pasted. A paste with no file and no text (a picture the
+ * webview did not expose), or with only the path list a file manager leaves
+ * beside copied files, asks the system clipboard (change
+ * `agent-attachment-tools`).
+ */
+export function classifyComposerPaste(transfer: DataTransfer | null | undefined): Pasted {
+  if (!transfer) return { kind: 'clipboard', text: '' };
+  const content = classifyPaste(transfer);
+  if (content.kind === 'paths') return { kind: 'paths', paths: content.paths };
+  const files = filesOf(transfer);
+  if (files.length > 0) return { kind: 'files', files };
+  const text = transfer.getData('text/plain');
+  if (!text.trim() || looksLikeCopiedPaths(text)) return { kind: 'clipboard', text };
+  return { kind: 'text', text };
 }
