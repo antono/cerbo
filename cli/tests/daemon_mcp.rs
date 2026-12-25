@@ -1045,6 +1045,18 @@ fn page_commands_go_through_the_daemon_when_it_runs() {
     }
     assert!(seen, "no event with the CLI as origin: the write did not go through the daemon");
 
+    // A broken link is reported on the CLI's stderr, though the daemon wrote.
+    let missing = "00000000-0000-4000-8000-000000000137";
+    let out = env
+        .cmd()
+        .args(["page", "write", &uuid, &format!("[gone](cerbo:///{missing})")])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("broken link") && stderr.contains(missing), "{stderr}");
+
     run(&["page", "move", &uuid, "inbox"]);
     run(&["page", "delete", &uuid]);
     assert!(!run(&["page", "list"]).contains("Via daemon"));

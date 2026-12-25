@@ -2772,6 +2772,12 @@ async fn main() -> Result<(), String> {
                     base_version: None,
                 }) {
                     answer?;
+                    // The daemon wrote the page, and its own stderr is not
+                    // ours: report the broken links here, as a write without
+                    // a daemon does.
+                    for target in cerbo_core::object::broken_links(&eff_ctx, &content) {
+                        eprintln!("cerbo: broken link in page {uuid}: {target} does not exist");
+                    }
                     if json {
                         print_json_success("Page updated");
                     } else {
