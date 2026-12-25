@@ -45,12 +45,12 @@ describe('keyboard shortcuts help', () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
   });
 
-  it('opens with F1 and lists the four groups', async () => {
+  it('opens with F1 and lists the five groups', async () => {
     await openWithF1();
     expect(await browser.execute(() => document.querySelector('.modal-content .modal-header h2')?.textContent)).toBe(
       'Keyboard Shortcuts',
     );
-    expect(await groups()).toEqual(['App actions', 'Navigation', 'Sidebar tree', 'Preview mode']);
+    expect(await groups()).toEqual(['App actions', 'Navigation', 'Sidebar tree', 'Preview mode', 'Write mode']);
   });
 
   it('shows the registry hotkeys of app actions and navigation', async () => {
@@ -63,6 +63,12 @@ describe('keyboard shortcuts help', () => {
     expect(r['Previous page (Vim-style)']).toBe('K');
     expect(r['Switch between edit and preview']).toBe('Ctrl+E');
     expect(r['Next row']).toBe('j or ↓');
+    // The keys of the editor and the tree, which are not registry actions.
+    expect(r['Bold']).toBe('Ctrl+B');
+    expect(r['Italic']).toBe('Ctrl+I');
+    expect(r['Back to preview']).toBe('Esc');
+    expect(r['Start writing (also Ctrl I, or a double click)']).toBe('i');
+    expect(r['Delete object (in a view: remove the row)']).toBe('Del or Backspace');
     // Every row has at least one key and a description.
     for (const [desc, keys] of Object.entries(r)) {
       expect(desc.length).toBeGreaterThan(0);
