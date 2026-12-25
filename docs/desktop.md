@@ -85,8 +85,9 @@ and close): drag its empty area to move, double-click to maximize. The
 toolbar does not name the open page; the window title (taskbar) is
 "page — vault". The only window button is close, which asks for confirmation
 like `Ctrl+Q`. On quit, a git-backed vault's uncommitted changes are
-committed, and temporary objects you did not save are deleted. The window size is restored on
-start; desktop settings live in `$XDG_CONFIG_HOME/cerbo/ui.toml`.
+committed, and temporary objects you did not save are deleted. The window size is saved when
+the window closes (also from the window manager) and restored on start; desktop settings live in
+`$XDG_CONFIG_HOME/cerbo/ui.toml`.
 
 ## Keyboard shortcuts
 
