@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "cerbo"
-version = "0.2.19"
+version = "0.2.20"
 dependencies = [
  "cerbo-core",
  "cerboid",
@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "cerbo-core"
-version = "0.2.19"
+version = "0.2.20"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "cerbo-desktop"
-version = "0.2.19"
+version = "0.2.20"
 dependencies = [
  "cerbo-core",
  "cerboid",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "cerboid"
-version = "0.2.19"
+version = "0.2.20"
 dependencies = [
  "cerbo-core",
  "chrono",
