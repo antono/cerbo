@@ -477,26 +477,25 @@ pub fn get_vault_path(ctx: &CerboContext, vault_id: &str) -> Option<PathBuf> {
         .map(|v| v.path)
 }
 
+/// How many pages the registered vault `vault_id` holds (registered by hand
+/// or automatically): the objects under `vault/` that have a `page.md`,
+/// without the agent's memories, which are not pages.
 pub fn vault_page_count(ctx: &CerboContext, vault_id: &str) -> Result<usize, String> {
-    let root = vault_root(ctx, vault_id)?;
-    let count = WalkDir::new(&root)
+    let root = get_vault_path(ctx, vault_id).ok_or_else(|| format!("vault not found: {vault_id}"))?;
+    let count = WalkDir::new(crate::layout::objects_dir(&root))
+        .min_depth(1)
         .max_depth(1)
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_dir())
-        .filter(|e| e.path().join("page.md").exists())
+        .filter(|e| e.path().join(crate::layout::PAGE_FILE).exists())
+        .filter(|e| {
+            crate::object::ObjectMeta::read_from_file(&e.path().join("meta.ttl"))
+                .map(|m| m.object_type != crate::object::ObjectType::Memory)
+                .unwrap_or(true)
+        })
         .count();
     Ok(count)
-}
-
-fn vault_root(ctx: &CerboContext, vault_id: &str) -> Result<PathBuf, String> {
-    let reg = load_vaults(ctx)?;
-    let vault = reg
-        .vaults
-        .iter()
-        .find(|v| v.id == vault_id)
-        .ok_or_else(|| format!("vault not found: {vault_id}"))?;
-    Ok(vault.path.clone())
 }
 
 // ── Creating a vault ──────────────────────────────────────────────────────────
@@ -778,6 +777,23 @@ mod tests {
         .unwrap();
         assert_eq!(loaded.vaults.len(), 1);
         assert_eq!(loaded.vaults[0].id, "a");
+    }
+
+    /// `cerbo info` counts the pages under `vault/`, not folders at the root.
+    #[test]
+    fn page_count_counts_pages_under_vault_dir() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("v.cerbo");
+        crate::layout::make_test_vault(&root);
+        let vault_ctx = CerboContext { config_dir: root.clone(), cache_dir: tmp.path().join("cache") };
+        crate::page::page_create(&vault_ctx, "One".to_string()).unwrap();
+        crate::page::page_create(&vault_ctx, "Two".to_string()).unwrap();
+        // An object without a `page.md` (a database, an attachment) is no page.
+        fs::create_dir_all(crate::layout::objects_dir(&root).join("not-a-page")).unwrap();
+
+        let ctx = CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
+        let vault = vault_add(&ctx, "V".into(), root.to_string_lossy().to_string()).unwrap();
+        assert_eq!(vault_page_count(&ctx, &vault.id).unwrap(), 2);
     }
 
     /// The object list carries each attachment's file path from `vault/`, so
