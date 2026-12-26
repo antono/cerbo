@@ -1233,14 +1233,7 @@ impl Shared {
     fn host_guard(&self, vault: &VaultHandle) -> cerbo_core::host_access::Guard {
         let env = crate::agents::HostEnv::from_process();
         let mut protected = vec![self.ctx.config_dir.clone(), self.ctx.cache_dir.clone(), self.daemon_dir.clone()];
-        if let Some(data) = env.data_home() {
-            protected.push(data.join("cerbo"));
-            protected.push(data.join("opencode/auth.json"));
-        }
-        let claude = env.claude_config_dir.clone().or_else(|| env.home.as_ref().map(|h| h.join(".claude")));
-        if let Some(claude) = claude {
-            protected.push(claude.join(".credentials.json"));
-        }
+        protected.extend(private_agent_login_paths(&env));
         // Every registered vault, not just the served ones: one that still
         // needs `cerbo migrate` is not served, yet its data is guarded too.
         let others = self
@@ -2060,5 +2053,42 @@ fn write(
             ops::ontology_add_type(vault, &prefix, &name, label.as_deref(), comment.as_deref(), parent.as_deref())
         }
         other => Written { page: None, result: Err(RpcError::failed(format!("not a write: {other:?}"))) },
+    }
+}
+
+/// Agent login stores host file tools never reach: all of OpenCode's data
+/// directory (`auth.json` and OpenCode 2's `opencode.db` with its WAL/SHM
+/// files) and Claude Code's credentials file.
+fn private_agent_login_paths(env: &crate::agents::HostEnv) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(data) = env.data_home() {
+        dirs.push(data.join("opencode"));
+    }
+    let claude = env.claude_config_dir.clone().or_else(|| env.home.as_ref().map(|h| h.join(".claude")));
+    if let Some(claude) = claude {
+        dirs.push(claude.join(".credentials.json"));
+    }
+    dirs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_tools_never_reach_the_opencode_login_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let data = root.join("data");
+        std::fs::create_dir_all(data.join("opencode")).unwrap();
+        std::fs::create_dir_all(data.join("notes")).unwrap();
+        let env = crate::agents::HostEnv { home: Some(root.join("home")), xdg_data_home: Some(data.clone()), ..Default::default() };
+        let guard = cerbo_core::host_access::Guard { protected: private_agent_login_paths(&env), ..Default::default() };
+        for name in ["opencode.db", "opencode.db-wal", "opencode.db-shm", "auth.json"] {
+            let path = data.join("opencode").join(name);
+            assert!(cerbo_core::host_access::never_reachable(&path, &guard).is_some(), "{name} must be private");
+        }
+        assert!(cerbo_core::host_access::never_reachable(&data, &guard).is_some());
+        assert!(cerbo_core::host_access::never_reachable(&data.join("notes"), &guard).is_none());
     }
 }

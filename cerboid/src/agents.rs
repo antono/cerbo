@@ -84,8 +84,9 @@ pub struct AgentEntry {
     pub version: Option<String>,
     /// Why it cannot run, when it cannot.
     pub problem: Option<String>,
-    /// The file that holds the agent's login on the real home, whether or not
-    /// it exists.
+    /// The login file of the agent on the real home (`auth.json` for OpenCode,
+    /// `.credentials.json` for Claude Code), whether or not it exists: also
+    /// where OpenCode's credential database (`opencode.db`) lives, beside it.
     pub login_file: Option<PathBuf>,
 }
 
@@ -97,9 +98,29 @@ impl AgentEntry {
             reason: self.problem.clone(),
             path: self.binary.as_ref().map(|p| p.display().to_string()),
             version: self.version.clone(),
-            logged_in: self.login_file.as_ref().map(|f| f.is_file()),
+            logged_in: self.logged_in(),
         }
     }
+
+    /// Whether a login is stored on the host, by a cheap file check (no CLI
+    /// call, so scripted test agents are never run here and `agent_list` stays
+    /// fast). OpenCode 2 keeps credentials in SQLite `opencode.db` beside
+    /// `auth.json`; an empty (0-byte) database file counts as no login. The
+    /// actual model credentials are verified at session start.
+    pub fn logged_in(&self) -> Option<bool> {
+        let login = self.login_file.as_ref()?;
+        if login.is_file() {
+            return Some(true);
+        }
+        if self.kind == AgentKind::Opencode && is_nonempty_file(&login.with_file_name("opencode.db")) {
+            return Some(true);
+        }
+        Some(false)
+    }
+}
+
+fn is_nonempty_file(path: &Path) -> bool {
+    std::fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
 }
 
 /// The binary name looked up on `PATH`, and the arguments that start ACP.
@@ -171,7 +192,7 @@ fn is_executable(path: &Path) -> bool {
 /// a file just written may still be open for writing in a child that
 /// another thread forked and that has not run its own program yet, and
 /// the kernel refuses to run it until then (`ETXTBSY`).
-fn spawn_when_free(command: &mut Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn_when_free(command: &mut Command) -> std::io::Result<std::process::Child> {
     const ETXTBSY: i32 = 26;
     let mut tries = 0;
     loop {
@@ -448,5 +469,41 @@ mod tests {
         std::fs::create_dir_all(tmp.path().join("data/opencode")).unwrap();
         std::fs::write(tmp.path().join("data/opencode/auth.json"), "{}").unwrap();
         assert_eq!(probe(&env).logged_in, Some(true));
+    }
+
+    #[test]
+    fn opencode_logged_in_accepts_an_opencode2_database() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut env = env_with(tmp.path(), tmp.path());
+        env.xdg_data_home = Some(tmp.path().join("data"));
+        let bin = script(tmp.path(), "oc", "echo 1");
+        let probe = |env: &HostEnv| detect(AgentKind::Opencode, Some(bin.to_str().unwrap()), env, tmp.path(), Duration::from_secs(5)).info();
+
+        let dir = tmp.path().join("data/opencode");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(probe(&env).logged_in, Some(false));
+
+        // An empty file (not an initialised SQLite database) is not a login.
+        let db = dir.join("opencode.db");
+        std::fs::write(&db, b"").unwrap();
+        assert_eq!(probe(&env).logged_in, Some(false));
+
+        // OpenCode 2 login without auth.json.
+        std::fs::write(&db, b"SQLite format 3\0").unwrap();
+        assert_eq!(probe(&env).logged_in, Some(true));
+
+        // Legacy auth.json still works without a database.
+        std::fs::remove_file(&db).unwrap();
+        assert_eq!(probe(&env).logged_in, Some(false));
+        std::fs::write(dir.join("auth.json"), "{}").unwrap();
+        assert_eq!(probe(&env).logged_in, Some(true));
+
+        // Claude ignores opencode.db.
+        let claude_db = tmp.path().join("cc");
+        std::fs::create_dir_all(&claude_db).unwrap();
+        std::fs::write(claude_db.join("opencode.db"), b"SQLite format 3\0").unwrap();
+        env.claude_config_dir = Some(claude_db);
+        let claude = detect(AgentKind::Claude, Some(bin.to_str().unwrap()), &env, tmp.path(), Duration::from_secs(5)).info();
+        assert_eq!(claude.logged_in, Some(false));
     }
 }

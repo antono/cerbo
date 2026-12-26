@@ -309,3 +309,180 @@ async fn real_opencode_starts_a_sandboxed_session_without_a_prompt() {
     assert!(!mcp.is_empty(), "nothing about the cerbo MCP server in the agent's log");
     assert!(report.own_servers.iter().any(|c| c.contains("-opencode ")), "the user's OpenCode MCP server did not start: {:?}", report.own_servers);
 }
+
+#[tokio::test]
+#[ignore = "needs the real opencode (CERBO_REAL_OPENCODE) and bubblewrap (CERBO_BWRAP)"]
+async fn real_opencode2_database_login_reaches_sandbox_session_without_host_db() {
+    let Some(bwrap) = std::env::var_os("CERBO_BWRAP").filter(|v| !v.is_empty()) else {
+        eprintln!("SKIPPED: CERBO_BWRAP is not set");
+        return;
+    };
+    if sandbox::confinement(SandboxMode::Bwrap, Some(bwrap.clone())).is_err() {
+        eprintln!("SKIPPED: no usable sandbox here");
+        return;
+    }
+    let Some(real) = std::env::var_os("CERBO_REAL_OPENCODE").map(PathBuf::from) else {
+        eprintln!("SKIPPED: CERBO_REAL_OPENCODE is not set");
+        return;
+    };
+    let Some(cerbo) = cerbo_binary() else {
+        eprintln!("SKIPPED: no cerbo binary (run `cargo build -p cerbo`, or set CERBO_BIN)");
+        return;
+    };
+    let real = std::fs::canonicalize(&real).unwrap();
+    let cerbo = std::fs::canonicalize(&cerbo).unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(tmp.path()).unwrap();
+    // A scratch "host" OpenCode 2 home: credentials only in opencode.db, no auth.json.
+    let host_home = base.join("host-home");
+    let host_data = host_home.join(".local/share");
+    let seed = json!([
+        {"id": "cred_test_model", "integrationID": "opencode-go", "label": "API key", "active": true, "value": {"type": "key", "key": "oc_test_model_key_123"}},
+        {"id": "cred_test_mcp", "integrationID": "mcp_0123456789abcdef", "label": "mcp", "active": true, "value": {"type": "oauth", "methodID": "oauth", "refresh": "r", "access": "a", "expires": 1999999999999i64}},
+    ]);
+    cerboid::opencode_auth::import_into_agent_home(
+        &real,
+        &host_home,
+        std::env::var_os("PATH").as_ref(),
+        seed.as_array().unwrap(),
+        Duration::from_secs(30),
+    )
+    .expect("seed host opencode.db via auth import");
+    assert!(host_data.join("opencode/opencode.db").is_file());
+    assert!(!host_data.join("opencode/auth.json").exists());
+
+    // Daemon-side login preparation into a fresh agent home.
+    let agents_root = base.join("cerbo-data/agents");
+    let agent_home = sandbox::prepare_home(&agents_root, AgentKind::Opencode).unwrap();
+    let host = HostEnv {
+        path: std::env::var_os("PATH"),
+        home: Some(host_home.clone()),
+        xdg_data_home: Some(host_data.clone()),
+        ..Default::default()
+    };
+    let scratch = base.join("scratch");
+    let legacy_auth = host_data.join("opencode/auth.json");
+    let prepare = {
+        let real = real.clone();
+        let host = host.clone();
+        let agent_home = agent_home.clone();
+        tokio::task::spawn_blocking(move || {
+            cerboid::opencode_auth::prepare_login(
+                &real,
+                &host,
+                &scratch,
+                &agent_home,
+                Some(legacy_auth),
+                "OpenCode is not signed in",
+                Duration::from_secs(30),
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(prepare.expect("prepare_login"), None);
+    assert!(agent_home.join(".local/share/opencode/opencode.db").is_file());
+
+    // OpenCode itself confirms the model credential landed in its agent-home store.
+    let list_out = {
+        let real = real.clone();
+        let home = agent_home.clone();
+        tokio::task::spawn_blocking(move || {
+            std::process::Command::new(real)
+                .args(["auth", "list", "--format", "json", "--standalone"])
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .env("HOME", &home)
+                .env("XDG_DATA_HOME", home.join(".local/share"))
+                .env("XDG_CONFIG_HOME", home.join(".config"))
+                .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
+                .env("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
+                .output()
+                .expect("auth list")
+        })
+        .await
+        .unwrap()
+    };
+    assert!(list_out.status.success(), "{}", String::from_utf8_lossy(&list_out.stderr));
+    let listed: serde_json::Value = serde_json::from_slice(&list_out.stdout).unwrap();
+    assert!(listed.as_array().unwrap().iter().any(|i| i["id"] == "opencode-go"), "model credential in agent store: {listed}");
+
+    // A second session (agent_home already has opencode.db): skips present ids and still succeeds.
+    let second = {
+        let real = real.clone();
+        let host = host.clone();
+        let agent_home = agent_home.clone();
+        let scratch = base.join("scratch2");
+        let legacy_auth = host_data.join("opencode/auth.json");
+        tokio::task::spawn_blocking(move || {
+            cerboid::opencode_auth::prepare_login(
+                &real,
+                &host,
+                &scratch,
+                &agent_home,
+                Some(legacy_auth),
+                "OpenCode is not signed in",
+                Duration::from_secs(30),
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(second.expect("second prepare_login on populated agent home"), None);
+
+    // Start real `opencode acp` inside bwrap the way the daemon does (login_file: None).
+    let vault = base.join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("page.md"), "# A page\n").unwrap();
+    let socket_dir = base.join("run").join("session");
+    std::fs::create_dir_all(&socket_dir).unwrap();
+    std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let wrapper = base.join("install").join("bin").join("opencode");
+    std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{}' \"$@\" 2>>\"$HOME/agent-stderr.log\"\n", real.display())).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let listener = UnixListener::bind(socket_dir.join(sandbox::SESSION_SOCKET_NAME)).unwrap();
+    std::thread::spawn(move || for _ in listener.incoming() {});
+
+    let host_for_shares = HostEnv { path: std::env::var_os("PATH"), home: Some(base.join("empty")), xdg_data_home: Some(base.join("empty-data")), ..Default::default() };
+    let shares = sandbox::host_shares(AgentKind::Opencode, &host_for_shares, &RealFs);
+    let spec = SessionSpec {
+        shares,
+        kind: AgentKind::Opencode,
+        agent_binary: wrapper,
+        vault: vault.clone(),
+        socket_dir: socket_dir.clone(),
+        agent_home: agent_home.clone(),
+        cerbo_bin: cerbo.clone(),
+        login_file: None,
+        real_home: Some(host_home.clone()),
+        host_path: host.path.clone(),
+        protected: vec![agents_root.clone()],
+    };
+    let launch = sandbox::plan(&Confinement::Bwrap(PathBuf::from(&bwrap)), &spec, &RealFs).expect("a sandbox plan");
+    assert!(launch.sandboxed);
+    assert!(!launch.args.iter().any(|a| a.to_string_lossy().contains("host-home")), "host home is never mounted in the sandbox");
+
+    let opts = ClientOptions { request_timeout: Duration::from_secs(120), ..ClientOptions::default() };
+    let (client, mut _events) = AcpClient::spawn(tokio::process::Command::from(launch.command()), opts).expect("the agent starts in the sandbox");
+    client.initialize().await.unwrap_or_else(|e| panic!("initialize failed: {e}\nstderr:\n{}", client.stderr_tail()));
+    let mcp = McpServer::stdio(
+        "cerbo",
+        cerbo.to_string_lossy(),
+        vec!["mcp".into(), "--vault".into(), vault.to_string_lossy().into_owned()],
+        vec![("CERBO_SOCKET".into(), Path::new(sandbox::SANDBOX_SOCKET_DIR).join(sandbox::SESSION_SOCKET_NAME).to_string_lossy().into_owned())],
+    );
+    let created = client
+        .new_session_with_meta(&vault, std::slice::from_ref(&mcp), None)
+        .await
+        .unwrap_or_else(|e| panic!("session/new failed: {e}\nstderr:\n{}", client.stderr_tail()));
+    assert!(!created.session_id.is_empty());
+    eprintln!("session/new ok in sandbox: {}", created.session_id);
+    client.shutdown().await;
+
+    assert!(!agent_home.join(".local/share/opencode/auth.json").exists());
+    assert!(!host_data.join("opencode/auth.json").exists(), "host auth.json still absent");
+    assert!(host_data.join("opencode/opencode.db").is_file(), "host database left in place");
+}

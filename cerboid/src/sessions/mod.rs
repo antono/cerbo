@@ -628,6 +628,41 @@ impl Manager {
         let cerbo_bin = sandbox::resolve_cerbo_bin(self.settings.cerbo_bin_env.clone(), self.settings.current_exe.clone()).map_err(failed)?;
         let agents_root = sandbox::agents_root(&self.settings.host).map_err(failed)?;
         let agent_home = sandbox::prepare_home(&agents_root, agent).map_err(failed)?;
+        // How OpenCode gets its login (change `support-opencode2-auth`):
+        // OpenCode 2 keeps model credentials in `opencode.db`, not `auth.json`,
+        // so they are exported from the host and imported into the agent's
+        // own home before `opencode acp` starts. Legacy `auth.json` (OpenCode 1)
+        // stays a bind (or link). Runs blocking: the CLI calls take < 1 s.
+        let login_file = if agent == AgentKind::Opencode {
+            let auth_binary = binary.clone();
+            let host = self.settings.host.clone();
+            let home = agent_home.clone();
+            let legacy = entry.login_file.clone();
+            let scratch = self
+                .settings
+                .data_root()
+                .map_err(failed)?
+                .join("agents")
+                .join("_probe")
+                .join(crate::agents::name_of(agent));
+            let not_signed_in = format!("{} is not signed in: {}", agent_title(agent), login_hint(agent));
+            tokio::task::spawn_blocking(move || {
+                crate::opencode_auth::prepare_login(
+                    &auth_binary,
+                    &host,
+                    &scratch,
+                    &home,
+                    legacy,
+                    &not_signed_in,
+                    crate::opencode_auth::AUTH_TIMEOUT,
+                )
+            })
+            .await
+            .map_err(|_| failed("preparing the OpenCode login crashed"))?
+            .map_err(failed)?
+        } else {
+            entry.login_file.clone().filter(|f| f.is_file())
+        };
         // The user's own MCP servers and ssh: each call of them still asks.
         let mut shares = sandbox::host_shares(agent, &self.settings.host, &RealFs);
         if agent == AgentKind::Claude {
@@ -654,7 +689,7 @@ impl Manager {
             socket_dir: socket_dir.clone(),
             agent_home,
             cerbo_bin: cerbo_bin.clone(),
-            login_file: entry.login_file.clone().filter(|f| f.is_file()),
+            login_file,
             real_home: self.settings.host.home.clone(),
             host_path: self.settings.host.path.clone(),
             protected: self.protected_dirs(&registry),

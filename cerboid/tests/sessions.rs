@@ -262,6 +262,171 @@ fn an_unavailable_or_signed_out_agent_makes_no_session() {
     assert!(list.is_empty(), "nothing is left behind");
 }
 
+// ── OpenCode 2 login (`opencode.db`, `support-opencode2-auth`) ─────────────────
+
+/// A scripted `opencode` that answers `--version`, `auth export` and `auth import`
+/// from `<control>` files using only shell builtins (the daemon clears `PATH`
+/// down to test directories), and runs `fake-acp-agent` for everything else
+/// (`acp`). It records what `auth import` received in `$XDG_DATA_HOME/opencode/imported.json`.
+fn opencode2_cli(env: &Env) -> PathBuf {
+    let control = env.tmp.path().join("oc2-control");
+    std::fs::create_dir_all(&control).unwrap();
+    // Its own package directory (`pkg/`), so `sandbox::install_root` never
+    // covers the test home, data or vaults (which `check_root` refuses).
+    let pkg_bin = env.tmp.path().join("pkg/bin");
+    std::fs::create_dir_all(&pkg_bin).unwrap();
+    let script = pkg_bin.join("opencode");
+    let body = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.3.0"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "export" ]; then
+  if [ -f "{control}/export_unsupported" ]; then echo "unknown command" >&2; exit 1; fi
+  while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "{control}/export.json"
+  exit 0
+fi
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  if [ -f "{control}/import_fail" ]; then echo "simulated import failure" >&2; exit 3; fi
+  while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done > "$XDG_DATA_HOME/opencode/imported.json"
+  echo "Imported credentials"
+  exit 0
+fi
+exec "{fake}" "$@"
+"#,
+        control = control.display(),
+        fake = FAKE,
+    );
+    std::fs::write(&script, body).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+fn oc2_export_path(env: &Env) -> PathBuf {
+    env.tmp.path().join("oc2-control/export.json")
+}
+
+fn write_db_only_login(env: &Env) {
+    std::fs::remove_file(env.data.join("opencode/auth.json")).unwrap();
+    std::fs::write(env.data.join("opencode/opencode.db"), b"SQLite format 3\0test-db").unwrap();
+}
+
+#[test]
+fn opencode2_database_login_imports_model_credentials_into_the_agent_home() {
+    let bwrap = bwrap_or_skip();
+    for sandbox in [true, false] {
+        if sandbox && bwrap.is_none() {
+            continue;
+        }
+        let mut env = env();
+        env.sandbox_none = !sandbox;
+        write_db_only_login(&env);
+        let cli = opencode2_cli(&env);
+        env.write_agents_toml(&cli);
+        std::fs::write(
+            oc2_export_path(&env),
+            json!([
+                {"id": "c1", "integrationID": "opencode-go", "label": "key", "active": true, "value": {"type": "key", "key": "secret-key"}},
+                {"id": "m1", "integrationID": "mcp_0123456789abcdef", "label": "mcphub", "active": true, "value": {"type": "oauth", "access": "mcp-token"}},
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        let (vault, _) = env.add_vault("Notes");
+        let _daemon = if sandbox {
+            cerboid::spawn(env.config(Some(Duration::from_secs(30)), bwrap.clone())).unwrap().expect("no other daemon runs")
+        } else {
+            env.start()
+        };
+        let mut person = env.person();
+
+        let list: Vec<AgentInfo> = serde_json::from_value(person.call(Call::AgentList {}).unwrap()).unwrap();
+        let oc = list.iter().find(|a| a.agent == AgentKind::Opencode).unwrap();
+        assert!(oc.available && oc.logged_in == Some(true), "{oc:?}");
+
+        let info = create(&mut person, &vault);
+        assert_eq!(info.state, SessionState::Idle, "session should start (sandbox={sandbox})");
+
+        let home = env.data.join("cerbo/agents/opencode/home/.local/share/opencode");
+        let imported: Value =
+            serde_json::from_str(&std::fs::read_to_string(home.join("imported.json")).expect("imported credentials written")).unwrap();
+        let items = imported.as_array().unwrap();
+        assert_eq!(items.len(), 1, "MCP credentials must not be imported: {imported}");
+        assert_eq!(items[0]["integrationID"], "opencode-go");
+        assert_eq!(items[0]["value"]["key"], "secret-key");
+        assert!(!home.join("auth.json").exists(), "no host auth.json bound or linked");
+        assert_eq!(std::fs::read(env.data.join("opencode/opencode.db")).unwrap(), b"SQLite format 3\0test-db", "host db untouched");
+    }
+}
+
+#[test]
+fn opencode2_only_mcp_credentials_refuses_session_without_recording_it() {
+    let env = env();
+    write_db_only_login(&env);
+    let cli = opencode2_cli(&env);
+    env.write_agents_toml(&cli);
+    std::fs::write(
+        oc2_export_path(&env),
+        json!([{"id": "m1", "integrationID": "mcp_0123456789abcdef", "value": {"type": "oauth"}}]).to_string(),
+    )
+    .unwrap();
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    // File-level hint says signed in (database non-empty), session start checks real model credentials.
+    let list: Vec<AgentInfo> = serde_json::from_value(person.call(Call::AgentList {}).unwrap()).unwrap();
+    assert_eq!(list.iter().find(|a| a.agent == AgentKind::Opencode).unwrap().logged_in, Some(true));
+
+    let err = person
+        .call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false })
+        .unwrap_err();
+    assert_eq!(err.code, CODE_FAILED);
+    assert!(err.message.contains("OpenCode is not signed in") && err.message.contains("opencode auth login"), "{}", err.message);
+    let sessions: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: None }).unwrap()).unwrap();
+    assert!(sessions.is_empty(), "no session recorded");
+}
+
+#[test]
+fn opencode2_import_failure_is_reported_and_leaves_no_session() {
+    let env = env();
+    write_db_only_login(&env);
+    let cli = opencode2_cli(&env);
+    env.write_agents_toml(&cli);
+    std::fs::write(
+        oc2_export_path(&env),
+        json!([{"id": "c1", "integrationID": "opencode-go", "value": {"type": "key", "key": "k"}}]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(env.tmp.path().join("oc2-control/import_fail"), "1").unwrap();
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    let err = person
+        .call(Call::SessionCreate { vault, agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false })
+        .unwrap_err();
+    assert_eq!(err.code, CODE_FAILED);
+    assert!(err.message.contains("cannot import OpenCode credentials") && err.message.contains("simulated import failure"), "{}", err.message);
+    let sessions: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: None }).unwrap()).unwrap();
+    assert!(sessions.is_empty(), "no session recorded");
+}
+
+#[test]
+fn opencode1_auth_json_is_used_when_auth_export_is_unsupported() {
+    let env = env();
+    let cli = opencode2_cli(&env);
+    env.write_agents_toml(&cli);
+    std::fs::write(env.tmp.path().join("oc2-control/export_unsupported"), "1").unwrap();
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    let info = create(&mut person, &vault);
+    assert_eq!(info.state, SessionState::Idle);
+    let home_auth = env.data.join("cerbo/agents/opencode/home/.local/share/opencode/auth.json");
+    assert_eq!(std::fs::read_to_string(home_auth).unwrap(), "{}");
+}
+
 // ── Chat ─────────────────────────────────────────────────────────────────────
 
 #[test]
