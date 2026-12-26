@@ -33,6 +33,8 @@
   import { controlTitle, overflowMenuIds, shouldOpenMenu, windowTitle } from './toolbar';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import GitStatusIndicator from './GitStatusIndicator.svelte';
+  import HistoryButton from './HistoryButton.svelte';
+  import TrashIndicator from './TrashIndicator.svelte';
 
   const vaultSwitch = actionById('vault.switch');
   const vaultAdd = actionById('vault.add');
@@ -228,6 +230,10 @@
   <!-- Git status of a git-backed vault; opens Commit & sync. -->
   {#if vault}
     <GitStatusIndicator />
+    <!-- The vault history (git-backed vaults) and the trash (every vault),
+         shown in the main area (change `add-vault-history`). -->
+    <HistoryButton />
+    <TrashIndicator />
   {/if}
 
   <!-- Narrow: the right panel toggle is in ⋯. The edit/preview toggle floats

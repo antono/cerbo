@@ -6,17 +6,17 @@ Define how ontologies (Schema.org, FOAF, custom) are managed as first-class obje
 ## Requirements
 
 ### Requirement: Ontology as Object
-The system SHALL treat ontologies as first-class objects with `type: :Ontology` in `meta.ttl` and the vocabulary itself in `ontology.ttl` (see "Ontology Object Storage"). An imported ontology's `meta.ttl` SHALL record the address it was fetched from as `schema:url`. Importing SHALL parse the fetched file as RDF, whatever its format (Turtle, N-Triples, N-Quads, TriG, RDF/XML or JSON-LD), and SHALL store the result as Turtle. A fetched file that is not RDF, or that holds no triples, SHALL be refused, and no object SHALL be created.
+The system SHALL treat ontologies as first-class objects with the class `schema:DefinedTermSet` in `meta.ttl` and the vocabulary itself in `ontology.ttl` (see "Ontology Object Storage"). An imported ontology's `meta.ttl` SHALL record the address it was fetched from as `schema:url`. Importing SHALL parse the fetched file as RDF, whatever its format (Turtle, N-Triples, N-Quads, TriG, RDF/XML or JSON-LD), and SHALL store the result as Turtle. A fetched file that is not RDF, or that holds no triples, SHALL be refused, and no object SHALL be created.
 
 #### Scenario: Bundled ontology on init
-- **WHEN** user runs `cerbo init`
+- **WHEN** user runs `cerbo init NAME`
 - **THEN** Schema.org ontology object SHALL be created
 - **THEN** FOAF ontology object SHALL be created
-- **THEN** both SHALL have `type: :Ontology` in `meta.ttl` and their vocabulary in `ontology.ttl`
+- **THEN** both SHALL have the class `schema:DefinedTermSet` in `meta.ttl` and their vocabulary in `ontology.ttl`
 
 #### Scenario: Import custom ontology
 - **WHEN** user runs `cerbo import-ontology <url>` for an RDF/XML file
-- **THEN** a new object with `type: :Ontology` SHALL be created
+- **THEN** a new Ontology object SHALL be created
 - **THEN** `meta.ttl` SHALL contain `schema:url` with the provided URL
 - **THEN** `ontology.ttl` SHALL contain the file's triples as Turtle
 
@@ -26,10 +26,10 @@ The system SHALL treat ontologies as first-class objects with `type: :Ontology` 
 - **THEN** no object SHALL be created and the prefix map SHALL NOT change
 
 ### Requirement: Prefix Mapping
-The system SHALL maintain a per-vault `.cerbo/ontology-map.toml`, a TOML file with one `[prefixes.<prefix>]` table per prefix, mapping each prefix (e.g., "schema", "ex") to a namespace IRI and, optionally, the UUID of the ontology object that documents it. Annotation resolution SHALL read only the map of the vault the page belongs to. The system SHALL use this mapping to resolve `prefix:` in HackMD annotations like `[Text]{schema:Place}` to the namespace IRI followed by the local name.
+The system SHALL maintain a per-vault prefix map in `cerbo.toml` at the vault root, with one `[prefixes.<prefix>]` table per prefix, mapping each prefix (e.g., "schema", "ex") to a namespace IRI and, optionally, the UUID of the ontology object that documents it. Annotation resolution SHALL read only the map of the vault the page belongs to. The system SHALL use this mapping to resolve `prefix:` in HackMD annotations like `[Text]{schema:Place}` to the namespace IRI followed by the local name.
 
 #### Scenario: Resolve prefix in annotation
-- **WHEN** `ontology-map.toml` maps `schema` to namespace `https://schema.org/` and ontology `<uuid-schema-org>`
+- **WHEN** `cerbo.toml` maps `schema` to namespace `https://schema.org/` and ontology `<uuid-schema-org>`
 - **THEN** `[Text]{schema:Place}` SHALL resolve to `<https://schema.org/Place>`
 - **THEN** the ontology object `<uuid-schema-org>` SHALL NOT appear in the annotation type IRI
 
@@ -39,13 +39,13 @@ The system SHALL maintain a per-vault `.cerbo/ontology-map.toml`, a TOML file wi
 
 #### Scenario: Auto-register imported ontology
 - **WHEN** user runs `cerbo import-ontology <url> --prefix ex --namespace https://example.org/vocab#`
-- **THEN** `ontology-map.toml` SHALL map `ex` to `https://example.org/vocab#` and the new ontology object's UUID
+- **THEN** `cerbo.toml` SHALL map `ex` to `https://example.org/vocab#` and the new ontology object's UUID
 - **THEN** subsequent `[Text]{ex:Type}` annotations SHALL resolve to `<https://example.org/vocab#Type>`
 
 #### Scenario: Import without a namespace
 - **WHEN** user runs `cerbo import-ontology <url>` without `--prefix` and `--namespace`
 - **THEN** the ontology object SHALL be created
-- **THEN** `ontology-map.toml` SHALL NOT change
+- **THEN** `cerbo.toml` SHALL NOT change
 - **THEN** a warning SHALL say that annotations cannot use the ontology until it is registered with `--prefix` and `--namespace`
 
 #### Scenario: Only one of the two flags
@@ -54,18 +54,18 @@ The system SHALL maintain a per-vault `.cerbo/ontology-map.toml`, a TOML file wi
 
 #### Scenario: Map is stored as TOML
 - **WHEN** `ex` is registered with namespace `https://example.org/vocab#` and ontology `<uuid>`
-- **THEN** `ontology-map.toml` SHALL contain a `[prefixes.ex]` table with `namespace = "https://example.org/vocab#"` and `ontology = "<uuid>"`
+- **THEN** `cerbo.toml` SHALL contain a `[prefixes.ex]` table with `namespace = "https://example.org/vocab#"` and `ontology = "<uuid>"`
 
 #### Scenario: Unreadable map
-- **WHEN** `ontology-map.toml` is not valid TOML or has a key other than `namespace` and `ontology` in a prefix table
-- **THEN** loading the map SHALL fail with an error naming `ontology-map.toml`
+- **WHEN** `cerbo.toml` is not valid TOML or has a key other than `namespace` and `ontology` in a prefix table
+- **THEN** loading the map SHALL fail with an error naming `cerbo.toml`
 
 ### Requirement: Ontology Object Storage
 An Ontology object SHALL consist of `meta.ttl`, holding only the object's own metadata (class, title, dates, source address, whether the vault owns it), and `ontology.ttl`, holding the vocabulary as Turtle. It SHALL NOT have a `page.md`. Every way of making an ontology (init, import, a vault-owned vocabulary, adding a type, importing a vault) SHALL write declarations to `ontology.ttl`. `ontology.ttl` SHALL be written with its triples in a stable order, so writing the same vocabulary twice gives the same file.
 
 #### Scenario: Ontology object structure
 - **WHEN** reading an ontology object's folder
-- **THEN** `meta.ttl` SHALL contain `type: :Ontology`
+- **THEN** `meta.ttl` SHALL record the class `schema:DefinedTermSet`
 - **THEN** `ontology.ttl` SHALL exist
 - **THEN** `page.md` SHALL NOT exist
 
@@ -79,7 +79,7 @@ An Ontology object SHALL consist of `meta.ttl`, holding only the object's own me
 The prefixes `schema` (`https://schema.org/`), `foaf` (`http://xmlns.com/foaf/0.1/`), `dcterms` (`http://purl.org/dc/terms/`), `skos` (`http://www.w3.org/2004/02/skos/core#`), `rdf`, `rdfs`, `owl` and `xsd` (their W3C namespaces) SHALL resolve without any map entry. A vault map entry for the same prefix SHALL take precedence.
 
 #### Scenario: Fresh vault resolves schema
-- **WHEN** a vault's `ontology-map.toml` is empty
+- **WHEN** a vault's `cerbo.toml` has no `[prefixes.*]` tables
 - **THEN** `[Berlin]{schema:Place}` SHALL resolve to `<https://schema.org/Place>`
 
 #### Scenario: Vault overrides a built-in prefix
@@ -111,7 +111,7 @@ When a vault is opened (desktop, daemon or CLI), every Ontology object without `
 - **THEN** a warning SHALL name the object
 
 ### Requirement: Listing an ontology's types
-Listing the types of a prefix (`ontology_types`) SHALL return every class and property declared in the ontology object behind it, imported ontologies included, with label, description and parents. Classes are subjects typed `rdfs:Class` or `owl:Class`; properties are subjects typed `rdf:Property`, `owl:ObjectProperty`, `owl:DatatypeProperty` or `owl:AnnotationProperty`. A prefix with no ontology object SHALL return an empty list.
+Listing the types of a prefix (the MCP tool `ontology_read`) SHALL return every class and property declared in the ontology object behind it, imported ontologies included, with label, description and parents. Classes are subjects typed `rdfs:Class` or `owl:Class`; properties are subjects typed `rdf:Property`, `owl:ObjectProperty`, `owl:DatatypeProperty` or `owl:AnnotationProperty`. A prefix with no ontology object SHALL return an empty list.
 
 #### Scenario: Imported ontology lists its classes
 - **WHEN** an agent lists the types of `foaf` in a vault with the bundled FOAF object

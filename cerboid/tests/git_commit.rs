@@ -91,7 +91,7 @@ fn agent_writes_are_journaled_across_a_restart_and_named_by_the_next_commit() {
     // A person's own write is not journaled.
     let mut person = env.person();
     let visa = person
-        .call(Call::PageCreate { vault: id.clone(), title: "Visa".into(), content: Some("apply\n".into()), path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Visa".into(), content: Some("apply\n".into()), path: None, temporary: false })
         .unwrap()["uuid"]
         .as_str()
         .unwrap()
@@ -141,7 +141,7 @@ fn agent_writes_in_a_vault_without_git_are_not_journaled() {
     agent::set_permission(&env.ctx, &vault.id, AgentPermission::Auto).unwrap();
     let _daemon = env.start();
     let mut claude = env.agent("claude", &vault.id);
-    claude.call(Call::PageCreate { vault: vault.id.clone(), title: "Note".into(), content: None, path: None }).unwrap();
+    claude.call(Call::PageCreate { vault: vault.id.clone(), title: "Note".into(), content: None, path: None, temporary: false }).unwrap();
     assert!(!journal::journal_path(&env.ctx.cache_dir, &vault.id).exists());
 
     // Commit says why it cannot run.
@@ -186,7 +186,7 @@ fn an_approved_agent_commit_is_refused_when_the_vault_changed_while_it_waited() 
 
     // A person writes another page while the card waits, then approves.
     let visa = person
-        .call(Call::PageCreate { vault: id.clone(), title: "Visa".into(), content: Some("apply\n".into()), path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Visa".into(), content: Some("apply\n".into()), path: None, temporary: false })
         .unwrap()["uuid"]
         .as_str()
         .unwrap()

@@ -2,7 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
+import { asDesktop, asPhone, expectOnScreen, waitForSettled } from '../phone.ts';
 import { createPage } from './new-page-helpers.ts';
 import { caret, caretToEnd, editorInput, editorText, editorTopLeft, preview, setEditorText } from '../editor-helpers.ts';
 
@@ -476,6 +476,8 @@ describe('right panel tabs', () => {
         async () => (await byTestId('window-toolbar').getAttribute('data-width-class')) === 'wide',
         { timeout: 10_000 },
       );
+      // Let the sheet's slide-out finish before the next block reopens one.
+      await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
     });
 
     it('uses the same strip and the same selected tab', async () => {
@@ -490,7 +492,7 @@ describe('right panel tabs', () => {
       await entry.click();
 
       const sheet = byTestId('right-panel-sheet');
-      await sheet.waitForDisplayed({ timeout: 5_000 });
+      await waitForSettled('[data-testid="right-panel-sheet"]');
       // Outline was selected in the wide layout and stays selected here.
       await expectSelected('outline');
       expect(await sheet.$('[data-testid="right-tab-outline"]').getAttribute('aria-selected')).toBe('true');
@@ -520,13 +522,13 @@ describe('right panel tabs', () => {
         timeout: 10_000,
         timeoutMsg: 'the preview did not render the headings',
       });
-      if (!(await byTestId('right-panel-sheet').isDisplayed())) {
-        await byTestId('toolbar-more').click();
-        const entry = $('.row-menu .menu-item[data-action="panel.right"]');
-        await entry.waitForDisplayed({ timeout: 5_000 });
-        await entry.click();
-      }
-      await byTestId('right-panel-sheet').waitForDisplayed({ timeout: 5_000 });
+      const sheet = byTestId('right-panel-sheet');
+      await sheet.waitForExist({ reverse: true, timeout: 5_000 }).catch(() => {});
+      await byTestId('toolbar-more').click();
+      const entry = $('.row-menu .menu-item[data-action="panel.right"]');
+      await entry.waitForDisplayed({ timeout: 5_000 });
+      await entry.click();
+      await waitForSettled('[data-testid="right-panel-sheet"]');
       await byTestId('right-panel-sheet').$('[data-testid="right-tab-outline"]').click();
       await browser.waitUntil(async () => (await outlineTitles()).length === 60, { timeout: 10_000 });
       const items = await $$('[data-testid="outline-item"]');

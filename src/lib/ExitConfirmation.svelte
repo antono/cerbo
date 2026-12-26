@@ -6,12 +6,39 @@
    * that runs the prompt stays, and when it fails the prompt shows why and
    * offers "Quit anyway" or "Cancel". The changes then stay uncommitted.
    */
-  import { app, exitNow, quitApp } from './stores.svelte';
+  import { onMount } from 'svelte';
+  import { app, exitNow, listUnsavedTemporary, quitApp, saveTemporary } from './stores.svelte';
+  import TemporaryQuitList from './TemporaryQuitList.svelte';
+  import type { UnsavedTemporary } from './temporary';
   import { refreshGitStatus } from './git.svelte';
   import { EXIT_COMMIT_FAILED, QUIT_PROMPT } from './window-chrome';
   import ConfirmationDialog from './ConfirmationDialog.svelte';
 
   let { onClose }: { onClose: () => void } = $props();
+
+  // Temporary objects of every vault, not saved yet (spec
+  // `application-lifecycle`, "Quit lists unsaved temporary objects"): listed
+  // with a "Save to Vault" button each. What is not saved is deleted at exit.
+  let temporary = $state<UnsavedTemporary[]>([]);
+  let savingUuid = $state<string | null>(null);
+
+  onMount(() => {
+    void listUnsavedTemporary().then((list) => (temporary = list));
+  });
+
+  async function saveRow(row: UnsavedTemporary) {
+    if (savingUuid) return;
+    savingUuid = row.uuid;
+    try {
+      await saveTemporary(row.uuid, row.vaultId);
+      temporary = temporary.map((t) => (t.uuid === row.uuid ? { ...t, saved: true, error: null } : t));
+    } catch (e) {
+      const message = typeof e === 'object' && e !== null && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+      temporary = temporary.map((t) => (t.uuid === row.uuid ? { ...t, error: message } : t));
+    } finally {
+      savingUuid = null;
+    }
+  }
 
   let step = $state<'ask' | 'committing' | 'failed'>('ask');
   let failure = $state('');
@@ -44,6 +71,10 @@
   }
 </script>
 
+{#snippet temporaryList()}
+  <TemporaryQuitList objects={temporary} {savingUuid} onSave={(row) => void saveRow(row)} />
+{/snippet}
+
 {#key step}
   {#if step === 'failed'}
     <ConfirmationDialog
@@ -59,8 +90,11 @@
       message={step === 'committing' ? QUIT_PROMPT.committing : QUIT_PROMPT.message}
       confirmLabel={step === 'committing' ? 'Quitting…' : QUIT_PROMPT.confirmLabel}
       confirmDisabled={step === 'committing'}
+      confirmTestid="quit-confirm"
+      cancelTestid="quit-cancel"
       onClose={close}
       onConfirm={confirm}
+      children={temporary.length > 0 && step === 'ask' ? temporaryList : undefined}
     />
   {/if}
 {/key}

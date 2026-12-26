@@ -31,18 +31,26 @@ Selecting a vault in the selector MUST open that vault using the existing vault 
 - **THEN** the selector SHALL close and the chosen vault SHALL open
 
 ### Requirement: Add vault from selector
-The vault selector MUST provide a way to add a new vault.
+The vault selector MUST provide a way to add a new vault: "New vault" everywhere, "Add vault" (choose a folder) on the desktop, and "Add vault from git" on a phone.
 
 #### Scenario: Add vault entry
-- **WHEN** the user chooses "Add vault" in the selector
+- **WHEN** the user chooses "Add vault" in the selector on the desktop
 - **THEN** the selector SHALL close and the add-vault flow SHALL start
 
-### Requirement: Replace old switcher
-The old inline vault switcher MUST no longer be shown in the sidebar header.
+#### Scenario: New vault entry
+- **WHEN** the user chooses "New vault" in the selector
+- **THEN** the selector SHALL close and the New vault dialog SHALL open
 
-#### Scenario: Sidebar header
-- **WHEN** a vault is open
-- **THEN** the sidebar header SHALL show the vault name as a button that opens the selector, and no inline vault list
+### Requirement: Replace old switcher
+The old inline vault switcher MUST no longer be shown. The vault is named by a button that opens the selector: in the window toolbar, or in the tree drawer when the window is narrow.
+
+#### Scenario: Toolbar vault button
+- **WHEN** a vault is open in a wide or medium window
+- **THEN** the toolbar SHALL show the vault name as a button that opens the selector, and no inline vault list
+
+#### Scenario: Narrow window
+- **WHEN** a vault is open in a narrow window and the user opens the tree drawer
+- **THEN** the drawer SHALL show the vault button
 
 ### Requirement: Vault entries show the Cerbo icon
 

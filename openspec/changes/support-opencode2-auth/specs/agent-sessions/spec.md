@@ -4,7 +4,7 @@
 
 ### Requirement: The agent runs in a sandbox
 
-The daemon SHALL start every agent process inside a bubblewrap sandbox in which the vault is read-only, the rest of the user's home is hidden except what carries the agent's login (its login file, or for OpenCode 2 its own credential store holding the imported credentials), and the main daemon socket is not reachable. The agent SHALL be able to change pages only through the session's own socket.
+The daemon SHALL start every agent process inside a bubblewrap sandbox in which the vault is read-only, the rest of the user's home is hidden, and the main daemon socket is not reachable. Of the user's setup the sandbox SHALL show only what the agent needs: its login file (Agilo's settings file read-only; for OpenCode 2, its own credential store holding the imported credentials), the files of its own session, the user's SSH folder (read-only) and SSH agent socket, decrypted secrets of the runtime directory (read-only) and, for Claude Code, the user's personal plugins (read-only). The agent SHALL be able to change pages only through the session's own socket.
 
 #### Scenario: Direct write is refused
 - **WHEN** the agent tries to write a file in the vault folder with its own tools

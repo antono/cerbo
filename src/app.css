@@ -42,6 +42,12 @@
 }
 
 :root {
+  /* A temporary object (spec `temporary-objects`): the main area's background
+     under it, its bar, their border and the bar's title and icon. */
+  --temporary-bg: #fffbeb;
+  --temporary-bar-bg: #fef3c7;
+  --temporary-border: #fcd34d;
+  --temporary-fg: #92400e;
   --bg: #ffffff;
   --fg: #1a1a1a;
   --editor-bg: #ffffff;
@@ -156,6 +162,10 @@ html.mobile body {
 
 /* Dark mode overrides */
 :root.dark {
+  --temporary-bg: #1a1508;
+  --temporary-bar-bg: #2b210a;
+  --temporary-border: #713f12;
+  --temporary-fg: #fcd34d;
   --bg: #0f1117;
   --fg: #e8eaed;
   --editor-bg: #000000; /* Pitch black for maximum contrast */
@@ -177,6 +187,10 @@ html.mobile body {
 /* Keep prefers-color-scheme for initial load if no preference is set */
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
+    --temporary-bg: #1a1508;
+    --temporary-bar-bg: #2b210a;
+    --temporary-border: #713f12;
+    --temporary-fg: #fcd34d;
     --bg: #0f1117;
     --fg: #e8eaed;
     --editor-bg: #000000;
@@ -604,11 +618,15 @@ html.mobile body {
   min-height: 48px;
   padding: 0.5rem 0.9rem;
   border-top: 1px solid var(--border);
+  /* On a narrow window the buttons go under the shortcuts instead of past
+     the dialog's right edge. */
+  flex-wrap: wrap;
 }
 
 .dialog-footer .shortcuts {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
   font-size: 0.72rem;
   color: var(--muted-foreground);
 }

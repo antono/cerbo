@@ -474,6 +474,42 @@ fn object_versions_read_each_changed_text_file_before_and_after_a_commit() {
     assert!(repo.object_at(&first.commit, "00000000-0000-4000-8000-000000000137").unwrap().is_none());
 }
 
+// Change `add-vault-history`, spec `vault-git` "An object's uncommitted versions".
+#[test]
+fn object_changes_compare_head_with_the_working_tree() {
+    let vault = Vault::new();
+    let repo = git::open(vault.root()).unwrap();
+    // Before the first commit HEAD holds nothing.
+    let page = vault.page("Plan", "a");
+    assert!(repo.head_object(&page).unwrap().is_none());
+    let new = repo.object_changes(&page).unwrap();
+    assert_eq!((new.files[0].path.as_str(), new.files[0].before.as_str(), new.files[0].after.as_str()), ("page.md", "", "a"));
+
+    vault.commit(None).unwrap();
+    assert!(repo.object_changes(&page).unwrap().files.is_empty(), "nothing changed");
+    let head = repo.head_object(&page).unwrap().expect("HEAD holds the page");
+    assert!(head.trashed.is_none());
+    assert_eq!(head.files.get("page.md").map(Vec::as_slice), Some(&b"a"[..]));
+
+    page::page_write(&vault.ctx, page.clone(), "b".to_string()).unwrap();
+    let edit = repo.object_changes(&page).unwrap();
+    assert!(edit.diffable);
+    let files: Vec<(&str, &str, &str)> =
+        edit.files.iter().map(|f| (f.path.as_str(), f.before.as_str(), f.after.as_str())).collect();
+    assert_eq!(files, [("page.md", "a", "b")]);
+
+    // A trashed object is read where it lies in the trash.
+    page::page_delete(&vault.ctx, page.clone()).unwrap();
+    let trashed = repo.object_changes(&page).unwrap();
+    assert_eq!((trashed.files[0].before.as_str(), trashed.files[0].after.as_str()), ("a", "b"));
+
+    // Once the trashing is committed, HEAD holds it in the trash.
+    vault.commit(None).unwrap();
+    let head = repo.head_object(&page).unwrap().expect("HEAD holds the trashed page");
+    assert!(head.trashed.is_some_and(|entry| entry.ends_with(&page)));
+    assert!(repo.head_object("00000000-0000-4000-8000-000000000137").unwrap().is_none());
+}
+
 #[test]
 fn object_versions_of_a_database_name_the_table_that_changed() {
     use cerbo_core::database_edit::{database_create, database_edit, DatabaseEdit, FIRST_COLUMN, FIRST_TABLE};

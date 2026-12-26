@@ -1,7 +1,7 @@
 # desktop-window-chrome Specification
 
 ## Purpose
-Defines the window chrome Cerbo draws itself instead of the operating system's frame: the title bar, window dragging, resizing and the in-app close button.
+Defines the window chrome Cerbo draws itself instead of the operating system's frame: the title bar (the window toolbar), window dragging, resizing, corners and the in-app close button.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ The desktop app's main window SHALL open without native window decorations on ev
 
 ### Requirement: App-drawn title bar
 
-The app SHALL draw a title bar across the full width of the window, above the sidebar and the editor. It SHALL show the active vault name and the open page title. Pressing and moving the pointer on its empty area SHALL move the window, and double-clicking that area SHALL toggle between maximized and restored. Controls inside it SHALL keep working normally and SHALL NOT start a drag.
+The app SHALL draw a title bar, the window toolbar, across the full width of the window, above the sidebar and the editor. In a wide or medium window it SHALL show the active vault name; in a narrow window the vault control is in the tree drawer. It SHALL NOT show the open page's title or path: the window title SHALL name them, as "<page> — <vault>". Pressing and moving the pointer on the toolbar's empty area SHALL move the window, and double-clicking that area SHALL toggle between maximized and restored. Controls inside it SHALL keep working normally and SHALL NOT start a drag.
 
 #### Scenario: Move the window
 - **WHEN** the user drags the empty area of the title bar
@@ -28,7 +28,8 @@ The app SHALL draw a title bar across the full width of the window, above the si
 
 #### Scenario: Title follows navigation
 - **WHEN** the user opens the page "Index" in the vault "Notes"
-- **THEN** the title bar SHALL show "Notes" and "Index"
+- **THEN** the title bar SHALL show "Notes" and SHALL NOT show "Index"
+- **THEN** the window title SHALL be "Index — Notes"
 
 ### Requirement: Close button inside the app
 
@@ -58,15 +59,15 @@ The window SHALL be resizable from all four edges and all four corners while it 
 - **WHEN** the user resizes the window, quits and restarts the app
 - **THEN** the window SHALL open with the saved size
 
-### Requirement: Window outline
+### Requirement: Window corners and shadow
 
-While the window is neither maximized nor fullscreen, the app SHALL draw a 1px outline in a theme-specific contrast colour around the whole window, with square corners. While the window is maximized or fullscreen, it SHALL NOT draw the outline.
+The app SHALL NOT draw its own outline around the window. The window SHALL ask the system for a shadow, which Windows and macOS draw; on Linux the compositor decides. While the window is neither maximized nor fullscreen, its corners SHALL be rounded. While it is maximized or fullscreen, and on a phone, the corners SHALL be square.
 
-#### Scenario: Restored window stands out
-- **WHEN** the window is restored and overlaps other windows
-- **THEN** a visible outline SHALL surround it, in both light and dark themes
+#### Scenario: Restored window has rounded corners
+- **WHEN** the window is restored
+- **THEN** its corners SHALL be rounded and no outline SHALL be drawn by the app
 
-#### Scenario: Maximized window has no outline
+#### Scenario: Maximized window has square corners
 - **WHEN** the user maximizes the window
-- **THEN** the outline SHALL disappear
-- **THEN** it SHALL return when the window is restored
+- **THEN** the corners SHALL be square
+- **THEN** they SHALL be rounded again when the window is restored

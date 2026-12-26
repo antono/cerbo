@@ -43,8 +43,10 @@
     addPageToView,
     setError,
     openCerboObject,
+    saveTemporaryHere,
   } from './stores.svelte';
   import { rowIcon, rowTypeLabel, type RowObject } from './object-icons';
+  import TemporarySection from './TemporarySection.svelte';
   import { addToChatItem, objectRowMenu } from './tree-menu';
   import { AGENT_CONTEXT_AVAILABLE, agentContext } from './agent/context.svelte';
   import { kinds, kindsInTree } from './object-kinds/registry.js';
@@ -519,6 +521,14 @@
 
 <aside class="page-list">
   <ViewSwitcher />
+  <!-- Temporary objects are not in the tree (spec `temporary-objects`). -->
+  <TemporarySection
+    objects={app.temporary}
+    activeUuid={app.viewer?.uuid ?? app.currentUuid}
+    onOpen={(uuid) => void openCerboObject(uuid)}
+    onSave={(uuid) => void saveTemporaryHere(uuid)}
+    onDiscard={(uuid) => (app.confirmDiscardTemporary = uuid)}
+  />
   <!-- Tree rows -->
   <div
     class="items-wrap"

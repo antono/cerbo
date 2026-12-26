@@ -147,7 +147,7 @@ fn queued_writes_finish_before_the_close_answers() {
 
     let mut writer = env.person();
     let write = writer
-        .send(Call::PageCreate { vault: id.clone(), title: "Held".into(), content: Some("137".into()), path: None })
+        .send(Call::PageCreate { vault: id.clone(), title: "Held".into(), content: Some("137".into()), path: None, temporary: false })
         .unwrap();
     let mut mover = env.person();
     let vault = id.clone();
@@ -181,7 +181,7 @@ fn a_pending_approval_or_a_connected_agent_keeps_the_vault_open() {
     // Its write waits for a person.
     let (vault, page) = (id.clone(), "Draft".to_string());
     let waiting = std::thread::spawn(move || {
-        agent.call(Call::PageCreate { vault, title: page, content: None, path: None }).map(|_| agent)
+        agent.call(Call::PageCreate { vault, title: page, content: None, path: None, temporary: false }).map(|_| agent)
     });
     wait_until("the approval request", || {
         !person.call(Call::ApprovalList { vault: None }).unwrap().as_array().unwrap().is_empty()
@@ -209,7 +209,7 @@ fn move_with_a_running_daemon_closes_the_vault_and_serves_the_new_folder() {
     let _daemon = env.start();
     let mut person = env.person();
     let uuid = person
-        .call(Call::PageCreate { vault: id.clone(), title: "Hello".into(), content: Some("137\n".into()), path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Hello".into(), content: Some("137\n".into()), path: None, temporary: false })
         .unwrap()["uuid"]
         .as_str()
         .unwrap()

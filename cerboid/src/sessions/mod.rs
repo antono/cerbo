@@ -12,6 +12,7 @@
 //! output into the feed, so the feed has the order the agent spoke in, and a
 //! turn's end always comes after its last chunk.
 
+pub mod attachments;
 pub mod choices;
 pub mod permission;
 pub mod store;
@@ -26,7 +27,7 @@ use crate::sandbox::{self, Confinement, Launch, RealFs, SessionSpec};
 use cerbo_core::agent;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::{
-    self, AgentChoice, AgentDefaults, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, OpenState, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
+    self, AgentChoice, AgentDefaults, AttachmentInfo, AgentKind, AgentOptionsInfo, ApprovalOutcome, Event, OpenState, PageRef, ResumeHow, RpcError, SessionEvent, SessionEventBody, SessionInfo, SessionState,
 };
 use cerbo_core::CerboContext;
 use serde_json::Value;
@@ -221,6 +222,9 @@ struct Live {
     /// What is open in the window, as the agent was last told; none before
     /// the first message (change `agent-sees-open-object`).
     told_open: Mutex<Option<OpenState>>,
+    /// The vault's host access as the agent was last told; none before the
+    /// first message (change `agent-sees-host-paths`).
+    told_host: Mutex<Option<cerbo_core::host_access::HostSettings>>,
 }
 
 impl Live {
@@ -356,8 +360,11 @@ pub fn transcript_summary(events: &[SessionEvent]) -> String {
     let mut agent_open = false;
     for event in events {
         match &event.body {
-            SessionEventBody::UserMessage { text, context } => {
+            SessionEventBody::UserMessage { text, context, attachments } => {
                 lines.push(format!("User: {text}"));
+                for file in attachments {
+                    lines.push(format!("(attached: {})", file.name));
+                }
                 for entry in context.iter().filter(|e| e.quote.is_some()) {
                     let source = if entry.path.is_empty() { "the agent chat".to_string() } else { format!("\"{}\"", entry.title) };
                     let comment = entry.comment.as_deref().map(|c| format!(" — comment: {c}")).unwrap_or_default();
@@ -394,6 +401,12 @@ pub fn transcript_summary(events: &[SessionEvent]) -> String {
 }
 
 impl Manager {
+    /// The directory of the files sent with a session's messages (change
+    /// `agent-attachments`); it may not exist yet.
+    pub fn files_dir(&self, vault: &str, session: &str) -> std::path::PathBuf {
+        self.store.files_dir(vault, session)
+    }
+
     pub fn new(
         settings: Settings,
         ctx: CerboContext,
@@ -694,6 +707,7 @@ impl Manager {
             host_path: self.settings.host.path.clone(),
             protected: self.protected_dirs(&registry),
             shares,
+            files_dir: Some(self.store.ensure_files_dir(&vault.id, &id).map_err(failed)?),
         };
         let mut launch = sandbox::plan(&confinement, &spec, &RealFs).map_err(failed)?;
         launch.mcp_denied = mcp_denied;
@@ -1031,6 +1045,7 @@ impl Manager {
             searches: Mutex::new(HashMap::new()),
             choices: Mutex::new(choices.clone()),
             told_open: Mutex::new(None),
+            told_host: Mutex::new(None),
         });
         // The live part is installed under the lock that `end_session` takes
         // it with, and only if nobody ended the session since: either this sees
@@ -1391,13 +1406,25 @@ impl Manager {
         text: String,
         context: Vec<PageRef>,
         open: Option<OpenState>,
+        files: Vec<cerbo_core::rpc::MessageFile>,
         read_page: &dyn Fn(&str) -> Option<String>,
     ) -> Result<(), RpcError> {
+        // Too many or too large: refused before anything is kept.
+        let files = attachments::receive(files).map_err(failed)?;
         let session = self.known(session).ok_or_else(|| self.missing(session))?;
         if session.lock().meta.state == SessionState::Starting {
             return Err(failed("the agent is still starting"));
         }
         let live = session.live().ok_or_else(|| failed("the session has ended; start a new one or resume it"))?;
+        if !files.is_empty() && session.lock().meta.state == SessionState::Working {
+            return Err(failed("the agent is still working on the previous message"));
+        }
+        let mut stored = Vec::with_capacity(files.len());
+        for file in files {
+            let (name, path) = self.store.write_file(&session.vault, &session.id, &file.name, &file.bytes).map_err(failed)?;
+            let info = AttachmentInfo { name: file.name.clone(), mime_type: file.mime_type.clone(), size: file.bytes.len() as u64, file: name };
+            stored.push(attachments::Stored { file, info, path });
+        }
         {
             let mut inner = session.lock();
             match inner.meta.state {
@@ -1408,7 +1435,14 @@ impl Manager {
             }
         }
         let vault = session.vault.clone();
-        let note = open.and_then(|open| {
+        let host = {
+            let current = agent::get_host(&self.ctx, &session.vault);
+            let mut told = live.told_host.lock().unwrap_or_else(|e| e.into_inner());
+            let note = host_note_if_changed(told.as_ref(), &current);
+            *told = Some(current);
+            note
+        };
+        let open = open.and_then(|open| {
             let mut told = live.told_open.lock().unwrap_or_else(|e| e.into_inner());
             (told.as_ref() != Some(&open)).then(|| {
                 let note = open_note(&open);
@@ -1416,9 +1450,23 @@ impl Manager {
                 note
             })
         });
+        let note = match (host, open) {
+            (Some(host), Some(open)) => Some(format!("{host}\n{open}")),
+            (Some(host), None) => Some(host),
+            (None, open) => open,
+        };
         let transcript = live.context.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let blocks = build_prompt(&text, &vault, &context, &live.caps, transcript, note, read_page);
-        self.emit(&session, SessionEventBody::UserMessage { text, context });
+        // The agent's text also names the stored files; the feed keeps the
+        // person's own words.
+        let prompt_text = match attachments::note(&stored) {
+            Some(files) if text.trim().is_empty() => files,
+            Some(files) => format!("{text}\n\n{files}"),
+            None => text.clone(),
+        };
+        let mut blocks = build_prompt(&prompt_text, &vault, &context, &live.caps, transcript, note, read_page);
+        blocks.extend(stored.iter().map(|file| attachments::block(file, &live.caps)));
+        let attachments = stored.into_iter().map(|file| file.info).collect();
+        self.emit(&session, SessionEventBody::UserMessage { text, context, attachments });
         self.emit(&session, SessionEventBody::State { state: SessionState::Working, reason: None, stderr_tail: None });
         let done = live.done.clone();
         tokio::spawn(async move {
@@ -1653,6 +1701,56 @@ fn build_prompt(
     blocks
 }
 
+/// Whether two host access settings look the same to an agent: while host
+/// access is off, its kept path list is not shared, so edits to it do not
+/// count as a change.
+fn same_host_access(a: &cerbo_core::host_access::HostSettings, b: &cerbo_core::host_access::HostSettings) -> bool {
+    a.enabled == b.enabled && (!a.enabled || a.paths == b.paths)
+}
+
+/// The host access note to add to this message, or `None` when nothing the
+/// agent was told changed, or while host access is (and was) off.
+fn host_note_if_changed(
+    told: Option<&cerbo_core::host_access::HostSettings>,
+    current: &cerbo_core::host_access::HostSettings,
+) -> Option<String> {
+    if told.is_some_and(|previous| same_host_access(previous, current)) {
+        return None;
+    }
+    if !current.enabled && !told.is_some_and(|previous| previous.enabled) {
+        return None;
+    }
+    Some(host_note(current))
+}
+
+/// The note that tells the agent which paths outside the vault are shared
+/// with it, each with its mode.
+fn host_note(settings: &cerbo_core::host_access::HostSettings) -> String {
+    if !settings.enabled {
+        return "(Cerbo: host access is now off for this vault: files outside the vault are not shared with you. \
+                This is not part of the message.)"
+            .to_string();
+    }
+    if settings.paths.is_empty() {
+        return "(Cerbo: host access is on for files outside the vault, but the person shared no paths with you: \
+                every path asks the person first. Use host_list, host_read and host_write with absolute paths. \
+                This is not part of the message.)"
+            .to_string();
+    }
+    let mut note = String::from(
+        "(Cerbo: host access is on for files outside the vault. The person shared these paths with you:",
+    );
+    for path in &settings.paths {
+        let mode = if path.write { "read and write" } else { "read only" };
+        note.push_str(&format!("\n- {} ({mode})", path.path.display()));
+    }
+    note.push_str(
+        "\nPaths under them work with host_list, host_read and host_write without asking; any other path asks \
+         the person first. This is not part of the message.)",
+    );
+    note
+}
+
 /// The note that tells the agent what is open in Cerbo: the object in the
 /// main area and the sidebar view, as `[title](cerbo:///<uuid>)` links.
 fn open_note(open: &OpenState) -> String {
@@ -1675,7 +1773,14 @@ fn open_note(open: &OpenState) -> String {
                 "View" => "the view",
                 _ => "the object",
             };
-            format!("{kind} {}", link(object))
+            if object.temporary {
+                // "the note" → "the temporary note": it is found by its UUID
+                // only, and is not in the vault's lists or searches.
+                let kind = kind.replacen("the ", "the temporary ", 1);
+                format!("{kind} {} (not part of the vault unless they save it)", link(object))
+            } else {
+                format!("{kind} {}", link(object))
+            }
         }
         None => "no object".to_string(),
     };
@@ -1721,12 +1826,12 @@ mod tests {
     #[test]
     fn the_transcript_joins_chunks_and_skips_the_noise() {
         let events = vec![
-            ev(1, SessionEventBody::UserMessage { text: "hi".into(), context: vec![] }),
+            ev(1, SessionEventBody::UserMessage { text: "hi".into(), context: vec![], attachments: vec![] }),
             ev(2, SessionEventBody::AgentText { text: "hel".into() }),
             ev(3, SessionEventBody::AgentText { text: "lo".into() }),
             ev(4, SessionEventBody::AgentThought { text: "secret".into() }),
             ev(5, SessionEventBody::PageChanged { path: "p1".into(), files: Vec::new(), before: None, after: None }),
-            ev(6, SessionEventBody::UserMessage { text: "bye".into(), context: vec![] }),
+            ev(6, SessionEventBody::UserMessage { text: "bye".into(), context: vec![], attachments: vec![] }),
         ];
         let text = transcript_summary(&events);
         assert!(text.contains("User: hi\nAgent: hello\n(the agent changed the page p1)\nUser: bye"), "{text}");
@@ -1777,8 +1882,8 @@ mod tests {
     #[test]
     fn a_long_transcript_keeps_its_end() {
         let events = vec![
-            ev(1, SessionEventBody::UserMessage { text: "a".repeat(TRANSCRIPT_CHARS), context: vec![] }),
-            ev(2, SessionEventBody::UserMessage { text: "the end".into(), context: vec![] }),
+            ev(1, SessionEventBody::UserMessage { text: "a".repeat(TRANSCRIPT_CHARS), context: vec![], attachments: vec![] }),
+            ev(2, SessionEventBody::UserMessage { text: "the end".into(), context: vec![], attachments: vec![] }),
         ];
         let text = transcript_summary(&events);
         assert!(text.contains("the end"));
@@ -1846,8 +1951,8 @@ mod tests {
     fn the_open_note_names_the_object_and_the_view_before_the_text() {
         use cerbo_core::rpc::OpenRef;
         let open = OpenState {
-            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Note".into() }),
-            view: Some(OpenRef { uuid: "v".into(), title: "All notes".into(), object_type: "View".into() }),
+            object: Some(OpenRef { uuid: PAGE.into(), title: "Plan [draft]".into(), object_type: "Note".into(), temporary: false }),
+            view: Some(OpenRef { uuid: "v".into(), title: "All notes".into(), object_type: "View".into(), temporary: false }),
         };
         let note = open_note(&open);
         assert_eq!(
@@ -1856,8 +1961,18 @@ mod tests {
         );
         let nothing = open_note(&OpenState { object: None, view: None });
         assert!(nothing.contains("has no object open."), "{nothing}");
-        let db = OpenState { object: Some(OpenRef { uuid: "d".into(), title: "Books".into(), object_type: "Database".into() }), view: None };
+        let db = OpenState { object: Some(OpenRef { uuid: "d".into(), title: "Books".into(), object_type: "Database".into(), temporary: false }), view: None };
         assert!(open_note(&db).contains("the database [Books](cerbo:///d)"));
+
+        let report = OpenState {
+            object: Some(OpenRef { uuid: "r".into(), title: "Q4 report".into(), object_type: "Note".into(), temporary: true }),
+            view: None,
+        };
+        assert!(
+            open_note(&report).contains("has the temporary note [Q4 report](cerbo:///r) (not part of the vault unless they save it) open."),
+            "{}",
+            open_note(&report)
+        );
 
         let blocks = build_prompt("hi", VAULT, &[], &AgentCapabilities::default(), Some("old".into()), Some(note.clone()), &|_| None);
         let texts: Vec<String> = blocks
@@ -1871,9 +1986,59 @@ mod tests {
     }
 
     #[test]
+    fn the_host_note_lists_shared_paths_and_modes() {
+        use cerbo_core::host_access::{HostPath, HostSettings};
+        let settings = HostSettings {
+            enabled: true,
+            paths: vec![
+                HostPath { path: "/data/in".into(), write: false },
+                HostPath { path: "/data/out".into(), write: true },
+            ],
+        };
+        let note = host_note(&settings);
+        assert!(note.contains("/data/in (read only)"), "{note}");
+        assert!(note.contains("/data/out (read and write)"), "{note}");
+        assert!(note.contains("any other path asks the person first"), "{note}");
+        assert!(note.contains("not part of the message"), "{note}");
+        let none = host_note(&HostSettings { enabled: true, paths: vec![] });
+        assert!(none.contains("shared no paths") && none.contains("every path asks"), "{none}");
+        let off = host_note(&HostSettings::default());
+        assert!(off.contains("host access is now off") && off.contains("not shared"), "{off}");
+    }
+
+    #[test]
+    fn the_host_note_is_added_only_when_the_setting_changes() {
+        use cerbo_core::host_access::{HostPath, HostSettings};
+        let path = |p: &str, write| HostPath { path: p.into(), write };
+        let off = HostSettings::default();
+        let on = HostSettings { enabled: true, paths: vec![path("/data/in", false)] };
+        let wider = HostSettings { enabled: true, paths: vec![path("/data/in", true), path("/data/out", false)] };
+
+        // Off from the start: nothing is told and nothing is shared.
+        assert!(host_note_if_changed(None, &off).is_none());
+        // Turning on (even before any path is added) tells the agent.
+        let first = host_note_if_changed(Some(&off), &on).unwrap();
+        assert!(first.contains("/data/in (read only)"), "{first}");
+        // Same setting again: no note.
+        assert!(host_note_if_changed(Some(&on), &on).is_none());
+        // A changed path or mode is told.
+        let second = host_note_if_changed(Some(&on), &wider).unwrap();
+        assert!(second.contains("/data/in (read and write)") && second.contains("/data/out (read only)"), "{second}");
+        // Turning off after being on tells the agent.
+        let stopped = host_note_if_changed(Some(&wider), &off).unwrap();
+        assert!(stopped.contains("host access is now off"), "{stopped}");
+        // Editing paths while off stays silent.
+        let hidden = HostSettings { enabled: false, paths: vec![path("/data/x", true)] };
+        assert!(host_note_if_changed(Some(&off), &hidden).is_none());
+        // Turning it back on reports the hidden list.
+        let back = host_note_if_changed(Some(&hidden), &wider).unwrap();
+        assert!(back.contains("/data/out (read only)"), "{back}");
+    }
+
+    #[test]
     fn the_transcript_keeps_quotes() {
         let quote = PageRef { path: PAGE.into(), title: "Vendor".into(), quote: Some("net 137 days".into()), comment: Some("too long".into()) };
-        let events = vec![ev(1, SessionEventBody::UserMessage { text: "why?".into(), context: vec![quote] })];
+        let events = vec![ev(1, SessionEventBody::UserMessage { text: "why?".into(), context: vec![quote], attachments: vec![] })];
         assert!(transcript_summary(&events).contains("User: why?\n(quoted from \"Vendor\": net 137 days — comment: too long)"));
     }
 }

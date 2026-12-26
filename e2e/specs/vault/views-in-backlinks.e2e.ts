@@ -128,6 +128,8 @@ describe('views in backlinks', () => {
     } finally {
       if (await $('[data-testid="view-switcher-select-option"]').isExisting()) await browser.keys('Escape');
       if (await $('[data-testid="tree-drawer"]').isExisting()) await browser.keys('Escape');
+      // The drawer slides out: until it is gone the window holds two switchers.
+      await $('[data-testid="tree-drawer"]').waitForExist({ reverse: true, timeout: 5_000 });
       await asDesktop();
       await showAllNotes();
     }

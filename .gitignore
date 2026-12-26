@@ -16,8 +16,11 @@ cli/man/cerbo.1
 *.db-shm
 *.db-wal
 
-# Nix devenv
+# devenv: its state, and a checkout's own overrides
 .devenv/
+.devenv.flake.nix
+devenv.local.nix
+devenv.local.yaml
 
 # direnv
 .direnv/

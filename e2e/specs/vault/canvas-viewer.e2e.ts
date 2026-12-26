@@ -416,6 +416,31 @@ describe('canvas viewer', () => {
     await browser.waitUntil(async () => (await shownTitle()) === 'Board', { timeout: 10_000, timeoutMsg: 'Forward did not open Board' });
   });
 
+  it('zooms the board on Ctrl+wheel over a card, not the interface', async () => {
+    const boardTouch = await browser.execute(() => getComputedStyle(document.querySelector('[data-testid="canvas-board"]')!).touchAction);
+    expect(boardTouch).toBe('none');
+    const before = await browser.execute(() => document.querySelector<HTMLElement>('.svelte-flow__viewport')!.style.transform);
+    // WebDriver has no touchpad pinch, so send the wheel event a pinch yields.
+    const prevented = await browser.execute((sel) => {
+      const card = document.querySelector(sel)!;
+      const r = card.getBoundingClientRect();
+      const ev = new WheelEvent('wheel', {
+        deltaY: -100,
+        ctrlKey: true,
+        clientX: r.left + r.width / 2,
+        clientY: r.top + r.height / 2,
+        bubbles: true,
+        cancelable: true,
+      });
+      return !card.dispatchEvent(ev);
+    }, cardSel(CARD.text));
+    expect(prevented).toBe(true);
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector<HTMLElement>('.svelte-flow__viewport')!.style.transform)) !== before,
+      { timeout: 5_000, timeoutMsg: 'Ctrl+wheel over a card did not zoom the board' },
+    );
+  });
+
   it('makes a new canvas from the New menu, its title ready to type', async () => {
     await tb('toolbar-new').click();
     await $('.row-menu').waitForDisplayed({ timeout: 5_000 });

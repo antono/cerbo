@@ -384,7 +384,7 @@ fn list_and_stop_show_and_end_a_running_session() {
     let info: SessionInfo =
         serde_json::from_value(c.call(Call::SessionCreate { vault: id.clone(), agent: AgentKind::Opencode, resume_from: None, ephemeral: false, text_only: false }).unwrap()).unwrap();
     wait_for(&mut c, &info.id, |s| s != SessionState::Starting);
-    c.call(Call::SessionSend { session: info.id.clone(), text: "work".into(), context: vec![], open: None }).unwrap();
+    c.call(Call::SessionSend { session: info.id.clone(), text: "work".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap();
 
     let list = env.cerbo(&["agent", "list"]);
     let text = out(&list);

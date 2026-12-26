@@ -1,19 +1,21 @@
-# `nix develop .#android`: everything `bun tauri android dev|build` needs.
+# `devenv --profile android shell`: everything `bun tauri android dev|build`
+# needs, as a devenv module on top of the desktop shell (devenv.nix).
 #
 # The Android SDK and NDK come from nixpkgs' androidenv (unfree, license
 # accepted here, for this shell only). Gradle downloads its own plugins and
 # Maven dependencies into ~/.gradle on the first build, so the APK is built
 # from this shell, not with `nix build`.
+#
+# `nixpkgs` and `rust-overlay` are source trees, at the revisions in flake.lock.
 {
   system,
   nixpkgs,
   rust-overlay,
-  dev-deps,
 }:
 let
   pkgs = import nixpkgs {
     inherit system;
-    overlays = [ rust-overlay.overlays.default ];
+    overlays = [ (import rust-overlay) ];
     config = {
       allowUnfree = true;
       android_sdk.accept_license = true;
@@ -59,19 +61,15 @@ let
     exit 1
   '';
 in
-pkgs.mkShell {
-  # The desktop shell's Rust tools are left out: `rust` replaces them.
-  packages =
-    lib.filter (p: !(builtins.elem (lib.getName p) [ "rustc" "cargo" "clippy" "rustfmt" ])) dev-deps
-    ++ [
-      rust
-      rustup-shim
-      android.androidsdk
-      pkgs.jdk17
-      pkgs.pkg-config
-    ];
-  # oxigraph's bundled RocksDB goes through bindgen, which needs libclang.
-  nativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
+{
+  # Before the desktop shell's packages, so this Rust (with the Android
+  # standard library) and the `rustup` stand-in are the ones on PATH.
+  packages = lib.mkBefore [
+    rust
+    rustup-shim
+    android.androidsdk
+    pkgs.jdk17
+  ];
 
   env = {
     ANDROID_HOME = sdk;
@@ -91,9 +89,8 @@ pkgs.mkShell {
     GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdk}/build-tools/${buildToolsVersion}/aapt2";
   };
 
-  shellHook = ''
-    echo "Cerbo Android environment"
-    echo "  rustc $(rustc --version)"
-    echo "  NDK   $NDK_HOME"
+  enterShell = ''
+    [ -t 1 ] && echo "  Android: NDK $NDK_HOME"
+    true
   '';
 }

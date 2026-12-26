@@ -203,6 +203,8 @@ pub fn attachment_info(vault: &VaultHandle, id: &str) -> OpResult {
         "uuid": id,
         "title": meta.title,
         "mime_type": meta.mime_type,
+        "virtualPath": meta.virtual_path.unwrap_or_default(),
+        "size": std::fs::metadata(&path).ok().map(|m| m.len()),
     });
     // The path of a file that holds only a pointer is not given: reading it
     // would give the pointer as if it were the attachment.
@@ -666,6 +668,166 @@ pub fn page_trash(vault: &VaultHandle, id: &str) -> Written {
     }
 }
 
+// ── Attachment writes (change `agent-attachment-tools`) ──────────────────────
+
+/// The most bytes `attachment_create` stores from a file or an address.
+pub const ATTACHMENT_SOURCE_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// What `attachment_create` asks for, checked before a person is asked about
+/// it: exactly one source, and a `file` that exists within the size limit.
+pub fn check_attachment_create(file: Option<&str>, url: Option<&str>) -> Result<(), RpcError> {
+    let file = file.filter(|f| !f.trim().is_empty());
+    let url = url.filter(|u| !u.trim().is_empty());
+    match (file, url) {
+        (Some(_), Some(_)) | (None, None) => Err(RpcError::new(
+            cerbo_core::rpc::CODE_BAD_REQUEST,
+            "attachment_create takes exactly one source: `file` (a path) or `url` (an http or https address); \
+             nothing was added",
+        )),
+        (None, Some(url)) => {
+            let url = url.trim();
+            if url.starts_with("https://") || url.starts_with("http://") {
+                Ok(())
+            } else {
+                Err(RpcError::new(
+                    cerbo_core::rpc::CODE_BAD_REQUEST,
+                    format!("only http and https addresses can be fetched, not {url:?}; nothing was added"),
+                ))
+            }
+        }
+        (Some(file), None) => {
+            let meta = std::fs::metadata(file)
+                .map_err(|e| RpcError::failed(format!("cannot read the file {file}: {e}; nothing was added")))?;
+            if !meta.is_file() {
+                return Err(RpcError::failed(format!("{file} is not a file; nothing was added")));
+            }
+            if meta.len() > ATTACHMENT_SOURCE_LIMIT {
+                return Err(RpcError::failed(format!(
+                    "{file} is over {} MiB, the most an attachment may be; nothing was added",
+                    ATTACHMENT_SOURCE_LIMIT / (1024 * 1024)
+                )));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The path a `file://` address names; `None` for anything else.
+pub fn file_uri_path(given: &str) -> Option<String> {
+    let rest = given.trim().strip_prefix("file://")?;
+    // `file:///path` and `file://localhost/path`.
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    path.starts_with('/').then(|| cerbo_core::http::percent_decode(path).unwrap_or_else(|_| path.to_string()))
+}
+
+/// The markdown that references an attachment: an embed for a picture.
+fn attachment_reference(title: &str, uuid: &str, mime: Option<&str>) -> String {
+    let embed = if mime.is_some_and(|m| m.starts_with("image/")) { "!" } else { "" };
+    format!("{embed}[{title}](cerbo:///{uuid})")
+}
+
+pub fn attachment_create(
+    vault: &VaultHandle,
+    file: Option<String>,
+    url: Option<String>,
+    title: Option<String>,
+    path: Option<String>,
+) -> Written {
+    if let Err(e) = check_attachment_create(file.as_deref(), url.as_deref()) {
+        return refused(e);
+    }
+    let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let _gate = vault.index_guard();
+    let added = match (file, url) {
+        (Some(file), _) => {
+            let source = std::path::Path::new(&file);
+            let name = title.or_else(|| source.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+            object::attachment_add_file_in(&vault.page_ctx, source, &name, path)
+        }
+        (None, Some(url)) => {
+            let url = url.trim();
+            cerbo_core::http::fetch_bytes(url, ATTACHMENT_SOURCE_LIMIT).and_then(|(bytes, content_type)| {
+                let name = title
+                    .unwrap_or_else(|| cerbo_core::http::fetched_file_name(url, content_type.as_deref(), "download"));
+                object::attachment_add_bytes_in(&vault.page_ctx, &name, path, &bytes)
+            })
+        }
+        (None, None) => unreachable!("checked above"),
+    };
+    let id = match added {
+        Ok(id) => id,
+        Err(e) => return refused(failed(format!("{e}; nothing was added"))),
+    };
+    match meta_of(vault, &id) {
+        Ok(meta) => {
+            let reference = attachment_reference(&meta.title, &id, meta.mime_type.as_deref());
+            written(
+                &id,
+                json!({
+                    "uuid": id,
+                    "title": meta.title,
+                    "mime_type": meta.mime_type,
+                    "virtualPath": meta.virtual_path.unwrap_or_default(),
+                    "reference": reference,
+                }),
+            )
+        }
+        Err(_) => written(&id, json!({ "uuid": id })),
+    }
+}
+
+/// The id of `attachment` when it is an Attachment object.
+fn existing_attachment(vault: &VaultHandle, attachment: &str) -> Result<String, RpcError> {
+    let id = existing(vault, attachment)?;
+    object::require_attachment(&vault.page_ctx, &id).map_err(failed)?;
+    Ok(id)
+}
+
+pub fn attachment_rename(vault: &VaultHandle, attachment: &str, title: String) -> Written {
+    let _gate = vault.index_guard();
+    let id = match existing_attachment(vault, attachment) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    if title.trim().is_empty() {
+        return refused(RpcError::failed("an attachment needs a title"));
+    }
+    match object::object_rename(&vault.page_ctx, &id, &title) {
+        Ok(()) => written(&id, json!({ "uuid": id, "title": title.trim() })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+pub fn attachment_move(vault: &VaultHandle, attachment: &str, path: Option<String>) -> Written {
+    let _gate = vault.index_guard();
+    let id = match existing_attachment(vault, attachment) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    let path = path.map(|p| p.trim().trim_matches('/').to_string()).filter(|p| !p.is_empty());
+    if let Some(p) = &path
+        && let Err(e) = cerbo_core::vault::validate_virtual_path(p)
+    {
+        return refused(failed(format!("invalid path {p:?}: {e}")));
+    }
+    match object::object_move(&vault.page_ctx, &id, path.clone()) {
+        Ok(()) => written(&id, json!({ "uuid": id, "virtualPath": path.unwrap_or_default() })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
+pub fn attachment_trash(vault: &VaultHandle, attachment: &str) -> Written {
+    let _gate = vault.index_guard();
+    let id = match existing_attachment(vault, attachment) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    match object::attachment_delete(&vault.page_ctx, &id) {
+        Ok(()) => written(&id, json!({ "uuid": id, "trashed": true })),
+        Err(e) => refused(failed(e)),
+    }
+}
+
 pub fn view_create(vault: &VaultHandle, title: &str, nodes: &[cerbo_core::view::ViewNode]) -> Written {
     let _gate = vault.index_guard();
     let run = view_queries(vault);
@@ -1075,9 +1237,16 @@ pub fn git_show(vault: &VaultHandle, commit: Option<&str>) -> OpResult {
 
 /// What commit `commit` changed in object `object`'s text files (the History
 /// tab's Preview, spec `vault-git`).
-pub fn git_object_versions(vault: &VaultHandle, object: &str, commit: &str) -> OpResult {
+pub fn git_object_versions(vault: &VaultHandle, object: &str, commit: Option<&str>) -> OpResult {
     let id = page_id(object)?;
-    let versions = git_repo(vault)?.object_versions(commit, &id).map_err(git_failed)?;
+    let repo = git_repo(vault)?;
+    // Without a commit: how the object now differs from HEAD (the vault
+    // history's View diff).
+    let versions = match commit {
+        Some(commit) => repo.object_versions(commit, &id),
+        None => repo.object_changes(&id),
+    }
+    .map_err(git_failed)?;
     serde_json::to_value(&versions).map_err(failed)
 }
 
@@ -1105,36 +1274,8 @@ pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
         Ok(meta) => meta,
         Err(e) => return refused(failed(e)),
     };
-    let now = match meta_of(vault, &id) {
-        Ok(meta) => meta,
-        Err(e) => return refused(e),
-    };
-    if now.title != old.title {
-        let w = page_rename(vault, &id, old.title.clone());
-        if w.result.is_err() {
-            return w;
-        }
-    }
-    if now.virtual_path != old.virtual_path {
-        let w = page_move(vault, &id, old.virtual_path.clone());
-        if w.result.is_err() {
-            return w;
-        }
-    }
-    let page = at.files.get(cerbo_core::layout::PAGE_FILE).map(|b| String::from_utf8_lossy(b).into_owned());
-    if let Some(text) = page.as_ref() {
-        if object::object_read(&vault.page_ctx, &id).ok().as_deref() != Some(text.as_str()) {
-            let w = page_edit_if(vault, &id, text.clone(), None);
-            if w.result.is_err() {
-                return w;
-            }
-        }
-    }
-    let _gate = vault.index_guard();
-    match restore_files(&object::object_path(&vault.page_ctx, &id), &at.files, page.is_some()) {
-        Ok(true) => semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id)),
-        Ok(false) => {}
-        Err(e) => return refused(RpcError::failed(format!("cannot restore the files of {id}: {e}"))),
+    if let Err(w) = revert_object(vault, &id, &old, &at.files) {
+        return w;
     }
     let short = &at.commit[..at.commit.len().min(7)];
     let body = format!("Restored from {short}.");
@@ -1162,19 +1303,252 @@ pub fn git_restore(vault: &VaultHandle, object: &str, commit: &str) -> Written {
     }
 }
 
+/// Bring the live object `id` to the state `old` (its metadata) and `files`
+/// (every file of its folder) describe, as a commit left it: its title and
+/// folder through a person's rename and move, its `page.md` through the page
+/// write, every other file as stored ([`restore_files`]); then its index.
+/// Whether anything changed; the refusal of the write that failed otherwise.
+fn revert_object(
+    vault: &VaultHandle,
+    id: &str,
+    old: &ObjectMeta,
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> Result<bool, Written> {
+    let now = meta_of(vault, id).map_err(refused)?;
+    let mut changed = false;
+    if now.title != old.title {
+        let w = page_rename(vault, id, old.title.clone());
+        if w.result.is_err() {
+            return Err(w);
+        }
+        changed = true;
+    }
+    if now.virtual_path != old.virtual_path {
+        let w = page_move(vault, id, old.virtual_path.clone());
+        if w.result.is_err() {
+            return Err(w);
+        }
+        changed = true;
+    }
+    let page = files.get(cerbo_core::layout::PAGE_FILE).map(|b| String::from_utf8_lossy(b).into_owned());
+    if let Some(text) = page.as_ref() {
+        if object::object_read(&vault.page_ctx, id).ok().as_deref() != Some(text.as_str()) {
+            let w = page_edit_if(vault, id, text.clone(), None);
+            if w.result.is_err() {
+                return Err(w);
+            }
+            changed = true;
+        }
+    }
+    let _gate = vault.index_guard();
+    let has_page = page.is_some();
+    let left = |path: &str| {
+        path == "meta.ttl" || (has_page && (path == cerbo_core::layout::PAGE_FILE || path == "annotations.ttl"))
+    };
+    match restore_files(&object::object_path(&vault.page_ctx, id), files, &left) {
+        Ok(true) => {
+            semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id.to_string()));
+            changed = true;
+        }
+        Ok(false) => {}
+        Err(e) => return Err(refused(RpcError::failed(format!("cannot restore the files of {id}: {e}")))),
+    }
+    Ok(changed)
+}
+
+/// Put object `object` back as HEAD has it, committing nothing (the vault
+/// history's Discard changes; spec `vault-git`, "Discarding an object's
+/// uncommitted changes"). By where HEAD and the vault hold the object:
+///
+/// | HEAD | now | does | answer |
+/// |---|---|---|---|
+/// | live | live | [`revert_object`] | `reverted` / `unchanged` |
+/// | live | trash | restore from the trash, then revert | `restored` |
+/// | live | gone | recreate the folder from HEAD | `restored` |
+/// | absent | live | move to the trash | `trashed` |
+/// | absent | trash | nothing | `unchanged` |
+/// | trash | live | move to the trash, as HEAD's entry | `trashed` |
+/// | trash | trash | the entry's files from HEAD | `reverted` / `unchanged` |
+/// | trash | gone | recreate HEAD's entry | `restored` |
+///
+/// Works on a detached HEAD (no commit is made); refused while a sync waits
+/// on conflicts.
+pub fn git_discard(vault: &VaultHandle, object: &str) -> Written {
+    use cerbo_core::layout::TRASH_DIR;
+    let id = match page_id(object) {
+        Ok(id) => id,
+        Err(e) => return refused(e),
+    };
+    let repo = match git_repo(vault) {
+        Ok(repo) => repo,
+        Err(e) => return refused(e),
+    };
+    match repo.sync_state() {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            return refused(RpcError::failed(
+                "a sync is waiting on conflicts: resolve or abort it first; nothing was discarded",
+            ))
+        }
+        Err(e) => return refused(git_failed(e)),
+    }
+    let head = match repo.head_object(&id) {
+        Ok(head) => head,
+        Err(e) => return refused(git_failed(e)),
+    };
+    let live = object::object_path(&vault.page_ctx, &id).is_dir();
+    let trashed = match cerbo_core::trash::entry_of(&vault.page_ctx, &id) {
+        Ok(entry) => entry,
+        Err(e) => return refused(failed(e)),
+    };
+    let done = |result: &str| written(&id, json!({ "uuid": id, "result": result }));
+    let io = |what: &str, e: std::io::Error| refused(RpcError::failed(format!("cannot {what} {id}: {e}")));
+    let all = |_: &str| false;
+
+    let result = match head {
+        None if live => {
+            let w = page_trash(vault, &id);
+            if w.result.is_err() {
+                return w;
+            }
+            "trashed"
+        }
+        None if trashed.is_some() => "unchanged",
+        None => {
+            return refused(RpcError::failed(format!(
+                "neither the last commit nor the vault holds an object {id}; nothing was discarded"
+            )))
+        }
+        Some(head) if head.trashed.is_none() => {
+            let old = match head.files.get("meta.ttl").map(|b| String::from_utf8_lossy(b).into_owned()) {
+                Some(text) => match ObjectMeta::from_turtle(&text, Some(&id)) {
+                    Ok(meta) => meta,
+                    Err(e) => return refused(failed(e)),
+                },
+                None => return refused(RpcError::failed(format!("the last commit holds no metadata of {id}"))),
+            };
+            let mut restored = false;
+            if !live {
+                if trashed.is_some() {
+                    let w = page_restore(vault, &id);
+                    if w.result.is_err() {
+                        return w;
+                    }
+                } else {
+                    // Gone for good (the trash was emptied): the folder as
+                    // HEAD has it, then its index.
+                    let _gate = vault.index_guard();
+                    if let Err(e) = cerbo_core::trash::recreate(&vault.page_ctx, &id, &head.files) {
+                        return refused(failed(e));
+                    }
+                    semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id));
+                }
+                restored = true;
+            }
+            let mut changed = match revert_object(vault, &id, &old, &head.files) {
+                Ok(changed) => changed,
+                Err(w) => return w,
+            };
+            // The writes above stamp `meta.ttl` (its modification time), and
+            // a retype or an annotation lives there too: the file itself as
+            // HEAD has it, so the object leaves the status.
+            if let Some(meta) = head.files.get("meta.ttl") {
+                let _gate = vault.index_guard();
+                let path = object::object_path(&vault.page_ctx, &id).join("meta.ttl");
+                if std::fs::read(&path).ok().as_deref() != Some(meta.as_slice()) {
+                    if let Err(e) = cerbo_core::fsio::write_atomic(&path, meta) {
+                        return io("restore the metadata of", e);
+                    }
+                    semantic::sync_objects(&vault.vault_ctx, std::slice::from_ref(&id));
+                    changed = true;
+                }
+            }
+            match (restored, changed) {
+                (true, _) => "restored",
+                (false, true) => "reverted",
+                (false, false) => "unchanged",
+            }
+        }
+        Some(head) => {
+            // HEAD holds it in the trash: back there, under the entry's name.
+            let name = head.trashed.clone().unwrap_or_default();
+            let entry = vault.root.join(TRASH_DIR).join(&name);
+            let _gate = vault.index_guard();
+            let result = if live {
+                if let Err(e) = cerbo_core::page::page_delete(&vault.page_ctx, id.clone()) {
+                    return refused(failed(e));
+                }
+                if !entry.exists() {
+                    let moved = match cerbo_core::trash::entry_of(&vault.page_ctx, &id) {
+                        Ok(Some(new)) => std::fs::rename(vault.root.join(TRASH_DIR).join(new), &entry),
+                        Ok(None) => Ok(()),
+                        Err(e) => return refused(failed(e)),
+                    };
+                    if let Err(e) = moved {
+                        return io("move to the trash", e);
+                    }
+                }
+                "trashed"
+            } else if entry.is_dir() {
+                "reverted"
+            } else {
+                "restored"
+            };
+            match restore_files(&entry, &head.files, &all) {
+                Ok(false) if result == "reverted" => "unchanged",
+                Ok(_) => result,
+                Err(e) => return io("bring back", e),
+            }
+        }
+    };
+    // Agent edits noted for the object were discarded with the rest: a later
+    // commit must not credit them.
+    if result != "unchanged" {
+        if let Err(e) = cerbo_core::git::journal::clear_objects(&git_journal_path(vault), [id.as_str()]) {
+            eprintln!("cerboid: cannot update the agent journal: {e}");
+        }
+    }
+    done(result)
+}
+
+/// Remove every entry of the vault trash for good (spec `object-trash`,
+/// "Emptying the trash"): `{"removed": n}`. Refused while a sync of a
+/// git-backed vault waits on conflicts, whose files may lie in the trash.
+pub fn trash_empty(vault: &VaultHandle) -> Written {
+    let _gate = vault.index_guard();
+    if cerbo_core::git::is_git_backed(&vault.root) {
+        match cerbo_core::git::open(&vault.root).and_then(|repo| repo.sync_state()) {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                return refused(RpcError::failed(
+                    "a sync is waiting on conflicts: resolve or abort it first; the trash was not emptied",
+                ))
+            }
+            Err(e) => return refused(git_failed(e)),
+        }
+    }
+    match cerbo_core::trash::empty(&vault.page_ctx) {
+        Ok(removed) => Written { page: None, result: Ok(json!({ "removed": removed })) },
+        Err(e) => refused(failed(e)),
+    }
+}
+
 /// Make object folder `dir` hold `files` (as a commit left them): write each
 /// file whose bytes differ and remove the files it has that `files` has not.
-/// `meta.ttl` is left to rename and move, and `page.md` (with its
-/// `annotations.ttl`, which the page write remakes) to the page write when
-/// the commit has one. Whether anything changed.
+/// The paths `left` names are not touched: for a live object `meta.ttl`,
+/// left to rename and move, and `page.md` (with its `annotations.ttl`, which
+/// the page write remakes), left to the page write when the commit has one.
+/// A folder that is not there is made. Whether anything changed.
 fn restore_files(
     dir: &std::path::Path,
     files: &std::collections::BTreeMap<String, Vec<u8>>,
-    has_page: bool,
+    left: &dyn Fn(&str) -> bool,
 ) -> std::io::Result<bool> {
-    use cerbo_core::layout::PAGE_FILE;
-    let left = |path: &str| path == "meta.ttl" || (has_page && (path == PAGE_FILE || path == "annotations.ttl"));
     let mut changed = false;
+    if !dir.is_dir() {
+        std::fs::create_dir_all(dir)?;
+        changed = true;
+    }
     for (path, bytes) in files {
         if left(path) {
             continue;
@@ -1829,6 +2203,38 @@ pub fn preview(vault: &VaultHandle, call: &cerbo_core::rpc::Call) -> Preview {
             summary: format!("Move the page \"{}\" to the trash", title_of(vault, page)),
             diff: None,
         },
+        Call::AttachmentCreate { file, url, title, path, .. } => {
+            let source = match (file, url) {
+                (Some(file), _) => {
+                    let size = std::fs::metadata(file).map(|m| format!(" ({} bytes)", m.len())).unwrap_or_default();
+                    format!("the file {file}{size}")
+                }
+                (None, Some(url)) => format!("the address {url}"),
+                (None, None) => "nothing".to_string(),
+            };
+            let name = title.as_deref().filter(|t| !t.trim().is_empty()).map(|t| format!(" as \"{t}\"")).unwrap_or_default();
+            let place = path.as_deref().filter(|p| !p.is_empty()).map(|p| format!(" in {p}")).unwrap_or_default();
+            Preview { page: None, summary: format!("Add {source} to the vault as an attachment{name}{place}"), diff: None }
+        }
+        Call::AttachmentRename { attachment, title, .. } => Preview {
+            page: Some(attachment.clone()),
+            summary: format!("Rename the attachment \"{}\" to \"{title}\"", title_of(vault, attachment)),
+            diff: None,
+        },
+        Call::AttachmentMove { attachment, path, .. } => Preview {
+            page: Some(attachment.clone()),
+            summary: format!(
+                "Move the attachment \"{}\" to {}",
+                title_of(vault, attachment),
+                path.as_deref().filter(|p| !p.is_empty()).unwrap_or("the root")
+            ),
+            diff: None,
+        },
+        Call::AttachmentTrash { attachment, .. } => Preview {
+            page: Some(attachment.clone()),
+            summary: format!("Move the attachment \"{}\" to the trash", title_of(vault, attachment)),
+            diff: None,
+        },
         Call::LinkAdd { from, to, .. } => Preview {
             page: Some(from.clone()),
             summary: format!("Add a link from \"{}\" to \"{}\"", title_of(vault, from), title_of(vault, to)),
@@ -2272,6 +2678,30 @@ fn commit_memory(vault: &VaultHandle, id: &str, agent: Option<&str>, answer: &mu
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_attachment_source_is_one_file_or_one_address() {
+        use super::{attachment_reference, check_attachment_create, file_uri_path};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shot 137.png");
+        std::fs::write(&file, [137u8]).unwrap();
+        let file = file.to_string_lossy().into_owned();
+        assert!(check_attachment_create(Some(&file), None).is_ok());
+        assert!(check_attachment_create(None, Some("https://example.org/a.png")).is_ok());
+        for (f, u) in [(None, None), (Some(file.as_str()), Some("https://example.org/a.png")), (Some(" "), None)] {
+            assert!(check_attachment_create(f, u).unwrap_err().message.contains("exactly one source"));
+        }
+        assert!(check_attachment_create(None, Some("ftp://example.org/a")).unwrap_err().message.contains("only http and https"));
+        let dir_path = dir.path().to_string_lossy().into_owned();
+        assert!(check_attachment_create(Some(&dir_path), None).unwrap_err().message.contains("is not a file"));
+
+        assert_eq!(file_uri_path("file:///tmp/shot%20137.png").as_deref(), Some("/tmp/shot 137.png"));
+        assert_eq!(file_uri_path("file://localhost/tmp/a.png").as_deref(), Some("/tmp/a.png"));
+        assert_eq!(file_uri_path("/tmp/a.png"), None);
+        assert_eq!(file_uri_path("file://host/tmp/a.png"), None);
+        assert_eq!(attachment_reference("a.png", "u", Some("image/png")), "![a.png](cerbo:///u)");
+        assert_eq!(attachment_reference("a.pdf", "u", Some("application/pdf")), "[a.pdf](cerbo:///u)");
+    }
 
     // ── SSH answers (change `add-ssh-remotes`, task 5.1) ──────────────────
 

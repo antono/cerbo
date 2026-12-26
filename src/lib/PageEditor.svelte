@@ -43,6 +43,7 @@
     app,
     activeVault,
     pageTitles,
+    pageLikeUuid,
     openPage,
     openCerboObject,
     canOpenObject,
@@ -446,8 +447,8 @@
 
       return attachPreviewClickHandler(previewSurface, {
         onNavigate: (title) => {
-          const page = app.pages.find(p => p.title === title);
-          if (page) openPage(page.uuid);
+          const uuid = pageLikeUuid(title);
+          if (uuid) void openCerboObject(uuid);
         },
         onCreate: (t) => createPage(t),
         onOpenAsset: (f) => invoke('attachment_open', {
@@ -495,7 +496,7 @@
   const links = cerboLinks({
     vaultId: () => app.activeVaultId,
     hasObject: (objectUuid) => canOpenObject(objectUuid),
-    pageUuid: (title) => app.pages.find((p) => p.title === title)?.uuid,
+    pageUuid: (title) => pageLikeUuid(title),
     open: async (objectUuid) => {
       await autosave.flush();
       await openCerboObject(objectUuid);

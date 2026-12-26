@@ -299,6 +299,41 @@ export function boardOps(base: CanvasBoard, nodes: readonly FlowNode[], edges: r
   return ops;
 }
 
+/** The board's zoom limits, shared by Svelte Flow and its pinch/Ctrl+wheel zoom. */
+export const BOARD_MIN_ZOOM = 0.05;
+export const BOARD_MAX_ZOOM = 4;
+
+/** Svelte Flow's viewport on the board: offset and zoom. */
+export interface BoardViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/**
+ * The zoom factor of a pinch or Ctrl+wheel event, as Svelte Flow computes it
+ * for wheel zoom: trackpads give smooth small deltas, mice bigger notches.
+ */
+export function pinchWheelFactor(deltaY: number, deltaMode = 0): number {
+  const pixels = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;
+  return 2 ** (-pixels * 0.002);
+}
+
+/**
+ * `viewport` zoomed by `factor` around `at` (in board pixels), keeping the
+ * board point under `at` where it is and staying within the board's zoom
+ * limits.
+ */
+export function zoomViewportAt(
+  viewport: BoardViewport,
+  factor: number,
+  at: { x: number; y: number },
+): BoardViewport {
+  const zoom = Math.min(BOARD_MAX_ZOOM, Math.max(BOARD_MIN_ZOOM, viewport.zoom * factor));
+  const k = zoom / viewport.zoom;
+  return { zoom, x: at.x - (at.x - viewport.x) * k, y: at.y - (at.y - viewport.y) * k };
+}
+
 /**
  * `nodes` with their groups worked out again from where they are now (after
  * a drag or a resize): each card's parent and relative position, parents

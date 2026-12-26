@@ -70,7 +70,7 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 
 fn create(client: &mut Client, vault: &str, title: &str) -> String {
     let made = client
-        .call(Call::PageCreate { vault: vault.into(), title: title.into(), content: None, path: None })
+        .call(Call::PageCreate { vault: vault.into(), title: title.into(), content: None, path: None, temporary: false })
         .unwrap();
     text(&made, "uuid").to_string()
 }
@@ -608,7 +608,7 @@ fn index_status_counts_pages_and_memories_apart() {
     assert_eq!(status["graphStale"], json!(false), "{status}");
 
     let fresh = client
-        .call(Call::PageCreate { vault: id.clone(), title: "Fish".into(), content: Some("# Fish\n\nswim\n".into()), path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Fish".into(), content: Some("# Fish\n\nswim\n".into()), path: None, temporary: false })
         .unwrap();
     assert!(fresh["uuid"].is_string(), "{fresh}");
     let status = client.call(Call::IndexStatus { vault: id.clone() }).unwrap();
@@ -672,7 +672,7 @@ fn search_text_ranks_pages_by_their_words() {
 
     // A page created a moment ago is found.
     let fresh = client
-        .call(Call::PageCreate { vault: id.clone(), title: "Oscilloscope".into(), content: Some("# Oscilloscope\n\nprobes\n".into()), path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Oscilloscope".into(), content: Some("# Oscilloscope\n\nprobes\n".into()), path: None, temporary: false })
         .unwrap();
     assert_eq!(uuids(&search(&mut client, "oscilloscope probe")), [text(&fresh, "uuid").to_string()]);
 }
@@ -832,6 +832,7 @@ fn write_endpoints_change_the_vault() {
             title: "Plan".into(),
             content: Some("# Plan\n\nstep one\n".into()),
             path: Some("work/plans".into()),
+            temporary: false,
         })
         .unwrap();
     let plan = text(&made, "uuid").to_string();
@@ -881,7 +882,7 @@ fn write_endpoints_change_the_vault() {
 
     // Refusals.
     assert!(client
-        .call(Call::PageCreate { vault: id.clone(), title: "  ".into(), content: None, path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "  ".into(), content: None, path: None, temporary: false })
         .is_err());
     assert!(client
         .call(Call::PageEdit { vault: id.clone(), page: other, content: "x".into(), base_version: None })
@@ -1069,7 +1070,7 @@ fn a_stopping_daemon_takes_no_new_writes() {
     first.call(Call::Stop).unwrap();
     // The stop is under way: a write on another connection is refused or
     // the connection is already gone, but never half applied.
-    let result = second.call(Call::PageCreate { vault: id, title: "Late".into(), content: None, path: None });
+    let result = second.call(Call::PageCreate { vault: id, title: "Late".into(), content: None, path: None, temporary: false });
     if let Err(e) = result {
         let gone = ["closed", "reset", "Broken pipe", "end of file"].iter().any(|m| e.message.contains(m));
         assert!(e.code == "shutting_down" || gone, "{e:?}");
@@ -1114,7 +1115,7 @@ fn session_calls(vault: &str) -> Vec<Call> {
     use cerbo_core::rpc::AgentKind;
     vec![
         Call::SessionCreate { vault: vault.into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false },
-        Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![], open: None },
+        Call::SessionSend { session: "s".into(), text: "hi".into(), context: vec![], open: None, attachments: Vec::new() },
         Call::SessionCancel { session: "s".into() },
         Call::SessionEnd { session: "s".into() },
         Call::SessionList { vault: None },
@@ -1177,14 +1178,14 @@ fn a_write_reports_a_guide_file_it_could_not_update() {
     let mut client = env.connect(ClientKind::Cli);
 
     let made = client
-        .call(Call::PageCreate { vault: id.clone(), title: "Fine".into(), content: None, path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Fine".into(), content: None, path: None, temporary: false })
         .unwrap();
     assert!(made.get("warnings").is_none(), "{made}");
 
     let broken = "mine\n<!-- cerbo:begin -->\nno end\n";
     std::fs::write(root.join("README.md"), broken).unwrap();
     let made = client
-        .call(Call::PageCreate { vault: id.clone(), title: "Shopping".into(), content: None, path: None })
+        .call(Call::PageCreate { vault: id.clone(), title: "Shopping".into(), content: None, path: None, temporary: false })
         .unwrap();
     let warnings = made["warnings"].as_array().unwrap_or_else(|| panic!("no warnings in {made}"));
     assert_eq!(warnings.len(), 1, "{made}");

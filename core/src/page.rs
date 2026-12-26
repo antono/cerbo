@@ -217,8 +217,8 @@ fn set_virtual_path(ctx: &CerboContext, uuid: &str, path: Option<String>) -> Res
 }
 
 /// List all pages: the objects of the vault that have a `page.md`, sorted by
-/// title (see [`crate::object::object_list`]). Ontologies keep their text in a
-/// `page.md`, so they are listed too.
+/// title (see [`crate::object::object_list`]). A memory has a `page.md` too,
+/// but it is not a page and is left out.
 pub fn page_list(ctx: &CerboContext) -> Result<Vec<PageMeta>, String> {
     Ok(crate::object::object_list(ctx)?
         .into_iter()

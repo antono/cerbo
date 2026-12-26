@@ -221,7 +221,7 @@ fn head(root: &Path) -> git2::Oid {
 #[test]
 fn ssh_remote_end_to_end() {
     let Some(server) = Sshd::start() else {
-        eprintln!("sshd is not on PATH: SSH remote tests skipped (run them in `nix develop`)");
+        eprintln!("sshd is not on PATH: SSH remote tests skipped (run them in `devenv shell`)");
         return;
     };
     // SAFETY: the only test of this binary, before any thread of its own.

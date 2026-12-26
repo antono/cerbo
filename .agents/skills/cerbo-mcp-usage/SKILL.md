@@ -7,7 +7,7 @@ description: "Use when finding or reading notes in a Cerbo vault through the cer
 
 A Cerbo vault is a local markdown wiki. Every page has a UUID and a title. Pages link to each other as `cerbo:///<uuid>` (three slashes: an object of this vault). A passage of text can carry a type: `[Berlin]{schema:Place}` says "this text is a Place". The part before the colon is a prefix (`schema`, `foaf`, or one the vault defines), the part after it is the type. The tools work on one vault only.
 
-Other guides: `guide` with `topic` set to `management` (changing the vault) or `ontology` (types, vocabularies and the RDF graph).
+Other guides: `guide` with `topic` set to `management` (changing the vault), `ontology` (types, vocabularies and the RDF graph) or `memory` (what to remember and how).
 
 ## Find things
 
@@ -19,7 +19,8 @@ Pick the search that fits the question. Do not read every page.
 - All three searches take `type` (keep pages of one type, such as `schema:Recipe`) and `annotated` (keep pages that carry an annotation of one type, such as `schema:Place`); the filters apply before `limit`, and agent memories are never among the hits.
 - You need a structured answer ("all people mentioned", "pages about places"): `sparql_query`. Page titles are `schema:name`. An annotation is stored as `?page schema:mentions [ a <Type> ; schema:name "Text" ]`. Example: `SELECT ?page ?name WHERE { ?page schema:mentions ?x . ?x a schema:Place ; schema:name ?name }`. The query is read-only. Pages come back as `cerbo://<vault>/<uuid>`: the UUID is the last part, and it is what the page tools take. In a page, link to it as `cerbo:///<uuid>`; a pasted `cerbo://<vault>/<uuid>` of this vault is rewritten to that form when the page is saved. The `ontology` guide has more recipes.
 - You have one page and want its neighbourhood: `page_backlinks` (who links here), `page_links` (what it links to).
-- You want to see what exists: `page_list` gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. `attachment_list` lists files attached to a page or to the whole vault.
+- You want to see what exists: `page_list` gives `{uuid, title, virtualPath}` for every page; the virtual path is the folder. `attachment_list` lists files attached to a page or to the whole vault. `attachment_read` gives one attachment's title, media type, size, folder and the path of its file.
+- You want to see what other agents discussed or did in this vault: `session_list` lists the stored sessions of this vault (id, agent, title, state, times), newest first, and `session_read` returns one session's stored history (messages, tool calls, page changes, approvals), paged with `after_seq` and `limit`.
 - An attachment marked `"state": "not downloaded"` has not been fetched from the git LFS server yet: its file holds only a pointer, not the content. Say so instead of guessing what it holds; a later sync downloads it.
 
 A good order: `search_hybrid` to find candidates, `page_read` on the best two or three, then follow links. Keep the UUIDs from results; pages are identified by UUID.
@@ -49,6 +50,19 @@ Whenever a reply names something of the vault, make the name a link, so the user
 Example: "Two pages mention Berlin: [Trip 2026](cerbo://<vault>/<uuid of Trip 2026>) and [Flat hunting](cerbo://<vault>/<uuid of Flat hunting>)", `<vault>` being the vault's id and each `<uuid of …>` the full UUID from the results.
 
 Prefer a table or a diagram to a long list when it makes the answer clearer. Raw HTML in replies is stripped.
+
+### A detailed report goes into a temporary object
+
+The chat is narrow and its text cannot be edited or kept. When the answer is a detailed report (several sections, a comparison of many things, a table with more than a few rows, a diagram to study), do not write it into the chat. Make a temporary object and put the report there:
+
+- Choose the object that fits the report: a page (`page_create`) for prose with headings, a database (`database_create`) for rows to sort and filter, a canvas (`canvas_create`) for cards joined by arrows.
+- Create it with `temporary: true`. It opens for the user at once, beside the chat, and never waits for approval.
+- Fill it with the tools of its type (`page_update`, `database_edit`, `canvas_edit`), by the UUID you got.
+- Reply in the chat with a short summary (the conclusion in a few sentences) and a link to the object.
+
+A temporary object is not part of the vault: it is in no list or search, is never committed, and is deleted when Cerbo closes. The user keeps it with "Save to Vault"; you cannot save it. Create a vault object instead only when the user asked to keep the result ("write this down", "add a page for"). A short answer stays in the chat.
+
+If the tool says no Cerbo window is open, answer in text.
 
 ## Views
 

@@ -31,7 +31,7 @@ struct Received {
 }
 
 /// The models every mock API lists (`GET /models`, not logged).
-const MODELS: &str = r#"{"data":[{"id":"m137","name":"M 137"},{"id":"think-137","name":"Think 137","reasoning":{"supported_efforts":["none","low","high"]}}]}"#;
+const MODELS: &str = r#"{"data":[{"id":"m137","name":"M 137"},{"id":"think-137","name":"Think 137","reasoning":{"supported_efforts":["none","low","high"]},"architecture":{"input_modalities":["text"]}}]}"#;
 
 /// A mock Chat Completions API: the i-th request gets `answers[i]` (the last
 /// one repeats), `(status, content type, body)`. `GET /models` answers
@@ -176,7 +176,12 @@ fn session(client: &mut Client, vault: &str) -> SessionInfo {
 
 /// Send `text` and collect the session's events until the turn ends.
 fn turn(viewer: &mut Client, person: &mut Client, session: &str, text: &str) -> Vec<SessionEventBody> {
-    person.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None }).unwrap();
+    turn_with(viewer, person, session, text, Vec::new())
+}
+
+/// Send `text` with `files` and collect the session's events until the turn ends.
+fn turn_with(viewer: &mut Client, person: &mut Client, session: &str, text: &str, files: Vec<cerbo_core::rpc::MessageFile>) -> Vec<SessionEventBody> {
+    person.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None, attachments: files }).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut seen = Vec::new();
     while Instant::now() < deadline {
@@ -303,7 +308,7 @@ fn a_cancel_ends_a_turn_that_waits_for_the_api() {
     let mut person = env.client();
     let mut viewer = viewer(&env);
     let info = session(&mut person, &vault);
-    person.call(Call::SessionSend { session: info.id.clone(), text: "slow".into(), context: vec![], open: None }).unwrap();
+    person.call(Call::SessionSend { session: info.id.clone(), text: "slow".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
     person.call(Call::SessionCancel { session: info.id.clone() }).unwrap();
@@ -361,7 +366,7 @@ fn in_process_agilo_runs_the_real_vault_tools() {
     env.set_up(&url);
     let _daemon = env.start_in_process();
     let mut person = env.client();
-    person.call(Call::PageCreate { vault: vault.clone(), title: "Garden 137".into(), content: None, path: None }).unwrap();
+    person.call(Call::PageCreate { vault: vault.clone(), title: "Garden 137".into(), content: None, path: None, temporary: false }).unwrap();
     let mut viewer = viewer(&env);
     let info = session(&mut person, &vault);
     assert_eq!(info.state, SessionState::Idle, "{info:?}");
@@ -484,6 +489,51 @@ fn agilo_knows_its_soul_its_session_and_a_model_switch() {
     assert_eq!(users[2], "again", "told once");
 }
 
+/// Change `agent-sees-host-paths`: Agilo, like every agent, is told the
+/// shared host paths and told again when they change.
+#[test]
+fn agilo_is_told_the_shared_host_paths_when_they_change() {
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let answer = (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#.to_string());
+    let (url, seen) = mock_api(vec![answer]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+
+    turn(&mut viewer, &mut person, &info.id, "first");
+    let (_, users) = request_parts(&seen.lock().unwrap()[0].body);
+    assert_eq!(users, ["first"]);
+
+    cerbo_core::agent::set_host_enabled(&env.ctx, &vault, true).unwrap();
+    cerbo_core::agent::add_host_path(&env.ctx, &vault, "/data/in".into(), false).unwrap();
+    cerbo_core::agent::add_host_path(&env.ctx, &vault, "/data/out".into(), true).unwrap();
+    turn(&mut viewer, &mut person, &info.id, "paths?");
+    let (_, users) = request_parts(&seen.lock().unwrap()[1].body);
+    let note = users.last().unwrap();
+    assert!(note.starts_with("(Cerbo: host access is on"), "{note}");
+    assert!(note.contains("/data/in (read only)") && note.contains("/data/out (read and write)"), "{note}");
+    assert!(note.ends_with("paths?"), "{note}");
+
+    // Nothing changed: no note on the next prompt.
+    turn(&mut viewer, &mut person, &info.id, "again");
+    let (_, users) = request_parts(&seen.lock().unwrap()[2].body);
+    assert_eq!(users.last().unwrap(), "again");
+
+    // A changed path and turning host access off are told too.
+    cerbo_core::agent::add_host_path(&env.ctx, &vault, "/data/reports".into(), false).unwrap();
+    turn(&mut viewer, &mut person, &info.id, "more");
+    let (_, users) = request_parts(&seen.lock().unwrap()[3].body);
+    assert!(users.last().unwrap().contains("/data/reports (read only)"), "{users:?}");
+    cerbo_core::agent::set_host_enabled(&env.ctx, &vault, false).unwrap();
+    turn(&mut viewer, &mut person, &info.id, "off?");
+    let (_, users) = request_parts(&seen.lock().unwrap()[4].body);
+    let note = users.last().unwrap();
+    assert!(note.contains("host access is now off") && note.ends_with("off?"), "{note}");
+}
+
 #[test]
 fn a_vaults_soul_replaces_agilos_own() {
     let env = Env::new();
@@ -559,4 +609,72 @@ fn a_failed_summary_is_told_and_the_conversation_kept() {
     assert!(said.contains("could not summarize") && said.contains("overloaded") && said.ends_with("second"), "{said}");
     let messages = seen.lock().unwrap()[2].body["messages"].as_array().unwrap().clone();
     assert_eq!(messages.len(), 4, "system, one, first, two: {messages:?}");
+}
+
+// ── Pictures (change `agent-attachments`) ────────────────────────────────────
+
+fn shot() -> Vec<cerbo_core::rpc::MessageFile> {
+    vec![cerbo_core::rpc::MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71])]
+}
+
+/// The parts of the last user message of a logged request: its text and how
+/// many pictures it holds.
+fn last_user(body: &Value) -> (String, usize) {
+    let message = body["messages"].as_array().unwrap().iter().rfind(|m| m["role"] == "user").unwrap();
+    match &message["content"] {
+        Value::String(text) => (text.clone(), 0),
+        Value::Array(parts) => (
+            parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+            parts.iter().filter(|p| p["type"] == "image_url" && p["image_url"]["url"] == "data:image/png;base64,iVBORw==").count(),
+        ),
+        other => panic!("no content: {other}"),
+    }
+}
+
+#[test]
+fn agilo_shows_a_picture_to_the_model_and_falls_back_to_its_link() {
+    use cerbo_core::rpc::AgentChoice;
+    let env = Env::new();
+    let (vault, _) = env.add_vault();
+    let ok = (200, "application/json", r#"{"choices":[{"message":{"role":"assistant","content":"a cat"},"finish_reason":"stop"}]}"#.to_string());
+    let refused = (400, "application/json", r#"{"error":{"message":"image input is not supported"}}"#.to_string());
+    // The list says nothing about m137: the picture goes as an image, the API
+    // refuses it, and Agilo asks again with the link.
+    let (url, seen) = mock_api(vec![ok.clone(), refused, ok]);
+    env.set_up(&url);
+    let _daemon = env.start();
+    let mut person = env.client();
+    let mut viewer = viewer(&env);
+    let info = session(&mut person, &vault);
+
+    let events = turn_with(&mut viewer, &mut person, &info.id, "what is this?", shot());
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log.len(), 1);
+    let (text, pictures) = last_user(&log[0].body);
+    assert_eq!(pictures, 1, "{text}");
+    assert!(text.starts_with("what is this?\n\nFiles sent with this message, stored outside the vault"), "{text}");
+    assert!(text.contains("\n- shot.png (image/png, 4 bytes): "), "the note names the stored file: {text}");
+    assert!(text.contains("Attached picture: file://") && text.ends_with("1-shot.png"), "{text}");
+    assert_eq!(texts(&events), "a cat");
+
+    let events = turn_with(&mut viewer, &mut person, &info.id, "and this?", shot());
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log.len(), 3, "one refused request and one more");
+    assert_eq!(last_user(&log[1].body).1, 1);
+    let (text, pictures) = last_user(&log[2].body);
+    assert_eq!(pictures, 0);
+    assert!(text.contains("Attached picture (you cannot see it, only its file): file://") && text.ends_with("2-shot.png"), "{text}");
+    assert!(!log[2].body.to_string().contains("image_url"), "the earlier picture went too");
+    let said = texts(&events);
+    assert!(said.contains("did not take the picture") && said.ends_with("a cat"), "{said}");
+
+    // think-137 lists text only: no picture is tried.
+    let _: Vec<AgentChoice> =
+        serde_json::from_value(person.call(Call::SessionOptionSet { session: info.id.clone(), option: "model".into(), value: "think-137".into() }).unwrap()).unwrap();
+    turn_with(&mut viewer, &mut person, &info.id, "once more", shot());
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log.len(), 4);
+    let (text, pictures) = last_user(&log[3].body);
+    assert_eq!(pictures, 0);
+    assert!(text.contains("you cannot see it") && text.ends_with("3-shot.png"), "{text}");
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Screenshot the desktop app for UI reviews, without touching your own vaults
 # or your screen: a copy of test-vault.cerbo/ and a throwaway XDG config, run on a
-# virtual X display (Xvfb). Tools come from nixpkgs, nothing to install.
+# virtual X display (Xvfb). Missing tools come from nixpkgs, nothing to install.
 #
 #   scripts/screenshot.sh                      # -> target/screenshots/cerbo.png
 #   scripts/screenshot.sh -o ui.png -s 800x600 # other file, other window size
 #   scripts/screenshot.sh -c 150,140           # click there before the shot
 #                                              # (150,140 opens the first page)
-#   scripts/screenshot.sh -v ~/demo            # a copy of another vault
+#   scripts/screenshot.sh -v ~/demo/demo.cerbo # a copy of another vault
 #                                              # (scripts/demo-vault.sh makes one)
 #
 # Or build everything in one go: `nix run .#screenshot -- -s 800x600` (run it
@@ -105,10 +105,13 @@ EOF
 chmod +x "$work/shoot.sh"
 
 # The flake package puts the tools on PATH; from the repo, fetch them.
+# (`command -v a b` succeeds when any one of them is found, so ask one by one.)
 tools=()
-command -v xvfb-run xdotool import xcompmgr > /dev/null ||
-  tools=(nix shell nixpkgs#xvfb-run nixpkgs#xdotool nixpkgs#imagemagick nixpkgs#xcompmgr -c)
+for tool in xvfb-run xdotool import xcompmgr; do
+  command -v "$tool" > /dev/null ||
+    tools=(nix shell nixpkgs#xvfb-run nixpkgs#xdotool nixpkgs#imagemagick nixpkgs#xcompmgr -c)
+done
 WORK=$work BIN=$bin OUT=$out W=$width H=$height CLICK=$click SETTLE=$settle \
-  "${tools[@]}" xvfb-run -a -s "-screen 0 ${width}x${height}x24 -dpi 96" "$work/shoot.sh"
+  "${tools[@]}" xvfb-run -d -s "-screen 0 ${width}x${height}x24 -dpi 96" "$work/shoot.sh"
 
 echo "$out"

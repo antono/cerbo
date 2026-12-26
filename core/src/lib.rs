@@ -104,6 +104,7 @@ pub mod host_access;
 pub mod http;
 pub mod ontology;
 pub mod trash;
+pub mod temporary;
 pub mod storage;
 pub mod config;
 pub mod context;

@@ -11,7 +11,7 @@ The system SHALL compute page embeddings on the user's machine. Page text SHALL 
 
 #### Scenario: Offline after model download
 - **WHEN** the model has been downloaded and the machine is offline
-- **THEN** `cerbo index --embeddings`, `cerbo search` and `cerbo similar` SHALL work
+- **THEN** `cerbo index --embeddings`, `cerbo search` (in every mode) and `cerbo similar` SHALL work
 
 ### Requirement: Model is downloaded on first use
 
@@ -24,16 +24,22 @@ The first command that needs the embedding model SHALL download it into the user
 
 #### Scenario: Download impossible
 - **WHEN** the model is not cached and cannot be downloaded
+- **AND** the user runs a command that cannot do without it (`cerbo index --embeddings`, `cerbo search --mode meaning` or `cerbo similar`)
 - **THEN** the command SHALL exit non-zero with a message saying the embedding model is unavailable
+
+#### Scenario: Hybrid search without the model
+- **WHEN** the model cannot be loaded and the user runs `cerbo search "trip"`
+- **THEN** the command SHALL return the word matches and say on stderr that the model is unavailable
 
 ### Requirement: Model files are pinned and verified
 
-Each Cerbo release SHALL name one exact revision of the embedding model and the SHA-256 checksum of every model file. A downloaded or cached file whose checksum differs SHALL NOT be used: the system SHALL delete it and fail with an error naming the file.
+Each Cerbo release SHALL name one exact revision of the embedding model and the SHA-256 checksum of every model file. A downloaded or cached file whose checksum differs SHALL NOT be used: the system SHALL delete it and report the model as unavailable with an error naming the file.
 
 #### Scenario: Tampered download
 - **WHEN** a downloaded model file does not match its pinned checksum
 - **THEN** the file SHALL be deleted
-- **THEN** the command SHALL exit non-zero and name the file and the checksum mismatch
+- **THEN** a command that cannot do without the model SHALL exit non-zero and name the file and the checksum mismatch
+- **THEN** a hybrid search SHALL return word matches and name the file in its note
 
 #### Scenario: Same model on every machine
 - **WHEN** two machines run the same Cerbo release and download the model
@@ -49,19 +55,23 @@ When the environment variable `CERBO_MODEL_DIR` is set, the system SHALL load th
 
 #### Scenario: Wrong files in the directory
 - **WHEN** `CERBO_MODEL_DIR` points to files that do not match the pinned checksums
-- **THEN** the command SHALL exit non-zero, name the mismatching file, and SHALL NOT fall back to a download
+- **THEN** the system SHALL name the mismatching file (failing the command, or in the note of a hybrid search) and SHALL NOT fall back to a download
 
 ### Requirement: Embeddings are opt-in per vault
 
-A vault SHALL have no embeddings until `cerbo index --embeddings` runs on it. Until then, `cerbo search` and `cerbo similar` SHALL exit non-zero and tell the user to run `cerbo index --embeddings`.
+A vault SHALL have no embeddings until `cerbo index --embeddings` runs on it. Until then, `cerbo search --mode meaning` and `cerbo similar` SHALL exit non-zero and tell the user to run `cerbo index --embeddings`; `cerbo search` in its default `hybrid` mode SHALL rank by words alone and say so on stderr. `--mode words` needs no embeddings.
 
 #### Scenario: Search before embeddings exist
 - **WHEN** the user runs `cerbo search "trip"` in a vault without embeddings
+- **THEN** the command SHALL exit zero with the word matches and a note on stderr saying why
+
+#### Scenario: Search by meaning before embeddings exist
+- **WHEN** the user runs `cerbo search "trip" --mode meaning` in a vault without embeddings
 - **THEN** the command SHALL exit non-zero and suggest `cerbo index --embeddings`
 
 ### Requirement: Saving a page does not compute embeddings
 
-Saving a page SHALL NOT compute its embedding. Instead, `cerbo search` and `cerbo similar` SHALL first refresh the embeddings of pages whose content changed since their last embedding, so results always reflect saved content.
+Saving a page SHALL NOT compute its embedding. Instead, `cerbo search` (in `hybrid` and `meaning` mode) and `cerbo similar` SHALL first refresh the embeddings of pages whose content changed since their last embedding, so results always reflect saved content.
 
 #### Scenario: Fresh note is found
 - **WHEN** the user saves a new page about Berlin and immediately runs `cerbo search "Berlin"`
@@ -69,10 +79,10 @@ Saving a page SHALL NOT compute its embedding. Instead, `cerbo search` and `cerb
 
 ### Requirement: Search pages by meaning
 
-`cerbo search <text>` SHALL return the pages whose content is closest in meaning to `<text>`, best first. Each result SHALL show the page UUID, title and a similarity score. `--limit <n>` SHALL bound the number of results, and SHALL default to 10.
+`cerbo search <text> --mode meaning` SHALL return the pages whose content is closest in meaning to `<text>`, best first. The default `hybrid` mode SHALL merge that ranking with a ranking by words. Each result SHALL show the page UUID, title and a score. `--limit <n>` SHALL bound the number of results, and SHALL default to 10.
 
 #### Scenario: Synonym match
-- **WHEN** a page titled "Trip to Berlin" exists and the user runs `cerbo search "vacation in Germany"`
+- **WHEN** a page titled "Trip to Berlin" exists and the user runs `cerbo search "vacation in Germany" --mode meaning`
 - **THEN** that page SHALL appear in the results
 
 #### Scenario: Result limit
@@ -114,18 +124,22 @@ Search SHALL match meaning across Russian and English, so a query in one languag
 
 ### Requirement: JSON output for search commands
 
-With `--json`, `cerbo search` and `cerbo similar` SHALL print only a JSON array of objects with the fields `uuid`, `title` and `score`.
+With `--json`, `cerbo search` and `cerbo similar` SHALL print on stdout only a JSON array of objects with the fields `uuid`, `title` and `score`. A `search` hit SHALL also have `section` when the page was found through one of its sections, `matched` (the rankings that found it) in `hybrid` mode, and `snippet` when it was found by words.
 
 #### Scenario: Search as JSON
 - **WHEN** the user runs `cerbo search "trip" --json`
+- **THEN** stdout SHALL be a valid JSON array whose items have `uuid`, `title`, `score` and `matched`
+
+#### Scenario: Similar as JSON
+- **WHEN** the user runs `cerbo similar <uuid> --json`
 - **THEN** stdout SHALL be a valid JSON array whose items have `uuid`, `title` and `score`
 
 ### Requirement: Implicit similarity links in the index
 
-After embeddings are refreshed, the index SHALL link each page to its closest pages above a similarity threshold with `cerbo:similarTo`, together with the similarity score, so SPARQL can query them. These links SHALL exist only in the index and SHALL NOT be written to vault files.
+After embeddings are refreshed, the index SHALL link each page to at most 5 of its closest pages above a similarity threshold taken from the vault's own vectors with `cerbo:similarTo`, together with the similarity score, so SPARQL can query them. A vault with fewer than 20 pages SHALL get no links. These links SHALL exist only in the index and SHALL NOT be written to vault files.
 
 #### Scenario: Similar pages queryable by SPARQL
-- **WHEN** two pages about Berlin have been embedded
+- **WHEN** a vault of at least 20 pages is embedded and two of its pages about Berlin are far closer to each other than unrelated pages are
 - **THEN** `cerbo sparql 'SELECT ?a ?b WHERE { ?a cerbo:similarTo ?b }'` SHALL return that pair
 
 #### Scenario: Vault files untouched

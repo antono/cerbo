@@ -19,9 +19,16 @@ You may change this vault. Every change goes through the daemon, which may ask t
 - Folders are virtual paths, not directories: {{tool:page_move}} sets a page's folder (no path means the root), and a folder exists as long as a page is in it.
 - {{tool:page_rename}} changes the title. Links are by UUID, so renaming never breaks them.
 - {{tool:page_add_link}} appends a link to page `to` at the end of page `from`. To link inside a sentence, use {{tool:page_update}} and write `[words](cerbo:///<uuid>)`.
-- {{tool:page_delete}} moves a page to the vault trash. It is the only kind of delete you have. Check {{tool:page_backlinks}} first and tell the user what linked to the page.
-- {{tool:trash_list}} shows what is in the trash (UUID, title, when it was deleted), newest first, and {{tool:page_restore}} puts a page back with its UUID, so links to it work again. Restoring is refused when a page with that UUID exists. If you deleted something by mistake, restore it at once and say so. You cannot empty the trash; that is the user's call.
+- {{tool:page_delete}} moves a page to the vault trash; a database or a canvas goes the same way, a view with {{tool:view_delete}} and a memory with {{tool:memory_delete}}. Nothing you have removes an object for good. Check {{tool:page_backlinks}} first and tell the user what linked to the page.
+- {{tool:trash_list}} shows what is in the trash (UUID, `kind`, title, when it was deleted), newest first, and {{tool:page_restore}} puts a page, or any other object, back with its UUID, so links to it work again. Restoring is refused when an object with that UUID exists. If you deleted something by mistake, restore it at once and say so. You cannot empty the trash; that is the user's call.
 
+
+## Attachments
+
+- An attachment is a file kept in the vault as its own object. A page shows or links it with `![title](cerbo:///<uuid>)` (a picture) or `[title](cerbo:///<uuid>)`; that link is all that ties the two.
+- {{tool:attachment_create}} adds a file: `file` is a path, `url` an http(s) address, never both. A message that came with files ends with the path of each one: pass that path as `file`. A file elsewhere on the computer needs the user's approval unless they allowed its folder. The answer has the new UUID and `reference`, the markdown to write into a page with {{tool:page_update}}. Adding an attachment changes no page.
+- {{tool:attachment_rename}} changes the title, {{tool:attachment_move}} the folder (no path means the root). Keep the extension in the title: it tells what the file is.
+- {{tool:attachment_delete}} moves an attachment to the trash and leaves the pages that link to it as they are; {{tool:page_restore}} puts it back. Check {{tool:page_backlinks}} first and tell the user which pages used it.
 
 ## Views
 
@@ -30,7 +37,7 @@ A view is an alternative sidebar tree over the same pages. Make one to gather pa
 - {{tool:view_list}} and {{tool:view_read}} read views. {{tool:view_read}} returns the tree with each page looked up (a deleted page is marked missing) and each query node's pages.
 - {{tool:view_create}} takes a title and a tree: an array of nodes. A `folder` has a `name` and `children`; a `page` has the page's `uuid`; a `query` has a `name` and a `sparql` SELECT that binds `?page`, and shows the pages it finds, kept up to date. The same page may appear in several places. Every page must exist and every query must run, or nothing is created.
 - {{tool:view_update}} replaces the whole tree, so read the view first and send the full tree back with your change. {{tool:view_delete}} moves the view to the trash; its pages are not touched.
-- {{tool:view_list}} lists the default view "All notes" first (`default: true`). It shows every page by folder; {{tool:view_read}} reads it, but you cannot update or delete it, and views never change a page's folder.
+- {{tool:view_list}} lists the default view "All notes" first (`default: true`). It shows every object but views by folder (an object that is not a page is an `object` node with its `objectType`); {{tool:view_read}} reads it, but you cannot update or delete it, and views never change a page's folder.
 
 ## Databases
 
@@ -53,6 +60,16 @@ A canvas is a board of cards and arrows (JSON Canvas); its file is `canvas.json`
 - A node or edge without an id gets one, and the call returns the ids it `added`, in order. To join new cards in the same call, give them ids yourself and put the edge after them. If one operation fails, the error names it (`operations[1] (addEdge)`) and nothing is written.
 - To state a fact between two objects, put a `file` card for each and join them with an edge labelled with a prefixed name, such as `schema:author` from the book to the person: it becomes a triple in the vault graph. Lay cards out so they do not overlap (a card is often 250 by 60, a grid step of 300 is enough), and put a whole layout in one call so the user approves it once.
 - {{tool:page_delete}} moves a canvas to the trash like a page, and {{tool:page_restore}} puts it back with its cards.
+
+## Temporary objects
+
+{{tool:page_create}}, {{tool:database_create}} and {{tool:canvas_create}} take `temporary: true`. The object is then made outside the vault and shown to the user at once, for a detailed report they did not ask to keep (the `usage` guide says when). The answer carries its UUID and `temporary: true`.
+
+- Read and change it with the usual tools by that UUID; what they return also carries `temporary: true`. None of this waits for approval or is entered in the change log.
+- It is not in {{tool:page_list}}, the searches, backlinks or the graph, and {{tool:page_add_link}} is refused for it: write links in its text.
+- It is deleted when Cerbo closes. Only the user makes it an object of the vault, with "Save to Vault"; its UUID stays the same, so a link you gave keeps working.
+- {{tool:page_delete}} deletes it at once: there is no trash for it.
+- A view, a memory and an ontology cannot be temporary. Without an open Cerbo window the call fails and nothing is made: answer in text.
 
 ## After a change
 
@@ -77,5 +94,5 @@ This vault is a git repository. Cerbo runs git for you in its own process: you n
 
 ## Files outside the vault
 
-The user opened access to files outside the vault. {{tool:host_list}} lists a folder, {{tool:host_read}} reads a text file in chunks (continue with `next_offset`), {{tool:host_write}} creates or replaces a whole text file. Use absolute paths. Paths the user listed work at once, reading or writing as listed; any other path waits for the user's approval for that one call. Some places are never available (credentials, Cerbo's own files, other vaults), and files inside the vault are changed with the page tools. There is no way to delete or run anything outside the vault. Ask for the narrowest path you need, and never read more than the task needs.
+The user opened access to files outside the vault. {{tool:host_list}} lists a folder, {{tool:host_read}} reads a text file in chunks (continue with `next_offset`), {{tool:host_write}} creates or replaces a whole text file. Use absolute paths. Paths the user listed work at once, reading or writing as listed; any other path waits for the user's approval for that one call. Cerbo tells you which paths the user shared and their modes in a note before your message whenever the list or the switch changes. Some places are never available (credentials, Cerbo's own files, other vaults), and files inside the vault are changed with the page tools. There is no way to delete or run anything outside the vault. Ask for the narrowest path you need, and never read more than the task needs.
 <!--end-->

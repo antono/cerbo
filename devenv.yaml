@@ -1,0 +1,9 @@
+# The development shell (devenv.nix). The flake only builds and installs
+# Cerbo; it has no dev shell.
+#
+# This nixpkgs is for devenv's own modules. The tools of the shell come from
+# the nixpkgs revision in flake.lock (see devenv.nix), so the shell and
+# `nix build` always use the same WebKitGTK, Rust and Bun.
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling

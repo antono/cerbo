@@ -10,7 +10,7 @@ The **[sandbox]{schema:DefinedTerm}** is the isolated environment in which [Cerb
 
 - Inside the sandbox the vault is **read-only**. The agent can change it only through [MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee) and the permission level.
 - The agent gets a private home folder with only its login file and the MCP servers of your own configuration.
-- Built-in file and shell tools of the agent are switched off.
+- The agent's built-in tools for reading and writing files are switched off; it keeps the shell and the web.
 - Configuration found inside the vault (`.mcp.json`, `opencode.json` and so on) can't add tools or loosen the rules.
 - ⚠️ The network is **not** limited, because the agent needs to reach its model API.
 - Without `bubblewrap`, sessions are refused, unless you explicitly set `sandbox = "none"`.

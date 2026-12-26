@@ -12,6 +12,8 @@ export interface OpenRef {
   title: string;
   /** `Note` for a note, `Database`, `View`, ... */
   objectType: string;
+  /** A temporary object (spec `temporary-objects`): not part of the vault. */
+  temporary?: boolean;
 }
 
 /** Mirrors `OpenState` in `core/src/rpc/mod.rs`. */
@@ -29,6 +31,8 @@ export interface OpenSources {
   views: readonly ViewMeta[];
   /** The active view; null is the default view. */
   activeViewId: string | null;
+  /** The open vault's temporary objects. */
+  temporary?: readonly { uuid: string }[];
 }
 
 /** What is open, from the window's state. */
@@ -40,6 +44,7 @@ export function openState(s: OpenSources): OpenState {
     const page = s.pages?.find((p) => p.uuid === uuid);
     const title = object?.title ?? page?.title;
     if (title !== undefined) open.object = { uuid, title, objectType: object?.objectType ?? 'Note' };
+    if (open.object && s.temporary?.some((t) => t.uuid === uuid)) open.object.temporary = true;
   }
   const views = s.views ?? [];
   const view = s.activeViewId ? views.find((v) => v.uuid === s.activeViewId) : views.find((v) => v.default);

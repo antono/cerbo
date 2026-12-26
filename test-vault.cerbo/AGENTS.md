@@ -2,17 +2,18 @@
 # Working in this Cerbo vault
 
 This folder is a Cerbo vault: Markdown pages with RDF metadata, each page
-stored under its UUID. A vault folder is always named `<name>.cerbo` and its
-git repository `<name>.cerbo.git`; `cerbo vault rename` renames the vault and
-its folder together.
+stored under its UUID. A vault folder is named `<name>.cerbo` and its git
+repository `<name>.cerbo.git` (a vault inside another repository is exempt);
+`cerbo vault rename` renames the vault and its folder together.
 
 ## Layout
 
 - `cerbo.toml` - the vault's id and its ontology prefixes (`[prefixes.*]`).
 - `vault/<uuid>/` - one folder per object. A page has `page.md` (its text),
-  `meta.ttl` (title, type and folder) and `annotations.ttl` (links and
-  annotations taken from the text). Attachments sit in their own object
-  folders.
+  `meta.ttl` (title, type and folder) and `annotations.ttl` (annotations
+  taken from the text). Attachments sit in their own object folders; a
+  database holds `schema.toml` and `tables/*.csv`, a canvas `canvas.json`, a
+  view `view.toml`, a vocabulary `ontology.ttl`.
 - `trash/<timestamp>-<uuid>/` - deleted objects, one folder per deletion
   holding the object's files unchanged, until someone restores or removes
   them.

@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { app, activeVault, quickAddVault, dockedPanelWidths, panelSubject } from '#lib/stores.svelte.js';
+  import { app, activeVault, quickAddVault, dockedPanelWidths, panelSubject, openTemporary, saveTemporaryHere } from '#lib/stores.svelte.js';
+  import TemporaryBar from '#lib/TemporaryBar.svelte';
   import PageEditor from '#lib/PageEditor.svelte';
   import ObjectViewer from '#lib/viewers/ObjectViewer.svelte';
   import ObjectDiff from '#lib/ObjectDiff.svelte';
+  import VaultHistory from '#lib/VaultHistory.svelte';
+  import TrashView from '#lib/TrashView.svelte';
   import RightSidebarPanel from '#lib/RightSidebarPanel.svelte';
   import { actionAvailable, actionById, actionIcon, actionLabel } from '#lib/actions.js';
   import { appActions } from '#lib/action-host.js';
@@ -27,6 +30,9 @@
   // ── Derived ───────────────────────────────────────────────────────────────────
 
   let vault = $derived(activeVault());
+  // The open object when it is temporary (spec `temporary-objects`): the main
+  // area gets another background and a bar that says so.
+  let temporary = $derived(openTemporary());
   // What the right panel is about: the viewer's object, else the open page.
   let subject = $derived(panelSubject());
   // Drawn width of the docked right panel: re-clamped whenever the window
@@ -56,7 +62,19 @@
   }
 </script>
 
-{#if app.diff || app.viewer || app.currentUuid}
+{#snippet temporaryBar()}
+  {#if temporary}
+    {@const uuid = temporary.uuid}
+    <TemporaryBar
+      objectType={temporary.objectType}
+      saving={app.savingTemporary === uuid}
+      onSave={() => void saveTemporaryHere(uuid)}
+      onDiscard={() => (app.confirmDiscardTemporary = uuid)}
+    />
+  {/if}
+{/snippet}
+
+{#if app.diff || app.mainView || app.viewer || app.currentUuid}
   <div class="editor-area" class:is-resizing={isResizingBacklinks}>
     {#if app.diff}
       <!-- A change to an object, the agent's turn or a commit's (spec
@@ -65,15 +83,30 @@
       <div class="editor-wrap">
         <ObjectDiff files={app.diff.files} title={app.diff.title} />
       </div>
+    {:else if app.mainView === 'history'}
+      <!-- The vault history or the trash, in place of the editor or viewer
+           (change `add-vault-history`); opening any object closes it. -->
+      <div class="editor-wrap">
+        <VaultHistory />
+      </div>
+    {:else if app.mainView === 'trash'}
+      <div class="editor-wrap">
+        <TrashView />
+      </div>
     {:else if app.viewer}
       <!-- An object a viewer plugin shows (a database, say) takes the editor's
            place; opening a page brings the editor back. -->
-      <div class="editor-wrap">
-        <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
+      <div class="editor-wrap" class:temporary={temporary !== null}>
+        {@render temporaryBar()}
+        <div class="editor-body">
+          <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
+        </div>
       </div>
     {:else if app.currentUuid}
       <!-- Save state is the dot after the title in the window toolbar. -->
-      <div class="editor-wrap">
+      <div class="editor-wrap" class:temporary={temporary !== null}>
+        {@render temporaryBar()}
+        <div class="editor-body">
         <PageEditor uuid={app.currentUuid} />
         <button
           class="floating-mode"
@@ -85,6 +118,7 @@
         >
           <ModeIcon size={18} />
         </button>
+        </div>
       </div>
     {/if}
 
@@ -147,6 +181,24 @@
     min-width: 0;
     height: 100%;
     position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The editor or viewer, under the bar of a temporary object. */
+  .editor-body {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  /* A temporary object is drawn on another background, so it is not taken
+     for a page of the vault: every surface under it that uses the page
+     colours takes the temporary one. */
+  .editor-wrap.temporary {
+    --bg: var(--temporary-bg);
+    --editor-bg: var(--temporary-bg);
+    background: var(--temporary-bg);
   }
 
   .floating-mode {

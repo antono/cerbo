@@ -12,7 +12,7 @@
 - Its only tools are the [MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee) servers of its session, the vault's `cerbo` among them, so every change goes through the permission level.
 - Reads the vault's `AGENTS.md` into its instructions, with its `SOUL.md` (its values; a `SOUL.md` in the vault replaces it) and the session's facts: model, context window, tokens spent, date.
 - The only agent of the Android app, where it runs inside the app.
-- Choose it in the agent picker of the Agent tab, or run it headless with `cerbo agent run --agent agilo`.
+- Choose it in the Agent tab's settings, or run it headless with `cerbo agent run --agent agilo`.
 - Configure it with `cerbo agent agilo --base-url … --model … --api-key-stdin`. The key is read from stdin, so it doesn't end up in your shell history.
 
 ## In the tutorial

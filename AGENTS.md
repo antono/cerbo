@@ -12,21 +12,51 @@ Every feature (and every change of behaviour) starts as an OpenSpec change in
 first, then implement it task by task and tick `tasks.md` as you go. Only a
 pure refactor, tooling or docs change goes without one.
 
-## Nix Development Environment
+## Development Environment (devenv)
 
-The project uses Nix Flakes for managing dependencies and development
-environments.
+The development shell is [devenv](https://devenv.sh) (`devenv.nix`). The
+flake (`flake.nix`) only builds and installs Cerbo and has no dev shell;
+`devenv.nix` takes its tools from the nixpkgs revision in `flake.lock`.
 
 ```bash
 # Enter the development shell
-nix develop
+devenv shell
 
-# List all available outputs (packages, devShells)
+# One command in it (from outside)
+devenv shell -- bash -c "<command>"
+
+# List the flake's packages and checks
 nix flake show
 ```
 
+How to work with it (worktrees, ports, the Android profile, changing the
+shell, troubleshooting) is in [docs/devenv.md](docs/devenv.md): read it before
+you start a dev server or the e2e suite, or change `devenv.nix`.
+
 Agents should load `direnv` if they know how (e.g. by running `direnv allow` or
 using a tool that supports it) as the project includes a `.envrc` file.
+
+### Ports: one set per checkout
+
+The shell gives every checkout (the main one and each git worktree) its own
+ports, so agents on different branches run the dev server and the e2e suite
+at the same time (`scripts/dev-ports.sh`). The main checkout keeps the
+well-known ports; a worktree gets them shifted by 10 times its slot:
+
+| Variable | Used by | Main checkout |
+|---|---|---|
+| `CERBO_DEV_PORT` | Vite dev server, Tauri's `devUrl` | 1420 |
+| `CERBO_DEV_HMR_PORT` | Vite HMR with `TAURI_DEV_HOST` | 1421 |
+| `CERBO_E2E_DRIVER_PORT` | `tauri-driver` of the e2e suite | 4444 |
+| `CERBO_E2E_NATIVE_PORT` | WebKitWebDriver behind it | 4445 |
+| `CERBO_CATALOG_PORT` | design system showcase | 6100 |
+| `CERBO_INSPECTOR_PORT` | WebKit inspector of `dev-debug` | 9222 |
+
+Never write one of these ports in a command, a config or a test: read the
+variable. Run dev servers and e2e only from the dev shell of the checkout you
+work in, and start the Tauri CLI with `bun run tauri` (it passes the port
+on). An e2e run starts its own `tauri-driver` and WebKitWebDriver and stops
+if its ports are taken; never stop a driver that another checkout started.
 
 ## Package Management
 
@@ -34,13 +64,13 @@ using a tool that supports it) as the project includes a `.envrc` file.
 removing dependencies). Run them inside the Nix development shell:
 
 ```bash
-# Native bun commands (inside devshell)
+# Native bun commands (inside the dev shell)
 bun install
 bun add <package>
 bun add -d <package> # for dev dependencies
 
-# Or via nix develop --command (from outside)
-nix develop --command bash -c "bun install"
+# Or via devenv shell (from outside)
+devenv shell -- bash -c "bun install"
 ```
 
 ## Bun Nix Manifest
@@ -49,7 +79,7 @@ When `package.json` or `bun.lock` changes, regenerate `nix/bun.nix` from the
 current lockfile with:
 
 ```bash
-nix develop --command bunx bun2nix -o nix/bun.nix
+devenv shell -- bunx bun2nix -o nix/bun.nix
 ```
 
 Use `bun install` first if the lockfile needs to be refreshed, then rerun the
@@ -57,7 +87,8 @@ command above so the generated Nix manifest stays in sync.
 
 ## Building the App
 
-**ALWAYS use nix build** for all build commands:
+**ALWAYS use nix build** for release builds and to verify a change before it
+merges (day-to-day cargo builds in the dev shell are fine):
 
 ```bash
 # Build the CLI tool
@@ -66,29 +97,35 @@ nix build .#cerbo
 # Build the Desktop App
 nix build .#cerbo-desktop
 
-# Run build checks
-nix build .#cerbo .#cerbo-desktop
+# Build the daemon
+nix build .#cerboid
+
+# Run build checks (each package build also runs its Rust tests)
+nix build .#cerbo .#cerbo-desktop .#cerboid
+nix flake check
 ```
 
 ### Rust Workspace
 
-The backend is split into three crates:
+The backend is split into four crates:
 
 - `core`: Shared domain logic (indexing, renames, CRUD).
 - `cli`: Standalone `cerbo` binary.
+- `cerboid`: The daemon that owns the vaults, with the MCP server and the
+  agent sessions.
 - `src-tauri`: Desktop GUI (`cerbo-desktop`).
 
 ### CLI usage (cerbo)
 
-**ALWAYS run cargo commands inside `nix develop`**.
+**ALWAYS run cargo commands inside the dev shell (`devenv shell`)**.
 
 ```bash
-# Run the CLI tool for vault management (inside devshell)
+# Run the CLI tool for vault management (inside the dev shell)
 cargo run -p cerbo -- vault list
-cargo run -p cerbo -- vault add 'My Vault' /path/to/vault
+cargo run -p cerbo -- vault add 'My Vault' /path/to/my-vault.cerbo
 
-# Or via nix develop --command (from outside)
-nix develop --command bash -c "cargo run -p cerbo -- vault list"
+# Or via devenv shell (from outside)
+devenv shell -- bash -c "cargo run -p cerbo -- vault list"
 ```
 
 ### CLI API Changes
@@ -98,9 +135,9 @@ removing, or modifying CLI commands or arguments, update the man page
 accordingly. The man page ships with the `cerbo` CLI tool.
 
 **Primary source: `cli/man/cerbo.md`** — edit this Markdown file only.
-`cli/man/cerbo.1` is generated at build time by `build.rs` using `mandown`
-and is **not committed to git** (listed in `.gitignore`). Never edit `cerbo.1`
-directly; changes will be lost on the next build.
+`build.rs` converts it at build time with the `mandown` program into
+`cerbo.1` in cargo's `OUT_DIR`, and the `cerbo` Nix package installs that
+page. Nothing generated is committed.
 
 ## UI Components (shadcn-svelte)
 
@@ -112,7 +149,7 @@ point `tsconfig.json` at `./.svelte-kit/tsconfig.json` while it runs and put
 it back afterwards:
 
 ```bash
-nix develop --command bunx shadcn-svelte@latest add <component> -y --no-deps-install
+devenv shell -- bunx shadcn-svelte@latest add <component> -y --no-deps-install
 ```
 
 The CLI writes `$lib/...` imports; this app imports through `#lib/*`
@@ -126,7 +163,8 @@ rewrite them. New UI uses these components (for a dropdown,
 `#lib/components/OptionSelect.svelte`); no native `<select>`.
 
 The widgets and their states are cataloged in the design system showcase:
-`bun run catalog` (dev shell) serves it at http://localhost:6100, and its
+`bun run catalog` (dev shell) serves it at http://localhost:6100 (in a
+worktree at `$CERBO_CATALOG_PORT`), and its
 sources live in `catalog/` (a standalone Vite page, not part of the app's
 build). A widget change is looked at there in both themes before it ships.
 Dialogs also share the global widget classes at the end of `src/app.css`
@@ -147,24 +185,30 @@ is not done until its phone test passes.
 
 ## MCP Tool Naming
 
-The vault's MCP tools (`cerboid/src/mcp/mod.rs`, spec `mcp-tool-naming`) are
+The vault's MCP tools (`cerboid/src/mcp/mod.rs`; spec `mcp-tool-naming` in
+change `consistent-mcp-tool-names`) are
 named `<object>_<verb>`, object first, lowercase with underscores:
 `page_read`, `memory_update`, `view_list`. A tool about a part of an object
-keeps the object first: `ontology_add_type`, `page_backlinks`. Verbs come only
-from this set:
+keeps the object first: `ontology_add_type`, `page_backlinks`. Verbs on an
+object come only from this set:
 
 | Verb | Meaning |
 |---|---|
 | `list` | several objects, short entries |
 | `read` | one whole object (never `get`) |
 | `create` | a new object; returns its uuid |
-| `update` | replace an existing object as a whole; takes `read`'s `version` as `base_version` |
+| `update` | replace an existing object as a whole; takes `read`'s `version` as `base_version` where `read` returns one (pages and memories; not views) |
 | `edit` | apply one small edit (an operation) to an object too large to resend |
 | `delete` / `restore` | to the vault trash / back from it |
 | `rename` / `move` | change the title / the virtual path |
 
-Files outside the vault (`host_*`) are files, not objects: they use `read`
-and `write`. A new object type gets the full set it needs (`list`, `read`,
+Tools that are not operations on one object keep their own words: `guide`,
+`search_hybrid`, `search_text`, `search_semantic`, `sparql_query`,
+`index_status`, `index_rebuild`, `ontology_import`, `trash_list` and the
+`git_*` tools. Files outside the vault (`host_*`) are files, not objects:
+they use `list`, `read` and `write`. `page_delete` and `page_restore` also
+serve databases and canvases, which have no `delete` of their own. A new
+object type gets the full set it needs (`list`, `read`,
 `create`, `update` or `edit`, `delete`) under these names. Renaming a tool
 renames it everywhere (guides, skills, `AGENTS.md` text, man page, tests),
 with no alias for the old name. The daemon's own calls (`Call::*`) and their

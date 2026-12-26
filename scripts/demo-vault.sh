@@ -3,7 +3,8 @@
 # annotated notes about a fictional trip and some reading, in folders.
 # Every name, place and number in it is invented.
 #
-#   scripts/demo-vault.sh <dir>        # <dir> must not exist yet
+#   scripts/demo-vault.sh <dir>        # <dir> must not exist yet; the vault
+#                                      # is <dir>/demo.cerbo
 #
 # Uses `cerbo` from PATH, or CERBO_BIN.
 set -euo pipefail
@@ -13,7 +14,8 @@ dir=${1:?usage: demo-vault.sh <dir>}
 cerbo=${CERBO_BIN:-cerbo}
 mkdir -p "$dir"
 cd "$dir"
-"$cerbo" init > /dev/null
+"$cerbo" init Demo > /dev/null
+cd demo.cerbo
 
 new() { "$cerbo" page create --json "$1" | sed 's/.*"uuid":"\([^"]*\)".*/\1/'; }
 write() { "$cerbo" page write "$1" "$2" > /dev/null; }

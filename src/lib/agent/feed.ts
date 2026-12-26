@@ -4,11 +4,12 @@
  * the reducer is tested without an agent or a daemon.
  */
 
+import type { AttachmentInfo } from './attachments';
 import type { AgentChoice, ApprovalInfo, ApprovalOutcome, PageRef, SessionEvent, SessionEventBody, SessionState, UsageReport } from './types';
 import type { DiffFile } from '../object-types';
 
 export type FeedItem =
-  | { kind: 'user'; key: number; text: string; context: PageRef[] }
+  | { kind: 'user'; key: number; text: string; context: PageRef[]; attachments: AttachmentInfo[] }
   | { kind: 'agent'; key: number; text: string }
   | { kind: 'thought'; key: number; text: string }
   | {
@@ -107,7 +108,7 @@ export function buildSessionView(events: readonly SessionEvent[]): SessionView {
     lastSeq = Math.max(lastSeq, seq);
     switch (body.type) {
       case 'user_message':
-        push({ kind: 'user', key: seq, text: body.text, context: body.context ?? [] });
+        push({ kind: 'user', key: seq, text: body.text, context: body.context ?? [], attachments: body.attachments ?? [] });
         break;
       case 'agent_text':
       case 'agent_thought': {

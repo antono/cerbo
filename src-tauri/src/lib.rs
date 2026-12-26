@@ -16,9 +16,11 @@ mod object;
 mod ontology;
 mod page;
 mod paths;
+mod remote_notification;
 mod search_history;
 mod semantic;
 mod storage;
+mod temporary;
 mod vault;
 mod view;
 mod window;
@@ -250,6 +252,16 @@ pub fn run_with_link(link: Option<String>) {
         .manage(WatcherState::default())
         .manage(ActiveVaultState::default())
         .manage(IndexGate::default())
+        .manage(remote_notification::RemoteNotifications::default())
+        // The window manager's close (Alt+F4) never runs `app_exit`: keep the
+        // size before the window goes.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Err(e) = window::save_size_for(window) {
+                    eprintln!("Warning: could not save the window size: {e}");
+                }
+            }
+        })
         .setup(|app| {
             #[cfg(target_os = "android")]
             android::use_app_dirs(app.handle());
@@ -272,6 +284,9 @@ pub fn run_with_link(link: Option<String>) {
                 .inspect_err(|e| eprintln!("Warning: could not take the app lock: {e}"))
                 .ok();
             app.manage(AppPresence(presence));
+            // What an earlier run left of its temporary objects goes before
+            // anything is shown (spec `temporary-objects`).
+            temporary::clear(app.handle());
             agent::start(app.handle());
             // A missing or unreadable size only means the default one. A phone
             // has no window size to restore.
@@ -288,6 +303,8 @@ pub fn run_with_link(link: Option<String>) {
             agent::agent_list,
             agent::session_create,
             agent::session_send,
+            agent::agent_read_files,
+            agent::agent_clipboard_files,
             agent::session_cancel,
             agent::session_option_set,
             agent::agent_options,
@@ -325,13 +342,22 @@ pub fn run_with_link(link: Option<String>) {
             info::object_types,
             info::git_object_versions,
             info::git_restore,
+            info::git_discard,
+            info::trash_empty,
+            page::trash_list,
+            page::trash_restore,
             git_commit::git_draft_request,
             git_commit::git_draft_body,
             git_commit::git_commit,
             git_commit::git_exit_commit,
+            temporary::temporary_list,
+            temporary::temporary_save,
+            temporary::temporary_discard,
+            temporary::temporary_gone,
             // remote changes, sync and its conflicts
             git_sync::git_watch_remote_changes,
             git_sync::git_remote_notification,
+            git_sync::git_clear_remote_notification,
             git_sync::git_sync,
             git_sync::git_resolve,
             git_sync::git_abort,
@@ -445,6 +471,8 @@ fn app_exit(app: tauri::AppHandle) {
     if let Err(e) = window::save_size(&app) {
         eprintln!("Warning: could not save the window size: {e}");
     }
+    // Temporary objects that were not saved go with the app.
+    temporary::clear(&app);
     app.exit(0);
 }
 

@@ -134,6 +134,9 @@ pub struct SessionSpec {
     pub protected: Vec<PathBuf>,
     /// What of the user's own setup the agent gets.
     pub shares: HostShares,
+    /// The directory of the files sent with the session's messages, bound
+    /// read-only at its real path so a `file://` link to one works.
+    pub files_dir: Option<PathBuf>,
 }
 
 // ── The user's own setup ─────────────────────────────────────────────────────
@@ -357,6 +360,10 @@ pub fn bwrap_args(spec: &SessionSpec, fs: &dyn HostFs) -> Result<Vec<String>, St
     push(&["--ro-bind", &vault, &vault]);
     // The agent's own home, writable, with the login file bound over it.
     push(&["--bind", &spec.agent_home.to_string_lossy(), SANDBOX_HOME]);
+    // Only the session's own files of the session store, never its feeds.
+    if let Some(files) = spec.files_dir.as_ref().filter(|dir| dir.is_absolute() && fs.exists(dir)) {
+        push(&["--ro-bind", &files.to_string_lossy(), &files.to_string_lossy()]);
+    }
     if let Some(login) = &spec.login_file {
         let inside = login_inside(spec.kind, SANDBOX_HOME);
         // Agilo's settings hold the API key and are the person's to change:
@@ -1068,11 +1075,25 @@ mod tests {
             host_path: None,
             protected: Vec::new(),
             shares: HostShares::default(),
+            files_dir: None,
         }
     }
 
     fn pair_present(args: &[String], flag: &str, a: &str, b: &str) -> bool {
         args.windows(3).any(|w| w[0] == flag && w[1] == a && w[2] == b)
+    }
+
+    #[test]
+    fn the_sessions_files_are_bound_read_only_and_nothing_else_of_the_store() {
+        let files = "/data/cerbo/sessions/v/s137.files";
+        let mut fs = nixos();
+        fs.present.insert(files);
+        let with = SessionSpec { files_dir: Some(files.into()), ..spec() };
+        let args = bwrap_args(&with, &fs).unwrap();
+        assert!(pair_present(&args, "--ro-bind", files, files), "{args:?}");
+        assert!(!args.iter().any(|a| a == "/data/cerbo/sessions" || a == "/data/cerbo/sessions/v"), "{args:?}");
+        // A directory that is not there is not bound (bwrap would fail on it).
+        assert!(!bwrap_args(&with, &nixos()).unwrap().iter().any(|a| a == files));
     }
 
     #[test]

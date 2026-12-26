@@ -24,7 +24,7 @@ A row SHALL show the object's title and its type's icon, and SHALL name the type
 - **THEN** the image viewer shows `map.png`
 
 ### Requirement: Object row actions
-A non-page object's row menu SHALL offer Open, Add to chat context, Move to…, Rename and Delete. Move SHALL change only the object's virtual path; Rename SHALL change only its title; Delete SHALL move it to the trash after confirmation; Add to chat context SHALL add the object to the agent composer's context.
+A non-page object's row menu SHALL offer Open, Add to chat context, Move to…, Rename, Move up, Move down and Delete. Move SHALL change only the object's virtual path; Rename SHALL change only its title; Delete SHALL move it to the trash after confirmation; Add to chat context SHALL add the object to the agent composer's context.
 
 #### Scenario: Move an ontology
 - **WHEN** the person moves the ontology "Vocab" to the folder `meta`
@@ -39,11 +39,11 @@ A non-page object's row menu SHALL offer Open, Add to chat context, Move to…, 
 - **THEN** the agent composer shows a chip "Vocab"
 
 ### Requirement: Type filter
-The tree SHALL have a filter of object types offering each type present in the vault. The filter SHALL be kept per vault on this device and SHALL NOT be written into the vault. By default every type SHALL be shown except attachments.
+The tree SHALL have a filter of object types offering each type present in the vault. The filter SHALL be kept per vault on this device and SHALL NOT be written into the vault. By default every type SHALL be shown except attachments and agent memories.
 
-#### Scenario: Attachments hidden by default
+#### Scenario: Attachments and agent memories hidden by default
 - **WHEN** a vault is opened for the first time on this device
-- **THEN** the tree shows pages, ontologies and databases, and no attachments
+- **THEN** the tree shows pages, ontologies databases and canvases, and no attachments or agent memories
 
 #### Scenario: Show attachments
 - **WHEN** the person turns attachments on in the filter and reopens the vault

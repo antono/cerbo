@@ -136,7 +136,7 @@ describe('git setup in Vault info', () => {
     before(async function () {
       server = await SshServer.start();
       if (!server) {
-        console.warn('sshd is not on PATH: the SSH remote e2e tests are skipped (run them in `nix develop`)');
+        console.warn('sshd is not on PATH: the SSH remote e2e tests are skipped (run them in `devenv shell`)');
         this.skip();
       }
       server.newClientKey('id_ed25519');

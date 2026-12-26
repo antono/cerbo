@@ -6,7 +6,7 @@ The fastest way to use [Cerbo]{schema:SoftwareApplication} is to **talk to an [a
 
 ## Step 1. Open your vault
 
-Start [cerbo-desktop]{schema:SoftwareApplication} and open a [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42): `Ctrl+O` opens the vault selector, and `Ctrl+Shift+O` adds a vault. **New vault** makes an empty one, **Add vault from git** clones one (with a progress bar), and **Import vault…** brings notes in from another app.
+Start [cerbo-desktop]{schema:SoftwareApplication} and open a [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42): `Ctrl+O` opens the vault selector, and `Ctrl+Shift+O` adds a vault. **New vault** makes an empty one, **Add vault from git** clones one (with a progress bar), and **Import vault…** brings notes in from another app (the last two are in the command list, `Ctrl+Shift+P`).
 
 A new or cloned vault goes into Cerbo's vault storage as a folder named after it: *My Notes* becomes `my-notes.cerbo`. You never have to pick a folder, but you can.
 
@@ -16,7 +16,7 @@ A new or cloned vault goes into Cerbo's vault storage as a folder named after it
 
 The **[Agent tab]{schema:DefinedTerm}** is in the right sidebar. In its header:
 
-- **Agent picker:** [OpenCode]{schema:SoftwareApplication}, [Claude Code]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
+- The gear **Agent settings**, where you pick the agent: [OpenCode]{schema:SoftwareApplication}, [Claude Code]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
 - **Connection state** of the agent.
 - **New session** and **Sessions**, a list of earlier conversations.
 - A **context pill** next to the model: how full the model's context window is (amber from 70%, red from 90%). Tap it to see the tokens, the cost and what fills the window.
@@ -27,7 +27,7 @@ If no agent is installed, the tab tells you what to install and offers to check 
 
 ## Step 3. Choose how much the agent may do
 
-The tab shows the vault's **[permission level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f)**:
+**Agent settings** also holds the vault's **[permission level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f)**:
 
 | Permission | What the agent can do |
 |------------|-----------------------|
@@ -81,13 +81,13 @@ You can always edit [pages](cerbo:///e3e19ec8-b687-48f4-8fba-3e258fd0e7c4) yours
 
 | Keys | Action |
 |------|--------|
-| `Ctrl+P` | Search pages by title. Start with `?` to search the text of pages |
+| `Ctrl+P` | Search pages, databases, files and views by title. Start with `?` to search the text of pages |
 | `Ctrl+Shift+P` | All commands |
 | `Ctrl+N` | New note (the **+** button next to the tree has every kind of object, a canvas among them) |
 | `Ctrl+E` | Switch between Write and Preview |
 | `Ctrl+Shift+E` | SPARQL console |
 | `Alt+←` / `Alt+→` | Back / forward, through pages, canvases, databases and ontologies |
-| `J` / `K` | Next / previous page in the sidebar |
+| `J` / `K` (preview) | Next / previous object in the sidebar |
 | `r`, `m`, `Del` (preview) | Rename / move / delete the current page |
 | `F1` | All shortcuts |
 

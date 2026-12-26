@@ -76,7 +76,17 @@ pub mod launch;
 ///    [`Call::CanvasEdit`] and the object type `Canvas` (spec
 ///    `agent-canvas-tools`); an older daemon would answer them with a parse
 ///    error.
-pub const PROTOCOL_VERSION: u32 = 22;
+/// 23: temporary objects (spec `temporary-objects`): the `temporary` flag of
+///    [`Call::PageCreate`], [`Call::DatabaseCreate`] and
+///    [`Call::CanvasCreate`], which an older daemon would ignore and write
+///    into the vault; [`Call::TemporaryList`], [`Call::TemporarySave`],
+///    [`Call::TemporaryDiscard`], [`Call::TemporaryClear`] and
+///    [`Event::TemporaryChanged`].
+/// 24: [`Call::GitDiscard`] and [`Call::TrashEmpty`], the `commit` of
+///    [`Call::GitObjectVersions`] is optional, and [`Call::TrashList`]
+///    entries carry `kind` and `entry` (change `add-vault-history`); an older
+///    daemon would answer the new calls with a parse error.
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Error code of a refused handshake.
 pub const CODE_PROTOCOL_MISMATCH: &str = "protocol_mismatch";
@@ -283,6 +293,19 @@ impl std::error::Error for RpcError {}
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
     Changed,
+    Removed,
+}
+
+/// What happened to a temporary object, as told in an
+/// [`Event::TemporaryChanged`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemporaryChange {
+    /// An agent made it: the window opens it.
+    Created,
+    Changed,
+    /// It is an object of the vault now.
+    Saved,
     Removed,
 }
 
@@ -495,6 +518,49 @@ pub struct PageRef {
     pub comment: Option<String>,
 }
 
+/// The most files one message carries.
+pub const MAX_ATTACHMENTS: usize = 10;
+/// The most bytes of one attached file.
+pub const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
+/// The most bytes of all the files of one message.
+pub const MAX_MESSAGE_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
+
+/// A file sent with a message (change `agent-attachments`): its bytes travel
+/// in the call, base64.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MessageFile {
+    pub name: String,
+    /// The media type the client knows; empty when it knows none.
+    #[serde(default)]
+    pub mime_type: String,
+    /// The bytes, base64 (standard alphabet, padded).
+    pub data: String,
+}
+
+impl MessageFile {
+    pub fn from_bytes(name: impl Into<String>, mime_type: impl Into<String>, bytes: &[u8]) -> Self {
+        use base64::Engine;
+        Self { name: name.into(), mime_type: mime_type.into(), data: base64::engine::general_purpose::STANDARD.encode(bytes) }
+    }
+
+    /// The file's bytes; an error names the file whose data is not base64.
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(self.data.as_bytes()).map_err(|e| format!("the attachment {} is not valid base64: {e}", self.name))
+    }
+}
+
+/// A file of a message as the feed records it: no bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AttachmentInfo {
+    pub name: String,
+    pub mime_type: String,
+    /// Bytes.
+    pub size: u64,
+    /// The name of the stored file in the session's files directory.
+    pub file: String,
+}
+
 /// What is open in the window that sends a message: the object in the main
 /// area and the sidebar view (change `agent-sees-open-object`). The agent is
 /// told when it differs from what its session was last told.
@@ -516,6 +582,9 @@ pub struct OpenRef {
     pub title: String,
     #[serde(rename = "objectType", default)]
     pub object_type: String,
+    /// A temporary object (spec `temporary-objects`): not in the vault.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub temporary: bool,
 }
 
 /// One agent session, as listed.
@@ -574,6 +643,9 @@ pub enum SessionEventBody {
         text: String,
         #[serde(default)]
         context: Vec<PageRef>,
+        /// The files sent with the message; absent in older feeds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AttachmentInfo>,
     },
     AgentText { text: String },
     AgentThought { text: String },
@@ -715,6 +787,10 @@ pub enum Event {
     /// An object of a vault changed: written, created, trashed, or edited
     /// outside Cerbo.
     PageChanged { vault: String, page: String, change: ChangeKind, origin: Origin },
+    /// A temporary object of a vault was made, changed, saved into the vault
+    /// or deleted (spec `temporary-objects`). Sent to app and CLI connections
+    /// only.
+    TemporaryChanged { vault: String, object: String, change: TemporaryChange },
     /// The list of served vaults changed.
     VaultsChanged,
     /// An agent asked for a change that waits for a person.
@@ -771,6 +847,7 @@ impl Event {
     pub fn vault(&self) -> Option<&str> {
         match self {
             Event::PageChanged { vault, .. }
+            | Event::TemporaryChanged { vault, .. }
             | Event::ApprovalResolved { vault, .. }
             | Event::Session { vault, .. }
             | Event::RemoteAhead { vault, .. }
@@ -901,7 +978,8 @@ pub enum Call {
     // Reads
     /// Whether the semantic index is built, usable and current, and how many pages have embeddings.
     IndexStatus { vault: String },
-    /// The pages in the vault trash, newest first.
+    /// The objects in the vault trash, newest first: `{"uuid", "kind",
+    /// "title", "deleted", "entry"}` each.
     TrashList { vault: String },
     /// The prefixes the vault can annotate with.
     OntologyList { vault: String },
@@ -993,6 +1071,32 @@ pub enum Call {
     PagesOfClass { vault: String, class: String },
 
     // Writes
+    /// Add a file as an Attachment object (change `agent-attachment-tools`):
+    /// from `file`, a path, or from `url`, an http(s) address; exactly one.
+    AttachmentCreate {
+        vault: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        /// The attachment's title; the default is the file's name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The attachment's virtual path (its folder).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Change an attachment's title; its stored file keeps its name.
+    AttachmentRename { vault: String, attachment: String, title: String },
+    /// Move an attachment to a folder, or to the root without `path`.
+    AttachmentMove {
+        vault: String,
+        attachment: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// Move an attachment to the vault trash.
+    AttachmentTrash { vault: String, attachment: String },
     PageCreate {
         vault: String,
         title: String,
@@ -1002,6 +1106,10 @@ pub enum Call {
         /// The page's virtual path (its folder).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Make a temporary object, outside the vault (spec
+        /// `temporary-objects`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        temporary: bool,
     },
     /// Replace the page's text. With `base_version`, the `version` that
     /// [`Call::PageRead`] returned for the text the new content was written
@@ -1091,6 +1199,10 @@ pub enum Call {
         /// The database's virtual path (its folder).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Make a temporary object, outside the vault (spec
+        /// `temporary-objects`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        temporary: bool,
     },
     /// Apply one edit to a database: a table, a column or a row. The answer
     /// is the database after the edit, with the id of a row `addRow` made.
@@ -1102,7 +1214,23 @@ pub enum Call {
         /// The canvas's virtual path (its folder).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+        /// Make a temporary object, outside the vault (spec
+        /// `temporary-objects`).
+        #[serde(default, skip_serializing_if = "is_false")]
+        temporary: bool,
     },
+    /// The temporary objects of a vault, oldest first: `[{uuid, title,
+    /// type, virtualPath}]` (spec `temporary-objects`). A person's clients
+    /// only.
+    TemporaryList { vault: String },
+    /// Make a temporary object an object of the vault, with the same uuid. A
+    /// person's clients only.
+    TemporarySave { vault: String, object: String },
+    /// Delete a temporary object at once. A person's clients only.
+    TemporaryDiscard { vault: String, object: String },
+    /// Delete every vault's temporary objects (the app quits or starts). A
+    /// person's clients only.
+    TemporaryClear {},
     /// Apply operations to a canvas, all or none (design D5). With
     /// `base_version`, the `version` the operations were made against, a
     /// canvas changed since is refused with [`CODE_CONFLICT`]. The answer is
@@ -1247,8 +1375,24 @@ pub enum Call {
     },
     /// What commit `commit` changed in object `object`'s text files: a
     /// [`crate::git::ObjectVersions`] (the History tab's Preview, spec
-    /// `vault-git`). Reads only.
-    GitObjectVersions { vault: String, object: String, commit: String },
+    /// `vault-git`). Without `commit`: how the object now differs from HEAD
+    /// (the vault history's View diff). Reads only.
+    GitObjectVersions {
+        vault: String,
+        object: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
+    /// Put object `object` back as HEAD has it and commit nothing (the vault
+    /// history's Discard changes, spec `vault-git`): `{"result"}`, one of
+    /// `reverted`, `trashed` (an object HEAD does not hold in the vault goes
+    /// to the trash), `restored` (it was trashed or gone) and `unchanged`. A
+    /// person's client only.
+    GitDiscard { vault: String, object: String },
+    /// Remove every entry of the vault trash for good: `{"removed": n}`
+    /// (spec `object-trash`, "Emptying the trash"). A person's client only,
+    /// at every agent level.
+    TrashEmpty { vault: String },
     /// Bring object `object` back as commit `commit` left it (all its files,
     /// its title and folder) and commit that alone as a new commit on top: a
     /// [`crate::git::CommitReport`], or `{"committed": false}` when nothing
@@ -1302,6 +1446,9 @@ pub enum Call {
         /// What is open in the sending window; absent from older clients.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         open: Option<OpenState>,
+        /// Files sent with the message; absent from older clients.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<MessageFile>,
     },
     /// Cancel the agent's current turn.
     SessionCancel { session: String },
@@ -1381,6 +1528,10 @@ impl Call {
                 | Call::PageRename { .. }
                 | Call::PageMove { .. }
                 | Call::PageTrash { .. }
+                | Call::AttachmentCreate { .. }
+                | Call::AttachmentRename { .. }
+                | Call::AttachmentMove { .. }
+                | Call::AttachmentTrash { .. }
                 | Call::MemoryWrite { .. }
                 | Call::MemoryDelete { .. }
                 | Call::LinkAdd { .. }
@@ -1403,7 +1554,16 @@ impl Call {
                 | Call::GitInit { .. }
                 | Call::GitRemote { .. }
                 | Call::GitRestore { .. }
+                | Call::GitDiscard { .. }
+                | Call::TrashEmpty { .. }
         )
+    }
+
+    /// True for the calls that only a person's client may make, whatever the
+    /// vault's agent level: the person-only git calls, and emptying the
+    /// trash, which destroys what an agent's delete only moved there.
+    pub fn is_person_only(&self) -> bool {
+        self.is_person_only_git() || matches!(self, Call::TrashEmpty { .. })
     }
 
     /// True for the git calls that only a person's client may make: abort
@@ -1415,7 +1575,11 @@ impl Call {
     pub fn is_person_only_git(&self) -> bool {
         matches!(
             self,
-            Call::GitAbort { .. } | Call::GitInit { .. } | Call::GitRemote { .. } | Call::GitRestore { .. }
+            Call::GitAbort { .. }
+                | Call::GitInit { .. }
+                | Call::GitRemote { .. }
+                | Call::GitRestore { .. }
+                | Call::GitDiscard { .. }
         )
     }
 
@@ -1434,6 +1598,7 @@ impl Call {
                 | Call::GitShow { .. }
                 | Call::GitObjectVersions { .. }
                 | Call::GitRestore { .. }
+                | Call::GitDiscard { .. }
                 | Call::GitDraftRequest { .. }
                 | Call::GitConflicts { .. }
         )
@@ -1458,6 +1623,10 @@ impl Call {
             Call::PageRename { .. } => "rename",
             Call::PageMove { .. } => "move",
             Call::PageTrash { .. } => "trash",
+            Call::AttachmentCreate { .. } => "attachment_create",
+            Call::AttachmentRename { .. } => "attachment_rename",
+            Call::AttachmentMove { .. } => "attachment_move",
+            Call::AttachmentTrash { .. } => "attachment_delete",
             Call::MemoryWrite { .. } => "memory_write",
             Call::MemoryDelete { .. } => "memory_delete",
             Call::LinkAdd { .. } => "link",
@@ -1480,6 +1649,8 @@ impl Call {
             Call::GitInit { .. } => "git_init",
             Call::GitRemote { .. } => "git_remote",
             Call::GitRestore { .. } => "git_restore",
+            Call::GitDiscard { .. } => "git_discard",
+            Call::TrashEmpty { .. } => "trash_empty",
             _ => return None,
         })
     }
@@ -1493,6 +1664,7 @@ impl Call {
             | Call::VaultFetch { .. }
             | Call::VaultClose { .. }
             | Call::Stop
+            | Call::TemporaryClear {}
             | Call::Subscribe { .. }
             | Call::ApprovalList { .. }
             | Call::ApprovalAnswer { .. }
@@ -1512,9 +1684,16 @@ impl Call {
             | Call::HostRead { vault, .. }
             | Call::HostWrite { vault, .. }
             | Call::PageList { vault }
+            | Call::TemporaryList { vault }
+            | Call::TemporarySave { vault, .. }
+            | Call::TemporaryDiscard { vault, .. }
             | Call::PageRead { vault, .. }
             | Call::AttachmentList { vault, .. }
             | Call::AttachmentInfo { vault, .. }
+            | Call::AttachmentCreate { vault, .. }
+            | Call::AttachmentRename { vault, .. }
+            | Call::AttachmentMove { vault, .. }
+            | Call::AttachmentTrash { vault, .. }
             | Call::Links { vault }
             | Call::Backlinks { vault, .. }
             | Call::OutgoingLinks { vault, .. }
@@ -1568,6 +1747,8 @@ impl Call {
             | Call::GitShow { vault, .. }
             | Call::GitObjectVersions { vault, .. }
             | Call::GitRestore { vault, .. }
+            | Call::GitDiscard { vault, .. }
+            | Call::TrashEmpty { vault }
             | Call::GitDraftRequest { vault }
             | Call::GitConflicts { vault } => Some(vault),
         }
@@ -1778,6 +1959,25 @@ mod tests {
     }
 
     #[test]
+    fn discard_and_trash_empty_are_person_only_writes() {
+        let discard = Call::GitDiscard { vault: "abc".into(), object: "o".into() };
+        let line = round_trip(Request { id: 137, call: discard.clone() });
+        assert_eq!(line, r#"{"id":137,"method":"git_discard","params":{"vault":"abc","object":"o"}}"#);
+        assert!(discard.is_write() && discard.is_git() && discard.is_person_only_git() && discard.is_person_only());
+        let empty = Call::TrashEmpty { vault: "abc".into() };
+        let line = round_trip(Request { id: 137, call: empty.clone() });
+        assert_eq!(line, r#"{"id":137,"method":"trash_empty","params":{"vault":"abc"}}"#);
+        assert!(empty.is_write() && !empty.is_git() && !empty.is_person_only_git() && empty.is_person_only());
+        assert_eq!(empty.vault(), Some("abc"));
+        // The uncommitted versions: no commit.
+        let line = round_trip(Request {
+            id: 137,
+            call: Call::GitObjectVersions { vault: "abc".into(), object: "o".into(), commit: None },
+        });
+        assert_eq!(line, r#"{"id":137,"method":"git_object_versions","params":{"vault":"abc","object":"o"}}"#);
+    }
+
+    #[test]
     fn git_init_and_git_remote_round_trip_as_person_only_writes() {
         let line = round_trip(Request { id: 137, call: Call::GitInit { vault: "abc".into(), remote: None } });
         assert_eq!(line, r#"{"id":137,"method":"git_init","params":{"vault":"abc"}}"#);
@@ -1874,7 +2074,7 @@ mod tests {
         });
         round_trip(Request {
             id: 4,
-            call: Call::PageCreate { vault: "v".into(), title: "T".into(), content: None, path: Some("a/b".into()) },
+            call: Call::PageCreate { vault: "v".into(), title: "T".into(), content: None, path: Some("a/b".into()), temporary: false },
         });
         round_trip(Request { id: 5, call: Call::PageMove { vault: "v".into(), page: "p".into(), path: None } });
         round_trip(Request {
@@ -1901,7 +2101,7 @@ mod tests {
         use crate::database_edit::DatabaseEdit;
         let list = Call::DatabaseList { vault: "v".into() };
         let read = Call::DatabaseRead { vault: "v".into(), database: "d".into() };
-        let create = Call::DatabaseCreate { vault: "v".into(), title: "Library".into(), path: Some("home".into()) };
+        let create = Call::DatabaseCreate { vault: "v".into(), title: "Library".into(), path: Some("home".into()), temporary: false };
         let edit = Call::DatabaseEdit {
             vault: "v".into(),
             database: "d".into(),
@@ -1934,12 +2134,46 @@ mod tests {
     }
 
     #[test]
+    fn temporary_calls_and_flag_round_trip() {
+        const { assert!(PROTOCOL_VERSION >= 23, "temporary objects came with protocol 23") };
+        let create = Call::PageCreate { vault: "v".into(), title: "T".into(), content: None, path: None, temporary: true };
+        assert_eq!(
+            round_trip(Request { id: 1, call: create }),
+            r#"{"id":1,"method":"page_create","params":{"vault":"v","title":"T","temporary":true}}"#
+        );
+        // A request without the flag makes a vault object.
+        let plain: Request = serde_json::from_str(r#"{"id":2,"method":"database_create","params":{"vault":"v","title":"T"}}"#).unwrap();
+        assert!(matches!(plain.call, Call::DatabaseCreate { temporary: false, .. }));
+        let save = Call::TemporarySave { vault: "v".into(), object: "o".into() };
+        assert_eq!(
+            round_trip(Request { id: 3, call: save.clone() }),
+            r#"{"id":3,"method":"temporary_save","params":{"vault":"v","object":"o"}}"#
+        );
+        let list = Call::TemporaryList { vault: "v".into() };
+        let discard = Call::TemporaryDiscard { vault: "v".into(), object: "o".into() };
+        for call in [&save, &list, &discard] {
+            round_trip(Request { id: 4, call: call.clone() });
+            assert_eq!(call.vault(), Some("v"));
+            // They never go through the vault's write path.
+            assert!(!call.is_write());
+        }
+        assert_eq!(round_trip(Request { id: 5, call: Call::TemporaryClear {} }), r#"{"id":5,"method":"temporary_clear","params":{}}"#);
+        assert_eq!(Call::TemporaryClear {}.vault(), None);
+        let event = Event::TemporaryChanged { vault: "v".into(), object: "o".into(), change: TemporaryChange::Created };
+        assert_eq!(event.vault(), Some("v"));
+        assert_eq!(
+            round_trip(ServerMessage::Event { event }),
+            r#"{"type":"event","event":{"kind":"temporary_changed","vault":"v","object":"o","change":"created"}}"#
+        );
+    }
+
+    #[test]
     fn canvas_calls_round_trip_and_only_create_and_edit_are_writes() {
         use crate::canvas_edit::CanvasOp;
         const { assert!(PROTOCOL_VERSION >= 22, "the canvas calls came with protocol 22") };
         let list = Call::CanvasList { vault: "v".into() };
         let read = Call::CanvasRead { vault: "v".into(), canvas: "c".into() };
-        let create = Call::CanvasCreate { vault: "v".into(), title: "Map".into(), path: Some("projects".into()) };
+        let create = Call::CanvasCreate { vault: "v".into(), title: "Map".into(), path: Some("projects".into()), temporary: false };
         let edit = Call::CanvasEdit {
             vault: "v".into(),
             canvas: "c".into(),
@@ -2016,6 +2250,32 @@ mod tests {
     }
 
     #[test]
+    fn a_message_carries_files_and_the_feed_names_them() {
+        let file = MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71]);
+        assert_eq!(file.bytes().unwrap(), vec![137, 80, 78, 71]);
+        assert!(MessageFile { data: "not base64!".into(), ..file.clone() }.bytes().unwrap_err().contains("shot.png"));
+        let line = serde_json::to_string(&Request {
+            id: 1,
+            call: Call::SessionSend { session: "s".into(), text: String::new(), context: vec![], open: None, attachments: vec![file.clone()] },
+        })
+        .unwrap();
+        assert!(line.contains(r#""attachments":[{"name":"shot.png","mime_type":"image/png","data":"iVBORw=="}]"#), "{line}");
+        let back: Request = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.call, Call::SessionSend { session: "s".into(), text: String::new(), context: vec![], open: None, attachments: vec![file] });
+        // An old feed line has no attachments; a new one without files writes none.
+        let old: SessionEventBody = serde_json::from_str(r#"{"type":"user_message","text":"x","context":[]}"#).unwrap();
+        assert_eq!(old, SessionEventBody::UserMessage { text: "x".into(), context: vec![], attachments: vec![] });
+        assert!(!serde_json::to_string(&old).unwrap().contains("attachments"));
+        let with = SessionEventBody::UserMessage {
+            text: String::new(),
+            context: vec![],
+            attachments: vec![AttachmentInfo { name: "shot.png".into(), mime_type: "image/png".into(), size: 4, file: "1-shot.png".into() }],
+        };
+        let json = serde_json::to_string(&with).unwrap();
+        assert_eq!(serde_json::from_str::<SessionEventBody>(&json).unwrap(), with);
+    }
+
+    #[test]
     fn session_calls_round_trip_with_their_wire_form() {
         let line = round_trip(Request { id: 1, call: Call::AgentList {} });
         assert_eq!(line, r#"{"id":1,"method":"agent_list","params":{}}"#);
@@ -2038,6 +2298,7 @@ mod tests {
                     PageRef { path: String::new(), title: "Chat".into(), quote: Some("net 137 days".into()), comment: Some("why?".into()) },
                 ],
                 open: None,
+                attachments: Vec::new(),
             },
         });
         assert_eq!(
@@ -2060,7 +2321,7 @@ mod tests {
     fn session_call_params_take_their_defaults() {
         let req: Request =
             serde_json::from_str(r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x"}}"#).unwrap();
-        assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None });
+        assert_eq!(req.call, Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() });
         let req: Request = serde_json::from_str(
             r#"{"id":1,"method":"session_send","params":{"session":"s","text":"x","open":{"object":{"uuid":"u","title":"Index","objectType":"Note"},"view":{"uuid":"v","title":"All notes","objectType":"View"}}}}"#,
         )
@@ -2083,7 +2344,7 @@ mod tests {
             Call::SessionCreate { vault: "v".into(), agent: AgentKind::Claude, resume_from: None, ephemeral: false, text_only: false }.vault(),
             Some("v")
         );
-        assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None }.is_write());
+        assert!(!Call::SessionSend { session: "s".into(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }.is_write());
     }
 
     #[test]
@@ -2154,7 +2415,7 @@ mod tests {
     #[test]
     fn every_session_event_body_round_trips_with_its_tag() {
         let bodies = [
-            (SessionEventBody::UserMessage { text: "hi".into(), context: vec![] }, "user_message"),
+            (SessionEventBody::UserMessage { text: "hi".into(), context: vec![], attachments: vec![] }, "user_message"),
             (SessionEventBody::AgentText { text: "a".into() }, "agent_text"),
             (SessionEventBody::AgentThought { text: "t".into() }, "agent_thought"),
             (
@@ -2201,7 +2462,7 @@ mod tests {
         assert!(line.contains(r#""how":"transcript""#), "{line}");
         // The context may be omitted.
         let body: SessionEventBody = serde_json::from_str(r#"{"type":"user_message","text":"x"}"#).unwrap();
-        assert_eq!(body, SessionEventBody::UserMessage { text: "x".into(), context: vec![] });
+        assert_eq!(body, SessionEventBody::UserMessage { text: "x".into(), context: vec![], attachments: vec![] });
     }
 
     #[test]

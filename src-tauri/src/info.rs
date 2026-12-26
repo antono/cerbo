@@ -122,7 +122,7 @@ pub async fn git_object_versions(
     link: State<'_, DaemonLink>,
     vault_id: String,
     object: String,
-    commit: String,
+    commit: Option<String>,
 ) -> Result<Value, CommandError> {
     call(link, Call::GitObjectVersions { vault: vault_id, object, commit }).await
 }
@@ -137,4 +137,19 @@ pub async fn git_restore(
     commit: String,
 ) -> Result<Value, CommandError> {
     call(link, Call::GitRestore { vault: vault_id, object, commit }).await
+}
+
+/// Put object `object` back as the last commit has it, committing nothing
+/// (cerboid's `git_discard`; the vault history's Discard changes). Answers
+/// `{"result"}`: `reverted`, `trashed`, `restored` or `unchanged`.
+#[tauri::command]
+pub async fn git_discard(link: State<'_, DaemonLink>, vault_id: String, object: String) -> Result<Value, CommandError> {
+    call(link, Call::GitDiscard { vault: vault_id, object }).await
+}
+
+/// Remove every entry of the vault trash for good (cerboid's `trash_empty`,
+/// spec `object-trash`): `{"removed": n}`.
+#[tauri::command]
+pub async fn trash_empty(link: State<'_, DaemonLink>, vault_id: String) -> Result<Value, CommandError> {
+    call(link, Call::TrashEmpty { vault: vault_id }).await
 }

@@ -37,11 +37,11 @@ The system SHALL update all release version metadata before creating the release
 - **THEN** the workflow SHALL update the repository version files so the source tree matches the release version
 
 ### Requirement: Linux release artifacts
-The system SHALL build Linux release artifacts for `tgz`, `AppImage`, `deb`, and `rpm`.
+The system SHALL build a Linux `deb` release artifact of the desktop app, named `cerbo-desktop_<version>_amd64.deb`.
 
 #### Scenario: Linux artifacts are built
 - **WHEN** the workflow runs on a Linux runner for a release tag
-- **THEN** the workflow SHALL produce `tgz`, `AppImage`, `deb`, and `rpm` artifacts for upload
+- **THEN** the workflow SHALL produce the `deb` artifact for upload
 
 ### Requirement: macOS release artifact
 The system SHOULD build a macOS `dmg` release artifact in a follow-up change once the Nix packaging issue is resolved.
@@ -65,13 +65,11 @@ The system SHALL publish a GitHub Release for the new tag and upload all built a
 - **THEN** the workflow SHALL create or update the GitHub Release for the tag and upload all artifacts
 
 ### Requirement: Installation instructions included
-The system SHALL include concise installation instructions for CLI and desktop users in the GitHub Release body.
+The system SHALL include concise installation instructions for the `cerbo-desktop` application and the `cerbo` CLI in the GitHub Release body.
 
 #### Scenario: Instructions are shown
 - **WHEN** the GitHub Release is created
-- **THEN** the release body SHALL include installation instructions for Nix-based systems, Debian-based systems, Red Hat-based systems, and macOS
-- **AND WHEN** the instructions are displayed
-- **THEN** they SHALL distinguish between the `cerbo` CLI and `cerbo-desktop` application
+- **THEN** the release body SHALL include installation instructions for Nix-based and Debian-based systems
 
 ### Requirement: Bounded release jobs
 The system SHALL enforce a 20 minute timeout on each release job.
@@ -81,8 +79,8 @@ The system SHALL enforce a 20 minute timeout on each release job.
 - **THEN** GitHub Actions SHALL terminate the job
 
 ### Requirement: Local workflow validation
-The system SHALL provide a flake-backed local validation path for the release workflow so maintainers can test workflow commands before pushing.
+The system SHALL provide a flake-backed local validation path for the release workflow so maintainers can lint it before pushing.
 
 #### Scenario: Maintainer validates the workflow locally
-- **WHEN** a maintainer runs the repo's flake validation command in the Nix environment
-- **THEN** the workflow-related commands and checks SHALL run locally with the same dependencies used in CI
+- **WHEN** a maintainer runs the flake check `release-workflow` (or `nix run .#release-workflow-check`)
+- **THEN** `actionlint` SHALL check `.github/workflows/release.yml`

@@ -1,84 +1,65 @@
 # Vault Management
 
 ## Purpose
-Manage vault initialization and registration using `cerbo init` command.
+Manage vault initialization, discovery and registration.
 ## Requirements
 
 ### Requirement: Initialize vault
-The system SHALL provide `cerbo init` command that initializes a new vault in the current
-directory. The command SHALL create `.cerbo/` directory with `objects/` and
-`ontology-map.toml`. The command SHALL create bundled ontology objects (Schema.org, FOAF).
-The command SHALL ensure that the vault root contains a `.gitignore` file with a line of
-exactly `/cerbo/`, so the materialised symlink tree (see the `vault-symlink` capability) is
-never committed, and a line of exactly `/.cerbo/trash/`, so deleted objects are not
-committed.
+The system SHALL provide `cerbo init` as specified by the `vault-init` capability. The command SHALL ensure that the vault root contains a `.gitignore` file with the line `/cerbo/`, so the materialised symlink tree (see the `vault-symlink` capability) is never committed. It SHALL NOT ignore `trash/`, which is committed.
 
 #### Scenario: Initialize new vault
-- **WHEN** user runs `cerbo init` in an empty directory
-- **THEN** `.cerbo/` directory is created
-- **THEN** `.cerbo/objects/` directory is created
-- **THEN** `.cerbo/ontology-map.toml` is created
-- **THEN** Schema.org ontology object is created in `.cerbo/objects/<uuid>/`
-- **THEN** FOAF ontology object is created in `.cerbo/objects/<uuid>/`
+- **WHEN** user runs `cerbo init NAME`
+- **THEN** `cerbo.toml`, `vault/` and `trash/` are created in `./<slug>.cerbo/`
 - **THEN** `.gitignore` is created at the vault root containing the line `/cerbo/`
-- **THEN** `.gitignore` contains the line `/.cerbo/trash/`
-- **THEN** no `.cerbo/index.json` is created
-
-#### Scenario: Re-run init on existing vault
-- **WHEN** user runs `cerbo init` on a directory with existing `.cerbo/`
-- **THEN** the command SHALL succeed without error
-- **THEN** existing objects SHALL NOT be deleted
-- **THEN** existing `ontology-map.toml` SHALL NOT be overwritten
 
 #### Scenario: Append `/cerbo/` to existing `.gitignore`
-- **WHEN** user runs `cerbo init` in a directory where `.gitignore` exists and does NOT already contain a line exactly matching `/cerbo/`
-- **THEN** the command appends a section to `.gitignore` containing a one-line comment (e.g. `# Cerbo symlink tree (regenerate with: cerbo symlink)`) followed by the line `/cerbo/`
+- **WHEN** user runs `cerbo init` in a vault whose `.gitignore` exists and has no `/cerbo/` or `cerbo/` line
+- **THEN** the command appends a one-line comment (`# Cerbo symlink tree (regenerate with: cerbo symlink)`) followed by the line `/cerbo/`
 - **THEN** prior `.gitignore` contents SHALL NOT be modified or reordered
 
 #### Scenario: `.gitignore` already has the entry
-- **WHEN** user runs `cerbo init` in a directory where `.gitignore` already contains a line exactly matching `/cerbo/`
+- **WHEN** user runs `cerbo init` in a vault whose `.gitignore` already has a `/cerbo/` or `cerbo/` line
 - **THEN** `.gitignore` SHALL NOT be modified
 
-#### Scenario: Init on a vault containing a legacy index.json
-- **WHEN** user runs `cerbo init` on a vault that already contains `.cerbo/index.json`
-- **THEN** the command SHALL succeed
-- **THEN** the file SHALL be left untouched and unread
-
-### Requirement: Vault is directory with .cerbo/
-The system SHALL treat any directory containing `.cerbo/` as a valid vault (synonymously, a **cerbo vault**). The vault root is the parent directory of `.cerbo/`.
+### Requirement: Vault is a folder with cerbo.toml
+The system SHALL treat a directory containing `cerbo.toml` as a vault (synonymously, a **cerbo vault**); that directory is the vault root. A directory with the old `.cerbo/` layout and no `cerbo.toml` SHALL NOT be opened; the error SHALL point to `cerbo migrate`.
 
 #### Scenario: Detect vault
-- **WHEN** the system scans for vaults
-- **THEN** it looks for directories containing `.cerbo/` subdirectory
-- **THEN** the vault name is derived from the directory name (or from `meta.ttl` if available)
+- **WHEN** the system checks whether a folder is a vault
+- **THEN** it looks for `cerbo.toml` in that folder
+- **THEN** the vault name is the registry name (an auto-registered vault is named after its folder, without `.cerbo`)
 
 #### Scenario: Vault and cerbo vault are synonyms
 - **WHEN** documentation or user-facing messages refer to a "cerbo vault"
-- **THEN** the term refers to the same concept as "vault" — a directory containing `.cerbo/`
+- **THEN** the term refers to the same concept as "vault"
 
 ### Requirement: Repository discovery by walk-up
 
-The system SHALL provide a public helper that, given a starting directory, walks upward through ancestor directories until it finds one containing a `.cerbo/` subdirectory; the first such directory found SHALL be returned as the vault root. The walk SHALL stop at filesystem mount-point boundaries (detected via `stat::st_dev` changing between a directory and its parent) and at the filesystem root. If no `.cerbo/` is found, the helper SHALL return None, and callers SHALL surface a user-facing error of the form `not a cerbo vault (or any parent up to mount point)`. This helper SHALL be reusable across all cerbo commands that operate on the current repository.
+The system SHALL provide a public helper that, given a starting directory, walks upward through ancestor directories until it finds a vault or a folder with the old `.cerbo/` layout; it SHALL return that directory and which of the two it is. The walk SHALL stop at filesystem mount-point boundaries (detected via `stat::st_dev` changing between a directory and its parent) and at the filesystem root. If nothing is found, the helper SHALL return None, and callers that need a vault SHALL report that the folder is not inside a cerbo vault. This helper SHALL be reusable across all cerbo commands that operate on the current vault.
 
 #### Scenario: Repository at starting directory
-- **WHEN** the starting directory itself contains a `.cerbo/` subdirectory
+- **WHEN** the starting directory itself contains `cerbo.toml`
 - **THEN** the helper returns that directory as the vault root
 
 #### Scenario: Repository in an ancestor
-- **WHEN** the starting directory is several levels below a directory containing `.cerbo/`
-- **THEN** the helper walks up and returns the nearest ancestor containing `.cerbo/`
+- **WHEN** the starting directory is several levels below a directory containing `cerbo.toml`
+- **THEN** the helper walks up and returns the nearest such ancestor
+
+#### Scenario: Old layout stops the walk
+- **WHEN** the nearest such ancestor has `.cerbo/` and no `cerbo.toml`
+- **THEN** the helper returns it marked as the old layout
+- **THEN** commands that use it fail with a pointer to `cerbo migrate`
 
 #### Scenario: No repository found
-- **WHEN** no `.cerbo/` exists in the starting directory or any ancestor up to the filesystem root or a mount-point boundary
+- **WHEN** no vault exists in the starting directory or any ancestor up to the filesystem root or a mount-point boundary
 - **THEN** the helper returns None
-- **THEN** callers SHALL exit non-zero with `not a cerbo vault (or any parent up to mount point)` on stderr
 
 #### Scenario: Mount-point boundary stops the walk
-- **WHEN** the walk would cross a filesystem mount-point boundary before finding `.cerbo/`
+- **WHEN** the walk would cross a filesystem mount-point boundary before finding a vault
 - **THEN** the helper stops at the boundary and returns None
 
 ### Requirement: CLI dispatch uses walk-up helper as default vault resolver
-The CLI dispatch layer SHALL invoke the `vault-management` walk-up helper at startup (before command dispatch) and use the result as the default vault for all commands that operate on vault content. This requirement formalises the wiring between the existing walk-up helper and the CLI layer.
+The CLI dispatch layer SHALL invoke the `vault-management` walk-up helper at startup (before command dispatch) and use the result as the default vault for the commands that operate on vault content. This requirement formalises the wiring between the existing walk-up helper and the CLI layer.
 
 #### Scenario: Walk-up result passed to page commands
 - **WHEN** the user runs `cerbo page list` (or any page subcommand) from inside a vault
@@ -88,8 +69,8 @@ The CLI dispatch layer SHALL invoke the `vault-management` walk-up helper at sta
 - **WHEN** the user runs `cerbo resolve <uuid>` from inside a vault
 - **THEN** the command looks up the UUID within the CWD-discovered vault
 
-#### Scenario: Walk-up result passed to import commands
-- **WHEN** the user runs `cerbo import <url>` or `cerbo import-ontology <url>` from inside a vault
+#### Scenario: Walk-up result passed to ontology import
+- **WHEN** the user runs `cerbo import-ontology <url>` from inside a vault
 - **THEN** the imported object is stored in the CWD-discovered vault
 
 ### Requirement: vault_id_from_path helper
@@ -125,7 +106,7 @@ The system SHALL provide `cerbo vault approve <ID> [--json]` as a `vault` subcom
 
 #### Scenario: JSON output on approve
 - **WHEN** user runs `cerbo vault approve <id> --json`
-- **THEN** output is `{"success": true, "message": "..."}` on success
+- **THEN** output is the promoted vault as `{"id", "name", "path", "is_auto"}`, with `is_auto` false
 
 ### Requirement: vault remove works on both registries
 The system SHALL allow `cerbo vault remove <id>` to remove a vault from either the manual or auto registry, searching both files. The command SHALL succeed regardless of which file the vault is in.

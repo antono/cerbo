@@ -29,4 +29,4 @@ _:m5 schema:name "Bob" ;
 <cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7> schema:mentions _:m6 .
 _:m6 schema:name "X" ;
 	cerbo:unresolvedType "Product" ;
-	cerbo:position "29:58" .
+	cerbo:position "29:225" .

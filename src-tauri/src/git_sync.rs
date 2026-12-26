@@ -5,20 +5,20 @@
 //!
 //! - [`git_watch_remote_changes`]: the window listens for `git-event` now,
 //!   so the daemon may announce remote heads to it.
-//! - [`git_remote_notification`]: the OS notification of new remote commits,
-//!   shown only while the window is not focused.
+//! - [`git_remote_notification`], [`git_clear_remote_notification`]: the OS
+//!   notification of new remote commits, one per vault, shown only while the
+//!   window is not focused.
 //! - [`git_sync`], [`git_resolve`], [`git_abort`]: the Sync button and the
 //!   conflict list's take ours / take theirs / edit, and abort.
 //! - [`git_conflicts`]: the conflicts of a stopped sync, also after a restart.
 
 use crate::agent::{call, CommandError, DaemonLink};
-use crate::get_context;
+use crate::{get_context, remote_notification};
 use cerbo_core::git::ConflictKind;
 use cerbo_core::rpc::{Call, GitAuth, SshAnswer};
 use serde_json::Value;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_notification::NotificationExt;
 
 /// How long a sync may take: fetch, merge, attachment downloads and push.
 /// Longer than a plain call's minute, as a large attachment takes a while.
@@ -32,24 +32,41 @@ pub fn git_watch_remote_changes(link: State<'_, DaemonLink>) {
     link.show_remote_changes();
 }
 
-/// Show an OS notification with `title` and `body` when the main window is
-/// not focused (spec `vault-git` "Notify about remote changes"; the window
-/// shows its own notification with the Sync button either way). Answers
-/// whether one was shown. A desktop without a notification service only
-/// logs why.
+/// Show `title` and `body` as the OS notification of the vault's remote
+/// changes, in place of the one shown before, when the main window is not
+/// focused (spec `vault-git` "One OS notification of remote changes per
+/// vault"; the window shows its own notice with the Sync button either way).
+/// A focused window withdraws the one shown before, as its count is outdated.
+/// Answers whether one was shown. A desktop without a notification service
+/// only logs why.
 #[tauri::command]
-pub fn git_remote_notification(app: AppHandle, title: String, body: String) -> bool {
+pub async fn git_remote_notification(app: AppHandle, vault_id: String, title: String, body: String) -> bool {
     let focused = app
         .get_webview_window("main")
         .and_then(|w| w.is_focused().ok())
         .unwrap_or(false);
     if focused {
+        git_clear_remote_notification(app, vault_id).await;
         return false;
     }
-    match app.notification().builder().title(title).body(body).show() {
+    notify(move || remote_notification::show(&app, &vault_id, &title, &body)).await
+}
+
+/// Withdraw the OS notification of the vault's remote changes, if one is
+/// shown: the vault was synced, or the person chose Later.
+#[tauri::command]
+pub async fn git_clear_remote_notification(app: AppHandle, vault_id: String) {
+    notify(move || remote_notification::withdraw(&app, &vault_id)).await;
+}
+
+/// Run `step` off the main thread, as it waits for the notification service.
+/// Answers whether it worked; a failure is only logged.
+async fn notify(step: impl FnOnce() -> Result<(), String> + Send + 'static) -> bool {
+    let result = tauri::async_runtime::spawn_blocking(step).await;
+    match result.map_err(|e| e.to_string()).and_then(|r| r) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("Warning: could not show a notification: {e}");
+            eprintln!("Warning: could not update the notification: {e}");
             false
         }
     }

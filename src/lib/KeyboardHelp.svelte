@@ -21,6 +21,8 @@
     });
   }
 
+  const mod = isMac ? '⌘' : 'Ctrl';
+
   const shortcutGroups: { title: string; shortcuts: Shortcut[] }[] = [
     {
       title: 'App actions',
@@ -43,12 +45,12 @@
         { keys: ['k', '↑'], sep: 'or', desc: 'Previous row' },
         { keys: ['h', '←'], sep: 'or', desc: 'Collapse folder, or go to its parent' },
         { keys: ['l', '→'], sep: 'or', desc: 'Expand folder, or step into it' },
-        { keys: ['Enter'], desc: 'Open page / toggle folder' },
+        { keys: ['Enter'], desc: 'Open object / toggle folder' },
         { keys: ['Alt', '↑'], desc: 'Move row up (also Alt k)' },
         { keys: ['Alt', '↓'], desc: 'Move row down (also Alt j)' },
-        { keys: ['m'], desc: 'Move note / rename folder' },
-        { keys: ['r'], desc: 'Rename note or folder' },
-        { keys: ['Del'], desc: 'Delete note' },
+        { keys: ['m'], desc: 'Move object / rename folder' },
+        { keys: ['r'], desc: 'Rename object or folder' },
+        { keys: ['Del', 'Backspace'], sep: 'or', desc: 'Delete object (in a view: remove the row)' },
       ],
     },
     {
@@ -56,7 +58,16 @@
       shortcuts: [
         { keys: ['j', '↓'], sep: 'or', desc: 'Scroll down' },
         { keys: ['k', '↑'], sep: 'or', desc: 'Scroll up' },
+        { keys: ['i'], desc: `Start writing (also ${mod} I, or a double click)` },
         ...fromRegistry(['page.rename', 'page.move', 'page.delete']),
+      ],
+    },
+    {
+      title: 'Write mode',
+      shortcuts: [
+        { keys: [mod, 'B'], desc: 'Bold' },
+        { keys: [mod, 'I'], desc: 'Italic' },
+        { keys: ['Esc'], desc: 'Back to preview' },
       ],
     },
   ];

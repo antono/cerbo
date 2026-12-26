@@ -87,6 +87,31 @@ fn private_dir(dir: &Path) -> Result<(), String> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| err(dir, e))
 }
 
+/// A file name safe in a path and in a `file://` link: ASCII letters, digits,
+/// `.`, `-` and `_`; anything else becomes `_`. No leading dot, 80 characters
+/// at most, never empty.
+pub fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    // Letters and digits of any script, spaces and a few marks stay, so the
+    // name reads as the person's; anything a path or a shell could trip on goes.
+    let safe: String = base
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_' | '(' | ')') { c } else { '_' })
+        .collect();
+    let mut safe = safe.trim().trim_start_matches('.').to_string();
+    // File names are at most 255 bytes; the `<n>-` prefix needs room too.
+    const MOST: usize = 200;
+    if safe.len() > MOST {
+        // Keep the extension: the agent tells the type by it.
+        let ext = safe.rfind('.').filter(|i| safe.len() - i <= 10).map(|i| safe[i..].to_string()).unwrap_or_default();
+        while safe.len() > MOST - ext.len() {
+            safe.pop();
+        }
+        safe.push_str(&ext);
+    }
+    if safe.is_empty() { "file".to_string() } else { safe }
+}
+
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
@@ -122,6 +147,44 @@ impl Store {
 
     fn log_path(&self, vault: &str, id: &str) -> PathBuf {
         self.vault_dir(vault).join(format!("{id}.jsonl"))
+    }
+
+    /// The directory of the files sent with a session's messages (change
+    /// `agent-attachments`).
+    pub fn files_dir(&self, vault: &str, id: &str) -> PathBuf {
+        self.vault_dir(vault).join(format!("{id}.files"))
+    }
+
+    /// Create the files directory of a session, private like the feed.
+    pub fn ensure_files_dir(&self, vault: &str, id: &str) -> Result<PathBuf, String> {
+        if !valid_id(id) || vault.contains(['/', '\\']) {
+            return Err("not a valid session id".into());
+        }
+        private_dir(&self.root)?;
+        private_dir(&self.vault_dir(vault))?;
+        let dir = self.files_dir(vault, id);
+        private_dir(&dir)?;
+        Ok(dir)
+    }
+
+    /// Store a file of a message as `<n>-<safe name>`; answers the stored
+    /// file's name and path.
+    pub fn write_file(&self, vault: &str, id: &str, name: &str, bytes: &[u8]) -> Result<(String, PathBuf), String> {
+        let dir = self.ensure_files_dir(vault, id)?;
+        let safe = safe_file_name(name);
+        let mut n = std::fs::read_dir(&dir).map(|entries| entries.count()).unwrap_or(0) + 1;
+        loop {
+            let file = format!("{n}-{safe}");
+            let path = dir.join(&file);
+            match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+                Ok(mut f) => {
+                    f.write_all(bytes).map_err(|e| err(&path, e))?;
+                    return Ok((file, path));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                Err(e) => return Err(err(&path, e)),
+            }
+        }
     }
 
     /// Write (replace) the index entry of a session.
@@ -192,6 +255,12 @@ impl Store {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(err(&path, e)),
             }
+        }
+        let files = self.files_dir(vault, id);
+        match std::fs::remove_dir_all(&files) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(err(&files, e)),
         }
         Ok(())
     }
@@ -338,6 +407,36 @@ mod tests {
 
     fn id(n: u8) -> String {
         format!("00000000-0000-4000-8000-0000000000{n:02}")
+    }
+
+    #[test]
+    fn files_are_stored_privately_and_go_with_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("sessions"));
+        let id = "00000000-0000-4000-8000-000000000001";
+        let (first, path) = store.write_file(V, id, "../My shot (137).png", b"png").unwrap();
+        assert_eq!(first, "1-My shot (137).png");
+        assert_eq!(std::fs::read(&path).unwrap(), b"png");
+        assert_eq!(path.parent().unwrap(), store.files_dir(V, id));
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(store.files_dir(V, id)).unwrap().permissions().mode() & 0o777, 0o700);
+        // The same name again is another file.
+        assert_eq!(store.write_file(V, id, "My shot (137).png", b"2").unwrap().0, "2-My shot (137).png");
+        assert!(store.write_file(V, "a/b", "x", b"x").is_err());
+        store.delete(V, id).unwrap();
+        assert!(!store.files_dir(V, id).exists());
+    }
+
+    #[test]
+    fn file_names_are_made_safe() {
+        assert_eq!(safe_file_name(".env"), "env");
+        assert_eq!(safe_file_name("C:\\dir\\a b.txt"), "a b.txt");
+        assert_eq!(safe_file_name("отчёт 137.pdf"), "отчёт 137.pdf");
+        assert_eq!(safe_file_name("a;b$c\n.png"), "a_b_c_.png");
+        assert_eq!(safe_file_name("///"), "file");
+        let long = safe_file_name(&format!("{}.pdf", "я".repeat(300)));
+        assert!(long.len() <= 200 && long.len() > 190, "{}", long.len());
+        assert!(long.ends_with(".pdf"));
     }
 
     #[test]

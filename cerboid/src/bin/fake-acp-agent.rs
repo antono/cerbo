@@ -34,6 +34,11 @@
 //! an object with a `do` key:
 //! - `text` {text, chunk_size?}, `thought` {text}: message / thought chunks
 //! - `echo`: the text blocks of the prompt as an agent message, `echo: ...`
+//! - `blocks`: the other blocks of the prompt, one line each, as
+//!   `image <mimeType> <base64 length> <uri>`, `audio <mimeType> <base64 length>`,
+//!   `resource <uri> <mimeType>: <text>` or `link <name> <mimeType> <size> <uri>`;
+//!   a `file://` link is read and the line ends with `read <n> bytes` or
+//!   `unreadable: <os error>`. `blocks: none` when there are none
 //! - `config`: the current values of `config_options`, `config: model=… effort=…`
 //! - `plan` {entries}
 //! - `tool_call` {id, title?, kind?, status?, raw_input?}
@@ -75,6 +80,7 @@ enum Step {
     Text { text: String, chunk_size: Option<usize> },
     Thought { text: String },
     Echo,
+    Blocks,
     Config,
     Plan { entries: Value },
     ToolCall { id: String, title: Option<String>, kind: Option<String>, status: Option<String>, raw_input: Option<Value> },
@@ -107,6 +113,32 @@ enum Step {
     Stop { reason: String },
     Raw { line: String },
     BigLine { bytes: usize },
+}
+
+/// One line for a non-text prompt block (the `blocks` step).
+fn describe_block(block: &Value) -> String {
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("-").to_string();
+    match block.get("type").and_then(Value::as_str).unwrap_or_default() {
+        "image" => format!("image {} {} {}", s(block, "mimeType"), s(block, "data").len(), s(block, "uri")),
+        "audio" => format!("audio {} {}", s(block, "mimeType"), s(block, "data").len()),
+        "resource" => {
+            let r = block.get("resource").cloned().unwrap_or(Value::Null);
+            format!("resource {} {}: {}", s(&r, "uri"), s(&r, "mimeType"), r.get("text").and_then(Value::as_str).unwrap_or("(blob)"))
+        }
+        "resource_link" => {
+            let uri = s(block, "uri");
+            let size = block.get("size").and_then(Value::as_u64).map_or("-".to_string(), |n| n.to_string());
+            let read = match uri.strip_prefix("file://") {
+                Some(path) => match std::fs::read(path.replace("%20", " ")) {
+                    Ok(bytes) => format!(" read {} bytes", bytes.len()),
+                    Err(e) => format!(" unreadable: {e}"),
+                },
+                None => String::new(),
+            };
+            format!("link {} {} {size} {uri}{read}", s(block, "name"), s(block, "mimeType"))
+        }
+        other => format!("unknown {other}"),
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -164,6 +196,8 @@ struct Agent {
     next_id: u64,
     created: u64,
     prompt_text: String,
+    /// The blocks of the current prompt that are not text.
+    prompt_blocks: Vec<Value>,
 }
 
 fn stdin_lines() -> Receiver<String> {
@@ -243,6 +277,7 @@ fn main() {
         next_id: 1000,
         created: 0,
         prompt_text: String::new(),
+        prompt_blocks: Vec::new(),
     };
     agent.run();
 }
@@ -459,6 +494,11 @@ impl Agent {
             .and_then(Value::as_array)
             .map(|blocks| blocks.iter().filter_map(|b| b.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n"))
             .unwrap_or_default();
+        self.prompt_blocks = params
+            .get("prompt")
+            .and_then(Value::as_array)
+            .map(|blocks| blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) != Some("text")).cloned().collect())
+            .unwrap_or_default();
         let steps = if self.script.turns.is_empty() {
             vec![Step::Echo]
         } else {
@@ -535,6 +575,11 @@ impl Agent {
                 let text = format!("echo: {}", self.prompt_text);
                 self.text(sid, &text);
             }
+            Step::Blocks => {
+                let lines: Vec<String> = self.prompt_blocks.iter().map(describe_block).collect();
+                let text = if lines.is_empty() { "blocks: none".to_string() } else { lines.join("\n") };
+                self.text(sid, &text);
+            }
             Step::Plan { entries } => self.update(sid, json!({"sessionUpdate": "plan", "entries": entries})),
             Step::ToolCall { id, title, kind, status, raw_input } => {
                 let mut u = json!({
@@ -581,7 +626,10 @@ impl Agent {
                 }
                 self.update(sid, u);
             }
-            Step::McpCall { server, tool, arguments, id } => self.mcp_call(sid, server.as_deref(), tool, arguments.clone().unwrap_or(json!({})), id.clone()),
+            Step::McpCall { server, tool, arguments, id } => {
+                let arguments = self.with_prompt_file(arguments.clone().unwrap_or(json!({})));
+                self.mcp_call(sid, server.as_deref(), tool, arguments, id.clone())
+            }
             Step::Permission { id, title, options, allow, reject, cancelled, after_cancel } => {
                 if *after_cancel {
                     while !self.cancelled {
@@ -683,6 +731,28 @@ impl Agent {
             }
         }
         Flow::Continue
+    }
+
+    /// `arguments` with every string `$PROMPT_FILE` replaced by the `file://`
+    /// address of the first file the prompt came with, so a script can hand a
+    /// message's file to a tool without knowing the session's directory.
+    fn with_prompt_file(&self, arguments: Value) -> Value {
+        let uri = self.prompt_blocks.iter().find_map(|block| {
+            let direct = block.get("uri").and_then(Value::as_str);
+            let nested = block.get("resource").and_then(|r| r.get("uri")).and_then(Value::as_str);
+            direct.or(nested).filter(|uri| uri.starts_with("file://")).map(str::to_string)
+        });
+        match (arguments, uri) {
+            (Value::Object(map), Some(uri)) => Value::Object(
+                map.into_iter()
+                    .map(|(key, value)| match value.as_str() {
+                        Some("$PROMPT_FILE") => (key, Value::String(uri.clone())),
+                        _ => (key, value),
+                    })
+                    .collect(),
+            ),
+            (arguments, _) => arguments,
+        }
     }
 
     fn mcp_call(&mut self, sid: &str, server: Option<&str>, tool: &str, arguments: Value, id: Option<String>) {

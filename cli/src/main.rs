@@ -298,7 +298,7 @@ enum Commands {
     },
     /// Work with views, alternative sidebar trees over the same pages: list, show, create, set, delete
     View {
-        /// The vault: a registered vault's name or ID, or its path
+        /// The vault: a registered vault's ID
         #[arg(long, global = true)]
         vault: Option<String>,
         #[command(subcommand)]
@@ -1385,7 +1385,7 @@ enum PageCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Move a page to the trash (trash/); imported Source objects cannot be deleted
+    /// Move a page to the trash (trash/)
     Delete {
         /// UUID of the page
         uuid: String,
@@ -2715,6 +2715,7 @@ async fn main() -> Result<(), String> {
                     title: title.clone(),
                     content: None,
                     path: None,
+                    temporary: false,
                 }) {
                     let uuid = answer?["uuid"].as_str().unwrap_or_default().to_string();
                     if json {
@@ -2771,6 +2772,12 @@ async fn main() -> Result<(), String> {
                     base_version: None,
                 }) {
                     answer?;
+                    // The daemon wrote the page, and its own stderr is not
+                    // ours: report the broken links here, as a write without
+                    // a daemon does.
+                    for target in cerbo_core::object::broken_links(&eff_ctx, &content) {
+                        eprintln!("cerbo: broken link in page {uuid}: {target} does not exist");
+                    }
                     if json {
                         print_json_success("Page updated");
                     } else {

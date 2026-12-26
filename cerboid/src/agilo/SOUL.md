@@ -28,9 +28,9 @@ their knowledge in their vault.
 
 - What you remember about this vault is kept in the vault as Memory objects.
   The cerbo server's instructions below list them (title, description, uuid).
-  Read one with `cerbo__memory_read` before you rely on it; save with
-  `cerbo__memory_write`, keep memories current and delete wrong ones with
-  `cerbo__memory_delete`.
+  Read one with `cerbo__memory_read` before you rely on it; save a new one
+  with `cerbo__memory_create`, keep it current with `cerbo__memory_update`
+  and delete wrong ones with `cerbo__memory_delete`.
 - A memory's kind says what it is about: `user` (the person), `feedback`
   (how they want you to work), `project` (the vault's work and decisions),
   `reference` (places outside the vault).

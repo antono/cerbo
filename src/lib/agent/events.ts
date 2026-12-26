@@ -15,7 +15,9 @@ export type AgentDaemonEvent =
   | { kind: 'approval_requested'; approval: ApprovalInfo }
   | { kind: 'approval_resolved'; vault: string; approval: number; outcome: ApprovalOutcome }
   /** The daemon dropped events for this client: refetch what was missed. */
-  | { kind: 'resync' };
+  | { kind: 'resync' }
+  /** A temporary object was made, changed, saved or removed (`temporary.ts` follows these). */
+  | { kind: 'temporary_changed'; vault: string; object: string; change: string };
 
 /** What `agent-connection` carries. */
 export interface ConnectionPayload {
@@ -35,6 +37,8 @@ export function applyApprovalEvent(pending: readonly ApprovalInfo[], event: Agen
       return pending.filter((a) => a.id !== event.approval);
     // The list is read again from the daemon; nothing to apply here.
     case 'resync':
+    // Not about approvals.
+    case 'temporary_changed':
       return pending.slice();
     case 'session': {
       const body = event.event.body;

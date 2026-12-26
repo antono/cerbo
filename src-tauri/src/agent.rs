@@ -21,7 +21,7 @@ use cerbo_core::agent as agent_registry;
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
 use cerbo_core::rpc::launch::connect_or_replace;
-use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, OpenState, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
+use cerbo_core::rpc::{AgentKind, Call, ClientKind, Event, MessageFile, OpenState, PageRef, RpcError, CODE_CLIENT_TIMEOUT};
 use serde::Serialize;
 use serde_json::Value;
 use std::str::FromStr;
@@ -267,7 +267,14 @@ fn set_status(shared: &Shared, sink: &Sink, status: ConnectionStatus) {
 /// Whether the window wants to hear of `event`: the Agent tab, or the git
 /// notifications ([`is_git_event`]).
 fn forwarded(event: &Event) -> bool {
-    matches!(event, Event::Session { .. } | Event::ApprovalRequested { .. } | Event::ApprovalResolved { .. } | Event::Resync)
+    matches!(
+        event,
+        Event::Session { .. }
+            | Event::ApprovalRequested { .. }
+            | Event::ApprovalResolved { .. }
+            | Event::TemporaryChanged { .. }
+            | Event::Resync
+    )
         || is_git_event(event)
 }
 
@@ -404,8 +411,109 @@ pub async fn session_send(
     text: String,
     context: Vec<PageRef>,
     open: Option<OpenState>,
+    attachments: Option<Vec<MessageFile>>,
 ) -> Result<Value, CommandError> {
-    call(link, Call::SessionSend { session, text, context, open }).await
+    call(link, Call::SessionSend { session, text, context, open, attachments: attachments.unwrap_or_default() }).await
+}
+
+/// Read files dropped on the agent panel (the OS gives their paths), within
+/// the limits of a message (change `agent-attachments`). A file that is too
+/// large is refused by name before it is read.
+#[tauri::command]
+pub async fn agent_read_files(paths: Vec<String>) -> Result<Vec<MessageFile>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || read_dropped(&paths)).await.map_err(|e| CommandError::from(format!("the files were not read: {e}")))?.map_err(CommandError::from)
+}
+
+fn read_dropped(paths: &[String]) -> Result<Vec<MessageFile>, String> {
+    use cerbo_core::rpc::{MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_ATTACHMENT_BYTES};
+    const MIB: u64 = 1024 * 1024;
+    if paths.len() > MAX_ATTACHMENTS {
+        return Err(format!("a message takes at most {MAX_ATTACHMENTS} attachments"));
+    }
+    let mut total = 0u64;
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = std::path::Path::new(path);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".to_string());
+        let meta = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?;
+        if !meta.is_file() {
+            return Err(format!("{name} is not a file"));
+        }
+        if meta.len() > MAX_ATTACHMENT_BYTES {
+            return Err(format!("{name} is over {} MiB", MAX_ATTACHMENT_BYTES / MIB));
+        }
+        total += meta.len();
+        if total > MAX_MESSAGE_ATTACHMENT_BYTES {
+            return Err(format!("the attachments of a message may be {} MiB together at most", MAX_MESSAGE_ATTACHMENT_BYTES / MIB));
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+        // The type is told by the name: the daemon knows the extensions.
+        files.push(MessageFile::from_bytes(name, "", &bytes));
+    }
+    Ok(files)
+}
+
+/// What the system clipboard holds for a message (change
+/// `agent-attachment-tools`): the files a file manager copied, else a picture
+/// as `pasted-image.png`. The composer asks when the webview's paste event
+/// carried neither. GTK's clipboard is read on the main thread; empty off Linux.
+#[tauri::command]
+pub async fn agent_clipboard_files(app: tauri::AppHandle) -> Result<Vec<MessageFile>, CommandError> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(linux_clipboard());
+        })
+        .map_err(|e| CommandError::from(e.to_string()))?;
+        let held = tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string()))
+            .await
+            .map_err(|e| CommandError::from(e.to_string()))?
+            .map_err(CommandError::from)?;
+        match held {
+            Clipboard::Paths(paths) => agent_read_files(paths).await,
+            Clipboard::Picture(png) => Ok(vec![pasted_picture(&png).map_err(CommandError::from)?]),
+            Clipboard::Nothing => Ok(Vec::new()),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
+/// What [`agent_clipboard_files`] found on the clipboard.
+#[cfg(target_os = "linux")]
+enum Clipboard {
+    Paths(Vec<String>),
+    /// A picture, encoded as PNG.
+    Picture(Vec<u8>),
+    Nothing,
+}
+
+#[cfg(target_os = "linux")]
+fn linux_clipboard() -> Clipboard {
+    let paths: Vec<String> =
+        crate::page::linux_clipboard_uris().iter().filter_map(|uri| crate::page::file_uri_to_path(uri)).collect();
+    if !paths.is_empty() {
+        return Clipboard::Paths(paths);
+    }
+    let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    match clipboard.wait_for_image().and_then(|picture| picture.save_to_bufferv("png", &[]).ok()) {
+        Some(png) => Clipboard::Picture(png),
+        None => Clipboard::Nothing,
+    }
+}
+
+/// A picture from the clipboard as a message's file, within a file's limit.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn pasted_picture(png: &[u8]) -> Result<MessageFile, String> {
+    use cerbo_core::rpc::MAX_ATTACHMENT_BYTES;
+    if png.len() as u64 > MAX_ATTACHMENT_BYTES {
+        return Err(format!("the picture on the clipboard is over {} MiB", MAX_ATTACHMENT_BYTES / (1024 * 1024)));
+    }
+    Ok(MessageFile::from_bytes("pasted-image.png".to_string(), "image/png", png))
 }
 
 #[tauri::command]
@@ -661,6 +769,34 @@ mod tests {
     };
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn dropped_files_are_read_within_the_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("notes 137.txt");
+        std::fs::write(&small, b"net 137 days").unwrap();
+        let files = read_dropped(&[small.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!((files[0].name.as_str(), files[0].mime_type.as_str()), ("notes 137.txt", ""));
+        assert_eq!(files[0].bytes().unwrap(), b"net 137 days");
+
+        let big = dir.path().join("big.bin");
+        std::fs::File::create(&big).unwrap().set_len(cerbo_core::rpc::MAX_ATTACHMENT_BYTES + 1).unwrap();
+        assert_eq!(read_dropped(&[big.to_string_lossy().into_owned()]).unwrap_err(), "big.bin is over 10 MiB");
+        assert!(read_dropped(&[dir.path().to_string_lossy().into_owned()]).unwrap_err().ends_with("is not a file"));
+        assert!(read_dropped(&[dir.path().join("gone").to_string_lossy().into_owned()]).unwrap_err().starts_with("gone: "));
+        let many: Vec<String> = (0..11).map(|_| small.to_string_lossy().into_owned()).collect();
+        assert!(read_dropped(&many).unwrap_err().contains("at most 10"));
+    }
+
+    #[test]
+    fn a_pasted_picture_is_a_png_file_within_the_limit() {
+        let file = pasted_picture(&[137, 80, 78, 71]).unwrap();
+        assert_eq!((file.name.as_str(), file.mime_type.as_str()), ("pasted-image.png", "image/png"));
+        assert_eq!(file.bytes().unwrap(), [137, 80, 78, 71]);
+        let big = vec![0u8; cerbo_core::rpc::MAX_ATTACHMENT_BYTES as usize + 1];
+        assert_eq!(pasted_picture(&big).unwrap_err(), "the picture on the clipboard is over 10 MiB");
+    }
 
     fn fast() -> Timing {
         Timing {

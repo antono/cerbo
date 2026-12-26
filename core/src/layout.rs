@@ -57,7 +57,8 @@ pub const GITATTRIBUTES_FILE: &str = ".gitattributes";
 /// The top-level files a vault repository commits (spec `vault-git`, "Only
 /// vault data is committed"). With [`VAULT_DATA_DIRS`] this is all of it:
 /// anything else at the root is not vault data and is never committed.
-pub const VAULT_DATA_FILES: [&str; 5] = [CONFIG_FILE, README_FILE, AGENTS_FILE, GITIGNORE_FILE, GITATTRIBUTES_FILE];
+pub const VAULT_DATA_FILES: [&str; 6] =
+    [CONFIG_FILE, README_FILE, AGENTS_FILE, GITIGNORE_FILE, GITATTRIBUTES_FILE, crate::agent_mcp::MCP_FILE];
 /// The top-level folders a vault repository commits, with everything in them.
 pub const VAULT_DATA_DIRS: [&str; 2] = [OBJECTS_DIR, TRASH_DIR];
 
@@ -309,7 +310,7 @@ mod tests {
 
     #[test]
     fn vault_data_is_the_flat_layout_and_nothing_else() {
-        for rel in ["cerbo.toml", "README.md", "AGENTS.md", ".gitignore", ".gitattributes", "vault/", "vault/137/page.md", "trash/", "trash/20261205-137/meta.ttl"] {
+        for rel in ["cerbo.toml", "README.md", "AGENTS.md", ".gitignore", ".gitattributes", "mcp.toml", "vault/", "vault/137/page.md", "trash/", "trash/20261205-137/meta.ttl"] {
             assert!(is_vault_data(rel), "{rel}");
         }
         for rel in ["notes.txt", "cerbo/", "cerbo/Page.md", "tree.toml", ".cerbo-import-staging/", "vaultx/a", "src/main.rs", "docs/README.md"] {

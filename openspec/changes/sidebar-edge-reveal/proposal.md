@@ -10,6 +10,8 @@ the left edge of the window.
 
 - With the sidebar hidden, moving the pointer to the left edge of the app
   reveals it.
+- The revealed sidebar slides in quickly (a short slide, not a flash) and
+  covers the content area's full height below the window toolbar.
 - Moving the pointer away hides it again, unless it was pinned open.
 - The reveal respects the phone layout (no hover there).
 

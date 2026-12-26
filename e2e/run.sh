@@ -21,4 +21,6 @@ export WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
 # Xvfb defaults to 100 DPI and a 640x480 screen. WebKitGTK then runs at a
 # devicePixelRatio of 100/96, and WebDriver clicks land left of their
 # target; the 1200px session window would not fit either.
-exec xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" wdio run wdio.conf.ts "$@"
+# -d (Xvfb picks its own display), not -a: -a looks for a free display number
+# before Xvfb starts, so two suites started together take the same one.
+exec xvfb-run -d -s "-screen 0 1920x1080x24 -dpi 96" wdio run wdio.conf.ts "$@"

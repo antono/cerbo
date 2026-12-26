@@ -10,7 +10,7 @@ use cerbo_core::agent::{self, AgentPermission};
 use cerbo_core::daemon_paths::DaemonPaths;
 use cerbo_core::rpc::client::Client;
 use cerbo_core::rpc::{
-    AgentInfo, AgentKind, ApprovalInfo, ApprovalOutcome, Call, ClientKind, Event, ResumeHow, SessionEvent, SessionEventBody, SessionInfo,
+    AgentInfo, AgentKind, ApprovalInfo, ApprovalOutcome, Call, ClientKind, Event, MessageFile, ResumeHow, SessionEvent, SessionEventBody, SessionInfo,
     SessionState, CODE_FAILED, CODE_FORBIDDEN, CODE_READ_ONLY, CODE_REJECTED,
 };
 use cerbo_core::semantic::{LazyEmbedder, MockEmbedder};
@@ -163,7 +163,7 @@ fn create(client: &mut Client, vault: &str) -> SessionInfo {
 }
 
 fn send(client: &mut Client, session: &str, text: &str) {
-    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None }).unwrap();
+    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: vec![], open: None, attachments: Vec::new() }).unwrap();
 }
 
 /// Read the events of `session` from a subscribed connection until `stop`
@@ -482,6 +482,55 @@ fn a_message_makes_a_turn_and_the_feed_is_stored_and_listed() {
     assert_eq!(err.code, CODE_FORBIDDEN);
 }
 
+/// Change `agent-session-history-tools`: an agent reads the session histories
+/// of its bound vault (all agents of it) and nothing of another vault, and no
+/// session-changing call becomes available to it.
+#[test]
+fn an_agent_reads_only_session_histories_of_its_bound_vault() {
+    let env = env();
+    let (vault, _) = env.add_vault("Notes");
+    let (other, _) = env.add_vault("Other");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let own = create(&mut person, &vault);
+    send(&mut person, &own.id, "own message");
+    collect(&mut viewer, &own.id, turn_ended);
+    let foreign = create(&mut person, &other);
+    send(&mut person, &foreign.id, "foreign secret");
+    collect(&mut viewer, &foreign.id, turn_ended);
+
+    let mut agent = Client::connect_bound(&env.agent_socket(&own.id), ClientKind::Agent, Some("x"), &vault).unwrap();
+    let list: Vec<SessionInfo> = serde_json::from_value(agent.call(Call::SessionList { vault: Some(vault.clone()) }).unwrap()).unwrap();
+    assert!(list.iter().any(|s| s.id == own.id), "{list:?}");
+    assert!(!list.iter().any(|s| s.id == foreign.id), "another vault's session leaked: {list:?}");
+    assert_eq!(agent.call(Call::SessionList { vault: None }).unwrap_err().code, CODE_FORBIDDEN);
+    assert_eq!(agent.call(Call::SessionList { vault: Some(other.clone()) }).unwrap_err().code, CODE_FORBIDDEN);
+
+    let events: Vec<SessionEvent> =
+        serde_json::from_value(agent.call(Call::SessionEvents { session: own.id.clone(), after_seq: None, limit: 100 }).unwrap()).unwrap();
+    assert!(events.iter().any(|e| matches!(&e.body, SessionEventBody::UserMessage { text, .. } if text == "own message")));
+    let after = events[0].seq;
+    let rest: Vec<SessionEvent> =
+        serde_json::from_value(agent.call(Call::SessionEvents { session: own.id.clone(), after_seq: Some(after), limit: 100 }).unwrap()).unwrap();
+    assert!(!rest.is_empty() && rest.iter().all(|e| e.seq > after), "{rest:?}");
+
+    // Another vault's session and an unknown one are refused.
+    let err = agent
+        .call(Call::SessionEvents { session: foreign.id.clone(), after_seq: None, limit: 100 })
+        .unwrap_err();
+    assert_eq!(err.code, CODE_FORBIDDEN);
+    let err = agent
+        .call(Call::SessionEvents { session: "00000000-0000-4000-8000-000000000139".into(), after_seq: None, limit: 100 })
+        .unwrap_err();
+    assert_eq!(err.code, CODE_FORBIDDEN);
+
+    // Every other session call stays for a person's connection.
+    assert_eq!(agent.call(Call::SessionDelete { session: own.id.clone() }).unwrap_err().code, CODE_FORBIDDEN);
+    let send_call = Call::SessionSend { session: own.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() };
+    assert_eq!(agent.call(send_call).unwrap_err().code, CODE_FORBIDDEN);
+}
+
 fn replay_after(client: &mut Client, session: &str, after: u64) -> Vec<SessionEvent> {
     let value = client.call(Call::SessionEvents { session: session.into(), after_seq: Some(after), limit: 10_000 }).unwrap();
     serde_json::from_value(value).unwrap()
@@ -652,14 +701,14 @@ fn writes_on_the_session_socket_follow_the_vaults_permission() {
 
     // A new page's text starts empty.
     let made = agent_conn
-        .call(Call::PageCreate { vault: vault.clone(), title: "New".into(), content: Some("hello".into()), path: None })
+        .call(Call::PageCreate { vault: vault.clone(), title: "New".into(), content: Some("hello".into()), path: None, temporary: false })
         .unwrap();
     let made = made["uuid"].as_str().unwrap().to_string();
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == made));
     assert_eq!(files(&events), [t("page.md", "", "hello")]);
 
     // A database diffs too: its schema and its table.
-    let db = agent_conn.call(Call::DatabaseCreate { vault: vault.clone(), title: "Books".into(), path: None }).unwrap();
+    let db = agent_conn.call(Call::DatabaseCreate { vault: vault.clone(), title: "Books".into(), path: None, temporary: false }).unwrap();
     let db = db["uuid"].as_str().unwrap().to_string();
     let events = collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::PageChanged { path, .. } if *path == db));
     let paths: Vec<String> = files(&events).into_iter().map(|(p, b, _)| { assert!(b.is_empty()); p }).collect();
@@ -851,7 +900,7 @@ fn cancel_stops_the_turn_and_keeps_the_session() {
     collect(&mut viewer, &info.id, |b| matches!(b, SessionEventBody::AgentText { text } if text == "working"));
     assert_eq!(state_of(&mut person, &info.id), SessionState::Working);
     // A second message while working is refused.
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("still working"), "{}", err.message);
 
     person.call(Call::SessionCancel { session: info.id.clone() }).unwrap();
@@ -891,7 +940,7 @@ fn ending_a_session_rejects_its_approvals_stops_the_agent_and_removes_the_socket
     assert_eq!(state_of(&mut person, &info.id), SessionState::Ended);
     // Ending again does nothing; a message to an ended session is an error.
     person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -914,7 +963,7 @@ fn a_crash_fails_the_session_with_the_end_of_stderr_and_does_not_retry() {
     // No retry: the session stays failed and takes no message.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(state_of(&mut person, &info.id), SessionState::Failed);
-    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: info.id.clone(), text: "again".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -1104,7 +1153,7 @@ fn creating_answers_at_once_and_the_start_finishes_through_state_events() {
     assert!(began.elapsed() < Duration::from_millis(1200), "create waited for the agent: {:?}", began.elapsed());
     assert_eq!(created.state, SessionState::Starting);
     // A message now is refused, politely.
-    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "too early".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "too early".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("still starting"), "{}", err.message);
     // The session cannot be deleted while it starts.
     assert!(person.call(Call::SessionDelete { session: created.id.clone() }).is_err());
@@ -1155,7 +1204,7 @@ fn ending_a_session_while_it_starts_wins() {
     let states = feed_states(&feed);
     assert_eq!(states.last(), Some(&SessionState::Ended), "{states:?}");
     assert!(!states.contains(&SessionState::Idle) && !states.contains(&SessionState::Failed), "{states:?}");
-    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "x".into(), context: vec![], open: None }).unwrap_err();
+    let err = person.call(Call::SessionSend { session: created.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }).unwrap_err();
     assert!(err.message.contains("ended"), "{}", err.message);
 }
 
@@ -1248,7 +1297,7 @@ fn a_session_a_dead_daemon_left_running_is_ended_with_the_reason() {
         let store = Store::new(env.data.join("cerbo/sessions"));
         let mut log = store.open_log(&vault, &id).unwrap();
         log.append(SessionEventBody::State { state: SessionState::Idle, reason: None, stderr_tail: None }).unwrap();
-        log.append(SessionEventBody::UserMessage { text: "mid-turn".into(), context: vec![] }).unwrap();
+        log.append(SessionEventBody::UserMessage { text: "mid-turn".into(), context: vec![], attachments: vec![] }).unwrap();
         log.append(SessionEventBody::State { state: SessionState::Working, reason: None, stderr_tail: None }).unwrap();
         store
             .write_meta(&Meta {
@@ -1338,7 +1387,7 @@ fn a_feed_that_reaches_its_cap_ends_the_session_with_an_error() {
     let before = replay(&mut person, &info.id).len();
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(replay(&mut person, &info.id).len(), before);
-    assert!(person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None }).is_err());
+    assert!(person.call(Call::SessionSend { session: info.id.clone(), text: "x".into(), context: vec![], open: None, attachments: Vec::new() }).is_err());
 }
 
 #[test]
@@ -1631,4 +1680,243 @@ fn a_default_the_agent_no_longer_offers_is_skipped() {
     let session = create(&mut person, &vault);
     assert_eq!(session.state, SessionState::Idle);
     assert_eq!(current(&session.choices, cerbo_core::rpc::AgentChoiceKind::Model).as_deref(), Some("default"));
+}
+
+// ── Attachments (change `agent-attachments`) ─────────────────────────────────
+
+fn send_files(client: &mut Client, session: &str, text: &str, files: Vec<MessageFile>) -> Result<Value, cerbo_core::rpc::RpcError> {
+    client.call(Call::SessionSend { session: session.into(), text: text.into(), context: Vec::new(), open: None, attachments: files })
+}
+
+fn message_files() -> Vec<MessageFile> {
+    vec![
+        MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71]),
+        MessageFile::from_bytes("notes.txt", "", b"net 137 days"),
+        MessageFile::from_bytes("report.pdf", "application/pdf", b"%PDF-1.7\0\xff"),
+    ]
+}
+
+#[test]
+fn attachments_reach_the_agent_in_the_form_it_takes_and_go_with_the_session() {
+    let env = env();
+    env.script(json!({
+        "prompt_capabilities": {"image": true, "audio": false, "embeddedContext": true},
+        "turns": [[{"do": "blocks"}]]
+    }));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    // A message can be its files alone.
+    send_files(&mut person, &info.id, "", message_files()).unwrap();
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let files = env.data.join("cerbo/sessions").join(&vault).join(format!("{}.files", info.id));
+    let text = texts(&events);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines[0], format!("image image/png 8 file://{}", files.join("1-shot.png").display()));
+    assert_eq!(lines[1], format!("resource file://{} text/plain: net 137 days", files.join("2-notes.txt").display()));
+    assert_eq!(lines[2], format!("link report.pdf application/pdf 10 file://{} read 10 bytes", files.join("3-report.pdf").display()));
+
+    // The feed names the files and holds no bytes.
+    let recorded = events
+        .iter()
+        .find_map(|e| match e {
+            SessionEventBody::UserMessage { attachments, .. } => Some(attachments.clone()),
+            _ => None,
+        })
+        .expect("a user message");
+    let names: Vec<(&str, &str, u64)> = recorded.iter().map(|a| (a.name.as_str(), a.mime_type.as_str(), a.size)).collect();
+    assert_eq!(names, [("shot.png", "image/png", 4), ("notes.txt", "text/plain", 12), ("report.pdf", "application/pdf", 10)]);
+    let feed = std::fs::read_to_string(files.with_extension("jsonl")).unwrap();
+    assert!(feed.contains("1-shot.png") && !feed.contains("iVBORw=="), "{feed}");
+
+    person.call(Call::SessionEnd { session: info.id.clone() }).unwrap();
+    person.call(Call::SessionDelete { session: info.id.clone() }).unwrap();
+    assert!(!files.exists(), "the files go with the session");
+}
+
+/// Change `agent-attachment-tools`: the message text names the stored files,
+/// and the agent adds one to the vault by that path with no host access.
+#[test]
+fn an_agent_adds_a_file_of_its_message_to_the_vault() {
+    let env = env();
+    env.script(json!({
+        "prompt_capabilities": {"image": true, "audio": false, "embeddedContext": true},
+        "turns": [[{"do": "echo"}]]
+    }));
+    let (vault, _) = env.add_vault("Notes");
+    env.set(&vault, AgentPermission::Auto);
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    let name = "Снимок 137.png";
+    send_files(&mut person, &info.id, "keep this", vec![MessageFile::from_bytes(name, "image/png", &[137, 80, 78, 71])]).unwrap();
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let stored = env.data.join("cerbo/sessions").join(&vault).join(format!("{}.files", info.id)).join(format!("1-{name}"));
+    let text = texts(&events);
+    assert!(text.contains("echo: keep this"), "{text}");
+    assert!(text.contains(&format!("- {name} (image/png, 4 bytes): {}", stored.display())), "{text}");
+    // The feed keeps the person's own words.
+    let said = events.iter().find_map(|e| match e {
+        SessionEventBody::UserMessage { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    assert_eq!(said.as_deref(), Some("keep this"));
+
+    // The agent's own connection: the file it was sent needs no host access,
+    // also as the `file://` address a resource link gives.
+    let mut agent_conn = Client::connect_bound(&env.agent_socket(&info.id), ClientKind::Agent, Some("fake"), &vault).unwrap();
+    let create_from = |file: String, path: Option<&str>| Call::AttachmentCreate {
+        vault: vault.clone(),
+        file: Some(file),
+        url: None,
+        title: None,
+        path: path.map(str::to_string),
+    };
+    let made = agent_conn.call(create_from(stored.to_string_lossy().into_owned(), Some("trips"))).unwrap();
+    let uuid = made["uuid"].as_str().unwrap().to_string();
+    assert_eq!(made["title"], name, "the attachment gets the name the person's file had");
+    assert_eq!(made["reference"], format!("![{name}](cerbo:///{uuid})"));
+    let read = person.call(Call::AttachmentInfo { vault: vault.clone(), attachment: uuid }).unwrap();
+    assert_eq!(read["virtualPath"], "trips");
+    assert_eq!(std::fs::read(read["path"].as_str().unwrap()).unwrap(), [137, 80, 78, 71]);
+    let uri = cerboid::sessions::attachments::file_uri(&stored);
+    assert_eq!(agent_conn.call(create_from(uri, None)).unwrap()["title"], name);
+
+    // A file elsewhere is out of reach while host access is off, and the
+    // feed of the session is never an attachment source... it is not a file
+    // the person sent.
+    let outside = env.tmp.path().join("outside.txt");
+    std::fs::write(&outside, b"not in the vault").unwrap();
+    let err = agent_conn.call(create_from(outside.to_string_lossy().into_owned(), None)).unwrap_err();
+    assert!(err.message.contains("host access is off"), "{}", err.message);
+    let feed = stored.parent().unwrap().with_extension("jsonl");
+    assert!(agent_conn.call(create_from(feed.to_string_lossy().into_owned(), None)).is_err());
+    let listed = person.call(Call::AttachmentList { vault: vault.clone(), page: None }).unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 2, "{listed}");
+}
+
+/// Change `agent-sees-host-paths`: the agent is told which host paths are
+/// shared, and told again when the list, a mode or the switch changes.
+#[test]
+fn the_agent_is_told_the_shared_host_paths_when_they_change() {
+    let env = env();
+    env.script(json!({"turns": [[{"do": "echo"}]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let inbox = env.tmp.path().join("shared-in");
+    let out = env.tmp.path().join("shared-out");
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+
+    // Off from the start: nothing is added to the prompt.
+    send(&mut person, &info.id, "one");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("echo: one") && !text.contains("(Cerbo:"), "{text}");
+
+    // Turning host access on tells the paths and their modes before the text.
+    agent::set_host_enabled(&env.ctx, &vault, true).unwrap();
+    agent::add_host_path(&env.ctx, &vault, inbox.clone(), false).unwrap();
+    send(&mut person, &info.id, "two");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains(&format!("{} (read only)", inbox.display())), "{text}");
+    assert!(text.find("(Cerbo:").unwrap() < text.find("two").unwrap(), "the note comes before the text: {text}");
+
+    // Nothing changed: no note.
+    send(&mut person, &info.id, "three");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("echo: three") && !text.contains("(Cerbo:"), "{text}");
+
+    // Lowering/raising a mode and adding a path are told.
+    agent::add_host_path(&env.ctx, &vault, inbox.clone(), true).unwrap();
+    agent::add_host_path(&env.ctx, &vault, out.clone(), true).unwrap();
+    send(&mut person, &info.id, "four");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains(&format!("{} (read and write)", inbox.display())), "{text}");
+    assert!(text.contains(&format!("{} (read and write)", out.display())), "{text}");
+
+    // Turning host access off after it was on is told; the feed keeps only
+    // the person's words.
+    agent::set_host_enabled(&env.ctx, &vault, false).unwrap();
+    send(&mut person, &info.id, "five");
+    let events = collect(&mut viewer, &info.id, turn_ended);
+    let text = texts(&events);
+    assert!(text.contains("host access is now off") && text.ends_with("five"), "{text}");
+    let said = events.iter().find_map(|e| match e {
+        SessionEventBody::UserMessage { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    assert_eq!(said.as_deref(), Some("five"));
+
+    // Changing the hidden list while off stays silent; turning it on again
+    // reports the whole list.
+    agent::add_host_path(&env.ctx, &vault, inbox.parent().unwrap().join("hidden"), false).unwrap();
+    send(&mut person, &info.id, "six");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("echo: six") && !text.contains("(Cerbo:"), "{text}");
+    agent::set_host_enabled(&env.ctx, &vault, true).unwrap();
+    send(&mut person, &info.id, "seven");
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.contains("hidden (read only)"), "{text}");
+}
+
+#[test]
+fn an_agent_without_the_capability_gets_links() {
+    let env = env();
+    env.script(json!({"turns": [[{"do": "blocks"}]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    send_files(&mut person, &info.id, "look", message_files()).unwrap();
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[0].starts_with("link shot.png image/png 4 file://") && lines[0].ends_with("read 4 bytes"), "{text}");
+    assert!(lines[1].starts_with("link notes.txt text/plain 12 file://") && lines[1].ends_with("read 12 bytes"), "{text}");
+    assert!(lines[2].starts_with("link report.pdf application/pdf 10 file://"), "{text}");
+}
+
+#[test]
+fn too_many_or_too_large_attachments_are_refused_and_the_agent_gets_nothing() {
+    let env = env();
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    let part = vec![0u8; 7 * 1024 * 1024];
+    let three = (0..3).map(|n| MessageFile::from_bytes(format!("p{n}.bin"), "", &part)).collect();
+    let err = send_files(&mut person, &info.id, "x", three).unwrap_err();
+    assert!(err.message.contains("20 MiB together"), "{}", err.message);
+    let eleven = (0..11).map(|n| MessageFile::from_bytes(format!("f{n}"), "", b"x")).collect();
+    assert!(send_files(&mut person, &info.id, "x", eleven).unwrap_err().message.contains("at most 10 attachments"));
+    assert_eq!(state_of(&mut person, &info.id), SessionState::Idle);
+    assert!(!replay(&mut person, &info.id).iter().any(|e| matches!(e.body, SessionEventBody::UserMessage { .. })));
+    let files = env.data.join("cerbo/sessions").join(&vault).join(format!("{}.files", info.id));
+    assert_eq!(std::fs::read_dir(&files).map(|d| d.count()).unwrap_or(0), 0, "nothing was kept");
+}
+
+#[test]
+fn under_bubblewrap_the_agent_reads_the_file_a_link_names() {
+    let Some(bwrap) = bwrap_or_skip() else { return };
+    let mut env = env();
+    env.sandbox_none = false;
+    env.write_agents_toml(Path::new(FAKE));
+    env.script(json!({"turns": [[{"do": "blocks"}]]}));
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = cerboid::spawn(env.config(Some(Duration::from_secs(30)), Some(bwrap))).unwrap().expect("no other daemon runs");
+    let mut viewer = env.viewer();
+    let mut person = env.person();
+    let info = create(&mut person, &vault);
+    assert!(info.sandboxed, "{:?}", replay(&mut person, &info.id));
+    send_files(&mut person, &info.id, "look", vec![MessageFile::from_bytes("shot.png", "image/png", &[137, 80, 78, 71])]).unwrap();
+    let text = texts(&collect(&mut viewer, &info.id, turn_ended));
+    assert!(text.starts_with("link shot.png image/png 4 file://") && text.ends_with("read 4 bytes"), "{text}");
 }

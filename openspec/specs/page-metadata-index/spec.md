@@ -8,15 +8,15 @@ Defines requirements for the `cerbo index` CLI command, which rebuilds `annotati
 
 ### Requirement: Index page metadata with scope control
 
-The system SHALL provide a CLI command `cerbo index` that regenerates `annotations.ttl` files by re-parsing page content and updates the semantic index, with support for three scopes: all pages (default), single vault, or single page. It SHALL NOT write `backrefs.ttl` files.
+The system SHALL provide a CLI command `cerbo index` that regenerates `annotations.ttl` files by re-parsing page content and updates the semantic index, with support for three scopes: all pages (default), single vault, or single page. `--vault` takes a registered vault ID or a vault path. It SHALL NOT write `backrefs.ttl` files.
 
 #### Scenario: Index all pages across all vaults
 - **WHEN** user runs `cerbo index` with no arguments
-- **THEN** system scans all vaults, processes all pages, and regenerates annotations and the semantic index for each page
+- **THEN** system scans all registered vaults and the vault around the current directory, processes all pages, and regenerates annotations and the semantic index for each page
 
-#### Scenario: Index specific vault by UUID
-- **WHEN** user runs `cerbo index --vault <vault-uuid>`
-- **THEN** system processes only pages within the specified vault UUID
+#### Scenario: Index specific vault by ID or path
+- **WHEN** user runs `cerbo index --vault <id-or-path>`
+- **THEN** system processes only pages within the specified vault
 
 #### Scenario: Index single page by UUID
 - **WHEN** user runs `cerbo index --page <page-uuid>`
@@ -32,7 +32,7 @@ The system SHALL provide a CLI command `cerbo index` that regenerates `annotatio
 
 ### Requirement: Extract and regenerate annotation metadata
 
-The system SHALL parse each `page.md` file for `[text]{prefix:Type}` annotations and regenerate the `annotations.ttl` file for that page.
+The system SHALL parse each `page.md` file for `[text]{prefix:Type}` annotations and regenerate the `annotations.ttl` file for that page. Ontology objects are not indexed this way.
 
 #### Scenario: Page with annotations
 - **WHEN** page contains `[John Doe]{foaf:Person}` and `[ACME Corp]{schema:Organization}`
@@ -40,7 +40,7 @@ The system SHALL parse each `page.md` file for `[text]{prefix:Type}` annotations
 
 #### Scenario: Page with no annotations
 - **WHEN** page contains no annotation syntax
-- **THEN** `annotations.ttl` is either removed or written as empty (depending on implementation)
+- **THEN** `annotations.ttl` is rewritten with no annotations
 
 ### Requirement: Provide progress feedback
 
@@ -76,10 +76,10 @@ The system SHALL produce identical results when run multiple times on the same v
 
 ### Requirement: Backfill missing slugs
 
-The system SHALL detect Note objects whose `meta.ttl` lacks a `cerbo:slug` predicate and write a derived slug back to `meta.ttl`, computed from `cerbo:title` using the project slug algorithm (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters, fallback to `untitled-<first-8-chars-of-uuid>` for empty results). The system SHALL emit one log line per backfilled object to stderr. A `--no-backfill-slug` flag SHALL disable this behavior, making `cerbo index` read-only with respect to slugs.
+The system SHALL detect objects that have a `page.md`, are not ontologies and whose `meta.ttl` lacks a `cerbo:slug` predicate, and write a derived slug back to `meta.ttl`, computed from the title (`schema:name`) using the project slug algorithm (kebab-case ASCII, deunicode-transliterated, lowercase, 1..=80 characters, fallback to `untitled-<first-8-chars-of-uuid>` for empty results). The system SHALL emit one log line per backfilled object to stderr. A `--no-backfill-slug` flag SHALL disable this behavior, making `cerbo index` read-only with respect to slugs.
 
 #### Scenario: Backfill a missing slug
-- **WHEN** an object has `cerbo:title "Rust Ownership"` and no `cerbo:slug`
+- **WHEN** a note has the title "Rust Ownership" and no `cerbo:slug`
 - **AND** `cerbo index` is run without `--no-backfill-slug`
 - **THEN** `meta.ttl` is updated to include `cerbo:slug "rust-ownership"`
 - **THEN** stderr logs a line identifying the UUID and the new slug
@@ -96,7 +96,7 @@ The system SHALL detect Note objects whose `meta.ttl` lacks a `cerbo:slug` predi
 - **THEN** `meta.ttl` SHALL NOT be modified for that object's slug
 
 #### Scenario: Backfill skips ontology objects
-- **WHEN** an object has `type :Ontology`
+- **WHEN** an object is an Ontology
 - **AND** `cerbo index` is run
 - **THEN** `meta.ttl` for the ontology SHALL NOT receive a `cerbo:slug` (ontologies are not symlinked)
 
@@ -144,7 +144,7 @@ The system SHALL compute the rendered path `<virtualPath>/<slug>` for every non-
 
 ### Requirement: Rebuild the semantic graph index
 
-`cerbo index` SHALL rebuild the semantic graph index after regenerating annotations, using the same scope: all vaults, `--vault`, or `--page`. With `--page`, only that page's triples SHALL be replaced in the index.
+`cerbo index` SHALL rebuild the semantic graph index after regenerating annotations, using the same scope: all vaults, `--vault`, or `--page`. With `--page`, only that page's triples SHALL be replaced in the index. With `--page --embeddings`, embeddings are still refreshed for every changed page of that vault.
 
 #### Scenario: Default run rebuilds the graph
 - **WHEN** the user runs `cerbo index`
@@ -160,7 +160,7 @@ A full `cerbo index` of a vault SHALL delete every `backrefs.ttl` file of live o
 
 #### Scenario: Upgrading an existing vault
 - **WHEN** a vault still contains 137 `backrefs.ttl` files and the user runs `cerbo index`
-- **THEN** no `backrefs.ttl` SHALL remain under `.cerbo/objects/`
+- **THEN** no `backrefs.ttl` SHALL remain under `vault/`
 - **THEN** the summary SHALL report 137 removed legacy files
 
 #### Scenario: Leftover file is ignored

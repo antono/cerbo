@@ -11,7 +11,7 @@ use tauri::AppHandle;
 /// board. Reads only.
 #[tauri::command]
 pub async fn canvas_read(app: AppHandle, uuid: String) -> Result<CanvasObject, String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     tauri::async_runtime::spawn_blocking(move || canvas::canvas_read(&ctx, &uuid))
         .await
         .map_err(|e| e.to_string())?
@@ -38,6 +38,6 @@ pub async fn canvas_edit(
     ops: Vec<CanvasOp>,
     baseVersion: Option<String>,
 ) -> Result<CanvasEditResult, String> {
-    let ctx = get_vault_ctx(&app)?;
+    let ctx = crate::temporary::ctx_for(&app, &uuid)?;
     crate::off_main_reporting(app, move || canvas_edit::canvas_edit(&ctx, &uuid, ops, baseVersion.as_deref())).await
 }

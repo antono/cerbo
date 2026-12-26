@@ -22,7 +22,7 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
 
 - **Local-first, plain files.** Every note is a Markdown file in the
   vault's `vault/` folder you can commit, sync and grep. No cloud, no database lock-in.
-- **Stable links.** Pages link with `cerbo://<uuid>`; renaming never breaks a
+- **Stable links.** Pages link with `cerbo:///<uuid>`; renaming never breaks a
   link. Backlinks come from a local index, not from files in the vault.
 - **Semantic annotations.** `[Bob]{schema:Person}` marks what a page mentions,
   using schema.org and any ontology you import.
@@ -34,31 +34,39 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
   machine.
 - **Desktop and CLI.** A Tauri + Svelte editor with backlinks, similar notes
   and keyboard-driven navigation, and a scriptable CLI with `--json` output.
+- **Agents.** An AI agent works on a vault through `cerbo mcp` or the desktop
+  app's Agent tab, within the level you set per vault: read, approve each
+  change, or auto.
+- **Git sync.** A vault can be its own git repository; Cerbo commits, syncs
+  and shows the history by object.
 - **Multiple vaults.** Isolated knowledge bases anywhere on disk, found
   Git-style from the current directory.
 
 ## Quick start
 
 ```bash
-nix develop                        # dev shell with Rust, Bun, Tauri (or `direnv allow`)
+devenv shell                       # dev shell with Rust, Bun, Tauri (or `direnv allow`)
 nix build .#cerbo-desktop          # desktop app  -> result/bin/cerbo-desktop
-nix build .#cerbo                  # CLI          -> result/bin/cerbo
+nix build .#cerbo -o result-cli    # CLI          -> result-cli/bin/cerbo
 ```
 
 ```bash
-cerbo init                         # turn the current directory into a vault
+cerbo init "My Notes"              # new vault in ./my-notes.cerbo
+cd my-notes.cerbo
 cerbo page create "My first page"  # prints the page's UUID
 cerbo sparql 'SELECT ?t WHERE { ?p schema:name ?t }'
 ```
 
-Prebuilt Linux releases are on the
-[Releases](https://github.com/antono/cerbo/releases) page.
+Prebuilt `.deb` packages of the desktop app are on the
+[Releases](https://github.com/antono/cerbo/releases) page; the CLI and the
+daemon come from Nix.
 
 ## Documentation
 
 | | |
 |---|---|
 | [docs/development.md](docs/development.md) | Dev environment, building, tests, releases, repository layout |
+| [docs/devenv.md](docs/devenv.md) | Working in the devenv shell: worktrees and ports, the Android profile |
 | [docs/cli.md](docs/cli.md) | The `cerbo` command line, with the full reference in [`man cerbo`](cli/man/cerbo.md) |
 | [docs/desktop.md](docs/desktop.md) | The desktop app: panels, SPARQL console, window, shortcuts |
 | [docs/links-and-annotations.md](docs/links-and-annotations.md) | `cerbo://` links and `[Text]{prefix:Type}` annotations |
@@ -69,7 +77,7 @@ live in [openspec/](openspec/).
 
 ## Tech stack
 
-Rust workspace (`core` library, `cli`, `src-tauri` desktop) ·
+Rust workspace (`core` library, `cli`, `cerboid` daemon, `src-tauri` desktop) ·
 [Svelte 5](https://svelte.dev/) + [CodeMirror 6](https://codemirror.net/) +
 Tailwind CSS · [Bun](https://bun.sh/) · [Nix Flakes](https://nixos.org/explore/#nix-flakes) ·
 [Oxigraph](https://github.com/oxigraph/oxigraph) for the RDF store.

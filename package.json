@@ -1,6 +1,6 @@
 {
   "name": "cerbo",
-  "version": "0.2.18",
+  "version": "0.2.20",
   "description": "",
   "type": "module",
   "scripts": {
@@ -9,9 +9,9 @@
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "tauri",
+    "tauri": "scripts/tauri.sh",
     "build:favicon": "sed 's/fill=\"white\"/fill=\"#3b82f6\"/g' src-tauri/icons/logo.svg > src/favicon.svg",
-    "dev-debug": "WEBKIT_INSPECTOR_SERVER=127.0.0.1:9222 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 bun run tauri dev",
+    "dev-debug": "WEBKIT_INSPECTOR_SERVER=127.0.0.1:${CERBO_INSPECTOR_PORT:-9222} WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=${CERBO_INSPECTOR_PORT:-9222} bun run tauri dev",
     "test:e2e": "e2e/run.sh",
     "test:e2e:local": "scripts/e2e-local.sh",
     "catalog": "vite --config catalog/vite.config.ts"

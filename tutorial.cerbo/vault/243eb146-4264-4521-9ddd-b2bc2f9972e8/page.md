@@ -12,7 +12,7 @@ An **[approval]{schema:DefinedTerm}** is your yes or no to a change an [Agent](c
 - The same queue is available from the CLI: `cerbo approvals list`, `cerbo approvals approve <ID>` and `cerbo approvals reject <ID>`.
 - A request nobody answers within **10 minutes** counts as rejected (`approval_timeout_secs` in `agents.toml`).
 - An approved edit applies only if the page hasn't changed since the agent read it. Otherwise it is refused, and nothing is overwritten.
-- Some actions always ask, even in Auto: importing an ontology from the web, and reaching files outside the vault that aren't on the allowed list.
+- One action always asks, even in Auto: reaching files outside the vault that aren't on the allowed list.
 - What agents changed is listed by `cerbo approvals log <vault>`.
 
 ## In the tutorial

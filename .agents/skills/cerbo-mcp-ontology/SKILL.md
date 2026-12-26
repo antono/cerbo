@@ -25,7 +25,7 @@ Any name from these namespaces can be used in an annotation, whether or not `ont
 
 - Objects are named `cerbo://<vault>/<uuid>` in the graph; the page tools take just the UUID.
 - Each object's triples are in the named graph that is its own IRI, `cerbo://<vault>/<uuid>`. Without `FROM`, a query sees the union of all graphs.
-- A page is a `schema:NoteDigitalDocument` with `schema:name` (its title). Attachments are `schema:MediaObject`, imported web pages `schema:WebPage`, vocabularies `schema:DefinedTermSet`.
+- A page is a `schema:NoteDigitalDocument` with `schema:name` (its title). Attachments are `schema:MediaObject`, vocabularies `schema:DefinedTermSet`, views `schema:ItemList`, databases `schema:Dataset`, canvases `cerbo:Canvas`, memories `cerbo:AgentMemory`.
 - An annotation `[Alice]{foaf:Person}` is `?page schema:mentions [ a foaf:Person ; schema:name "Alice" ; cerbo:position "line:column" ]`.
 - An annotation whose prefix the vault does not know is kept as `cerbo:unresolvedType "prefix:Type"` on that node, instead of `a`. These are mistakes to fix.
 - Every `cerbo:///<uuid>` link in a page is `?page schema:citation ?target`, also when the target does not exist.

@@ -26,6 +26,7 @@ import {
   type ConnectionPayload,
 } from './events';
 import { buildSessionView, mergeEvents, type SessionView } from './feed';
+import { releaseAttachments, toMessageFile, type Attachment } from './attachments';
 import { dropQueue, enqueue, moveQueue, mustQueue, requeue, unqueue, type MessageQueues, type QueuedMessage } from './queue';
 import { NO_HOST_ACCESS, parseHostAccess, type HostAccess } from './host';
 import { parsePermission, type AgentPermission } from './permission';
@@ -470,20 +471,25 @@ export class AgentStore {
    * Send a message now, or, while the shown session's agent works or starts
    * (or older messages still wait), queue it to go out when the turn ends.
    */
-  async submit(text: string, context: PageRef[]): Promise<boolean> {
+  async submit(text: string, context: PageRef[], attachments: Attachment[] = []): Promise<boolean> {
     const id = this.activeId;
     const sending = id !== null && (this.#draining.has(id) || this.#awaitingTurn.has(id));
     if (id && (sending || mustQueue(this.sessionState, this.activeQueue.length))) {
       this.error = null;
-      this.queued = enqueue(this.queued, id, { id: this.#nextQueued++, text, context });
+      this.queued = enqueue(this.queued, id, { id: this.#nextQueued++, text, context, attachments });
       this.#drainReady();
       return true;
     }
     let target: string | null = null;
-    const sent = await this.send(text, context, (session) => {
-      target = session;
-      this.#awaitingTurn.add(session);
-    });
+    const sent = await this.send(
+      text,
+      context,
+      (session) => {
+        target = session;
+        this.#awaitingTurn.add(session);
+      },
+      attachments,
+    );
     if (!sent && target) this.#awaitingTurn.delete(target);
     return sent;
   }
@@ -519,17 +525,22 @@ export class AgentStore {
     try {
       if (this.#stateOf(id) === 'idle') {
         this.#awaitingTurn.add(id);
-        if (await this.#sendTo(id, next.text, next.context)) return;
+        if (await this.#sendTo(id, next.text, next.context, next.attachments)) return;
         this.#awaitingTurn.delete(id);
         this.queued = requeue(this.queued, id, next);
         return;
       }
       let target = id;
-      const sent = await this.send(next.text, next.context, (resumed) => {
-        target = resumed;
-        this.queued = moveQueue(this.queued, id, resumed);
-        this.#awaitingTurn.add(resumed);
-      });
+      const sent = await this.send(
+        next.text,
+        next.context,
+        (resumed) => {
+          target = resumed;
+          this.queued = moveQueue(this.queued, id, resumed);
+          this.#awaitingTurn.add(resumed);
+        },
+        next.attachments,
+      );
       if (!sent) {
         this.#awaitingTurn.delete(target);
         this.queued = requeue(this.queued, target, next);
@@ -539,7 +550,7 @@ export class AgentStore {
     }
   }
 
-  async #sendTo(id: string, text: string, context: PageRef[]): Promise<boolean> {
+  async #sendTo(id: string, text: string, context: PageRef[], attachments: readonly Attachment[] = []): Promise<boolean> {
     try {
       // What is open is taken now, when the message goes (a queued one too).
       const open = openState({
@@ -549,8 +560,12 @@ export class AgentStore {
         objects: app.vaultObjects,
         views: app.views,
         activeViewId: app.activeViewId,
+        temporary: app.temporary,
       });
-      await call('session_send', { session: id, text, context, open });
+      // The bytes become base64 only now, when the message goes.
+      const files = await Promise.all(attachments.map(toMessageFile));
+      await call('session_send', { session: id, text, context, open, ...(files.length > 0 ? { attachments: files } : {}) });
+      releaseAttachments(attachments);
       return true;
     } catch (e) {
       this.error = errorText(e);
@@ -563,7 +578,7 @@ export class AgentStore {
    * shown one when it is resumable). `beforeSend` learns the session the
    * message goes to just before it is sent.
    */
-  async send(text: string, context: PageRef[], beforeSend?: (session: string) => void): Promise<boolean> {
+  async send(text: string, context: PageRef[], beforeSend?: (session: string) => void, attachments: readonly Attachment[] = []): Promise<boolean> {
     this.error = null;
     let info = this.activeInfo;
     if (!info || !isLive(info.state)) {
@@ -572,7 +587,7 @@ export class AgentStore {
       if (!(await this.#untilStarted(info.id))) return false;
     }
     beforeSend?.(info.id);
-    return this.#sendTo(info.id, text, context);
+    return this.#sendTo(info.id, text, context, attachments);
   }
 
   /**
@@ -677,6 +692,8 @@ export class AgentStore {
       void this.resync();
       return;
     }
+    // Events of other parts of the window travel on the same Tauri event.
+    if (event.kind !== 'session' && event.kind !== 'approval_requested' && event.kind !== 'approval_resolved') return;
     // Approvals are tracked at once: the tab mark must not wait for a batch.
     this.pending = applyApprovalEvent(this.pending, event);
     this.#queue.push(event);

@@ -16,7 +16,7 @@ The **[permission level]{schema:DefinedTerm}** decides what an [Agent](cerbo:///
 
 ## Key facts
 
-- Set it in the Agent tab (widening asks you to confirm) or with `cerbo vault agent <vault> <level>`.
+- Set it in the Agent tab's settings (widening asks you to confirm) or with `cerbo vault agent <vault> <level>`.
 - No [MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee) tool reads or changes the level, so an agent can't raise its own access.
 - At every level, deleting moves a page to the [Trash](cerbo:///ccf5b563-0b29-4989-8822-a20d87165457).
 - Changes you make yourself are never limited by the level.

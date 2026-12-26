@@ -199,6 +199,9 @@ struct Shared {
     /// Open agent connections, counted per vault id they are bound to: a
     /// vault an agent works in is not closed for a move.
     agent_conns: Arc<PendingCounts>,
+    /// Subscribed connections of the app: a window that can show a temporary
+    /// object (spec `temporary-objects`, "A window is needed").
+    windows: Arc<AtomicUsize>,
     before_write: Option<Arc<dyn Fn() + Send + Sync>>,
     registry: Registry,
     events: broadcast::Sender<Event>,
@@ -312,6 +315,7 @@ async fn serve(
         max_pending_per_agent: config.max_pending_per_agent,
         pending: Arc::new(PendingCounts::default()),
         agent_conns: Arc::new(PendingCounts::default()),
+        windows: Arc::new(AtomicUsize::new(0)),
         before_write: config.before_write.clone(),
         registry,
         events,
@@ -694,7 +698,8 @@ async fn connection(shared: Arc<Shared>, stream: UnixStream, mut forced: Option<
             // what the agent may do.
             _ if refusal.is_some() => Err(refusal.expect("just checked")),
             Call::Subscribe { vault, remote_changes } => {
-                subscribe(&shared, &writer, vault, remote_changes, conn.bound.as_deref(), &mut subscription)
+                let window = conn.hello.client == ClientKind::App;
+                subscribe(&shared, &writer, vault, remote_changes, conn.bound.as_deref(), window, &mut subscription)
             }
             Call::Stop => {
                 // The guard is held until the answer is written, and the stop
@@ -749,6 +754,7 @@ fn subscribe(
     vault: Option<String>,
     remote_changes: bool,
     agent_vault: Option<&str>,
+    window: bool,
     subscription: &mut Option<tokio::task::JoinHandle<()>>,
 ) -> Result<Fut, RpcError> {
     // An agent hears the page events of its own vault and nothing else.
@@ -792,7 +798,10 @@ fn subscribe(
     let writer = writer.clone();
     let ctx = shared.ctx.clone();
     let mut close = shared.close_connections.subscribe();
+    // Counted while this subscription lives, also when it is aborted.
+    let listening = window.then(|| WindowGuard::new(&shared.windows));
     *subscription = Some(tokio::spawn(async move {
+        let _listening = listening;
         // The remote head last written to this client per vault. A fetch and
         // the announcement on subscribe can both send the same head before
         // either is noted as announced; this client is told once.
@@ -899,14 +908,14 @@ impl Shared {
                     serde_json::to_value(info).map_err(|e| RpcError::failed(e.to_string()))
                 }))
             }
-            Call::SessionSend { session, text, context, open } => {
+            Call::SessionSend { session, text, context, open, attachments } => {
                 let vault = self.sessions.vault_of(&session).and_then(|id| self.registry.resolve(&id));
                 let read_page = move |page: &str| -> Option<String> {
                     let vault = vault.as_ref()?;
                     let page = ops::page_read(vault, page).ok()?;
                     page["content"].as_str().map(str::to_string)
                 };
-                Ok(ready(self.sessions.send(&session, text, context, open, &read_page).map(|()| Value::Null)))
+                Ok(ready(self.sessions.send(&session, text, context, open, attachments, &read_page).map(|()| Value::Null)))
             }
             Call::SessionCancel { session } => Ok(ready(self.sessions.cancel(&session).map(|()| Value::Null))),
             Call::SessionOptionSet { session, option, value } => {
@@ -960,6 +969,13 @@ impl Shared {
             }
             Call::VaultFetch { vault, auth, ssh } => self.begin_vault_fetch(vault, auth, ssh),
             Call::VaultClose { vault } => self.begin_vault_close(vault, conn),
+            Call::TemporaryClear {} => {
+                let cache = self.ctx.cache_dir.clone();
+                let task = tokio::task::spawn_blocking(move || {
+                    cerbo_core::temporary::clear(&cache).map(|()| Value::Null).map_err(RpcError::failed)
+                });
+                Ok(Box::pin(async move { task.await.unwrap_or_else(|_| Err(RpcError::failed("the clear crashed"))) }))
+            }
             call => {
                 let selector = call.vault().expect("every other call names a vault").to_string();
                 let vault = self.resolve(&selector)?;
@@ -994,6 +1010,10 @@ impl Shared {
                         "{id} is a memory, not a page: read it with memory_read and change it with memory_update or memory_delete"
                     )));
                 }
+                let call = match self.begin_temporary(&vault, call, conn) {
+                    Ok(answer) => return answer,
+                    Err(call) => call,
+                };
                 if call.is_write() { self.begin_write(vault, call, conn) } else { Ok(self.begin_read(vault, call)) }
             }
         }
@@ -1048,8 +1068,24 @@ impl Shared {
     /// Why an agent connection may not make `call`, if it may not.
     fn agent_refusal(&self, conn: &Conn, call: &Call) -> Option<RpcError> {
         let bound = conn.bound.as_deref()?;
-        if call.is_session_call() {
-            return Some(forbidden("agent connections cannot use agent sessions"));
+        // Reading session histories is allowed within the bound vault only
+        // (change `agent-session-history-tools`); every other session call
+        // stays for a person's connection.
+        match call {
+            Call::SessionList { vault: Some(_) } => {}
+            Call::SessionList { vault: None } => {
+                return Some(forbidden("agent connections cannot list every vault's sessions"));
+            }
+            Call::SessionEvents { session, .. } => {
+                return match self.sessions.vault_of(session).as_deref() {
+                    Some(vault) if vault == bound => None,
+                    _ => Some(forbidden("agent connections can only read sessions of the vault they are bound to")),
+                };
+            }
+            call if call.is_session_call() => {
+                return Some(forbidden("agent connections cannot use agent sessions"));
+            }
+            _ => {}
         }
         if matches!(
             call,
@@ -1060,6 +1096,10 @@ impl Shared {
                 | Call::AgentChanges { .. }
                 | Call::VaultFetch { .. }
                 | Call::VaultClose { .. }
+                | Call::TemporaryList { .. }
+                | Call::TemporarySave { .. }
+                | Call::TemporaryDiscard { .. }
+                | Call::TemporaryClear {}
         ) {
             return Some(forbidden("agent connections cannot make this call"));
         }
@@ -1395,13 +1435,142 @@ impl Shared {
         Box::pin(async move { task.await.unwrap_or_else(|_| Err(RpcError::failed("the read crashed"))) })
     }
 
+    /// A call about a temporary object (spec `temporary-objects`): its list,
+    /// save and discard, a create with `temporary`, and a read or a change of
+    /// an object the vault's temporary store holds. Any other call comes back
+    /// as `Err` for the vault's own paths.
+    ///
+    /// Nothing here asks for approval, is logged as an agent change or goes
+    /// into the commit journal: the vault does not change. Only a save writes
+    /// into the vault, and only a person's client can ask for it.
+    fn begin_temporary(self: &Arc<Self>, vault: &Arc<VaultHandle>, call: Call, conn: &Conn) -> Result<Result<Fut, RpcError>, Call> {
+        let target = object_target(&call);
+        let manages = matches!(call, Call::TemporaryList { .. } | Call::TemporarySave { .. } | Call::TemporaryDiscard { .. });
+        if !manages && !creates_temporary(&call) && target.is_none() {
+            return Err(call);
+        }
+        let temp = match vault.temporary() {
+            Ok(temp) => temp,
+            // Without a store nothing is temporary: only a call that needs
+            // one fails.
+            Err(_) if !manages && !creates_temporary(&call) => return Err(call),
+            Err(e) => return Ok(Err(RpcError::failed(e))),
+        };
+        let held = target.as_deref().is_some_and(|id| cerbo_core::temporary::holds(&temp.page_ctx, id));
+        if !manages && !creates_temporary(&call) && !held {
+            return Err(call);
+        }
+        if self.shutdown.is_triggered() {
+            return Ok(Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping and takes no more writes")));
+        }
+        let vault_id = vault.info.id.clone();
+        let events = self.events.clone();
+        let tell = move |object: &str, change: rpc::TemporaryChange| {
+            let _ = events.send(Event::TemporaryChanged { vault: vault_id.clone(), object: object.to_string(), change });
+        };
+        let crashed = || RpcError::failed("the operation on a temporary object crashed");
+        match call {
+            Call::TemporaryList { .. } => {
+                let task = tokio::task::spawn_blocking(move || {
+                    let list = cerbo_core::temporary::list(&temp.page_ctx).map_err(RpcError::failed)?;
+                    serde_json::to_value(list).map_err(|e| RpcError::failed(e.to_string()))
+                });
+                Ok(Ok(Box::pin(async move { task.await.unwrap_or_else(|_| Err(crashed())) })))
+            }
+            Call::TemporarySave { object, .. } => {
+                let id = match ops::page_id(&object) {
+                    Ok(id) => id,
+                    Err(e) => return Ok(Err(e)),
+                };
+                let tracker = Arc::clone(&self.tracker);
+                // On the vault's queue: it writes into the vault.
+                Ok(self.queue_job(Arc::clone(vault), None, move |vault, _| {
+                    let _gate = vault.index_guard();
+                    tracker.note(&vault.info.id, &id, Origin::App);
+                    cerbo_core::temporary::save(&temp.page_ctx, &vault.page_ctx, &id).map_err(RpcError::failed)?;
+                    tell(&id, rpc::TemporaryChange::Saved);
+                    Ok(json!({ "uuid": id }))
+                }))
+            }
+            Call::TemporaryDiscard { object, .. } | Call::PageTrash { page: object, .. } => {
+                let id = match ops::page_id(&object) {
+                    Ok(id) => id,
+                    Err(e) => return Ok(Err(e)),
+                };
+                Ok(self.queue_job(Arc::clone(&temp), None, move |temp, _| {
+                    cerbo_core::temporary::discard(&temp.page_ctx, &id).map_err(RpcError::failed)?;
+                    tell(&id, rpc::TemporaryChange::Removed);
+                    Ok(Value::Null)
+                }))
+            }
+            Call::LinkAdd { .. } => Ok(Err(RpcError::failed(
+                "a temporary object is not part of the vault's links: write the link in its text",
+            ))),
+            call if !call.is_write() => {
+                let embed = Arc::clone(&self.embed);
+                let task = tokio::task::spawn_blocking(move || marked_temporary(read(&temp, &embed, call)));
+                Ok(Ok(Box::pin(async move { task.await.unwrap_or_else(|_| Err(crashed())) })))
+            }
+            call => {
+                let making = creates_temporary(&call);
+                if making && self.windows.load(Ordering::SeqCst) == 0 {
+                    return Ok(Err(RpcError::failed(
+                        "no Cerbo window is open to show a temporary object, so none was made: answer in text, or \
+                         create a vault object if the person asked to keep it",
+                    )));
+                }
+                let base = match &call {
+                    Call::PageEdit { base_version: Some(version), .. } => match ops::parse_version(version) {
+                        Some(base) => Some(base),
+                        None => {
+                            return Ok(Err(RpcError::new(
+                                rpc::CODE_BAD_REQUEST,
+                                "base_version is not a page version: pass the `version` that page_read returned",
+                            )));
+                        }
+                    },
+                    _ => None,
+                };
+                let origin: Origin = match conn.hello.client {
+                    ClientKind::Agent => Origin::Agent,
+                    other => other.into(),
+                };
+                let session = conn.session.clone();
+                let sessions = Arc::clone(&self.sessions);
+                let closed = (conn.hello.client == ClientKind::Agent).then(|| conn.closed.clone());
+                Ok(self.queue_job(Arc::clone(&temp), closed, move |temp, events| {
+                    let Written { page, result } = write(temp, call, base, origin, None, events);
+                    if let Some(page) = &page {
+                        tell(page, if making { rpc::TemporaryChange::Created } else { rpc::TemporaryChange::Changed });
+                        // The session's feed links the object, as it does a
+                        // vault object its agent changed.
+                        if result.is_ok()
+                            && let Some(session) = &session
+                        {
+                            sessions.page_changed(session, page, Vec::new());
+                        }
+                    }
+                    marked_temporary(result)
+                }))
+            }
+        }
+    }
+
     /// A write. App and CLI connections go straight to the vault's queue; an
     /// agent's is judged by the vault's permission (design D6), read afresh so
     /// a change applies to connected agents at once.
-    fn begin_write(self: &Arc<Self>, vault: Arc<VaultHandle>, call: Call, conn: &Conn) -> Result<Fut, RpcError> {
+    fn begin_write(self: &Arc<Self>, vault: Arc<VaultHandle>, mut call: Call, conn: &Conn) -> Result<Fut, RpcError> {
         let client = &conn.hello;
         if self.shutdown.is_triggered() {
             return Err(RpcError::new(rpc::CODE_SHUTTING_DOWN, "the daemon is stopping and takes no more writes"));
+        }
+        // So is a bad attachment source. A `file://` address, as a message's
+        // resource link gives it, is taken as its path.
+        if let Call::AttachmentCreate { file, url, .. } = &mut call {
+            if let Some(path) = file.as_deref().and_then(ops::file_uri_path) {
+                *file = Some(path);
+            }
+            ops::check_attachment_create(file.as_deref(), url.as_deref())?;
         }
         // A bad import is refused before a person is asked about it.
         if let Call::OntologyImport { url, prefix, namespace, .. } = &call {
@@ -1437,8 +1606,11 @@ impl Shared {
             };
             return self.queue_write(vault, call, client.client.into(), None, given, None);
         }
-        if call.is_person_only_git() {
+        if call.is_person_only() {
             let message = match &call {
+                Call::GitRestore { .. } => "restoring from a commit is not offered to agents: ask the user to restore the object",
+                Call::GitDiscard { .. } => "discarding changes is not offered to agents: ask the user to discard them",
+                Call::TrashEmpty { .. } => "emptying the trash is not offered to agents: ask the user to empty it",
                 Call::GitInit { .. } => "enabling git is not offered to agents: ask the user to enable git for the vault",
                 Call::GitRemote { .. } => "setting the remote is not offered to agents: ask the user to set the vault's remote",
                 _ => "abort is not offered to agents: ask the user to abort the sync",
@@ -1453,8 +1625,41 @@ impl Shared {
                 "invalid argument for git_sync: it takes no arguments; nothing was done",
             ));
         }
+        // The file of an attachment_create (change `agent-attachment-tools`):
+        // one sent with this session's messages is the agent's to use; any
+        // other is judged by host access for reading, and one the person did
+        // not allow is asked about even under `auto`.
+        let mut ask_about_file = false;
+        if let Call::AttachmentCreate { file: Some(given), title, .. } = &mut call {
+            let real = host_access::resolve(given, HostAction::Read).map_err(|e| RpcError::new(rpc::CODE_BAD_REQUEST, e))?;
+            let own = conn.session.as_ref().is_some_and(|session| {
+                let files = self.sessions.files_dir(&vault.info.id, session);
+                real.starts_with(std::fs::canonicalize(&files).unwrap_or(files))
+            });
+            if own && title.as_deref().is_none_or(|t| t.trim().is_empty()) {
+                // A message's file is stored as `<n>-<name>`: the attachment
+                // gets the name the person's file had.
+                let stored = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let name = stored.split_once('-').filter(|(n, _)| n.parse::<u32>().is_ok()).map(|(_, name)| name.to_string());
+                *title = name.filter(|n| !n.is_empty());
+            }
+            if !own {
+                let settings = agent::get_host(&self.ctx, &vault.info.id);
+                match host_access::decide(&settings, &self.host_guard(&vault), &real, HostAction::Read) {
+                    HostDecision::Refuse(why) => {
+                        return Err(RpcError::new(rpc::CODE_FORBIDDEN, format!("{why}; nothing was added")));
+                    }
+                    HostDecision::Ask => ask_about_file = true,
+                    HostDecision::Allow => {}
+                }
+            }
+            *given = real.to_string_lossy().into_owned();
+        }
         let agent_name = client.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "agent".to_string());
-        let level = agent::get_permission(&self.ctx, &vault.info.id);
+        let level = match agent::get_permission(&self.ctx, &vault.info.id) {
+            AgentPermission::Auto if ask_about_file => AgentPermission::Approve,
+            level => level,
+        };
         // A memory change is the agent's own explicit call: applied without
         // approval, but never under `read` (spec `agent-memory`).
         if call.is_memory_write() {
@@ -1812,6 +2017,54 @@ fn resident_memory_kb() -> Option<u64> {
     line.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// One subscribed app connection, counted until dropped.
+struct WindowGuard(Arc<AtomicUsize>);
+
+impl WindowGuard {
+    fn new(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for WindowGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The object a call reads or changes by its id, when it names one: a
+/// temporary object is found by it (spec `temporary-objects`).
+fn object_target(call: &Call) -> Option<String> {
+    let id = match call {
+        Call::PageRead { page, .. } => page,
+        Call::DatabaseRead { database, .. } => database,
+        Call::CanvasRead { canvas, .. } => canvas,
+        _ => return target_page(call),
+    };
+    ops::page_id(id).ok()
+}
+
+/// Whether `call` asks for a temporary object to be made.
+fn creates_temporary(call: &Call) -> bool {
+    matches!(
+        call,
+        Call::PageCreate { temporary: true, .. }
+            | Call::DatabaseCreate { temporary: true, .. }
+            | Call::CanvasCreate { temporary: true, .. }
+    )
+}
+
+/// `result` with `temporary: true`, so the caller knows what it holds.
+fn marked_temporary(result: OpResult) -> OpResult {
+    result.map(|mut value| {
+        if let Some(fields) = value.as_object_mut() {
+            fields.insert("temporary".to_string(), Value::Bool(true));
+        }
+        value
+    })
+}
+
 /// Who an applied write is recorded for.
 struct AgentLog {
     agent: String,
@@ -1894,6 +2147,9 @@ fn target_page(call: &Call) -> Option<String> {
         | Call::PageRename { page, .. }
         | Call::PageMove { page, .. }
         | Call::PageTrash { page, .. } => page,
+        Call::AttachmentRename { attachment, .. }
+        | Call::AttachmentMove { attachment, .. }
+        | Call::AttachmentTrash { attachment, .. } => attachment,
         Call::DatabaseEdit { database, .. } => database,
         Call::CanvasEdit { canvas, .. } => canvas,
         Call::LinkAdd { from, .. } => from,
@@ -1959,7 +2215,7 @@ fn read(vault: &VaultHandle, embed: &EmbedWorker, call: Call) -> OpResult {
         Call::GitStatus { .. } => ops::git_status(vault),
         Call::GitLog { object, limit, .. } => ops::git_log(vault, object.as_deref(), limit),
         Call::GitShow { commit, .. } => ops::git_show(vault, commit.as_deref()),
-        Call::GitObjectVersions { object, commit, .. } => ops::git_object_versions(vault, &object, &commit),
+        Call::GitObjectVersions { object, commit, .. } => ops::git_object_versions(vault, &object, commit.as_deref()),
         Call::GitDraftRequest { .. } => ops::git_draft_request(vault),
         Call::GitConflicts { .. } => ops::git_conflicts(vault),
         other => Err(RpcError::failed(format!("not a read: {other:?}"))),
@@ -2019,6 +2275,8 @@ fn write(
         }
         Call::GitAbort { .. } => ops::git_abort(vault),
         Call::GitRestore { object, commit, .. } => ops::git_restore(vault, &object, &commit),
+        Call::GitDiscard { object, .. } => ops::git_discard(vault, &object),
+        Call::TrashEmpty { .. } => ops::trash_empty(vault),
         Call::GitInit { remote, .. } => ops::git_init(vault, remote.as_deref()),
         Call::GitRemote { url, .. } => ops::git_remote(vault, &url),
         Call::PageCreate { title, content, path, .. } => ops::page_create(vault, title, content, path),
@@ -2026,6 +2284,10 @@ fn write(
         Call::PageRename { page, title, .. } => ops::page_rename(vault, &page, title),
         Call::PageMove { page, path, .. } => ops::page_move(vault, &page, path),
         Call::PageTrash { page, .. } => ops::page_trash(vault, &page),
+        Call::AttachmentCreate { file, url, title, path, .. } => ops::attachment_create(vault, file, url, title, path),
+        Call::AttachmentRename { attachment, title, .. } => ops::attachment_rename(vault, &attachment, title),
+        Call::AttachmentMove { attachment, path, .. } => ops::attachment_move(vault, &attachment, path),
+        Call::AttachmentTrash { attachment, .. } => ops::attachment_trash(vault, &attachment),
         Call::MemoryWrite { memory, title, description, kind, body, .. } => ops::memory_write(
             vault,
             cerbo_core::memory::MemoryInput { uuid: memory, title, description, kind, body },

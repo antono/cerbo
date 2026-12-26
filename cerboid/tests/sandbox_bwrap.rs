@@ -176,6 +176,7 @@ fn the_agent_sees_a_read_only_vault_a_private_world_and_only_its_session_socket(
         host_path: env.path.clone(),
         protected: Vec::new(),
         shares,
+        files_dir: None,
     };
     let launch = sandbox::plan(&Confinement::Bwrap(bwrap), &spec, &RealFs).unwrap();
     assert!(launch.sandboxed);
@@ -299,6 +300,7 @@ fn real_ssh_works_from_the_sandbox() {
         host_path: env.path.clone(),
         protected: Vec::new(),
         shares,
+        files_dir: None,
     };
     let launch = sandbox::plan(&Confinement::Bwrap(bwrap), &spec, &RealFs).unwrap();
     let output = launch.command().output().unwrap();

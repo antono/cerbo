@@ -173,6 +173,7 @@ async fn smoke(s: Smoke) -> Option<Report> {
     }
     let spec = SessionSpec {
         shares,
+        files_dir: None,
         kind: s.kind,
         agent_binary: wrapper.clone(),
         vault: vault.clone(),
@@ -460,6 +461,7 @@ async fn real_opencode2_database_login_reaches_sandbox_session_without_host_db()
         real_home: Some(host_home.clone()),
         host_path: host.path.clone(),
         protected: vec![agents_root.clone()],
+        files_dir: None,
     };
     let launch = sandbox::plan(&Confinement::Bwrap(PathBuf::from(&bwrap)), &spec, &RealFs).expect("a sandbox plan");
     assert!(launch.sandboxed);

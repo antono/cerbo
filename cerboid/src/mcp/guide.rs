@@ -73,7 +73,7 @@ pub fn topic(id: &str) -> Option<&'static Topic> {
     TOPICS.iter().find(|t| t.id == id)
 }
 
-/// The topic ids, for messages: `usage, management, ontology`.
+/// The topic ids, for messages: `usage, management, ontology, memory`.
 pub fn ids() -> String {
     TOPICS.iter().map(|t| t.id).collect::<Vec<_>>().join(", ")
 }

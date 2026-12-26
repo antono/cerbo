@@ -295,6 +295,24 @@ describe('AgentStore', () => {
     expect(store.activeQueue.map((q) => q.text)).toEqual(['two']);
   });
 
+  it('sends the files of a message as base64, and keeps those of a waiting one', async () => {
+    const shot = { id: 1, name: 'shot.png', mimeType: 'image/png', size: 4, blob: new Blob([new Uint8Array([137, 80, 78, 71])]) };
+    commands.session_send = () => null;
+    commands.session_cancel = () => null;
+    await expect(store.submit('', [], [shot])).resolves.toBe(true);
+    await settle();
+    expect(calls.find((c) => c.command === 'session_send')!.args).toMatchObject({
+      session: 's1',
+      text: '',
+      attachments: [{ name: 'shot.png', mime_type: 'image/png', data: 'iVBORw==' }],
+    });
+    // The turn of that message runs: the next one waits with its file.
+    await store.submit('next', [], [{ ...shot, id: 2 }]);
+    expect(calls.filter((c) => c.command === 'session_send')).toHaveLength(1);
+    const held = await store.cancel();
+    expect(held.map((q) => q.attachments?.map((a) => a.id))).toEqual([[2]]);
+  });
+
   it('drops a queued message on request, and returns the queue on cancel', async () => {
     commands.session_cancel = () => null;
     live('s1', [{ seq: 2, at: 'x', body: { type: 'state', state: 'working' } }]);

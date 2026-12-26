@@ -33,7 +33,13 @@ A [database](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825) is a set of tables w
 | `number` | numbers, such as 137 |
 | `bool` | yes / no |
 | `date` | a date |
-| `ref` | a row of another table |
+| `datetime` | a date and a time |
+| `duration` | a length of time |
+| `url` | a web address |
+| `email` | an email address |
+| `enum` | one of a list of choices |
+| `ref` | a row of a table |
 | `page` | a link to a page (`cerbo:///<uuid>`) |
+| `file` | an attachment |
 
-Databases are stored as a schema plus [CSV]{schema:ComputerLanguage} files, so they are easy to read and to diff in [Git]{schema:SoftwareApplication}. Databases are not pages: they don't appear in the page list. Agents create and edit them with `database_create` and `database_edit`, and you can add a database to the [chat context](cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176) from the tree.
+Databases are stored as a schema plus [CSV]{schema:ComputerLanguage} files, so they are easy to read and to diff in [Git]{schema:SoftwareApplication}. Databases are not pages: they don't appear in the page list. You make one with **New database** and edit it in its grid; agents create and edit them with `database_create` and `database_edit`, and you can add a database to the [chat context](cerbo:///3d8e7ab8-42cb-43ca-9ed5-bf785520b176) from the tree.

@@ -85,16 +85,19 @@ jobs:
           uses: actions/cache/restore@v4
           with:
             path: .tmp/nix-closure.tar.zst
-            key: ${{ runner.os }}-nix-closure-${{ hashFiles('flake.lock') }}
+            key: ${{ runner.os }}-nix-closure-${{ hashFiles('flake.lock', 'devenv.lock', 'devenv.nix', 'nix/*.nix') }}
 
         - name: Import cached Nix closure
           if: steps.nix-closure-cache.outputs.cache-hit == 'true'
           run: zstd -d --stdout .tmp/nix-closure.tar.zst | nix-store --import
 
-        - name: Build Nix devshell
+        - name: Install devenv
+          run: nix profile install nixpkgs#devenv
+
+        - name: Build dev shell
           id: devshell
           run: |
-            DEVSHELL_PATH=$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)
+            DEVSHELL_PATH=$(devenv build shell | jq -r .shell)
             echo "path=$DEVSHELL_PATH" >> "$GITHUB_OUTPUT"
 
         - name: Export Nix closure archive (cache miss)
@@ -135,13 +138,13 @@ jobs:
             path: |
               node_modules/
               ~/.bun/install/cache/
-            key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lockb') }}
+            key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
             restore-keys: |
               ${{ runner.os }}-bun-
 
         - name: Download dependencies
           run: |
-            nix develop --command bash -euo pipefail <<'BASH'
+            devenv shell -- bash -euo pipefail <<'BASH'
             bun install --frozen-lockfile
             BASH
 
@@ -150,7 +153,7 @@ jobs:
             VERSION: ${{ needs.prepare.outputs.version }}
             TAG: ${{ needs.prepare.outputs.tag }}
           run: |
-            nix develop --command bash -euo pipefail <<'BASH'
+            devenv shell -- bash -euo pipefail <<'BASH'
             dist_dir=dist/linux
             mkdir -p "$dist_dir"
 
@@ -234,15 +237,10 @@ jobs:
                       "",
                       "### Nix users",
                       f"- Desktop: `nix profile install github:{repo}#cerbo-desktop`",
+                      f"- CLI: `nix profile install github:{repo}#cerbo`",
                       "",
                       "### Debian users",
                   "- Install the `.deb` artifact with `sudo dpkg -i <artifact>.deb`",
-                  "",
-                  "### Red Hat users",
-                  "- Install the `.rpm` artifact with `sudo rpm -Uvh <artifact>.rpm`",
-                  "",
-                  "### macOS users",
-                  "- Open the `.dmg` artifact and drag Cerbo into Applications.",
                   "",
                   generated,
               ]

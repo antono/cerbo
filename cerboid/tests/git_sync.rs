@@ -209,6 +209,13 @@ fn conflicts_through_the_daemon_are_resolved_then_synced_or_aborted() {
     assert_eq!(report["conflicts"][0]["object"], v.berlin.as_str());
     assert_eq!(report["conflicts"][0]["kind"], "text");
 
+    // While the sync waits on conflicts nothing is discarded and the trash
+    // is not emptied (change `add-vault-history`).
+    let err = person.call(Call::GitDiscard { vault: v.id.clone(), object: v.visa.clone() }).unwrap_err();
+    assert!(err.message.contains("waiting on conflicts"), "{}", err.message);
+    let err = person.call(Call::TrashEmpty { vault: v.id.clone() }).unwrap_err();
+    assert!(err.message.contains("waiting on conflicts"), "{}", err.message);
+
     // An agent cannot abort (its sync and resolve tools are in
     // `git_agent_sync.rs`).
     agent::set_permission(&env.ctx, &v.id, AgentPermission::Auto).unwrap();
