@@ -4,6 +4,7 @@ import { openTarget, type OpenSources } from './cerbo-open';
 const PAGE = '00000000-0000-4000-8000-000000000137';
 const FILE = '00000000-0000-4000-8000-000000000138';
 const VIEW = '00000000-0000-4000-8000-000000000139';
+const MEMORY = '00000000-0000-4000-8000-000000000140';
 
 const sources: OpenSources = {
   pages: [{ uuid: PAGE }],
@@ -11,6 +12,8 @@ const sources: OpenSources = {
     { uuid: PAGE, title: 'Berlin', objectType: 'Note' },
     { uuid: FILE, title: 'plan.pdf', objectType: 'Attachment' },
     { uuid: VIEW, title: 'Trip', objectType: 'View' },
+    // `page_list` excludes memories, so a memory lives only in `objects`.
+    { uuid: MEMORY, title: 'Trip rule', objectType: 'Memory' },
   ],
   views: [{ uuid: VIEW }],
 };
@@ -22,8 +25,13 @@ describe('openTarget', () => {
     expect(openTarget(VIEW, sources)).toEqual({ kind: 'view', uuid: VIEW });
   });
 
+  it('opens an agent memory in the page editor', () => {
+    expect(openTarget(MEMORY, sources)).toEqual({ kind: 'page', uuid: MEMORY });
+    expect(openTarget(MEMORY.toUpperCase(), sources)).toEqual({ kind: 'page', uuid: MEMORY });
+  });
+
   it('opens an object with a viewer plugin in that viewer, before any other way', () => {
-    const DB = '00000000-0000-4000-8000-000000000140';
+    const DB = '00000000-0000-4000-8000-000000000141';
     const withViewers: OpenSources = {
       ...sources,
       objects: [...sources.objects, { uuid: DB, title: 'Library', objectType: 'Database' }],

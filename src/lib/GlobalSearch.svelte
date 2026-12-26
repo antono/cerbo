@@ -5,6 +5,7 @@
   import { searchHits, type SearchHit } from './search-results';
   import { kindForObjectType } from './object-kinds/registry';
   import { objectTypeLabel } from './object-label';
+  import { rowIcon } from './object-icons';
   import { isModKey, isMac } from './hotkeys';
   import { actionForKey, actionIcon, actionLabel, hotkeyText, type Action } from './actions';
   import { appActions } from './action-host';
@@ -198,7 +199,10 @@
 
   /** The hit's icon: its kind's (page, database, view), else a file. */
   function hitIcon(hit: SearchHit) {
-    return kindForObjectType(hit.objectType)?.icon ?? (hit.objectType === 'Note' ? FileText : File);
+    return (
+      kindForObjectType(hit.objectType)?.icon ??
+      (hit.objectType === 'Note' ? FileText : rowIcon({ uuid: hit.uuid, title: hit.title, objectType: hit.objectType }))
+    );
   }
 
   /** Under a hit that is not a page: what it is ("Database", "Image", …). */

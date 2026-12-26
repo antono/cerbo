@@ -37,6 +37,7 @@ import { ensureGitIdentity } from './git-identity.svelte';
 import { guideWarningMessage } from './guide-warnings';
 import { exitCommit, type ExitCommitOutcome } from './git-commit';
 import { openTarget } from './cerbo-open';
+import { pageLikeTitles, uuidOfPageLikeTitle } from './page-like';
 import { nextStep, pushStep } from './nav-history';
 import { currentType, objectTypes, type DiffFile } from './object-types';
 import { systemLink } from './system-link';
@@ -596,8 +597,14 @@ export function pageUuids(): string[] {
 }
 
 export function pageTitles(): string[] {
-  // Link autocomplete: a vault page does not link to a temporary object.
-  return vaultOnlyPages().map((p) => p.title);
+  // Wikilinks: a vault page does not link to a temporary object. Memories live
+  // in the object list, not in `page_list`, but have a `page.md` (spec `agent-memory`).
+  return pageLikeTitles(vaultOnlyPages(), vaultOnlyObjects());
+}
+
+/** UUID of the vault's Note or Memory with `title`, for wikilinks. */
+export function pageLikeUuid(title: string): string | undefined {
+  return uuidOfPageLikeTitle(title, vaultOnlyPages(), vaultOnlyObjects());
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────

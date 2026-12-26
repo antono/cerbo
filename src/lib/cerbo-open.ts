@@ -5,7 +5,7 @@
  */
 
 export type OpenTarget =
-  /** An object with a `page.md` (a page, an imported source, an ontology). */
+  /** An object with a `page.md` shown in the editor (a page or an agent memory). */
   | { kind: 'page'; uuid: string }
   /** An object a viewer plugin shows in the editor area (spec: `viewers/`). */
   | { kind: 'viewer'; uuid: string; viewer: string }
@@ -31,6 +31,9 @@ export function openTarget(uuid: string, sources: OpenSources): OpenTarget {
   const object = sources.objects.find((o) => o.uuid === id);
   const viewer = object && sources.viewerFor?.(object);
   if (viewer) return { kind: 'viewer', uuid: id, viewer };
+  // A Memory has a `page.md` and opens in the page editor like a Note, even
+  // though `page_list` excludes memories (spec `agent-memory`).
+  if (object?.objectType === 'Memory') return { kind: 'page', uuid: id };
   const attachment = sources.objects.find((o) => o.uuid === id && o.objectType === 'Attachment');
   if (attachment) return { kind: 'attachment', uuid: id, title: attachment.title };
   if (sources.views.some((v) => v.uuid === id)) return { kind: 'view', uuid: id };

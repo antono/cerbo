@@ -2,11 +2,12 @@
   /**
    * One titled list of pages in the Links sub-panel (Backlinks, Outgoing
    * links): a loading line, a message, an empty line or the list. A click opens
-   * the page by UUID; a view (one that lists the page) has the view icon and a
-   * click shows it in the sidebar, leaving the page open.
+   * the page by UUID; a non-page entry (a view, an agent memory, …) shows its
+   * type's icon, and a view's click shows it in the sidebar, leaving the page open.
    */
   import { ListTree } from 'lucide-svelte';
   import type { BacklinksStatus } from './backlinks';
+  import { rowIcon } from './object-icons';
   import { openPage, setActiveView, type BacklinkEntry } from './stores.svelte';
 
   function follow(link: BacklinkEntry): void {
@@ -55,6 +56,11 @@
               data-view={link.uuid}
             >
               <ListTree size={14} aria-hidden="true" /><span class="label">{link.title}</span>
+            </button>
+          {:else if link.objectType !== 'Note'}
+            {@const Icon = rowIcon({ uuid: link.uuid, title: link.title, objectType: link.objectType })}
+            <button class="link-item typed" onclick={() => follow(link)} title={link.title}>
+              <Icon size={14} aria-hidden="true" /><span class="label">{link.title}</span>
             </button>
           {:else}
             <button class="link-item" onclick={() => follow(link)} title={link.title}>
@@ -121,18 +127,21 @@
     white-space: nowrap;
   }
 
-  .link-item.view {
+  .link-item.view,
+  .link-item.typed {
     display: flex;
     align-items: center;
     gap: 0.4rem;
   }
 
-  .link-item.view :global(svg) {
+  .link-item.view :global(svg),
+  .link-item.typed :global(svg) {
     flex: none;
     color: var(--muted-foreground);
   }
 
-  .link-item.view .label {
+  .link-item.view .label,
+  .link-item.typed .label {
     overflow: hidden;
     text-overflow: ellipsis;
   }
