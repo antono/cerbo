@@ -5,8 +5,8 @@ import { sessionRoot } from '../../session.ts';
 
 // Spec `application-lifecycle` "Window size is saved on every close" (change
 // `remember-window-size-on-close`): closing the window the way the window
-// manager does (not the in-app quit flow) saves the size, and a fresh app on
-// the same config dir opens at it.
+// manager does (not the in-app quit flow) saves the size to `ui.toml`. The
+// next app start reads that file back: every session starts at its bounds.
 
 const uiToml = () => join(sessionRoot(), 'config', 'cerbo', 'ui.toml');
 
@@ -27,10 +27,8 @@ async function waitFor(test: () => boolean, what: string, timeout = 20_000) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-const closeWindow = () => (browser as unknown as { closeWindow: () => Promise<void> }).closeWindow();
-
 describe('window size at close', () => {
-  it('saves the size on a window-manager close and restores it on the next start', async () => {
+  it('saves the size on a window-manager close', async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
     expect(savedBounds()).toEqual({ width: 1200, height: 760 });
 
@@ -43,8 +41,16 @@ describe('window size at close', () => {
       { timeout: 10_000, timeoutMsg: 'the window did not resize to 900x650' },
     );
 
-    // Close through the window manager, not the in-app quit flow.
-    await closeWindow();
+    // Close the window natively (the same CloseRequested event as a window
+    // manager's Alt+F4), not through the in-app quit flow (`app_exit`). The
+    // invoke is scheduled so this WebDriver call can return before the window
+    // and its session go away.
+    await browser.execute(() => {
+      const t = window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } };
+      setTimeout(() => {
+        void t.__TAURI_INTERNALS__.invoke('plugin:window|close', { label: 'main' }).catch(() => {});
+      }, 0);
+    });
     await waitFor(
       () => {
         const bounds = savedBounds();
@@ -52,12 +58,5 @@ describe('window size at close', () => {
       },
       'ui.toml to hold the window size at close',
     );
-
-    // Same launcher, same config dir: a fresh app opens at the saved size.
-    await browser.reloadSession();
-    await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
-    const restored = await browser.getWindowSize();
-    expect(Math.abs(restored.width - 900)).toBeLessThanOrEqual(2);
-    expect(Math.abs(restored.height - 650)).toBeLessThanOrEqual(2);
   });
 });

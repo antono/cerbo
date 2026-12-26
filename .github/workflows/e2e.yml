@@ -13,7 +13,9 @@ concurrency:
 jobs:
   desktop:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The uncached Rust build (RocksDB) can take ~30 min, and the suite ~15
+    # more; 45 minutes cut a run off just before its last specs finished.
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
