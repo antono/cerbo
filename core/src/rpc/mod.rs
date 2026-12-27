@@ -367,6 +367,10 @@ pub enum AgentKind {
     Claude,
     /// Agilo, the agent built into Cerbo (`cerbo-agilo`).
     Agilo,
+    /// Codex through the ACP adapter `codex-acp`.
+    Codex,
+    /// Google Antigravity through `agy acp`.
+    Antigravity,
 }
 
 /// What [`Call::AgentList`] says about one agent CLI.

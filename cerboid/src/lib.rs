@@ -12,6 +12,7 @@
 
 pub mod acp;
 pub mod agents;
+pub mod antigravity_auth;
 pub mod approvals;
 pub mod embed;
 pub mod fetch;

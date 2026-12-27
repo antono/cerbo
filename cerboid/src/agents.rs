@@ -3,9 +3,10 @@
 //!
 //! OpenCode runs as `opencode acp`; Claude Code through the ACP adapter
 //! `claude-agent-acp`; Agilo, the built-in agent, is `cerbo-agilo`, installed
-//! beside the daemon. Each is looked up once when the daemon starts, on
-//! `PATH` or at the absolute path of `agents.toml` (`[agent] opencode = ...`),
-//! and resolved to its real path, which is what the sandbox binds.
+//! beside the daemon; Codex through `codex-acp`; Antigravity through
+//! `agy acp`. Each is looked up once when the daemon starts, on `PATH` or at
+//! the absolute path of `agents.toml` (`[agent] opencode = ...`), and resolved
+//! to its real path, which is what the sandbox binds.
 
 use cerbo_core::agent::AgentSection;
 use cerbo_core::rpc::{AgentInfo, AgentKind};
@@ -29,6 +30,11 @@ pub struct HostEnv {
     pub xdg_config_home: Option<PathBuf>,
     pub xdg_runtime_dir: Option<PathBuf>,
     pub ssh_auth_sock: Option<PathBuf>,
+    /// `$CODEX_HOME`, else `~/.codex`.
+    pub codex_home: Option<PathBuf>,
+    /// Whether the OS credential store may be consulted for Antigravity's
+    /// login during detection. Off in tests so they never touch a real keyring.
+    pub antigravity_keyring: bool,
 }
 
 impl HostEnv {
@@ -42,6 +48,8 @@ impl HostEnv {
             xdg_config_home: var("XDG_CONFIG_HOME").map(PathBuf::from),
             xdg_runtime_dir: var("XDG_RUNTIME_DIR").map(PathBuf::from),
             ssh_auth_sock: var("SSH_AUTH_SOCK").map(PathBuf::from),
+            codex_home: var("CODEX_HOME").map(PathBuf::from),
+            antigravity_keyring: true,
         }
     }
 
@@ -58,6 +66,11 @@ impl HostEnv {
     /// Claude Code's own directory (`$CLAUDE_CONFIG_DIR`, else `~/.claude`).
     pub fn claude_dir(&self) -> Option<PathBuf> {
         self.claude_config_dir.clone().or_else(|| self.home.as_ref().map(|h| h.join(".claude")))
+    }
+
+    /// Codex's own directory (`$CODEX_HOME`, else `~/.codex`).
+    pub fn codex_dir(&self) -> Option<PathBuf> {
+        self.codex_home.clone().or_else(|| self.home.as_ref().map(|h| h.join(".codex")))
     }
 
     /// The files of this host's setup that hold MCP servers (change `agent-mcp-switches`).
@@ -88,6 +101,8 @@ pub struct AgentEntry {
     /// `.credentials.json` for Claude Code), whether or not it exists: also
     /// where OpenCode's credential database (`opencode.db`) lives, beside it.
     pub login_file: Option<PathBuf>,
+    /// Whether Antigravity's login was found in the OS credential store.
+    pub keyring_login: bool,
 }
 
 impl AgentEntry {
@@ -115,6 +130,9 @@ impl AgentEntry {
         if self.kind == AgentKind::Opencode && is_nonempty_file(&login.with_file_name("opencode.db")) {
             return Some(true);
         }
+        if self.kind == AgentKind::Antigravity && self.keyring_login {
+            return Some(true);
+        }
         Some(false)
     }
 }
@@ -129,6 +147,8 @@ pub fn command_of(kind: AgentKind) -> (&'static str, &'static [&'static str]) {
         AgentKind::Opencode => ("opencode", &["acp"]),
         AgentKind::Claude => ("claude-agent-acp", &[]),
         AgentKind::Agilo => (AGILO_BIN, &[]),
+        AgentKind::Codex => ("codex-acp", &[]),
+        AgentKind::Antigravity => ("agy", &["acp"]),
     }
 }
 
@@ -138,6 +158,8 @@ pub fn name_of(kind: AgentKind) -> &'static str {
         AgentKind::Opencode => "opencode",
         AgentKind::Claude => "claude",
         AgentKind::Agilo => "agilo",
+        AgentKind::Codex => "codex",
+        AgentKind::Antigravity => "antigravity",
     }
 }
 
@@ -153,11 +175,17 @@ pub fn login_file(kind: AgentKind, env: &HostEnv) -> Option<PathBuf> {
         // Agilo's settings file is in Cerbo's own config directory, which the
         // registry is told about (see [`Places`]); this is its usual place.
         AgentKind::Agilo => env.config_home().map(|c| c.join("cerbo").join(cerbo_core::agilo::FILE_NAME)),
+        AgentKind::Codex => env.codex_dir().map(|d| d.join("auth.json")),
+        AgentKind::Antigravity => env.home.as_ref().map(|h| h.join(ANTIGRAVITY_TOKEN_REL)),
     }
 }
 
 /// The binary name of Agilo, the built-in agent.
 pub const AGILO_BIN: &str = "cerbo-agilo";
+
+/// Antigravity's file token store, relative to the user's home (and to the
+/// agent home inside the sandbox).
+pub const ANTIGRAVITY_TOKEN_REL: &str = ".gemini/antigravity-cli/antigravity-oauth-token";
 
 /// Where the daemon itself lives: what the built-in agent is looked up by.
 #[derive(Debug, Clone, Default)]
@@ -273,7 +301,10 @@ pub fn detect_in(kind: AgentKind, configured: Option<&str>, env: &HostEnv, place
         (AgentKind::Agilo, Some(dir)) => Some(cerbo_core::agilo::path(dir)),
         _ => login_file(kind, env),
     };
-    let mut entry = AgentEntry { kind, binary: None, version: None, problem: None, login_file };
+    let keyring_login = kind == AgentKind::Antigravity
+        && env.antigravity_keyring
+        && crate::antigravity_auth::keyring_login_available();
+    let mut entry = AgentEntry { kind, binary: None, version: None, problem: None, login_file, keyring_login };
     let beside = (kind == AgentKind::Agilo && configured.is_none())
         .then(|| places.beside.as_ref().map(|d| d.join(bin_name)).filter(|p| is_executable(p)))
         .flatten();
@@ -326,6 +357,8 @@ impl AgentRegistry {
             (AgentKind::Opencode, section.opencode.as_deref()),
             (AgentKind::Claude, section.claude.as_deref()),
             (AgentKind::Agilo, section.agilo.as_deref()),
+            (AgentKind::Codex, section.codex.as_deref()),
+            (AgentKind::Antigravity, section.antigravity.as_deref()),
         ]
         .into_iter()
         .map(|(kind, configured)| detect_in(kind, configured, env, places, &probe_home.join(name_of(kind)), VERSION_TIMEOUT))
@@ -342,6 +375,7 @@ impl AgentRegistry {
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             problem: None,
             login_file: Some(cerbo_core::agilo::path(config_dir)),
+            keyring_login: false,
         };
         Self { entries: vec![entry] }
     }
@@ -456,6 +490,64 @@ mod tests {
         assert_eq!(info.logged_in, Some(true));
         let missing = detect_in(AgentKind::Agilo, None, &env, &Places::default(), &tmp.path().join("p"), Duration::from_secs(5)).info();
         assert!(!missing.available);
+    }
+
+    #[test]
+    fn codex_and_antigravity_are_detected_with_their_own_commands_and_logins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        script(&bin, "codex-acp", "echo '@agentclientprotocol/codex-acp 2.18.0'");
+        script(&bin, "agy", "echo 1.5.29");
+        let home = tmp.path().join("home");
+        let env = env_with(&bin, &home);
+        let places = Places::default();
+        let codex = detect_in(AgentKind::Codex, None, &env, &places, &tmp.path().join("p/codex"), Duration::from_secs(5));
+        let codex_info = codex.info();
+        assert!(codex_info.available, "{:?}", codex_info.reason);
+        assert_eq!(codex_info.version.as_deref(), Some("@agentclientprotocol/codex-acp 2.18.0"));
+        assert_eq!(codex_info.logged_in, Some(false));
+        assert_eq!(command_of(AgentKind::Codex), ("codex-acp", &[][..]));
+        assert_eq!(name_of(AgentKind::Codex), "codex");
+
+        let anti = detect_in(AgentKind::Antigravity, None, &env, &places, &tmp.path().join("p/antigravity"), Duration::from_secs(5));
+        let anti_info = anti.info();
+        assert!(anti_info.available, "{:?}", anti_info.reason);
+        assert_eq!(anti_info.version.as_deref(), Some("1.5.29"));
+        assert_eq!(anti_info.logged_in, Some(false));
+        assert_eq!(command_of(AgentKind::Antigravity), ("agy", &["acp"][..]));
+        assert_eq!(name_of(AgentKind::Antigravity), "antigravity");
+
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+        let codex = detect_in(AgentKind::Codex, None, &env, &places, &tmp.path().join("p/codex"), Duration::from_secs(5));
+        assert_eq!(codex.info().logged_in, Some(true));
+
+        let token = home.join(ANTIGRAVITY_TOKEN_REL);
+        std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+        std::fs::write(&token, "{}").unwrap();
+        let anti = detect_in(AgentKind::Antigravity, None, &env, &places, &tmp.path().join("p/antigravity"), Duration::from_secs(5));
+        assert_eq!(anti.info().logged_in, Some(true));
+    }
+
+    #[test]
+    fn codex_login_follows_codex_home_and_registry_knows_both_new_agents() {
+        let mut env = HostEnv { home: Some("/home/u137".into()), ..Default::default() };
+        assert_eq!(login_file(AgentKind::Codex, &env), Some("/home/u137/.codex/auth.json".into()));
+        assert_eq!(login_file(AgentKind::Antigravity, &env), Some("/home/u137/.gemini/antigravity-cli/antigravity-oauth-token".into()));
+        env.codex_home = Some("/codex".into());
+        assert_eq!(login_file(AgentKind::Codex, &env), Some("/codex/auth.json".into()));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        script(&bin, "codex-acp", "echo 2.18.0");
+        script(&bin, "agy", "echo 1.5.29");
+        let env = env_with(&bin, tmp.path());
+        let registry = AgentRegistry::detect(&AgentSection::default(), &env, &Places::default(), &tmp.path().join("p"));
+        assert!(registry.get(AgentKind::Codex).is_some());
+        assert!(registry.get(AgentKind::Antigravity).is_some());
+        assert_eq!(registry.infos().len(), 5);
     }
 
     #[test]

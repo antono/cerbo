@@ -1126,6 +1126,10 @@ enum AgentArg {
     Claude,
     /// Agilo, the agent built into Cerbo (needs its settings, see the agent panel)
     Agilo,
+    /// Codex through the ACP adapter `codex-acp`
+    Codex,
+    /// Google Antigravity through `agy acp`
+    Antigravity,
 }
 
 #[derive(Subcommand)]
@@ -2633,6 +2637,8 @@ async fn main() -> Result<(), String> {
                     AgentArg::Opencode => cerbo_core::rpc::AgentKind::Opencode,
                     AgentArg::Claude => cerbo_core::rpc::AgentKind::Claude,
                     AgentArg::Agilo => cerbo_core::rpc::AgentKind::Agilo,
+                    AgentArg::Codex => cerbo_core::rpc::AgentKind::Codex,
+                    AgentArg::Antigravity => cerbo_core::rpc::AgentKind::Antigravity,
                 };
                 let options = agent::RunOptions {
                     vault,

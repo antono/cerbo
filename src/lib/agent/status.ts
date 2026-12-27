@@ -45,6 +45,8 @@ export const AGENT_LABELS: Record<AgentKind, string> = {
   opencode: 'OpenCode',
   claude: 'Claude Code',
   agilo: 'Agilo',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
 };
 
 /** The command Cerbo looks for, per agent: what to install. */
@@ -52,6 +54,8 @@ export const AGENT_COMMANDS: Record<AgentKind, string> = {
   opencode: 'opencode',
   claude: 'claude-agent-acp',
   agilo: 'cerbo-agilo',
+  codex: 'codex-acp',
+  antigravity: 'agy',
 };
 
 /** How to sign in, per agent. */
@@ -59,6 +63,8 @@ export const AGENT_LOGIN_HINTS: Record<AgentKind, string> = {
   opencode: 'opencode auth login',
   claude: 'claude, then /login',
   agilo: 'cerbo agent agilo',
+  codex: 'codex login',
+  antigravity: 'agy',
 };
 
 /** The agent to start with: the saved choice if available, else the first available. */

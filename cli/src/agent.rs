@@ -110,6 +110,8 @@ fn word(agent: AgentKind) -> &'static str {
         AgentKind::Opencode => "opencode",
         AgentKind::Claude => "claude",
         AgentKind::Agilo => "agilo",
+        AgentKind::Codex => "codex",
+        AgentKind::Antigravity => "antigravity",
     }
 }
 

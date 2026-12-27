@@ -162,7 +162,7 @@ cerbo agent list
 cerbo agent stop 4f2c
 ```
 
-- `--agent`: `opencode` (default), `claude` (through `claude-agent-acp`) or `agilo`.
+- `--agent`: `opencode` (default), `claude` (through `claude-agent-acp`), `codex` (through `codex-acp`), `antigravity` (through `agy acp`) or `agilo`.
 - Agents run in a **[sandbox](cerbo:///50cc0e34-e932-4b2f-bdd0-a7129fb8fbac)** built with [bubblewrap]{schema:SoftwareApplication}. The vault is read-only inside it, so the agent can change the vault only through MCP and your level.
 - Exit codes: `0` OK, `1` failure, `3` something was rejected, `4` timeout.
 

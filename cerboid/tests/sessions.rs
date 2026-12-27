@@ -126,9 +126,23 @@ impl Env {
 
     /// Put the fake agent's script where the agent finds it.
     fn script(&self, script: Value) {
-        let home = self.data.join("cerbo/agents/opencode/home");
+        self.script_for(AgentKind::Opencode, script);
+    }
+
+    fn script_for(&self, agent: AgentKind, script: Value) {
+        let home = self.data.join("cerbo/agents").join(cerboid::agents::name_of(agent)).join("home");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(home.join("fake-acp-script.json"), script.to_string()).unwrap();
+    }
+
+    fn agents_toml(&self, entries: &[(&str, &Path)]) {
+        std::fs::create_dir_all(&self.ctx.config_dir).unwrap();
+        let sandbox = if self.sandbox_none { "sandbox = \"none\"\n" } else { "" };
+        let mut text = format!("[agent]\n{sandbox}");
+        for (name, path) in entries {
+            text.push_str(&format!("{name} = \"{}\"\n", path.display()));
+        }
+        std::fs::write(self.ctx.config_dir.join("agents.toml"), text).unwrap();
     }
 
     fn session_dir(&self, session: &str) -> PathBuf {
@@ -241,6 +255,98 @@ fn agent_list_shows_what_is_installed_and_why_not() {
     let claude = list.iter().find(|a| a.agent == AgentKind::Claude).unwrap();
     assert!(!claude.available);
     assert!(claude.reason.as_deref().unwrap().contains("not found on PATH"));
+}
+
+#[test]
+fn codex_and_antigravity_sessions_start_with_their_logins() {
+    let bwrap = bwrap_or_skip();
+    for sandbox in [false, true] {
+        if sandbox && bwrap.is_none() {
+            continue;
+        }
+        for agent in [AgentKind::Codex, AgentKind::Antigravity] {
+            let mut env = env();
+            env.sandbox_none = !sandbox;
+            let home = env.tmp.path().join("home");
+            std::fs::create_dir_all(home.join(".codex")).unwrap();
+            std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+            std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+            std::fs::write(
+                home.join(".gemini/antigravity-cli/antigravity-oauth-token"),
+                json!({"token": {"access_token": "tok", "expiry": "2099-01-01T00:00:00Z"}}).to_string(),
+            )
+            .unwrap();
+            env.agents_toml(&[("codex", Path::new(FAKE)), ("antigravity", Path::new(FAKE))]);
+            let label = cerboid::agents::name_of(agent);
+            // Neither new agent has a `default` mode; their own mode starts the session.
+            env.script_for(
+                agent,
+                json!({
+                    "modes": {"currentModeId": "agent", "availableModes": [{"id": "agent"}]},
+                    "turns": [[{"do": "text", "text": format!("hello from {label}")}]]
+                }),
+            );
+            let (vault, _) = env.add_vault("Notes");
+            let _daemon = if sandbox {
+                cerboid::spawn(env.config(Some(Duration::from_secs(30)), bwrap.clone())).unwrap().expect("no other daemon runs")
+            } else {
+                env.start()
+            };
+            let mut viewer = env.viewer();
+            let mut person = env.person();
+
+            let list: Vec<AgentInfo> = serde_json::from_value(person.call(Call::AgentList {}).unwrap()).unwrap();
+            let info = list.iter().find(|a| a.agent == agent).unwrap();
+            assert!(info.available && info.logged_in == Some(true), "{info:?}");
+
+            let created: SessionInfo = serde_json::from_value(
+                person
+                    .call(Call::SessionCreate { vault: vault.clone(), agent, resume_from: None, ephemeral: false, text_only: false })
+                    .unwrap(),
+            )
+            .unwrap();
+            let settled = settle(&mut person, &created.id);
+            assert_eq!(settled.state, SessionState::Idle, "sandbox={sandbox} {label}: {:?}", replay(&mut person, &created.id));
+            assert_eq!(settled.agent, agent);
+            assert_eq!(settled.sandboxed, sandbox);
+
+            // The login file reached the agent home (bound or linked).
+            let agent_home = env.data.join("cerbo/agents").join(label).join("home");
+            let inside = match agent {
+                AgentKind::Codex => agent_home.join(".codex/auth.json"),
+                AgentKind::Antigravity => agent_home.join(".gemini/antigravity-cli/antigravity-oauth-token"),
+                _ => unreachable!(),
+            };
+            assert!(inside.is_file(), "login file missing at {} (sandbox={sandbox})", inside.display());
+
+            send(&mut person, &created.id, "hello");
+            let events = collect(&mut viewer, &created.id, turn_ended);
+            assert!(texts(&events).contains(&format!("hello from {label}")), "sandbox={sandbox}: {events:?}");
+        }
+    }
+}
+
+#[test]
+fn codex_and_antigravity_are_listed_and_refuse_sessions_when_signed_out() {
+    let env = env();
+    env.agents_toml(&[("codex", Path::new(FAKE)), ("antigravity", Path::new(FAKE))]);
+    let (vault, _) = env.add_vault("Notes");
+    let _daemon = env.start();
+    let mut person = env.person();
+
+    let list: Vec<AgentInfo> = serde_json::from_value(person.call(Call::AgentList {}).unwrap()).unwrap();
+    for (agent, hint) in [(AgentKind::Codex, "codex login"), (AgentKind::Antigravity, "agy")] {
+        let info = list.iter().find(|a| a.agent == agent).unwrap();
+        assert!(info.available, "{info:?}");
+        assert_eq!(info.logged_in, Some(false), "{info:?}");
+        let err = person
+            .call(Call::SessionCreate { vault: vault.clone(), agent, resume_from: None, ephemeral: false, text_only: false })
+            .unwrap_err();
+        assert_eq!(err.code, CODE_FAILED);
+        assert!(err.message.contains("is not signed in") && err.message.contains(hint), "{}", err.message);
+    }
+    let sessions: Vec<SessionInfo> = serde_json::from_value(person.call(Call::SessionList { vault: None }).unwrap()).unwrap();
+    assert!(sessions.is_empty(), "no session recorded");
 }
 
 #[test]

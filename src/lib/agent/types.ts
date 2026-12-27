@@ -7,7 +7,7 @@
 import type { AttachmentInfo } from './attachments';
 import type { OpenState } from './open-state';
 
-export type AgentKind = "opencode" | "claude" | "agilo";
+export type AgentKind = "opencode" | "claude" | "agilo" | "codex" | "antigravity";
 
 export interface AgentInfo {
   agent: AgentKind;

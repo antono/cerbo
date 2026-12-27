@@ -308,6 +308,8 @@ fn login_hint(kind: AgentKind) -> &'static str {
         AgentKind::Opencode => "run `opencode auth login` in a terminal",
         AgentKind::Claude => "run `claude` in a terminal and sign in with /login",
         AgentKind::Agilo => "set up Agilo (base URL, model and API key) in the agent panel",
+        AgentKind::Codex => "run `codex login` in a terminal",
+        AgentKind::Antigravity => "run `agy` in a terminal and sign in",
     }
 }
 
@@ -316,6 +318,8 @@ fn agent_title(kind: AgentKind) -> &'static str {
         AgentKind::Opencode => "OpenCode",
         AgentKind::Claude => "Claude Code",
         AgentKind::Agilo => "Agilo",
+        AgentKind::Codex => "Codex",
+        AgentKind::Antigravity => "Antigravity",
     }
 }
 
@@ -673,6 +677,24 @@ impl Manager {
             .await
             .map_err(|_| failed("preparing the OpenCode login crashed"))?
             .map_err(failed)?
+        } else if agent == AgentKind::Antigravity {
+            // Antigravity uses its host token file when present; otherwise
+            // the token in the OS credential store is copied into the agent
+            // home (the sandbox has no keyring/D-Bus). Runs blocking.
+            if let Some(host) = entry.login_file.clone().filter(|f| f.is_file()) {
+                Some(host)
+            } else {
+                let home = agent_home.clone();
+                let not_signed_in = format!("{} is not signed in: {}", agent_title(agent), login_hint(agent));
+                let seeded = tokio::task::spawn_blocking(move || crate::antigravity_auth::prepare_login(&home))
+                    .await
+                    .map_err(|_| failed("preparing the Antigravity login crashed"))?
+                    .map_err(failed)?;
+                if !seeded {
+                    return Err(failed(not_signed_in));
+                }
+                None
+            }
         } else {
             entry.login_file.clone().filter(|f| f.is_file())
         };
@@ -821,7 +843,7 @@ impl Manager {
         if let Some(runtime) = self.settings.sockets_dir.parent() {
             dirs.push(runtime.to_path_buf());
         }
-        for kind in [AgentKind::Opencode, AgentKind::Claude, AgentKind::Agilo] {
+        for kind in [AgentKind::Opencode, AgentKind::Claude, AgentKind::Agilo, AgentKind::Codex, AgentKind::Antigravity] {
             if let Some(login) = registry.get(kind).and_then(|e| e.login_file.clone())
                 && let Some(parent) = login.parent()
             {
@@ -1020,9 +1042,13 @@ impl Manager {
                 created.session_id
             }
         };
-        // An agent may pick its start mode from files of the vault (Claude's
-        // `.claude/settings.json`): the mode is ours to choose, so it is set.
-        if let Err(e) = client.pin_mode(&acp_session, modes.as_ref(), sandbox::START_MODE).await {
+        // OpenCode and Claude Code may pick their start mode from files of the
+        // vault (Claude's `.claude/settings.json`): the mode is ours to choose,
+        // so it is set. Codex and Antigravity start in their own modes (Codex
+        // in `agent`, for example) and have no `default` to pin to.
+        if matches!(session.agent, AgentKind::Opencode | AgentKind::Claude)
+            && let Err(e) = client.pin_mode(&acp_session, modes.as_ref(), sandbox::START_MODE).await
+        {
             return Err(StartFailure::of(&e, Some(&client)));
         }
         let choices = self.apply_defaults(&client, &acp_session, session.agent, config_options.as_ref()).await;
