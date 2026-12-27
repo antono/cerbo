@@ -27,3 +27,9 @@ describe('codex and antigravity agent metadata', () => {
     expect(panelView({ connection: 'connected', agents, selected: 'antigravity' })).toBe('not_logged_in');
   });
 });
+
+describe('AGENT_LABELS', () => {
+  it('names Claude as the Agent SDK branding rules ask, not after the Claude Code program', () => {
+    expect(AGENT_LABELS.claude).toBe('Claude Agent');
+  });
+});

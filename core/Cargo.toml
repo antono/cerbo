@@ -51,6 +51,12 @@ base64 = "0.22"
 unicode-segmentation = "1"
 rust-stemmers = "1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Link the RocksDB of nixpkgs (found through pkg-config) instead of compiling
+# oxigraph's bundled copy, which takes ten minutes. Android is its own
+# `target_os` and keeps the bundled one.
+oxigraph = { version = "0.5", features = ["rocksdb-pkg-config"] }
+
 [target.'cfg(unix)'.dependencies]
 # Signalling a stale daemon and checking who owns its socket (`rpc::launch`).
 libc = "0.2"

@@ -43,8 +43,9 @@ in
     ++ [ fpkgs.openssh ]
     # scripts/dev-ports.sh takes its port slot under `flock`.
     ++ [ fpkgs.util-linux ]
-    # oxigraph builds its bundled RocksDB through bindgen, which needs libclang.
-    ++ [ fpkgs.rustPlatform.bindgenHook ];
+    # oxigraph links this RocksDB (core/Cargo.toml) and makes its bindings with
+    # bindgen, which needs libclang.
+    ++ [ fpkgs.rocksdb fpkgs.rustPlatform.bindgenHook ];
 
   env = {
     PKG_CONFIG_PATH = "${fpkgs.openssl.dev}/lib/pkgconfig";

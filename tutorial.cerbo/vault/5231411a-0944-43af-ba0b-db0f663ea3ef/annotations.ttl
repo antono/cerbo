@@ -19,13 +19,13 @@ _:m3 schema:name "OpenCode" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "19:57" .
 <cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m4 .
-_:m4 schema:name "Claude Code" ;
+_:m4 schema:name "Claude Agent" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "19:97" .
 <cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m5 .
 _:m5 schema:name "OpenAI" ;
 	a schema:Organization ;
-	cerbo:position "19:245" .
+	cerbo:position "19:246" .
 <cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m6 .
 _:m6 schema:name "composer" ;
 	a schema:DefinedTerm ;

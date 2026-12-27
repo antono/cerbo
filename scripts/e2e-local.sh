@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fast local e2e: build the app, the daemon and the fake agent with cargo
-# (incremental, RocksDB is compiled once and kept in the target directory)
+# (incremental, dependencies are kept in the target directory)
 # instead of `nix build`, then run the suite against those binaries.
 # Run it inside the dev shell. Arguments go to wdio, e.g. --spec <file>.
 set -euo pipefail

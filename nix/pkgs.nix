@@ -69,9 +69,9 @@ let
     src = rustSrc;
     strictDeps = true;
     # The commit goes only on the final packages (rustPackage): in the
-    # dependency build it would rebuild RocksDB on every commit.
+    # dependency build it would rebuild every dependency on every commit.
     version = cargoVersion;
-    # bindgenHook provides libclang for oxigraph's bundled RocksDB.
+    # bindgenHook provides libclang for oxigraph's RocksDB bindings.
     nativeBuildInputs = [
       pkgs.pkg-config
       pkgs.rustPlatform.bindgenHook
@@ -81,6 +81,8 @@ let
       pkgs.openssl
       pkgs.libgit2
       pkgs.libssh2
+      # oxigraph links it through pkg-config (core/Cargo.toml).
+      pkgs.rocksdb
       pkgs.zlib
     ];
     # Link the system oniguruma instead of onig_sys's bundled copy (nixpkgs'
@@ -100,7 +102,7 @@ let
     # bindgenHook copies NIX_CFLAGS_COMPILE into BINDGEN_EXTRA_CLANG_ARGS, and
     # that holds `-frandom-seed=<hash of this derivation>`. bindgen's build
     # script reruns when the variable changes, so the package would rebuild
-    # bindgen and RocksDB after its dependency build. The seed only makes C
+    # bindgen and oxigraph after its dependency build. The seed only makes C
     # output reproducible; bindgen generates no object code.
     preConfigure = ''
       BINDGEN_EXTRA_CLANG_ARGS=$(printf '%s' "$BINDGEN_EXTRA_CLANG_ARGS" | sed -E 's/ ?-frandom-seed=[^ ]*//g')
@@ -111,10 +113,9 @@ let
   # A package built from crates of the workspace. Its dependencies are built
   # first, in a derivation of their own that only Cargo.lock, the Cargo.toml
   # files and these settings change, so editing our own code no longer
-  # recompiles every dependency (oxigraph's bundled RocksDB is most of that
-  # time). The dependency build takes the package's own cargo arguments:
+  # recompiles every dependency. The dependency build takes the package's own cargo arguments:
   # cargo picks dependency features per set of crates built, and any
-  # difference would rebuild them (RocksDB with them).
+  # difference would rebuild them.
   rustPackage = args:
     let
       a = common // args // {
@@ -124,7 +125,7 @@ let
       cargoArtifacts = craneLib.buildDepsOnly (removeAttrs a [ "postInstall" "preFixup" "postFixup" "postPatch" "preCheck" "installCheckPhase" "doInstallCheck" "meta" ] // {
         pname = "${args.pname}-deps";
         cargoTestExtraArgs = "--no-run ${args.cargoTestExtraArgs or ""}";
-        # `cargo check` would run the RocksDB build script a second time.
+        # `cargo check` would compile the dependencies a second time.
         cargoCheckCommand = "true";
       });
     in
