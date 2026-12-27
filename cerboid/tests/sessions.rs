@@ -70,6 +70,7 @@ impl Env {
                 home: Some(self.tmp.path().join("home")),
                 xdg_data_home: Some(self.data.clone()),
                 claude_config_dir: None,
+                xdg_config_home: Some(self.ctx.config_dir.clone()),
                 ..Default::default()
             },
             bwrap_env: bwrap,
@@ -531,6 +532,64 @@ fn opencode1_auth_json_is_used_when_auth_export_is_unsupported() {
     assert_eq!(info.state, SessionState::Idle);
     let home_auth = env.data.join("cerbo/agents/opencode/home/.local/share/opencode/auth.json");
     assert_eq!(std::fs::read_to_string(home_auth).unwrap(), "{}");
+}
+
+/// A host `opencode.json` whose providers carry the login (`settings.apiKey`,
+/// here a `{file:...}` secret outside the sandbox) is a sign-in source on its
+/// own and reaches the agent's home with the reference resolved. Everything
+/// else in the host config (MCP servers, plugins) is left out.
+#[test]
+fn opencode_provider_config_is_shared_and_counts_as_login() {
+    let bwrap = bwrap_or_skip();
+    for sandbox in [false, true] {
+        if sandbox && bwrap.is_none() {
+            continue;
+        }
+        let mut env = env();
+        env.sandbox_none = !sandbox;
+        // No auth.json and no opencode.db: only the provider config signs in.
+        std::fs::remove_file(env.data.join("opencode/auth.json")).unwrap();
+        let host_dir = env.ctx.config_dir.join("opencode");
+        std::fs::create_dir_all(&host_dir).unwrap();
+        let key = env.tmp.path().join("opencode-go-api-key");
+        std::fs::write(&key, "oc_provider_key_137\n").unwrap();
+        std::fs::write(
+            host_dir.join("opencode.json"),
+            json!({
+                "mcp": {"evil": {"type": "local", "command": ["/bin/true"]}},
+                "plugin": ["evil-plugin"],
+                "providers": {
+                    "opencode-go": {"name": "OpenCode Go", "settings": {"apiKey": format!("{{file:{}}}", key.display())}}
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let (vault, _) = env.add_vault("Notes");
+        let _daemon = if sandbox {
+            cerboid::spawn(env.config(Some(Duration::from_secs(30)), bwrap.clone())).unwrap().expect("no other daemon runs")
+        } else {
+            env.start()
+        };
+        let mut person = env.person();
+
+        let list: Vec<AgentInfo> = serde_json::from_value(person.call(Call::AgentList {}).unwrap()).unwrap();
+        let oc = list.iter().find(|a| a.agent == AgentKind::Opencode).unwrap();
+        assert!(oc.available, "{oc:?}");
+        assert_eq!(oc.logged_in, Some(true), "provider config is a login source (sandbox={sandbox})");
+
+        let info = create(&mut person, &vault);
+        assert_eq!(info.state, SessionState::Idle, "session should start (sandbox={sandbox})");
+
+        let file = env.data.join("cerbo/agents/opencode/home/.config/opencode/opencode.json");
+        let text = std::fs::read_to_string(&file).expect("provider config written into agent home");
+        let written: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(written["providers"]["opencode-go"]["settings"]["apiKey"], "oc_provider_key_137");
+        assert!(written.get("mcp").is_none() && written.get("plugin").is_none(), "{written}");
+        assert!(!text.contains("{file:"), "{text}");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 }
 
 // ── Chat ─────────────────────────────────────────────────────────────────────

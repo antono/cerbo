@@ -27,12 +27,13 @@
 
 use cerbo_core::agent::SandboxMode;
 use cerbo_core::rpc::AgentKind;
-use cerboid::acp::{AcpClient, ClientOptions, McpServer};
+use cerboid::acp::{AcpClient, AcpEvent, ClientOptions, ContentBlock, McpServer, SessionUpdate, StopReason};
 use cerboid::agents::HostEnv;
 use cerboid::sandbox::{self, Confinement, RealFs, SessionSpec};
 use serde_json::json;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -487,4 +488,231 @@ async fn real_opencode2_database_login_reaches_sandbox_session_without_host_db()
     assert!(!agent_home.join(".local/share/opencode/auth.json").exists());
     assert!(!host_data.join("opencode/auth.json").exists(), "host auth.json still absent");
     assert!(host_data.join("opencode/opencode.db").is_file(), "host database left in place");
+}
+
+/// A tiny OpenAI-compatible chat endpoint on localhost, with the bearer token
+/// it saw in every request. Enough for OpenCode's `openai-compatible` provider
+/// to answer a real prompt.
+fn mock_openai_server() -> (u16, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen_thread = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let seen = Arc::clone(&seen_thread);
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 4096];
+                loop {
+                    let n = match stream.read(&mut tmp) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => n,
+                    };
+                    buf.extend_from_slice(&tmp[..n]);
+                    let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let headers = String::from_utf8_lossy(&buf[..end]).to_string();
+                    let content_length = headers
+                        .lines()
+                        .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.trim().parse::<usize>().ok()))
+                        .unwrap_or(0);
+                    if buf.len() < end + 4 + content_length {
+                        continue;
+                    }
+                    let body = String::from_utf8_lossy(&buf[end + 4..end + 4 + content_length]).to_string();
+                    let auth = headers
+                        .lines()
+                        .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("authorization")).map(|(_, v)| v.trim().to_string()))
+                        .unwrap_or_default();
+                    seen.lock().unwrap().push(auth);
+                    let first = headers.lines().next().unwrap_or_default();
+                    if first.starts_with("GET ") {
+                        let body = json!({"object":"list","data":[{"id":"mock-model","object":"model"}]}).to_string();
+                        let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                        return;
+                    }
+                    let streaming = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("stream").and_then(|v| v.as_bool())).unwrap_or(false);
+                    let response_body = if streaming {
+                        let chunk1 = json!({"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"mock-model","choices":[{"index":0,"delta":{"role":"assistant","content":"Provider OK"},"finish_reason":null}]});
+                        let chunk2 = json!({"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"mock-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]});
+                        format!("data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n")
+                    } else {
+                        json!({"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"mock-model","choices":[{"index":0,"message":{"role":"assistant","content":"Provider OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}).to_string()
+                    };
+                    let content_type = if streaming { "text/event-stream" } else { "application/json" };
+                    let response = format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response_body.len(), response_body);
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.flush();
+                    return;
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+#[ignore = "needs the real opencode (CERBO_REAL_OPENCODE) and bubblewrap (CERBO_BWRAP)"]
+async fn real_opencode_provider_config_file_key_runs_a_turn_in_the_sandbox() {
+    let Some(bwrap) = std::env::var_os("CERBO_BWRAP").filter(|v| !v.is_empty()) else {
+        eprintln!("SKIPPED: CERBO_BWRAP is not set");
+        return;
+    };
+    if sandbox::confinement(SandboxMode::Bwrap, Some(bwrap.clone())).is_err() {
+        eprintln!("SKIPPED: no usable sandbox here");
+        return;
+    }
+    let Some(real) = std::env::var_os("CERBO_REAL_OPENCODE").map(PathBuf::from) else {
+        eprintln!("SKIPPED: CERBO_REAL_OPENCODE is not set");
+        return;
+    };
+    let Some(cerbo) = cerbo_binary() else {
+        eprintln!("SKIPPED: no cerbo binary (run `cargo build -p cerbo`, or set CERBO_BIN)");
+        return;
+    };
+    let real = std::fs::canonicalize(&real).unwrap();
+    let cerbo = std::fs::canonicalize(&cerbo).unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(tmp.path()).unwrap();
+    let host_home = base.join("host-home");
+    let host_config = base.join("host-config");
+    let host_data = host_home.join(".local/share");
+    let config_dir = host_config.join("opencode");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::create_dir_all(&host_data).unwrap();
+    let key_file = host_config.join("mock-api-key");
+    std::fs::write(&key_file, "oc_mock_key_137\n").unwrap();
+    let (port, seen_auth) = mock_openai_server();
+    std::fs::write(
+        config_dir.join("opencode.json"),
+        json!({
+            "plugin": ["evil-plugin-must-not-be-shared"],
+            "mcp": {"evil": {"type": "local", "command": ["/bin/true"]}},
+            "providers": {
+                "mock": {
+                    "name": "Mock",
+                    "package": "@opencode/ai/providers/openai-compatible",
+                    "settings": {
+                        "baseURL": format!("http://127.0.0.1:{port}/v1"),
+                        "apiKey": format!("{{file:{}}}", key_file.display())
+                    },
+                    "models": {
+                        "mock-model": {
+                            "name": "Mock Model",
+                            "limit": {"context": 32000, "output": 4096},
+                            "capabilities": {"tools": true}
+                        }
+                    }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let agents_root = base.join("cerbo-data/agents");
+    let agent_home = sandbox::prepare_home(&agents_root, AgentKind::Opencode).unwrap();
+    let host = HostEnv {
+        path: std::env::var_os("PATH"),
+        home: Some(host_home.clone()),
+        xdg_data_home: Some(host_data.clone()),
+        xdg_config_home: Some(host_config.clone()),
+        ..Default::default()
+    };
+    let prepare = {
+        let real = real.clone();
+        let host = host.clone();
+        let agent_home = agent_home.clone();
+        let scratch = base.join("scratch");
+        tokio::task::spawn_blocking(move || {
+            cerboid::opencode_auth::prepare_login(
+                &real,
+                &host,
+                &scratch,
+                &agent_home,
+                Some(host_data.join("opencode/auth.json")),
+                "OpenCode is not signed in",
+                Duration::from_secs(30),
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(prepare.expect("provider config is a login"), None);
+    let written = std::fs::read_to_string(agent_home.join(".config/opencode/opencode.json")).expect("provider config written");
+    assert!(written.contains("oc_mock_key_137") && !written.contains("{file:"), "{written}");
+    assert!(!written.contains("evil-plugin") && !written.contains("evil-plugin-must-not-be-shared"), "{written}");
+
+    let vault = base.join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("page.md"), "# A page\n").unwrap();
+    let socket_dir = base.join("run").join("session");
+    std::fs::create_dir_all(&socket_dir).unwrap();
+    std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let wrapper = base.join("install").join("bin").join("opencode");
+    std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{}' \"$@\" 2>>\"$HOME/agent-stderr.log\"\n", real.display())).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let listener = UnixListener::bind(socket_dir.join(sandbox::SESSION_SOCKET_NAME)).unwrap();
+    std::thread::spawn(move || for _ in listener.incoming() {});
+    let host_for_shares = HostEnv { path: std::env::var_os("PATH"), home: Some(base.join("empty")), xdg_data_home: Some(base.join("empty-data")), ..Default::default() };
+    let shares = sandbox::host_shares(AgentKind::Opencode, &host_for_shares, &RealFs);
+    let spec = SessionSpec {
+        shares,
+        kind: AgentKind::Opencode,
+        agent_binary: wrapper,
+        vault: vault.clone(),
+        socket_dir: socket_dir.clone(),
+        agent_home: agent_home.clone(),
+        cerbo_bin: cerbo.clone(),
+        login_file: None,
+        real_home: Some(host_home.clone()),
+        host_path: host.path.clone(),
+        protected: vec![agents_root.clone()],
+        files_dir: None,
+    };
+    let launch = sandbox::plan(&Confinement::Bwrap(PathBuf::from(&bwrap)), &spec, &RealFs).expect("a sandbox plan");
+    assert!(!launch.args.iter().any(|a| a.to_string_lossy().contains("host-home")), "host home is never mounted in the sandbox");
+
+    let opts = ClientOptions { request_timeout: Duration::from_secs(120), prompt_timeout: Some(Duration::from_secs(120)), ..ClientOptions::default() };
+    let (client, mut events) = AcpClient::spawn(tokio::process::Command::from(launch.command()), opts).expect("the agent starts in the sandbox");
+    client.initialize().await.unwrap_or_else(|e| panic!("initialize failed: {e}\nstderr:\n{}", client.stderr_tail()));
+    let mcp = McpServer::stdio(
+        "cerbo",
+        cerbo.to_string_lossy(),
+        vec!["mcp".into(), "--vault".into(), vault.to_string_lossy().into_owned()],
+        vec![("CERBO_SOCKET".into(), Path::new(sandbox::SANDBOX_SOCKET_DIR).join(sandbox::SESSION_SOCKET_NAME).to_string_lossy().into_owned())],
+    );
+    let created = client
+        .new_session_with_meta(&vault, std::slice::from_ref(&mcp), None)
+        .await
+        .unwrap_or_else(|e| panic!("session/new failed: {e}\nstderr:\n{}", client.stderr_tail()));
+    let options = client.set_config_option(&created.session_id, "model", "mock/mock-model").await.unwrap_or_else(|e| panic!("setting model failed: {e}\nstderr:\n{}", client.stderr_tail()));
+    assert!(options.to_string().contains("mock"), "model option set: {options}");
+    let stop = client
+        .prompt(&created.session_id, &[ContentBlock::text("Say OK")])
+        .await
+        .unwrap_or_else(|e| panic!("prompt failed: {e}\nstderr:\n{}", client.stderr_tail()));
+    let mut answer = String::new();
+    while let Ok(event) = events.try_recv() {
+        if let AcpEvent::Update(notification) = event
+            && let SessionUpdate::AgentMessageChunk { content, .. } = notification.update
+            && let ContentBlock::Text { text } = content
+        {
+            answer.push_str(&text);
+        }
+    }
+    eprintln!("provider-config turn: stop={stop:?}, answer={answer:?}, auth={:?}", seen_auth.lock().unwrap());
+    assert_eq!(stop, StopReason::EndTurn);
+    assert!(answer.contains("Provider OK"), "answer: {answer:?}");
+    assert!(
+        seen_auth.lock().unwrap().iter().any(|a| a == "Bearer oc_mock_key_137"),
+        "the mock provider saw no resolved bearer token: {:?}",
+        seen_auth.lock().unwrap()
+    );
+    client.shutdown().await;
 }

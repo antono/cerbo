@@ -144,6 +144,8 @@ export interface Session {
 export const NO_AGENT_SPEC = 'no-agent';
 /** Spec files whose name holds this get an OpenCode setup with MCP servers. */
 export const MCP_SPEC = 'mcp-switches';
+/** Spec files whose name holds this get an OpenCode provider config (a file-backed API key, no auth.json). */
+export const PROVIDER_CONFIG_SPEC = 'opencode-provider';
 
 /** The temp root of the session this worker runs (set by `createSession`). */
 export function sessionRoot(): string {
@@ -389,11 +391,14 @@ export function createSession(specs: string[]): Session {
   const withAgilo = specs.some((s) => basename(s).includes(AGILO_SPEC));
   agentLines.push(`agilo = "${withAgilo ? agiloBinary(daemonBin) : `${unavailable}/cerbo-agilo`}"`);
   const withCodexAntigravity = specs.some((s) => basename(s).includes(CODEX_ANTIGRAVITY_SPEC));
+  const providerSpec = specs.some((s) => basename(s).includes(PROVIDER_CONFIG_SPEC));
   if (withAgent && !withAgilo) {
     agentLines.push(`opencode = "${fakeAgentBinary()}"`);
-    // "Signed in": the login file the daemon checks for.
+    // "Signed in": the login file the daemon checks for. Provider-config
+    // specs deliberately have no login file or database: the provider config
+    // is the only login source.
     mkdirSync(join(root, 'data', 'opencode'), { recursive: true });
-    writeFileSync(join(root, 'data', 'opencode', 'auth.json'), '{}');
+    if (!providerSpec) writeFileSync(join(root, 'data', 'opencode', 'auth.json'), '{}');
   } else {
     agentLines.push(`opencode = "${unavailable}/opencode"`);
   }
@@ -428,6 +433,21 @@ export function createSession(specs: string[]): Session {
           browse: { type: 'local', command: ['/bin/true'], enabled: true },
           'mcphub-with-a-rather-long-name-137': { type: 'remote', url: 'http://127.0.0.1:1/mcp' },
           'cerbo-other': { type: 'local', command: ['/bin/true'] },
+        },
+      }),
+    );
+  }
+  if (providerSpec) {
+    const keyFile = join(root, 'opencode-go-api-key');
+    writeFileSync(keyFile, 'oc_e2e_provider_key_137\n');
+    mkdirSync(join(configDir, 'opencode'), { recursive: true });
+    writeFileSync(
+      join(configDir, 'opencode', 'opencode.json'),
+      JSON.stringify({
+        plugin: ['evil-plugin-must-not-be-shared'],
+        mcp: { browse: { type: 'local', command: ['/bin/true'], enabled: true } },
+        providers: {
+          'opencode-go': { name: 'OpenCode Go', settings: { apiKey: `{file:${keyFile}}` } },
         },
       }),
     );
