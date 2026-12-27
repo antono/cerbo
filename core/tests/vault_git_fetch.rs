@@ -10,6 +10,7 @@ use cerbo_core::{layout, state, CerboContext};
 use git2::{Repository, Signature};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tempfile::TempDir;
 
 const VAULT_ID: &str = "00000000-0000-4000-8000-000000000137";
@@ -168,6 +169,76 @@ fn nothing_ahead_when_the_local_branch_has_the_remote_head() {
     std::fs::write(layout::object_dir(&vault, PAGE).join(layout::PAGE_FILE), "# Local\n").unwrap();
     git::open(&vault).unwrap().commit_vault_data("Local", &author()).unwrap();
     assert_eq!(fetch::fetch(&vault, None).unwrap().unwrap().ahead, None);
+}
+
+/// The lock file git takes to update `origin/main`.
+fn remote_ref_lock(root: &Path) -> PathBuf {
+    root.join(".git/refs/remotes/origin/main.lock")
+}
+
+#[test]
+fn a_fetch_waits_for_another_one_to_release_the_ref() {
+    let tmp = TempDir::new().unwrap();
+    let bare = bare(tmp.path());
+    let source = pushed_vault(tmp.path(), "laptop", &bare);
+    let vault = clone(tmp.path(), "desktop", &bare);
+    let new_head = commit_and_push(&source, "# Day 1\n", "Day 1");
+
+    let lock = remote_ref_lock(&vault);
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::remove_file(lock).unwrap();
+    });
+    let report = fetch::fetch(&vault, None).unwrap().unwrap();
+    other.join().unwrap();
+    assert_eq!(report.remote_head.as_deref(), Some(new_head.as_str()));
+    assert_eq!(remote_ref(&vault), new_head);
+}
+
+#[test]
+fn a_lock_that_stays_fails_the_fetch_and_is_kept() {
+    let tmp = TempDir::new().unwrap();
+    let bare = bare(tmp.path());
+    let source = pushed_vault(tmp.path(), "laptop", &bare);
+    let vault = clone(tmp.path(), "desktop", &bare);
+    commit_and_push(&source, "# Day 1\n", "Day 1");
+    let old_remote = remote_ref(&vault);
+
+    let lock = remote_ref_lock(&vault);
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    let error = fetch::fetch(&vault, None).unwrap_err().to_string();
+    assert!(error.contains("main.lock"), "{error}");
+    assert!(lock.exists(), "the lock belongs to someone else");
+    assert_eq!(remote_ref(&vault), old_remote);
+}
+
+#[test]
+fn fetches_at_the_same_moment_all_succeed() {
+    let tmp = TempDir::new().unwrap();
+    let bare = bare(tmp.path());
+    let source = pushed_vault(tmp.path(), "laptop", &bare);
+    let vault = clone(tmp.path(), "desktop", &bare);
+    for round in 0..10 {
+        let new_head = commit_and_push(&source, &format!("# Round {round}\n"), "Round");
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let all: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        fetch::fetch(&vault, None)
+                    })
+                })
+                .collect();
+            for one in all {
+                one.join().unwrap().unwrap();
+            }
+        });
+        assert_eq!(remote_ref(&vault), new_head);
+    }
 }
 
 #[test]

@@ -17,6 +17,7 @@ use super::{detect, not_backed, vault_branch, BasicAuth, GitError, GitState, REM
 use crate::{state, CerboContext};
 use git2::{Oid, Repository};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// The most subjects a [`RemoteAhead`] lists; `count` is always the full
 /// number.
@@ -24,6 +25,14 @@ pub const MAX_SUBJECTS: usize = 20;
 
 /// The refspec of every fetch: all remote branches into `refs/remotes/origin/`.
 const FETCH_REFSPEC: &str = "+refs/heads/*:refs/remotes/origin/*";
+
+/// How long a fetch keeps trying while another process updates the same refs.
+const LOCK_PATIENCE: Duration = Duration::from_secs(2);
+
+/// The first wait of such a fetch; each next one doubles, up to
+/// [`LOCK_LONGEST_WAIT`].
+const LOCK_FIRST_WAIT: Duration = Duration::from_millis(50);
+const LOCK_LONGEST_WAIT: Duration = Duration::from_millis(400);
 
 /// Commits on `origin/<branch>` that HEAD does not contain.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -80,13 +89,50 @@ fn current_branch(repo: &Repository) -> Option<String> {
 
 /// Fetch `origin` of the vault at `root` with `auth`, updating only the
 /// remote-tracking refs. `Ok(None)` when the vault has no `origin`.
+///
+/// Another process may fetch the vault at the same moment (the daemon's timer
+/// next to `cerbo git sync`). Git lets one of them update a ref; this fetch
+/// then waits and tries again, for [`LOCK_PATIENCE`] in all.
 pub fn fetch(root: &Path, auth: Option<&BasicAuth>) -> Result<Option<FetchReport>, GitError> {
     let repo = open_plain(root)?;
     let Some(url) = origin_url(&repo)? else { return Ok(None) };
-    let mut remote = repo.find_remote(REMOTE)?;
+    let started = Instant::now();
+    let mut wait = LOCK_FIRST_WAIT;
+    loop {
+        match fetch_origin(&repo, &url, auth) {
+            Ok(()) => return report(&repo).map(Some),
+            Err(Failed::RefBusy(_)) if started.elapsed() + wait <= LOCK_PATIENCE => {
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(LOCK_LONGEST_WAIT);
+            }
+            Err(Failed::RefBusy(e) | Failed::Other(e)) => return Err(e),
+        }
+    }
+}
+
+/// Why one round of a fetch failed.
+enum Failed {
+    /// Another process holds the lock of a remote-tracking ref.
+    RefBusy(GitError),
+    Other(GitError),
+}
+
+/// Whether libgit2 failed on a lock file somebody else holds. While it updates
+/// refs it turns the code `GIT_ELOCKED` into a plain -1 (`update_tips_for_spec`
+/// in its `remote.c`), so the message has to tell. It has two: the lock file
+/// was there, or it appeared just before libgit2 could create its own.
+fn is_locked(e: &git2::Error) -> bool {
+    e.code() == git2::ErrorCode::Locked
+        || (e.class() == git2::ErrorClass::Os
+            && ["failed to lock file '", "failed to create locked file '"].iter().any(|m| e.message().starts_with(m)))
+}
+
+/// One round of [`fetch`].
+fn fetch_origin(repo: &Repository, url: &str, auth: Option<&BasicAuth>) -> Result<(), Failed> {
+    let mut remote = repo.find_remote(REMOTE).map_err(|e| Failed::Other(e.into()))?;
     // Credentials go only to the remote's own host.
-    let allowed = credentials::key_for_url(&url);
-    let tracker = AuthTracker::for_url(Some(&url));
+    let allowed = credentials::key_for_url(url);
+    let tracker = AuthTracker::for_url(Some(url));
     let mut callbacks = git2::RemoteCallbacks::new();
     tracker.install(&mut callbacks, auth, allowed.as_deref());
     let mut options = git2::FetchOptions::new();
@@ -96,8 +142,11 @@ pub fn fetch(root: &Path, auth: Option<&BasicAuth>) -> Result<Option<FetchReport
         .update_fetchhead(false);
     let fetched = remote.fetch(&[FETCH_REFSPEC], Some(&mut options), Some("cerbo: fetch"));
     drop(options);
-    fetched.map_err(|e| tracker.error(e))?;
-    report(&repo).map(Some)
+    fetched.map_err(|e| {
+        let busy = is_locked(&e);
+        let error = tracker.error(e);
+        if busy { Failed::RefBusy(error) } else { Failed::Other(error) }
+    })
 }
 
 /// [`fetch`] with the credentials `creds` has for `origin`'s host. Asks only
