@@ -158,7 +158,7 @@ fn remember_gone(cache_dir: &Path, uuids: &[String]) {
     let mut all: Vec<String> = fs::read_to_string(&file).unwrap_or_default().lines().map(str::to_string).collect();
     all.extend(uuids.iter().cloned());
     let from = all.len().saturating_sub(GONE_KEPT);
-    let _ = fs::write(&file, all[from..].join("\n") + "\n");
+    let _ = crate::fsio::write_atomic_str(&file, &(all[from..].join("\n") + "\n"));
 }
 
 /// Whether `uuid` was a temporary object that was deleted (discarded, or
