@@ -3651,6 +3651,7 @@ checksum = "b3ab00e254d81066a73af8f26dcfd1acb76c9b4cc51d7d239e3ab37c3065fb4f"
 dependencies = [
  "bindgen",
  "cc",
+ "pkg-config",
 ]
 
 [[package]]

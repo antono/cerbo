@@ -122,8 +122,11 @@ tests. Run the `nix build` route before merging: it tests the packaged app.
 
 The Nix packages are built with [crane](https://github.com/ipetkov/crane)
 (`nix/pkgs.nix`). Each one has a dependency build of its own, which only a
-change to `Cargo.lock`, a `Cargo.toml` or the build settings repeats; that is
-when RocksDB is compiled again, once per package. The Rust packages see only
+change to `Cargo.lock`, a `Cargo.toml` or the build settings repeats. RocksDB
+is not compiled: on Linux oxigraph links the one of nixpkgs (the feature
+`rocksdb-pkg-config` in `core/Cargo.toml`), so a Linux build outside the dev
+shell needs RocksDB 9.10 or newer that `pkg-config` finds. Android compiles
+oxigraph's bundled copy. The Rust packages see only
 the Rust crates, so an edit to the frontend or the docs does not rebuild them,
 and the frontend package does not see the crates.
 
