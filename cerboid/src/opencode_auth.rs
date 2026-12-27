@@ -358,6 +358,107 @@ pub fn write_provider_config(agent_home: &Path, config: &serde_json::Map<String,
     Ok(())
 }
 
+/// Provider ids whose config carries an explicit API key (`settings.apiKey`,
+/// `options.apiKey` or top-level `apiKey`), from both provider sections.
+fn configured_provider_ids(config: &serde_json::Map<String, Value>) -> Vec<String> {
+    use std::collections::BTreeSet;
+    let non_empty = |v: Option<&Value>| v.and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+    let mut ids = BTreeSet::new();
+    for section in PROVIDER_SECTIONS {
+        let Some(Value::Object(providers)) = config.get(section) else { continue };
+        for (id, def) in providers {
+            let Some(obj) = def.as_object() else { continue };
+            let has_key = non_empty(obj.get("apiKey"))
+                || ["settings", "options"].iter().any(|field| {
+                    obj.get(*field).and_then(Value::as_object).is_some_and(|o| non_empty(o.get("apiKey")))
+                });
+            if has_key {
+                ids.insert(id.clone());
+            }
+        }
+    }
+    ids.into_iter().collect()
+}
+
+fn agent_home_command(binary: &Path, agent_home: &Path, host_path: Option<&OsString>) -> Command {
+    let mut command = base_command(binary, host_path);
+    command
+        .env("HOME", agent_home)
+        .env("XDG_CONFIG_HOME", agent_home.join(".config"))
+        .env("XDG_DATA_HOME", agent_home.join(".local/share"))
+        .env("XDG_STATE_HOME", agent_home.join(".local/state"))
+        .env("XDG_CACHE_HOME", agent_home.join(".cache"))
+        .current_dir(agent_home);
+    command
+}
+
+/// Credentials stored in the agent home's own OpenCode database (empty when
+/// there is no database or the CLI cannot export them).
+fn agent_stored_credentials(binary: &Path, agent_home: &Path, host_path: Option<&OsString>, timeout: Duration) -> Vec<Value> {
+    if !agent_home.join(".local/share/opencode/opencode.db").is_file() {
+        return Vec::new();
+    }
+    let mut command = agent_home_command(binary, agent_home, host_path);
+    command.arg("auth").arg("export").arg("--standalone");
+    let Ok(out) = run_command(command, None, timeout) else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    match serde_json::from_str::<Value>(&out.stdout) {
+        Ok(Value::Array(items)) => items,
+        _ => Vec::new(),
+    }
+}
+
+fn logout_credential(
+    binary: &Path,
+    agent_home: &Path,
+    host_path: Option<&OsString>,
+    integration: &str,
+    credential: &str,
+    timeout: Duration,
+) -> Result<(), String> {
+    let mut command = agent_home_command(binary, agent_home, host_path);
+    command.arg("auth").arg("logout").arg(integration).arg(credential).arg("--standalone");
+    let out = run_command(command, None, timeout)
+        .map_err(|e| format!("cannot remove the stale OpenCode credential `{integration}`: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let detail = if out.stderr.trim().is_empty() { tail(&out.stdout) } else { tail(&out.stderr) };
+    if detail.is_empty() {
+        Err(format!("cannot remove the stale OpenCode credential `{integration}` ({})", out.status))
+    } else {
+        Err(format!("cannot remove the stale OpenCode credential `{integration}` ({}): {detail}", out.status))
+    }
+}
+
+/// The user's provider config now supplies the API key for a provider; a
+/// credential for the same provider left in the agent's own store would win
+/// over it (for example an expired old `opencode` key), so remove those
+/// stored credentials. The config is authoritative.
+fn clear_stale_credentials(
+    binary: &Path,
+    agent_home: &Path,
+    host_path: Option<&OsString>,
+    configured: &[String],
+    timeout: Duration,
+) -> Result<(), String> {
+    if configured.is_empty() {
+        return Ok(());
+    }
+    let stored = agent_stored_credentials(binary, agent_home, host_path, timeout);
+    for item in stored {
+        let Some(integration) = item.get("integrationID").and_then(Value::as_str) else { continue };
+        if !configured.iter().any(|id| id == integration) {
+            continue;
+        }
+        let Some(credential) = item.get("id").and_then(Value::as_str) else { continue };
+        logout_credential(binary, agent_home, host_path, integration, credential, timeout)?;
+    }
+    Ok(())
+}
+
 /// Decide and apply how an OpenCode session gets its login. Returns the value
 /// for `SessionSpec::login_file`: `Some(auth.json)` for the legacy bind/link,
 /// or `None` when model credentials were imported into `agent_home`'s own
@@ -375,22 +476,27 @@ pub fn prepare_login(
     write_provider_config(agent_home, &provider_config)?;
     let provider_login = provider_config.values().any(|v| v.as_object().is_some_and(|o| !o.is_empty()));
     let legacy = legacy_login.filter(|f| f.is_file());
-    if let Some(creds) = export_model_credentials(binary, host, scratch, timeout) {
+    let login = if let Some(creds) = export_model_credentials(binary, host, scratch, timeout) {
         if creds.is_empty() {
-            return match (legacy, provider_login) {
-                (Some(login), _) => Ok(Some(login)),
-                (None, true) => Ok(None),
-                (None, false) => Err(not_signed_in.to_string()),
-            };
+            match (legacy, provider_login) {
+                (Some(login), _) => Some(login),
+                (None, true) => None,
+                (None, false) => return Err(not_signed_in.to_string()),
+            }
+        } else {
+            import_into_agent_home(binary, agent_home, host.path.as_ref(), &creds, timeout)?;
+            None
         }
-        import_into_agent_home(binary, agent_home, host.path.as_ref(), &creds, timeout)?;
-        return Ok(None);
-    }
-    match (legacy, provider_login) {
-        (Some(login), _) => Ok(Some(login)),
-        (None, true) => Ok(None),
-        (None, false) => Err(not_signed_in.to_string()),
-    }
+    } else {
+        match (legacy, provider_login) {
+            (Some(login), _) => Some(login),
+            (None, true) => None,
+            (None, false) => return Err(not_signed_in.to_string()),
+        }
+    };
+    let configured = configured_provider_ids(&provider_config);
+    clear_stale_credentials(binary, agent_home, host.path.as_ref(), &configured, timeout)?;
+    Ok(login)
 }
 
 #[cfg(test)]
@@ -659,5 +765,49 @@ exit 0
                 serde_json::from_str(&std::fs::read_to_string(agent_home.join(".config/opencode/opencode.json")).unwrap()).unwrap();
             assert_eq!(written["providers"]["opencode-go"]["settings"]["apiKey"], "oc_provider_key");
         }
+    }
+
+    #[test]
+    fn prepare_login_removes_stale_stored_credentials_for_configured_providers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut env = host_env(tmp.path());
+        env.xdg_config_home = Some(tmp.path().join("config"));
+        let dir = tmp.path().join("config/opencode");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("opencode.json"),
+            r#"{"providers":{"opencode":{"settings":{"apiKey":"from-config-key"}},"opencode-go":{"settings":{"apiKey":"go-key"}},"local":{"settings":{"baseURL":"http://localhost"}}}}"#,
+        )
+        .unwrap();
+        let agent_home = tmp.path().join("agent-home");
+        std::fs::create_dir_all(agent_home.join(".local/share/opencode")).unwrap();
+        std::fs::write(agent_home.join(".local/share/opencode/opencode.db"), b"db").unwrap();
+        let log = tmp.path().join("logout.log");
+        let bin = script(
+            tmp.path(),
+            "oc",
+            &format!(
+                r#"
+case "$XDG_DATA_HOME" in
+  */agent-home/.local/share)
+    if [ "$1 $2" = "auth export" ]; then
+      printf '%s' '[{{"id":"stale-opencode","integrationID":"opencode","label":"API key"}},{{"id":"stale-local","integrationID":"local","label":"API key"}},{{"id":"stale-other","integrationID":"other","label":"API key"}}]'
+      exit 0
+    fi
+    if [ "$1 $2" = "auth logout" ]; then
+      echo "$3 $4" >> "{log}"
+      exit 0
+    fi
+    ;;
+esac
+printf '[]'
+"#,
+                log = log.display()
+            ),
+        );
+        let login = prepare_login(&bin, &env, &tmp.path().join("scratch"), &agent_home, None, "not signed in", Duration::from_secs(5)).unwrap();
+        assert_eq!(login, None);
+        let calls = std::fs::read_to_string(&log).unwrap_or_default();
+        assert_eq!(calls.trim(), "opencode stale-opencode", "only providers with a configured apiKey are cleared: {calls}");
     }
 }

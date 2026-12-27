@@ -121,14 +121,16 @@ three packages takes two to three minutes, because it also runs their Rust
 tests. Run the `nix build` route before merging: it tests the packaged app.
 
 The Nix packages are built with [crane](https://github.com/ipetkov/crane)
-(`nix/pkgs.nix`). Each one has a dependency build of its own, which only a
-change to `Cargo.lock`, a `Cargo.toml` or the build settings repeats. RocksDB
+(`nix/pkgs.nix`). Their Rust dependencies are built once for the whole
+workspace (`cerbo-workspace-deps`), and only a change to `Cargo.lock`, a
+`Cargo.toml` or the build settings repeats that dependency build; the three
+packages then reuse it and compile only their own crates and tests. RocksDB
 is not compiled: on Linux oxigraph links the one of nixpkgs (the feature
 `rocksdb-pkg-config` in `core/Cargo.toml`), so a Linux build outside the dev
 shell needs RocksDB 9.10 or newer that `pkg-config` finds. Android compiles
-oxigraph's bundled copy. The Rust packages see only
-the Rust crates, so an edit to the frontend or the docs does not rebuild them,
-and the frontend package does not see the crates.
+oxigraph's bundled copy. The Rust dependency build sees only the Rust crates,
+so an edit to the frontend or the docs does not rebuild it, and the frontend
+package does not see the crates.
 
 Each spec file gets temporary XDG config, cache, data and runtime
 directories, and its own daemon (`cerboid`) on a socket in them; specs under

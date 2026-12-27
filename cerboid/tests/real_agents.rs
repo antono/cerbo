@@ -616,6 +616,16 @@ async fn real_opencode_provider_config_file_key_runs_a_turn_in_the_sandbox() {
 
     let agents_root = base.join("cerbo-data/agents");
     let agent_home = sandbox::prepare_home(&agents_root, AgentKind::Opencode).unwrap();
+    // An old credential in the agent's own store would win over the config key.
+    let stale = json!([{"id": "cred_stale_mock", "integrationID": "mock", "label": "API key", "active": true, "value": {"type": "key", "key": "expired_stale_key"}}]);
+    cerboid::opencode_auth::import_into_agent_home(
+        &real,
+        &agent_home,
+        std::env::var_os("PATH").as_ref(),
+        stale.as_array().unwrap(),
+        Duration::from_secs(30),
+    )
+    .expect("seed a stale agent-home credential");
     let host = HostEnv {
         path: std::env::var_os("PATH"),
         home: Some(host_home.clone()),

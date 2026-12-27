@@ -9,6 +9,7 @@
 
 - [x] 2.1 In `cerboid/src/agents.rs`, record OpenCode provider config in `AgentEntry` and count it in `logged_in`, with a unit test
 - [x] 2.2 Add a daemon integration test in `cerboid/tests/sessions.rs` (sandboxed and unsandboxed) proving provider-only login appears signed in, starts a session, writes the resolved provider config into the agent home and drops mcp/plugin
+- [x] 2.3 In `cerboid/src/opencode_auth.rs`, clear stored agent-home credentials for providers whose config has an explicit API key via `opencode auth export/logout --standalone`, with a unit test; seed a stale credential in the real OpenCode sandbox test
 
 ## 3. E2E and real-agent coverage
 

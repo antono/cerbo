@@ -30,6 +30,9 @@ signed in only through provider configuration was also listed as not signed in.
 - Count a non-empty `provider` or `providers` section as an OpenCode login in
   `agent_list` and accept it as a login source at session start when neither
   exported database credentials nor a legacy `auth.json` exist.
+- When a configured provider has an explicit API key, remove any stale
+  credential for that provider from the agent home's own `opencode.db` (for
+  example an expired old `opencode` key) so the configured key wins.
 
 ## Non-goals
 

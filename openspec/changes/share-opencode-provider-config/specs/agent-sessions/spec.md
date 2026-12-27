@@ -41,3 +41,7 @@ the host has no provider sections.
 #### Scenario: Stale config removed
 - **WHEN** an agent home has provider config from an earlier session and the host now has none
 - **THEN** the next session start removes the agent home's `opencode.json`
+
+#### Scenario: Stale stored credential for a configured provider
+- **WHEN** the host config gives `providers.opencode.settings.apiKey` and the agent home's `opencode.db` still holds an old credential for `opencode`
+- **THEN** session start removes that stored credential before launching the agent, so the configured key authenticates the provider
