@@ -81,7 +81,21 @@ file:
 This preserves all existing OpenCode 2 database and OpenCode 1 auth.json flows
 while making a provider-only install usable.
 
-### D3: Leave the rest of the user's OpenCode config out
+### D3: A configured provider key beats an old credential in the agent store
+
+OpenCode 2 prefers a credential row in its database over a provider's
+`settings.apiKey` in `opencode.json`. An agent home may still hold an old row
+for the same integration (the expired `opencode` key of an earlier login).
+After writing the provider config and importing any host credentials, the
+daemon lists the agent home's credentials with `opencode auth export
+--standalone` (when its `opencode.db` exists) and removes, with `opencode auth
+logout <integration> <credential> --standalone`, every credential whose
+integration has an explicit non-empty API key in the configured provider
+sections. Providers configured without a key (local Ollama) keep their stored
+credentials. Failures removing a stale credential are reported as the session
+start error rather than silently leaving a broken login.
+
+### D4: Leave the rest of the user's OpenCode config out
 
 Only `provider` and `providers` are read. `mcp`, `plugin`, `command`, `agents`,
 `skills` and other keys stay behind. The existing `HostShares::opencode_mcp`
