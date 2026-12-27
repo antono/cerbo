@@ -66,6 +66,18 @@
   /* Text on a --primary or --primary-hover fill. */
   --primary-foreground: #ffffff;
   --muted-foreground: #64748b;
+  /* Context window parts (change `agent-context-pill`): one hue per kind of
+     content, quiet enough for the window's map and ledger in both themes. */
+  --ctx-indigo: #6366f1;
+  --ctx-violet: #8b5cf6;
+  --ctx-sky: #0ea5e9;
+  --ctx-emerald: #10b981;
+  --ctx-amber: #d97706;
+  --ctx-pink: #db2777;
+  --ctx-other: #64748b;
+  /* The "filling" warning: the ring and warning text. */
+  --ctx-filling: #d97706;
+  --ctx-filling-ink: #b45309;
   --radius: 0.375rem;
   --sidebar-width: 260px;
 
@@ -182,6 +194,15 @@ html.mobile body {
   /* Dark text: white on the light blues above is below 4.5:1. */
   --primary-foreground: #0f1117;
   --muted-foreground: #94a3b8;
+  --ctx-indigo: #818cf8;
+  --ctx-violet: #a78bfa;
+  --ctx-sky: #38bdf8;
+  --ctx-emerald: #34d399;
+  --ctx-amber: #fbbf24;
+  --ctx-pink: #f472b6;
+  --ctx-other: #94a3b8;
+  --ctx-filling: #fbbf24;
+  --ctx-filling-ink: #fbbf24;
 }
 
 /* Keep prefers-color-scheme for initial load if no preference is set */
@@ -206,6 +227,15 @@ html.mobile body {
     --muted-foreground: #94a3b8;
     --link: #93c5fd;
     --danger: #f87171;
+    --ctx-indigo: #818cf8;
+    --ctx-violet: #a78bfa;
+    --ctx-sky: #38bdf8;
+    --ctx-emerald: #34d399;
+    --ctx-amber: #fbbf24;
+    --ctx-pink: #f472b6;
+    --ctx-other: #94a3b8;
+    --ctx-filling: #fbbf24;
+    --ctx-filling-ink: #fbbf24;
   }
 }
 

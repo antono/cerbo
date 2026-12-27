@@ -5,13 +5,12 @@
    */
   import * as Popover from '#lib/components/ui/popover/index.js';
   import type { UsageReport } from './types';
-  import { partRows, pillView, summaryRows } from './usage';
+  import { pillView } from './usage';
+  import ContextSummary from './ContextSummary.svelte';
 
   let { usage }: { usage: UsageReport } = $props();
 
   let pill = $derived(pillView(usage));
-  let rows = $derived(summaryRows(usage));
-  let parts = $derived(partRows(usage));
 </script>
 
 <Popover.Root>
@@ -27,30 +26,11 @@
     {/if}
     <span data-testid="context-pill-text">{pill.text}</span>
   </Popover.Trigger>
-  <Popover.Content class="w-[min(18rem,calc(100vw-16px))] p-3 text-xs" align="end">
-    <div class="summary" data-testid="context-summary">
-      <p class="heading">Context window</p>
-      <dl>
-        {#each rows as row (row.label)}
-          <dt>{row.label}</dt>
-          <dd>{row.value}</dd>
-        {/each}
-      </dl>
-      {#if parts.length}
-        <p class="heading">What fills it{usage.estimated ? ' (estimated)' : ''}</p>
-        <ul>
-          {#each parts as part (part.label)}
-            <li data-testid="context-part" data-label={part.label}>
-              <span class="label">{part.label}</span>
-              <span class="tokens">{part.tokens}</span>
-              <span class="bar" aria-hidden="true"><span style:width="{part.share}%"></span></span>
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="note" data-testid="context-no-parts">This agent tells only the total, not what fills it.</p>
-      {/if}
-    </div>
+  <Popover.Content
+    class="w-[min(20rem,calc(100vw-16px))] gap-0 overflow-hidden rounded-xl p-0 shadow-lg"
+    align="end"
+  >
+    <ContextSummary {usage} />
   </Popover.Content>
 </Popover.Root>
 
@@ -69,16 +49,23 @@
     font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
+    transition: background-color 120ms, border-color 120ms, color 120ms;
+  }
+
+  :global(.pill:hover),
+  :global(.pill[data-state='open']) {
+    border-color: color-mix(in oklab, currentColor 45%, var(--border));
+    background: var(--accent);
   }
 
   :global(.pill[data-level='filling']) {
-    border-color: #d97706;
-    color: #b45309;
+    border-color: var(--ctx-filling);
+    color: var(--ctx-filling-ink);
   }
 
   :global(.pill[data-level='full']) {
-    border-color: #dc2626;
-    color: #dc2626;
+    border-color: var(--danger);
+    color: var(--danger);
   }
 
   .meter {
@@ -90,66 +77,18 @@
     background: color-mix(in srgb, currentColor 20%, transparent);
   }
 
-  .meter span,
-  .bar span {
+  .meter span {
     position: absolute;
     inset: 0 auto 0 0;
     border-radius: inherit;
     background: currentColor;
+    transition: width 300ms ease;
   }
 
-  .heading {
-    margin: 0 0 0.35rem;
-    font-weight: 600;
-  }
-
-  .heading:not(:first-child) {
-    margin-top: 0.7rem;
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.2rem 0.75rem;
-    margin: 0;
-  }
-
-  dd {
-    margin: 0;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  ul {
-    display: grid;
-    gap: 0.35rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.15rem 0.75rem;
-  }
-
-  .tokens {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .bar {
-    position: relative;
-    grid-column: 1 / -1;
-    height: 0.25rem;
-    overflow: hidden;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 12%, transparent);
-  }
-
-  .note {
-    margin: 0.6rem 0 0;
-    opacity: 0.75;
+  @media (prefers-reduced-motion: reduce) {
+    :global(.pill),
+    .meter span {
+      transition: none;
+    }
   }
 </style>

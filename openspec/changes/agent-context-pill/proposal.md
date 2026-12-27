@@ -13,9 +13,9 @@ many tokens.
   window's size, cost) as a session event.
 - A pill in the agent panel's header shows the use of the active session's
   window ("37%" or "74k" when the size is unknown), coloured as it fills.
-- A tap opens a summary: used / size, the tokens spent in the session, the
-  cost when the agent tells it, and the parts the agent reports with their
-  tokens.
+- A tap opens a summary: a ring gauge and a proportional bar of the window,
+  used / size, the tokens spent in the session, the cost when the agent tells
+  it, and a coloured ledger of the parts the agent reports with their tokens.
 - Agilo reports its usage after each answer: the API's token counts, the
   model's window from the model list, the tokens spent in the session, and
   estimated parts (system prompt, tool definitions, conversation).

@@ -24,6 +24,15 @@ with `stream_options.include_usage`); OpenRouter's model list gives
 - **D3 The pill** sits in the panel header next to the session buttons;
   levels `ok` < 70% ≤ `filling` < 90% ≤ `full`. The summary is the
   shadcn-svelte Popover (z-index above the phone sheet).
+- **D4 The summary** is `ContextSummary.svelte`, drawn in the OpenCode v2
+  context panel's language: a ring gauge of use coloured by level, a
+  proportional bar of the window (parts in their `--ctx-*` colour, what they
+  miss as "Other", the rest free), compact stat tiles for what the session
+  spent and cost, and a ledger of the parts with dots, mini bars, tokens and
+  shares. Colours come from `partTone(label)` (known labels have their hue,
+  the rest hash into the cycle), so a part keeps its colour. The summary is
+  pure of the popover so the catalog shows both an agent with parts and one
+  that reports only the total.
 
 ## Risks / Trade-offs
 

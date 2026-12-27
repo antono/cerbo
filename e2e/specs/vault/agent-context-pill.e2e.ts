@@ -98,7 +98,9 @@ describe('Context pill', () => {
     const summary = await texts('[data-testid="context-summary"]');
     expect(summary[0]).toContain('74k of 200k');
     expect(summary[0]).toContain('137k');
-    expect(summary[0]).toContain('(estimated)');
+    expect(summary[0]).toContain('estimated');
+    expect(await byTestId('context-map').isExisting()).toBe(true);
+    expect(await byTestId('context-gauge').getText()).toBe('37%');
     const parts = await browser.execute(() =>
       Array.from(document.querySelectorAll('[data-testid="context-part"]')).map((el) => el.getAttribute('data-label')),
     );

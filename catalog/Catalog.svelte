@@ -28,6 +28,8 @@
   import TemporaryQuitList from '#lib/TemporaryQuitList.svelte';
   import type { UnsavedTemporary } from '#lib/temporary.js';
   import ObjectRow from '#lib/ObjectRow.svelte';
+  import ContextSummary from '#lib/agent/ContextSummary.svelte';
+  import type { UsageReport } from '#lib/agent/types.js';
   import { icons } from './icons';
   import logo from '../src-tauri/icons/logo.svg';
   import favicon from '../src/favicon.svg';
@@ -67,6 +69,22 @@
   $effect(() => {
     history.replaceState(null, '', `#${group}`);
   });
+
+  // Context window (change `agent-context-pill`): Agilo's estimated parts and
+  // an agent that reports only the total, nearly full.
+  const demoUsage: UsageReport = {
+    used: 74_000,
+    size: 200_000,
+    spent: 137_000,
+    cost_micro_usd: 137_000,
+    estimated: true,
+    parts: [
+      { label: 'System prompt', tokens: 1_370 },
+      { label: 'Tools', tokens: 60_000 },
+      { label: 'Conversation', tokens: 12_630 },
+    ],
+  };
+  const demoUsageFull: UsageReport = { used: 185_000, size: 200_000, cost_micro_usd: 140_000 };
 
   const vaults = [
     { value: 'notes', label: 'Notes', hint: '~/notes.cerbo' },
@@ -334,6 +352,15 @@
           <Progress value={70} />
           <div class="flex items-center gap-3 text-sm text-muted-foreground">
             <Spinner /> Loading…
+          </div>
+        </div>
+        <h2 class="text-base font-semibold">Context window</h2>
+        <div class="flex flex-wrap items-start gap-4">
+          <div class="w-[min(20rem,100%)] overflow-hidden rounded-xl border border-border bg-background shadow-lg">
+            <ContextSummary usage={demoUsage} />
+          </div>
+          <div class="w-[min(20rem,100%)] overflow-hidden rounded-xl border border-border bg-background shadow-lg">
+            <ContextSummary usage={demoUsageFull} />
           </div>
         </div>
       </section>
