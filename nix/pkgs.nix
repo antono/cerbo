@@ -64,7 +64,10 @@ let
     lib.filter (lib.hasPrefix "cerbo-mcp-") (lib.attrNames (builtins.readDir ../.agents/skills))
   ));
 
-  # Settings every Rust build shares.
+  # Settings every Rust build shares. The build inputs are the union of what
+  # the three packages need, so their cargo environments match the one shared
+  # dependency build below: otherwise Cargo would recompile the same -sys
+  # crates in each package.
   common = {
     src = rustSrc;
     strictDeps = true;
@@ -75,6 +78,12 @@ let
     nativeBuildInputs = [
       pkgs.pkg-config
       pkgs.rustPlatform.bindgenHook
+      pkgs.mandown
+      pkgs.makeWrapper
+      pkgs.wrapGAppsHook3
+      pkgs.gobject-introspection
+      pkgs.jq
+      pkgs.desktop-file-utils
     ];
     buildInputs = [
       pkgs.oniguruma
@@ -84,7 +93,15 @@ let
       # oxigraph links it through pkg-config (core/Cargo.toml).
       pkgs.rocksdb
       pkgs.zlib
+    ]
+    ++ tauri-deps
+    ++ [
+      pkgs.gtk3
+      pkgs.gsettings-desktop-schemas
+      pkgs.adwaita-icon-theme
     ];
+    # Tauri's build script checks this; keep it in the shared environment.
+    TAURI_ENV_DEBUG = "false";
     # Link the system oniguruma instead of onig_sys's bundled copy (nixpkgs'
     # cargo hook sets this for buildRustPackage; crane does not).
     RUSTONIG_SYSTEM_LIBONIG = "1";
@@ -110,24 +127,58 @@ let
     '';
   };
 
-  # A package built from crates of the workspace. Its dependencies are built
-  # first, in a derivation of their own that only Cargo.lock, the Cargo.toml
-  # files and these settings change, so editing our own code no longer
-  # recompiles every dependency. The dependency build takes the package's own cargo arguments:
-  # cargo picks dependency features per set of crates built, and any
-  # difference would rebuild them.
+  # The desktop package patches its Tauri config for the frontend it embeds.
+  # The dependency build needs a stand-in frontend (it only compiles the
+  # workspace's dummy crates, never the real frontend), so the frontend
+  # package stays out of the shared Rust dependency derivation.
+  desktopPatch = frontend: ''
+    # The cdylib in src-tauri/Cargo.toml is for Android: drop it here, or
+    # the build would link a 230 MiB libcerbo_lib.so for nothing.
+    sed -i 's/^crate-type = \["rlib", "cdylib"\]$/crate-type = ["rlib"]/' src-tauri/Cargo.toml
+    grep -qx 'crate-type = \["rlib"\]' src-tauri/Cargo.toml
+
+    # Nullify devUrl and point frontendDist at the built frontend.
+    jq '.build.devUrl = null | .build.frontendDist = "${frontend}"' src-tauri/tauri.conf.json > src-tauri/tauri.conf.json.tmp
+    mv src-tauri/tauri.conf.json.tmp src-tauri/tauri.conf.json
+  '';
+
+  dummyFrontend = pkgs.runCommand "cerbo-dummy-frontend" { } ''
+    mkdir -p $out
+    printf '<!doctype html>\n' > $out/index.html
+  '';
+
+  # Build the dependencies of all three Rust packages once, into one target
+  # directory. Each package's cargo invocation has its own feature set, so
+  # the three exact commands are run here; the final packages then find their
+  # matching dependency artifacts already built and only compile their own
+  # crates. This avoids compiling zbus, tokenizers, fastembed and the rest
+  # two or three times.
+  cargoArtifacts = craneLib.buildDepsOnly (common // {
+    pname = "cerbo-workspace";
+    postPatch = desktopPatch dummyFrontend;
+    # `cargo check` would compile the dependencies a second time.
+    cargoCheckCommand = "true";
+    buildPhaseCargoCommand = ''
+      cargoWithProfile build --locked -p cerbo
+      cargoWithProfile build --locked -p cerboid
+      cargoWithProfile build --locked -p cerbo-desktop
+    '';
+    checkPhaseCargoCommand = ''
+      cargoWithProfile test --locked -p cerbo --no-run -p cerbo-core
+      cargoWithProfile test --locked -p cerboid --no-run
+      cargoWithProfile test --locked -p cerbo-desktop --no-run
+    '';
+    doCheck = true;
+  });
+
+  # A package built from crates of the workspace, reusing the shared
+  # dependency artifacts.
   rustPackage = args:
     let
       a = common // args // {
         nativeBuildInputs = common.nativeBuildInputs ++ (args.nativeBuildInputs or [ ]);
         buildInputs = common.buildInputs ++ (args.buildInputs or [ ]);
       };
-      cargoArtifacts = craneLib.buildDepsOnly (removeAttrs a [ "postInstall" "preFixup" "postFixup" "postPatch" "preCheck" "installCheckPhase" "doInstallCheck" "meta" ] // {
-        pname = "${args.pname}-deps";
-        cargoTestExtraArgs = "--no-run ${args.cargoTestExtraArgs or ""}";
-        # `cargo check` would compile the dependencies a second time.
-        cargoCheckCommand = "true";
-      });
     in
     # Like the version, the commit goes only on the final package.
     craneLib.buildPackage (a // revEnv // { inherit cargoArtifacts version; });
@@ -138,10 +189,8 @@ let
     # and the install hook would copy the desktop binary in as well.
     cargoExtraArgs = "--locked -p cerbo";
     cargoTestExtraArgs = "-p cerbo-core";
-    nativeBuildInputs = [
-      pkgs.mandown
-      pkgs.makeWrapper
-    ];
+    # All build inputs live in `common`; do not auto-wrap the CLI like a GTK app.
+    dontWrapGApps = true;
     # Network-dependent tests are #[ignore]d; the rest run in the sandbox.
     doCheck = true;
     # Vault git tests read Cerbo's commits back with the git program, and the
@@ -186,7 +235,8 @@ let
     preCheck = ''
       export CERBO_BWRAP=${pkgs.bubblewrap}/bin/bwrap
     '';
-    nativeBuildInputs = [ pkgs.makeWrapper ];
+    # All build inputs live in `common`; do not auto-wrap the daemon like a GTK app.
+    dontWrapGApps = true;
     doCheck = true;
     # The credentials test syncs with an in-process git smart-HTTP server on
     # 127.0.0.1, which answers with `git http-backend` (no network).
@@ -255,27 +305,7 @@ let
     # Build and test only the desktop crate; the CLI and core tests run in
     # the `cerbo` package above, which this one depends on.
     cargoExtraArgs = "--locked -p cerbo-desktop";
-    nativeBuildInputs = [
-      pkgs.wrapGAppsHook3
-      pkgs.gobject-introspection
-      pkgs.jq
-      pkgs.desktop-file-utils
-    ];
-    buildInputs = tauri-deps ++ [ pkgs.gtk3 pkgs.gsettings-desktop-schemas pkgs.adwaita-icon-theme ];
-
-    postPatch = ''
-      # The cdylib in src-tauri/Cargo.toml is for Android: drop it here, or
-      # the build would link a 230 MiB libcerbo_lib.so for nothing.
-      sed -i 's/^crate-type = \["rlib", "cdylib"\]$/crate-type = ["rlib"]/' src-tauri/Cargo.toml
-      grep -qx 'crate-type = \["rlib"\]' src-tauri/Cargo.toml
-
-      # Nullify devUrl and point frontendDist to the built frontend in the Nix store
-      jq '.build.devUrl = null | .build.frontendDist = "${cerbo-frontend}"' src-tauri/tauri.conf.json > src-tauri/tauri.conf.json.tmp
-      mv src-tauri/tauri.conf.json.tmp src-tauri/tauri.conf.json
-    '';
-
-    # Ensure Tauri doesn't try to use a dev server
-    TAURI_ENV_DEBUG = "false";
+    postPatch = desktopPatch cerbo-frontend;
 
     # wrapGAppsHook3 already wraps the binary; add ONNX Runtime to that wrapper.
     preFixup = ''
