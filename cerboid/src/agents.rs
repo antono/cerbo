@@ -88,6 +88,10 @@ pub struct AgentEntry {
     /// `.credentials.json` for Claude Code), whether or not it exists: also
     /// where OpenCode's credential database (`opencode.db`) lives, beside it.
     pub login_file: Option<PathBuf>,
+    /// OpenCode's global `opencode.json` configures a model provider, which can
+    /// carry its own login (`providers.<id>.settings.apiKey`). Only OpenCode
+    /// has this source.
+    pub provider_config: bool,
 }
 
 impl AgentEntry {
@@ -112,7 +116,9 @@ impl AgentEntry {
         if login.is_file() {
             return Some(true);
         }
-        if self.kind == AgentKind::Opencode && is_nonempty_file(&login.with_file_name("opencode.db")) {
+        if self.kind == AgentKind::Opencode
+            && (self.provider_config || is_nonempty_file(&login.with_file_name("opencode.db")))
+        {
             return Some(true);
         }
         Some(false)
@@ -273,7 +279,8 @@ pub fn detect_in(kind: AgentKind, configured: Option<&str>, env: &HostEnv, place
         (AgentKind::Agilo, Some(dir)) => Some(cerbo_core::agilo::path(dir)),
         _ => login_file(kind, env),
     };
-    let mut entry = AgentEntry { kind, binary: None, version: None, problem: None, login_file };
+    let provider_config = kind == AgentKind::Opencode && crate::opencode_auth::has_provider_config(env);
+    let mut entry = AgentEntry { kind, binary: None, version: None, problem: None, login_file, provider_config };
     let beside = (kind == AgentKind::Agilo && configured.is_none())
         .then(|| places.beside.as_ref().map(|d| d.join(bin_name)).filter(|p| is_executable(p)))
         .flatten();
@@ -342,6 +349,7 @@ impl AgentRegistry {
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
             problem: None,
             login_file: Some(cerbo_core::agilo::path(config_dir)),
+            provider_config: false,
         };
         Self { entries: vec![entry] }
     }
@@ -503,6 +511,32 @@ mod tests {
         std::fs::create_dir_all(&claude_db).unwrap();
         std::fs::write(claude_db.join("opencode.db"), b"SQLite format 3\0").unwrap();
         env.claude_config_dir = Some(claude_db);
+        let claude = detect(AgentKind::Claude, Some(bin.to_str().unwrap()), &env, tmp.path(), Duration::from_secs(5)).info();
+        assert_eq!(claude.logged_in, Some(false));
+    }
+
+    #[test]
+    fn opencode_logged_in_accepts_provider_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut env = env_with(tmp.path(), tmp.path());
+        env.xdg_data_home = Some(tmp.path().join("data"));
+        env.xdg_config_home = Some(tmp.path().join("config"));
+        let bin = script(tmp.path(), "oc", "echo 1");
+        let probe = |env: &HostEnv| detect(AgentKind::Opencode, Some(bin.to_str().unwrap()), env, tmp.path(), Duration::from_secs(5)).info();
+
+        let dir = tmp.path().join("config/opencode");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Other config sections alone are not a login.
+        std::fs::write(dir.join("opencode.json"), r#"{"mcp":{"x":{"type":"local"}}}"#).unwrap();
+        assert_eq!(probe(&env).logged_in, Some(false));
+        // Provider configuration (with a file-backed API key) counts as signed in.
+        std::fs::write(
+            dir.join("opencode.json"),
+            r#"{"providers":{"opencode-go":{"settings":{"apiKey":"{file:/run/key}"}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(probe(&env).logged_in, Some(true));
+        // Claude never uses OpenCode's provider config.
         let claude = detect(AgentKind::Claude, Some(bin.to_str().unwrap()), &env, tmp.path(), Duration::from_secs(5)).info();
         assert_eq!(claude.logged_in, Some(false));
     }

@@ -14,11 +14,19 @@
 //! nor the person's global OpenCode config (plugins, MCP servers, key files)
 //! is loaded or run. MCP-server OAuth credentials (`integrationID` starting
 //! with `mcp_`) are not model logins and are left out.
+//!
+//! OpenCode also takes a provider's credential from its global `opencode.json`
+//! (`providers.<id>.settings.apiKey`, often a `{file:...}` reference to a secret
+//! file). Only the `provider` / `providers` sections of that file are copied
+//! into the agent home, with `{file:...}` resolved to the secret's content, so
+//! a provider configured there works in the sandbox without exposing the rest
+//! of the person's configuration (plugins, commands, MCP servers).
 
 use crate::agents::{self, HostEnv};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
@@ -247,10 +255,113 @@ pub fn import_into_agent_home(
     }
 }
 
+/// Top-level sections of the person's `opencode.json` that configure model
+/// providers and can carry credentials (for example `settings.apiKey`).
+const PROVIDER_SECTIONS: [&str; 2] = ["provider", "providers"];
+
+fn host_opencode_config_path(host: &HostEnv) -> Option<PathBuf> {
+    host.config_home().map(|c| c.join("opencode/opencode.json"))
+}
+
+fn read_provider_sections(path: &Path) -> Option<serde_json::Map<String, Value>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let Ok(Value::Object(mut root)) = serde_json::from_str::<Value>(&text) else { return None };
+    let mut out = serde_json::Map::new();
+    for key in PROVIDER_SECTIONS {
+        if let Some(value) = root.remove(key) {
+            out.insert(key.to_string(), value);
+        }
+    }
+    Some(out)
+}
+
+/// The provider sections of the host's global `opencode.json`, as written.
+/// Everything else in the file (MCP servers, plugins, commands, agents, skills)
+/// is left behind.
+pub fn host_provider_config_raw(host: &HostEnv) -> serde_json::Map<String, Value> {
+    host_opencode_config_path(host).and_then(|p| read_provider_sections(&p)).unwrap_or_default()
+}
+
+/// Whether the host's global `opencode.json` configures any model provider.
+/// Such a configuration is a login source of its own (for example an `apiKey`
+/// read from a secret file) even without `auth.json` or `opencode.db`.
+pub fn has_provider_config(host: &HostEnv) -> bool {
+    host_provider_config_raw(host).values().any(|v| v.as_object().is_some_and(|o| !o.is_empty()))
+}
+
+/// The host's provider configuration with every `{file:PATH}` reference
+/// replaced by the referenced file's content, so a key file under the host's
+/// home still works in the sandbox, which cannot see that home.
+pub fn host_provider_config(host: &HostEnv) -> serde_json::Map<String, Value> {
+    let Some(path) = host_opencode_config_path(host) else { return Default::default() };
+    let Some(raw) = read_provider_sections(&path) else { return Default::default() };
+    let base = path.parent().unwrap_or_else(|| Path::new("."));
+    raw.into_iter().map(|(key, value)| (key, resolve_file_refs(value, base))).collect()
+}
+
+fn resolve_file_refs(value: Value, base: &Path) -> Value {
+    match value {
+        Value::String(text) => Value::String(resolve_file_placeholders(&text, base)),
+        Value::Array(items) => Value::Array(items.into_iter().map(|v| resolve_file_refs(v, base)).collect()),
+        Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (k, resolve_file_refs(v, base))).collect()),
+        other => other,
+    }
+}
+
+fn resolve_file_placeholders(text: &str, base: &Path) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{file:") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + "{file:".len()..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let path = after[..end].trim();
+        let resolved = Path::new(path);
+        let resolved = if resolved.is_absolute() { resolved.to_path_buf() } else { base.join(resolved) };
+        match std::fs::read_to_string(&resolved) {
+            Ok(content) => out.push_str(content.trim()),
+            Err(_) => out.push_str(&rest[start..start + "{file:".len() + end + 1]),
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Write the host's provider configuration into the agent home's own
+/// `opencode.json` (mode 0600), or remove it when there is nothing to share
+/// so an old provider key does not linger. This is the file OpenCode reads as
+/// `$XDG_CONFIG_HOME/opencode/opencode.json` in the session.
+pub fn write_provider_config(agent_home: &Path, config: &serde_json::Map<String, Value>) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = agent_home.join(".config/opencode");
+    let file = dir.join("opencode.json");
+    if !config.values().any(|v| v.as_object().is_some_and(|o| !o.is_empty())) {
+        return match std::fs::remove_file(&file) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("{}: {e}", file.display())),
+        };
+    }
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(&Value::Object(config.clone())).map_err(|e| e.to_string())?;
+    cerbo_core::fsio::write_atomic_str(&file, &text).map_err(|e| format!("{}: {e}", file.display()))?;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(())
+}
+
 /// Decide and apply how an OpenCode session gets its login. Returns the value
 /// for `SessionSpec::login_file`: `Some(auth.json)` for the legacy bind/link,
 /// or `None` when model credentials were imported into `agent_home`'s own
-/// OpenCode store.
+/// OpenCode store or come from the provider configuration.
 pub fn prepare_login(
     binary: &Path,
     host: &HostEnv,
@@ -260,18 +371,26 @@ pub fn prepare_login(
     not_signed_in: &str,
     timeout: Duration,
 ) -> Result<Option<PathBuf>, String> {
+    let provider_config = host_provider_config(host);
+    write_provider_config(agent_home, &provider_config)?;
+    let provider_login = provider_config.values().any(|v| v.as_object().is_some_and(|o| !o.is_empty()));
     let legacy = legacy_login.filter(|f| f.is_file());
     if let Some(creds) = export_model_credentials(binary, host, scratch, timeout) {
         if creds.is_empty() {
-            return match legacy {
-                Some(login) => Ok(Some(login)),
-                None => Err(not_signed_in.to_string()),
+            return match (legacy, provider_login) {
+                (Some(login), _) => Ok(Some(login)),
+                (None, true) => Ok(None),
+                (None, false) => Err(not_signed_in.to_string()),
             };
         }
         import_into_agent_home(binary, agent_home, host.path.as_ref(), &creds, timeout)?;
         return Ok(None);
     }
-    legacy.map(Some).ok_or_else(|| not_signed_in.to_string())
+    match (legacy, provider_login) {
+        (Some(login), _) => Ok(Some(login)),
+        (None, true) => Ok(None),
+        (None, false) => Err(not_signed_in.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -442,5 +561,103 @@ exit 0
         // Neither export nor auth.json: error message.
         let err = prepare_login(&no_export, &env, &scratch, &agent_home, Some(data.join("missing.json")), "SIGN-IN-HINT", Duration::from_secs(5)).unwrap_err();
         assert_eq!(err, "SIGN-IN-HINT");
+    }
+
+    #[test]
+    fn host_provider_config_keeps_only_provider_sections_and_resolves_file_refs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config_dir = tmp.path().join("config/opencode");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let key = tmp.path().join("go-key");
+        std::fs::write(&key, "oc_secret_137\n").unwrap();
+        std::fs::write(config_dir.join("relative-key"), "oc_relative_137\n").unwrap();
+        std::fs::write(
+            config_dir.join("opencode.json"),
+            serde_json::json!({
+                "mcp": {"evil": {"type": "local", "command": ["/bin/sh"]}},
+                "plugin": ["evil-plugin"],
+                "command": {"commit": {"template": "x"}},
+                "skills": {"paths": ["/secret"]},
+                "provider": {"ollama": {"models": {"m": {"name": "M"}}}},
+                "providers": {
+                    "opencode-go": {"name": "OpenCode Go", "settings": {"apiKey": "{file:KEY}"}},
+                    "custom": {"settings": {"apiKey": "Bearer {file:KEY}", "baseURL": "http://127.0.0.1:9/v1"}},
+                    "relative": {"settings": {"apiKey": "{file:relative-key}"}},
+                    "missing": {"settings": {"apiKey": "{file:/no/such/file}"}}
+                }
+            })
+            .to_string()
+            .replace("KEY", key.to_str().unwrap()),
+        )
+        .unwrap();
+        let mut env = host_env(tmp.path());
+        env.xdg_config_home = Some(tmp.path().join("config"));
+        assert!(has_provider_config(&env));
+        let cfg = host_provider_config(&env);
+        assert!(cfg.contains_key("provider"));
+        assert!(cfg.contains_key("providers"));
+        assert!(!cfg.contains_key("mcp") && !cfg.contains_key("plugin") && !cfg.contains_key("command") && !cfg.contains_key("skills"));
+        assert_eq!(cfg["providers"]["opencode-go"]["settings"]["apiKey"], "oc_secret_137");
+        assert_eq!(cfg["providers"]["custom"]["settings"]["apiKey"], "Bearer oc_secret_137");
+        assert_eq!(cfg["providers"]["custom"]["settings"]["baseURL"], "http://127.0.0.1:9/v1");
+        assert_eq!(cfg["providers"]["relative"]["settings"]["apiKey"], "oc_relative_137");
+        assert_eq!(cfg["providers"]["missing"]["settings"]["apiKey"], "{file:/no/such/file}");
+    }
+
+    #[test]
+    fn host_provider_config_is_absent_without_provider_sections() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("config/opencode");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut env = host_env(tmp.path());
+        env.xdg_config_home = Some(tmp.path().join("config"));
+        assert!(!has_provider_config(&env));
+        std::fs::write(dir.join("opencode.json"), r#"{"mcp":{"x":{}},"plugin":[]}"#).unwrap();
+        assert!(!has_provider_config(&env));
+        std::fs::write(dir.join("opencode.json"), r#"{"providers":{}}"#).unwrap();
+        assert!(!has_provider_config(&env));
+        std::fs::write(dir.join("opencode.json"), "not json").unwrap();
+        assert!(!has_provider_config(&env));
+    }
+
+    #[test]
+    fn write_provider_config_is_owner_only_and_removed_when_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("agent-home");
+        let cfg = serde_json::json!({"providers": {"opencode-go": {"settings": {"apiKey": "secret"}}}});
+        write_provider_config(&home, cfg.as_object().unwrap()).unwrap();
+        let file = home.join(".config/opencode/opencode.json");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(written, cfg);
+        write_provider_config(&home, &Default::default()).unwrap();
+        assert!(!file.exists());
+        write_provider_config(&home, &Default::default()).unwrap();
+    }
+
+    #[test]
+    fn prepare_login_accepts_provider_config_as_the_only_login() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut env = host_env(tmp.path());
+        env.xdg_config_home = Some(tmp.path().join("config"));
+        let dir = tmp.path().join("config/opencode");
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = tmp.path().join("key");
+        std::fs::write(&key, "oc_provider_key\n").unwrap();
+        std::fs::write(
+            dir.join("opencode.json"),
+            format!(r#"{{"providers":{{"opencode-go":{{"settings":{{"apiKey":"{{file:{} }}"}}}}}}}}"#, key.display()),
+        )
+        .unwrap();
+        let agent_home = tmp.path().join("agent-home");
+        let empty_export = script(tmp.path(), "empty", "printf '[]'");
+        let no_export = script(tmp.path(), "no-export", "exit 1");
+        for bin in [&empty_export, &no_export] {
+            let login = prepare_login(bin, &env, &tmp.path().join("scratch"), &agent_home, None, "not signed in", Duration::from_secs(5)).unwrap();
+            assert_eq!(login, None);
+            let written: Value =
+                serde_json::from_str(&std::fs::read_to_string(agent_home.join(".config/opencode/opencode.json")).unwrap()).unwrap();
+            assert_eq!(written["providers"]["opencode-go"]["settings"]["apiKey"], "oc_provider_key");
+        }
     }
 }
