@@ -27,14 +27,7 @@
   <header class="head">
     <div class="head-copy">
       <p class="eyebrow">Context window</p>
-      <p class="used">
-        <span class="used-num" data-testid="context-used">{usedText}</span>{' '}
-        {#if sizeText}
-          <span class="used-of">of {sizeText} tokens</span>
-        {:else}
-          <span class="used-of">tokens in use</span>
-        {/if}
-      </p>
+      <p class="used"><span class="used-num" data-testid="context-used">{usedText}</span> {#if sizeText}<span class="used-of">of {sizeText} tokens</span>{:else}<span class="used-of">tokens in use</span>{/if}</p>
     </div>
     {#if pill.percent !== null}
       <div class="gauge" data-level={pill.level} data-testid="context-gauge" title={pill.title}>

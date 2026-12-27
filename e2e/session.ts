@@ -79,6 +79,8 @@ export function fakeAgentBinary(): string {
 
 /** Spec files whose name holds this get Agilo as their only agent. */
 const AGILO_SPEC = 'agilo';
+/** Spec files whose name holds this get Codex and Antigravity as scripted agents. */
+export const CODEX_ANTIGRAVITY_SPEC = 'codex-antigravity';
 /** Spec files whose name holds this get the daemon as on Android: Agilo its
  * only agent, running in the daemon's own process. */
 const AGILO_IN_PROCESS_SPEC = 'agilo-in-process';
@@ -167,8 +169,8 @@ export function sessionVaultDir(): string {
  * agent's home under the daemon's data directory. Each session starts a new
  * agent process, which reads the file once at start.
  */
-export function writeAgentScript(script: unknown): void {
-  const home = join(sessionRoot(), 'data', 'cerbo', 'agents', 'opencode', 'home');
+export function writeAgentScript(script: unknown, agent: 'opencode' | 'codex' | 'antigravity' = 'opencode'): void {
+  const home = join(sessionRoot(), 'data', 'cerbo', 'agents', agent, 'home');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'fake-acp-script.json'), JSON.stringify(script));
 }
@@ -388,6 +390,7 @@ export function createSession(specs: string[]): Session {
   // so the other specs see the agents they always did.
   const withAgilo = specs.some((s) => basename(s).includes(AGILO_SPEC));
   agentLines.push(`agilo = "${withAgilo ? agiloBinary(daemonBin) : `${unavailable}/cerbo-agilo`}"`);
+  const withCodexAntigravity = specs.some((s) => basename(s).includes(CODEX_ANTIGRAVITY_SPEC));
   const providerSpec = specs.some((s) => basename(s).includes(PROVIDER_CONFIG_SPEC));
   if (withAgent && !withAgilo) {
     agentLines.push(`opencode = "${fakeAgentBinary()}"`);
@@ -398,6 +401,23 @@ export function createSession(specs: string[]): Session {
     if (!providerSpec) writeFileSync(join(root, 'data', 'opencode', 'auth.json'), '{}');
   } else {
     agentLines.push(`opencode = "${unavailable}/opencode"`);
+  }
+  if (withAgent && withCodexAntigravity) {
+    const fake = fakeAgentBinary();
+    agentLines.push(`codex = "${fake}"`);
+    agentLines.push(`antigravity = "${fake}"`);
+    // Logins of the scripted agents, in the session's own home.
+    const home = join(root, 'home');
+    mkdirSync(join(home, '.codex'), { recursive: true });
+    writeFileSync(join(home, '.codex', 'auth.json'), '{}');
+    mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    writeFileSync(
+      join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'),
+      JSON.stringify({ token: { access_token: 'e2e', token_type: 'Bearer', expiry: '2099-01-01T00:00:00Z' } }),
+    );
+  } else {
+    agentLines.push(`codex = "${unavailable}/codex-acp"`);
+    agentLines.push(`antigravity = "${unavailable}/agy"`);
   }
   // A wait for an approval ends at the deadline; a spec that needs the
   // timeout shortens it itself.
@@ -448,6 +468,7 @@ export function createSession(specs: string[]): Session {
       ...(vaultGit
         ? [`export HOME='${join(root, 'home')}'`, 'export GIT_CONFIG_NOSYSTEM=1', 'export CERBO_TEST_FETCH_INTERVAL_MS=1000']
         : []),
+      ...(withCodexAntigravity ? [`export HOME='${join(root, 'home')}'`, `export CODEX_HOME='${join(root, 'home', '.codex')}'`] : []),
       ...(bwrap ? [`export CERBO_BWRAP='${bwrap}'`] : []),
       ...(specs.some((s) => basename(s).includes(AGILO_IN_PROCESS_SPEC)) ? ['export CERBO_AGILO_IN_PROCESS=1'] : []),
       // A `cerbo` beside a cargo-built daemon is the agents' MCP shim; the

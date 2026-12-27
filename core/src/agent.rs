@@ -88,6 +88,8 @@ struct AgentSettings {
 /// opencode = "/abs/opencode"   # optional, else found on PATH at daemon start
 /// claude = "/abs/claude-agent-acp"
 /// agilo = "/abs/cerbo-agilo"     # optional, else beside cerboid or on PATH
+/// codex = "/abs/codex-acp"     # optional, else found on PATH at daemon start
+/// antigravity = "/abs/agy"     # optional, else found on PATH at daemon start
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSection {
@@ -104,6 +106,12 @@ pub struct AgentSection {
     /// Absolute path of Agilo, the built-in agent (`cerbo-agilo`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agilo: Option<String>,
+    /// Absolute path of the `codex-acp` adapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex: Option<String>,
+    /// Absolute path of the Antigravity CLI (`agy`), run as `agy acp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity: Option<String>,
 }
 
 /// How agent processes are confined (design D8).
@@ -357,13 +365,15 @@ mod tests {
         assert_eq!(agent_section(&ctx).sandbox_mode(), Ok(SandboxMode::Bwrap));
         std::fs::write(
             ctx.config_dir.join("agents.toml"),
-            "[agent]\nsandbox = \"none\"\nopencode = \"/opt/oc\"\n",
+            "[agent]\nsandbox = \"none\"\nopencode = \"/opt/oc\"\ncodex = \"/opt/codex-acp\"\nantigravity = \"/opt/agy\"\n",
         )
         .unwrap();
         set_permission(&ctx, "v137", AgentPermission::Auto).unwrap();
         let section = agent_section(&ctx);
         assert_eq!(section.sandbox_mode(), Ok(SandboxMode::None));
         assert_eq!(section.opencode.as_deref(), Some("/opt/oc"));
+        assert_eq!(section.codex.as_deref(), Some("/opt/codex-acp"));
+        assert_eq!(section.antigravity.as_deref(), Some("/opt/agy"));
         let typo = AgentSection { sandbox: Some("bwrapp".into()), ..Default::default() };
         assert!(typo.sandbox_mode().unwrap_err().contains("bwrapp"));
     }

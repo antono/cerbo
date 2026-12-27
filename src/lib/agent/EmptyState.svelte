@@ -21,8 +21,8 @@
     onRecheck: () => void | Promise<void>;
   } = $props();
 
-  const KINDS: AgentKind[] = ['opencode', 'claude', 'agilo'];
-  /** The agents this daemon knows: all three, or only Agilo on Android. */
+  const KINDS: AgentKind[] = ['opencode', 'claude', 'agilo', 'codex', 'antigravity'];
+  /** The agents this daemon knows: all five, or only Agilo on Android. */
   let kinds = $derived(agents.length ? KINDS.filter((k) => agents.some((a) => a.agent === k)) : KINDS);
   let signedOut = $derived(agents.find((a) => a.available && a.agent === (selected ?? a.agent) && a.logged_in === false));
 </script>

@@ -138,6 +138,8 @@ pub fn discover(kind: AgentKind, paths: &McpHostPaths) -> Vec<McpServerInfo> {
         }
         // Agilo has no setup of its own: only the session's `cerbo`.
         AgentKind::Agilo => {}
+        // Codex and Antigravity sessions get only the session's `cerbo`.
+        AgentKind::Codex | AgentKind::Antigravity => {}
     }
     out
 }
@@ -299,6 +301,8 @@ mod tests {
         let names: Vec<(&str, &str)> = found.iter().map(|s| (s.name.as_str(), s.transport.as_str())).collect();
         assert_eq!(names, vec![("browse", "stdio"), ("mcphub", "http")]);
         assert!(discover(AgentKind::Agilo, &h.paths).is_empty());
+        assert!(discover(AgentKind::Codex, &h.paths).is_empty());
+        assert!(discover(AgentKind::Antigravity, &h.paths).is_empty());
     }
 
     #[test]

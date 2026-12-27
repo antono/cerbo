@@ -366,6 +366,13 @@ fn run_fails_with_one_when_the_agent_crashes_or_is_missing() {
     assert_eq!(code(&o), 1);
     assert!(err(&o).contains("not available"), "{}", err(&o));
 
+    // Codex and Antigravity are accepted by `--agent` too.
+    for (agent, title) in [("codex", "Codex"), ("antigravity", "Antigravity")] {
+        let o = env.run("notes", &["--agent", agent], "go");
+        assert_eq!(code(&o), 1, "{} {}", out(&o), err(&o));
+        assert!(err(&o).contains("not available") && err(&o).contains(title), "{}", err(&o));
+    }
+
     let o = env.run("no-such-vault", &[], "go");
     assert_eq!(code(&o), 1);
     assert!(err(&o).contains("vault not found"), "{}", err(&o));

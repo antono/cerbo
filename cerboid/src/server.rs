@@ -2320,7 +2320,8 @@ fn write(
 
 /// Agent login stores host file tools never reach: all of OpenCode's data
 /// directory (`auth.json` and OpenCode 2's `opencode.db` with its WAL/SHM
-/// files) and Claude Code's credentials file.
+/// files), Claude Code's credentials file, Codex's home and Antigravity's
+/// data directory.
 fn private_agent_login_paths(env: &crate::agents::HostEnv) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(data) = env.data_home() {
@@ -2329,6 +2330,12 @@ fn private_agent_login_paths(env: &crate::agents::HostEnv) -> Vec<PathBuf> {
     let claude = env.claude_config_dir.clone().or_else(|| env.home.as_ref().map(|h| h.join(".claude")));
     if let Some(claude) = claude {
         dirs.push(claude.join(".credentials.json"));
+    }
+    if let Some(codex) = env.codex_dir() {
+        dirs.push(codex);
+    }
+    if let Some(home) = &env.home {
+        dirs.push(home.join(".gemini/antigravity-cli"));
     }
     dirs
 }
@@ -2352,5 +2359,23 @@ mod tests {
         }
         assert!(cerbo_core::host_access::never_reachable(&data, &guard).is_some());
         assert!(cerbo_core::host_access::never_reachable(&data.join("notes"), &guard).is_none());
+    }
+
+    #[test]
+    fn host_tools_never_reach_codex_or_antigravity_login_stores() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let home = root.join("home");
+        let codex = root.join("codex-home");
+        let env = crate::agents::HostEnv {
+            home: Some(home.clone()),
+            codex_home: Some(codex.clone()),
+            ..Default::default()
+        };
+        let guard = cerbo_core::host_access::Guard { protected: private_agent_login_paths(&env), ..Default::default() };
+        for path in [codex.join("auth.json"), codex, home.join(".gemini/antigravity-cli/antigravity-oauth-token"), home.join(".gemini/antigravity-cli")] {
+            assert!(cerbo_core::host_access::never_reachable(&path, &guard).is_some(), "{} must be private", path.display());
+        }
+        assert!(cerbo_core::host_access::never_reachable(&home.join(".config/other"), &guard).is_none());
     }
 }

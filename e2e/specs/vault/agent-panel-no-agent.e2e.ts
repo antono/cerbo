@@ -24,6 +24,8 @@ describe('the Agent tab without an agent', () => {
     const text = (await empty.getProperty('textContent')) as string;
     expect(text).toContain('opencode');
     expect(text).toContain('claude-agent-acp');
+    expect(text).toContain('codex-acp');
+    expect(text).toContain('agy');
     // No chat: no composer, no feed.
     expect(await byTestId('agent-composer').isExisting()).toBe(false);
     expect(await byTestId('agent-feed').isExisting()).toBe(false);

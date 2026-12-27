@@ -182,6 +182,28 @@ fn platform_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
 /// tests) honour it: the file holds tokens in plain text.
 pub const TEST_STORE_ENV: &str = "CERBO_TEST_CREDENTIAL_FILE";
 
+/// The Secret Service entry of Google Antigravity CLI on the host: the
+/// service and account names `agy` uses in the OS credential store.
+pub const ANTIGRAVITY_KEYRING_SERVICE: &str = "gemini";
+pub const ANTIGRAVITY_KEYRING_USER: &str = "antigravity";
+
+/// Read a raw secret from the OS credential store by service and account
+/// name, for another CLI's login store (Antigravity uses `gemini` /
+/// `antigravity`). The bytes are never put into errors.
+pub fn read_os_secret(service: &str, user: &str) -> Result<Option<Vec<u8>>, String> {
+    static STORE: OnceLock<Result<Arc<keyring_core::CredentialStore>, String>> = OnceLock::new();
+    let store = match STORE.get_or_init(platform_store) {
+        Ok(store) => store,
+        Err(why) => return Err(why.clone()),
+    };
+    let entry = store.build(service, user, None).map_err(describe_keyring_error)?;
+    match entry.get_secret() {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(keyring_core::Error::NoEntry) => Ok(None),
+        Err(e) => Err(describe_keyring_error(e)),
+    }
+}
+
 /// The OS credential store, or why there is none (no Secret Service running,
 /// a headless machine). Opened once per process.
 pub fn os_store() -> Result<Arc<dyn CredentialStore>, String> {

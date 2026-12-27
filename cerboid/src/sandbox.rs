@@ -215,6 +215,8 @@ pub fn host_shares(kind: AgentKind, host: &HostEnv, fs: &dyn HostFs) -> HostShar
         }
         // Agilo has no setup of its own on the host: only the session's MCP servers.
         AgentKind::Agilo => {}
+        // Codex and Antigravity get only the session's `cerbo` server.
+        AgentKind::Codex | AgentKind::Antigravity => {}
     }
     shares.ssh_dir = host.home.as_ref().map(|h| h.join(".ssh")).filter(|d| fs.exists(d));
     let runtime = host.xdg_runtime_dir.clone().filter(|d| d.is_absolute() && fs.exists(d));
@@ -421,6 +423,8 @@ pub fn login_inside(kind: AgentKind, home: &str) -> PathBuf {
         AgentKind::Opencode => Path::new(home).join(".local/share/opencode/auth.json"),
         AgentKind::Claude => Path::new(home).join(".claude/.credentials.json"),
         AgentKind::Agilo => Path::new(home).join(AGILO_CONFIG_INSIDE),
+        AgentKind::Codex => Path::new(home).join(".codex/auth.json"),
+        AgentKind::Antigravity => Path::new(home).join(agents::ANTIGRAVITY_TOKEN_REL),
     }
 }
 
@@ -579,6 +583,15 @@ fn agent_env(spec: &SessionSpec, home: &Path, socket: &Path, host_path: Option<&
             // The sandbox has a host name of its own: Agilo learns the real
             // one from the daemon (change `agilo-identity`).
             vars.push(("CERBO_HOST".into(), crate::agilo::prompt::host_name()));
+        }
+        AgentKind::Codex => {
+            vars.push(("CODEX_HOME".into(), h(".codex")));
+        }
+        AgentKind::Antigravity => {
+            // The sandbox has no secret service: read the token file the
+            // daemon put in the agent home (`antigravity_auth`).
+            vars.push(("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()));
+            vars.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "1".into()));
         }
     }
     vars
@@ -970,6 +983,14 @@ pub fn prepare_home(root: &Path, kind: AgentKind) -> Result<PathBuf, String> {
             let dir = home.join(".config/cerbo-agilo");
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| err(&dir, e))?;
         }
+        AgentKind::Codex => {
+            let dir = home.join(".codex");
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| err(&dir, e))?;
+        }
+        AgentKind::Antigravity => {
+            let dir = home.join(".gemini/antigravity-cli");
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| err(&dir, e))?;
+        }
     }
     Ok(home)
 }
@@ -1123,6 +1144,41 @@ mod tests {
         assert!(!args.iter().any(|a| a.contains("cerboid.sock")));
         assert!(!args.iter().any(|a| a == "/real"));
         assert_eq!(args.iter().filter(|a| a.starts_with("/real/")).count(), 1, "only the login file of the real home");
+    }
+
+    #[test]
+    fn codex_and_antigravity_get_their_login_env_and_home() {
+        let mut s = spec();
+        s.kind = AgentKind::Codex;
+        s.agent_binary = "/nix/store/co-codex/bin/codex-acp".into();
+        s.login_file = Some("/real/.codex/auth.json".into());
+        let args = bwrap_args(&s, &nixos()).unwrap();
+        assert!(pair_present(&args, "--bind", "/real/.codex/auth.json", "/home/agent/.codex/auth.json"), "{args:?}");
+        assert!(pair_present(&args, "--setenv", "CODEX_HOME", "/home/agent/.codex"), "{args:?}");
+        assert_eq!(args.last().unwrap(), "/nix/store/co-codex/bin/codex-acp");
+
+        let mut s = spec();
+        s.kind = AgentKind::Antigravity;
+        s.agent_binary = "/nix/store/ag-antigravity-cli/bin/agy".into();
+        let token = "/real/.gemini/antigravity-cli/antigravity-oauth-token";
+        s.login_file = Some(token.into());
+        let args = bwrap_args(&s, &nixos()).unwrap();
+        assert!(pair_present(&args, "--bind", token, "/home/agent/.gemini/antigravity-cli/antigravity-oauth-token"), "{args:?}");
+        assert!(pair_present(&args, "--setenv", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1"), "{args:?}");
+        assert!(pair_present(&args, "--setenv", "AGY_CLI_DISABLE_AUTO_UPDATE", "1"), "{args:?}");
+        assert_eq!(&args[args.len() - 3..], ["--", "/nix/store/ag-antigravity-cli/bin/agy", "acp"]);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("agents");
+        let codex = prepare_home(&root, AgentKind::Codex).unwrap();
+        assert!(codex.join(".codex").is_dir());
+        let antigravity = prepare_home(&root, AgentKind::Antigravity).unwrap();
+        assert!(antigravity.join(".gemini/antigravity-cli").is_dir());
+        assert_eq!(login_inside(AgentKind::Codex, "/home/agent"), PathBuf::from("/home/agent/.codex/auth.json"));
+        assert_eq!(
+            login_inside(AgentKind::Antigravity, "/home/agent"),
+            PathBuf::from("/home/agent/.gemini/antigravity-cli/antigravity-oauth-token")
+        );
     }
 
     #[test]
