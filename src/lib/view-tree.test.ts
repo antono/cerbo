@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { flattenVisible } from './page-tree';
 import {
+  appendObject,
   appendPage,
   buildViewTree,
   canMoveAt,
+  dropViewNode,
+  dropViewNodeAtRoot,
+  hasRootObject,
   hasRootPage,
   moveAt,
   removeAt,
   addableViews,
   defaultView,
+  viewDropZone,
   viewIdToShow,
   type ResolvedNode,
   type StoredNode,
@@ -61,19 +66,19 @@ describe('buildViewTree', () => {
 
 describe('editing stored nodes', () => {
   const nodes: StoredNode[] = [
-    { kind: 'folder', name: 'F', children: [{ kind: 'page', uuid: 'a' }, { kind: 'page', uuid: 'b' }] },
-    { kind: 'page', uuid: 'c' },
+    { kind: 'folder', name: 'F', children: [{ kind: 'object', uuid: 'a' }, { kind: 'object', uuid: 'b' }] },
+    { kind: 'object', uuid: 'c' },
   ];
 
   it('removes a nested node without touching the original', () => {
     const next = removeAt(nodes, [0, 0]);
-    expect(next[0]).toEqual({ kind: 'folder', name: 'F', children: [{ kind: 'page', uuid: 'b' }] });
+    expect(next[0]).toEqual({ kind: 'folder', name: 'F', children: [{ kind: 'object', uuid: 'b' }] });
     expect(nodes[0]).toMatchObject({ children: [{ uuid: 'a' }, { uuid: 'b' }] });
   });
 
   it('moves among siblings and stops at either end', () => {
     expect(moveAt(nodes, [0, 0], 1)[0]).toMatchObject({ children: [{ uuid: 'b' }, { uuid: 'a' }] });
-    expect(moveAt(nodes, [1], -1).map((n) => n.kind)).toEqual(['page', 'folder']);
+    expect(moveAt(nodes, [1], -1).map((n) => n.kind)).toEqual(['object', 'folder']);
     expect(canMoveAt(nodes, [0, 0], -1)).toBe(false);
     expect(canMoveAt(nodes, [1], 1)).toBe(false);
     expect(moveAt(nodes, [1], 1)).toBe(nodes);
@@ -84,11 +89,61 @@ describe('editing stored nodes', () => {
     expect(removeAt(nodes, [1, 0])).toBe(nodes);
   });
 
-  it('appends a page reference at the root', () => {
-    const next = appendPage(nodes, 'z');
-    expect(next.at(-1)).toEqual({ kind: 'page', uuid: 'z' });
+  it('appends an object reference at the root', () => {
+    const next = appendObject(nodes, 'z');
+    expect(next.at(-1)).toEqual({ kind: 'object', uuid: 'z' });
+    expect(hasRootObject(next, 'z')).toBe(true);
+    expect(hasRootObject(nodes, 'a')).toBe(false);
+    expect(appendPage(nodes, 'z')).toEqual(next);
     expect(hasRootPage(next, 'z')).toBe(true);
-    expect(hasRootPage(nodes, 'a')).toBe(false);
+  });
+});
+
+describe('dropping stored nodes in a view', () => {
+  const nodes: StoredNode[] = [
+    { kind: 'folder', name: 'F', children: [{ kind: 'object', uuid: 'a' }, { kind: 'object', uuid: 'b' }] },
+    { kind: 'object', uuid: 'c' },
+    { kind: 'object', uuid: 'd' },
+  ];
+  const uuids = (n: StoredNode[]): string[] => n.map((x) => (x.kind === 'folder' ? `F:${x.children?.map((c) => (c.kind === 'object' ? c.uuid : c.kind)).join(',')}` : x.kind === 'object' ? x.uuid : x.kind));
+
+  it('moves a root object before or after another and puts it last at the root', () => {
+    expect(uuids(dropViewNode(nodes, [2], [1], 'before')!)).toEqual(['F:a,b', 'd', 'c']);
+    expect(uuids(dropViewNode(nodes, [1], [2], 'after')!)).toEqual(['F:a,b', 'd', 'c']);
+    expect(uuids(dropViewNodeAtRoot(nodes, [0, 0])!)).toEqual(['F:b', 'c', 'd', 'a']);
+    expect(dropViewNodeAtRoot(nodes, [2])).toBeNull();
+  });
+
+  it('moves an object into a folder and out of one, keeping order', () => {
+    expect(dropViewNode(nodes, [1], [0], 'inside-last')![0]).toEqual({
+      kind: 'folder',
+      name: 'F',
+      children: [{ kind: 'object', uuid: 'a' }, { kind: 'object', uuid: 'b' }, { kind: 'object', uuid: 'c' }],
+    });
+    expect(dropViewNode(nodes, [0, 1], [0], 'inside-first')![0]).toMatchObject({
+      children: [{ kind: 'object', uuid: 'b' }, { kind: 'object', uuid: 'a' }],
+    });
+    expect(uuids(dropViewNode(nodes, [0, 1], [1], 'before')!)).toEqual(['F:a', 'b', 'c', 'd']);
+  });
+
+  it('moves a folder with its children and refuses putting it inside itself', () => {
+    expect(uuids(dropViewNode(nodes, [0], [2], 'after')!)).toEqual(['c', 'd', 'F:a,b']);
+    expect(dropViewNode(nodes, [0], [0], 'inside-last')).toBeNull();
+    expect(dropViewNode(nodes, [0], [0, 0], 'before')).toBeNull();
+    expect(dropViewNode(nodes, [0], [1], 'inside-last')).toBeNull();
+  });
+
+  it('ignores drops that change nothing', () => {
+    expect(dropViewNode(nodes, [1], [1], 'before')).toBeNull();
+    expect(dropViewNode(nodes, [1], [1], 'after')).toBeNull();
+    expect(dropViewNode(nodes, [1], [2], 'before')).toBeNull();
+    expect(dropViewNode(nodes, [0, 0], [0, 1], 'before')).toBeNull();
+  });
+
+  it('gives query rows before/after zones only', () => {
+    const query = { kind: 'folder' as const, path: '~1', name: 'Q', depth: 0, expanded: true, pinned: false, pageCount: 0, objectCount: 0, hasChildren: true, variant: 'query' as const, info: undefined, nodePath: [1] };
+    expect(viewDropZone(query, 0, 20, 2)).toBe('before');
+    expect(viewDropZone(query, 0, 20, 18)).toBe('after');
   });
 });
 

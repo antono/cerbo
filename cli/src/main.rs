@@ -1321,7 +1321,7 @@ enum ViewCommands {
     Create {
         /// The view's title
         title: String,
-        /// JSON array of {"kind": "folder"|"page"|"query", ...} nodes; a file path or - for stdin
+        /// JSON array of {"kind": "folder"|"object"|"query", ...} nodes; a file path or - for stdin
         #[arg(long, value_name = "FILE")]
         tree: Option<String>,
         /// Output the result as JSON ({"uuid"})

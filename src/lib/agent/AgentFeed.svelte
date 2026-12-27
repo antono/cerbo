@@ -15,15 +15,23 @@
   import AgentMarkdown from './AgentMarkdown.svelte';
   import MessageText from './MessageText.svelte';
   import CopyButton from './CopyButton.svelte';
+  import BrainSpinner from './BrainSpinner.svelte';
+  import { AGENT_LABELS } from './status';
+  import type { AgentKind } from './types';
 
   let {
     items,
     loading = false,
+    starting = false,
+    startingAgent = null,
     onAnswer,
     pendingIds = null,
   }: {
     items: FeedItem[];
     loading?: boolean;
+    /** A new session is being created or its agent is still starting. */
+    starting?: boolean;
+    startingAgent?: AgentKind | null;
     onAnswer: (approval: number, approve: boolean) => void | Promise<void>;
     /** Approvals the daemon still waits on; null while unknown (buttons then follow the feed alone). */
     pendingIds?: ReadonlySet<number> | null;
@@ -193,9 +201,16 @@
     {/each}
 
     {#if items.length === 0}
-      <p class="hint" data-testid="agent-feed-empty">
-        {loading ? 'Loading the session…' : 'Ask the agent about this vault.'}
-      </p>
+      {#if starting}
+        <p class="hint starting" data-testid="agent-feed-empty" data-starting="true" role="status" aria-busy="true">
+          <BrainSpinner size={16} label="Initializing" />
+          <span>Initializing {startingAgent ? AGENT_LABELS[startingAgent] : 'the agent'}…</span>
+        </p>
+      {:else}
+        <p class="hint" data-testid="agent-feed-empty">
+          {loading ? 'Loading the session…' : 'Ask the agent about this vault.'}
+        </p>
+      {/if}
     {/if}
   </div>
 
@@ -427,6 +442,14 @@
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     font-style: italic;
+  }
+
+  .hint.starting {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    font-style: normal;
   }
 
   .jump {

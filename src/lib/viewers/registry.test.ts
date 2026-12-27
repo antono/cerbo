@@ -29,6 +29,8 @@ describe('viewer registry', () => {
     expect(viewerFor(object('Note'))).toBeNull();
     expect(viewerFor(object('Ontology'))?.id).toBe('ontology');
     expect(viewerFor(object('Canvas'))?.id).toBe('canvas');
+    expect(viewerFor(object('Canvas'))?.editable).toBe(true);
+    expect(viewerFor(object('Database'))?.editable).toBeFalsy();
   });
 
   it('shows image and PDF attachments in Cerbo, other files not', () => {

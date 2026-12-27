@@ -223,6 +223,52 @@ describe('AgentStore', () => {
     });
   });
 
+  it('shows the new chat immediately while the daemon is still creating the session', async () => {
+    let resolveCreate: (info: SessionInfo) => void = () => {};
+    commands.session_create = () => new Promise<SessionInfo>((resolve) => (resolveCreate = resolve));
+    commands.session_events = () => [];
+    commands.session_end = () => null;
+
+    const pending = store.newSession();
+    expect(store.creating).toBe('opencode');
+    expect(store.activeId).toBeNull();
+    expect(store.initializing).toBe(true);
+    expect(store.busy).toBe(true);
+    expect(store.view.items).toEqual([]);
+    // A second click while creating starts nothing.
+    await expect(store.newSession()).resolves.toBeNull();
+
+    resolveCreate(session('s2', 'starting'));
+    await pending;
+    expect(store.creating).toBeNull();
+    expect(store.activeId).toBe('s2');
+    expect(store.starting).toBe(true);
+    expect(store.initializing).toBe(true);
+    expect(store.initializingAgent).toBe('opencode');
+    expect(calls.some((c) => c.command === 'session_end' && c.args.session === 's1')).toBe(true);
+
+    live('s2', [{ seq: 1, at: 'x', body: { type: 'state', state: 'idle' } }]);
+    await settle();
+    expect(store.starting).toBe(false);
+    expect(store.initializing).toBe(false);
+  });
+
+  it('restores the previous chat and shows the error when creating a session fails', async () => {
+    let rejectCreate: (e: Error) => void = () => {};
+    commands.session_create = () => new Promise<SessionInfo>((_resolve, reject) => (rejectCreate = reject));
+    const previousItems = store.view.items;
+    const pending = store.newSession();
+    expect(store.activeId).toBeNull();
+    expect(store.creating).toBe('opencode');
+    rejectCreate(new Error('the agent is unavailable'));
+    await pending;
+    expect(store.creating).toBeNull();
+    expect(store.busy).toBe(false);
+    expect(store.activeId).toBe('s1');
+    expect(store.error).toContain('the agent is unavailable');
+    expect(store.view.items).toEqual(previousItems);
+  });
+
   it('changing the agent starts a new session and ends the old one', async () => {
     commands.session_create = (args) => ({ ...session('s2', 'idle'), agent: args.agent });
     commands.session_end = () => null;

@@ -2335,7 +2335,7 @@ mod tests {
     fn renaming_a_view_keeps_its_tree() {
         let (_tmp, ctx) = test_vault();
         let page = crate::page::page_create(&ctx, "Note".into()).unwrap();
-        let nodes = vec![crate::view::ViewNode::Page { uuid: page.clone() }];
+        let nodes = vec![crate::view::ViewNode::Object { uuid: page.clone() }];
         let view = crate::view::view_create(&ctx, "Untitled view", &nodes, &no_queries).unwrap();
 
         object_rename(&ctx, &view, "Reading").unwrap();

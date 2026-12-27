@@ -6,6 +6,7 @@
 
 import DOMPurify from 'dompurify';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { isWebLink } from '../link-guard';
 import { parseCerboUri } from '../cerbo-uri';
 import { createRenderer, type Renderer } from '../markdown/render';
 
@@ -29,7 +30,7 @@ export function sanitizeAgentHtml(html: string): string {
     // No forms, frames or style sheets from the agent; images and tables stay.
     FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe'],
     // DOMPurify's default list plus `cerbo:` page links and `asset:` images.
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|cerbo|asset):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|tg|cerbo|asset):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   });
 }
 
@@ -57,8 +58,9 @@ export type LinkTarget =
 /** What a click on a link in a message should do. */
 export function linkTarget(href: string | null, vaultId: string | null | undefined): LinkTarget {
   if (!href) return { kind: 'none' };
-  if (/^(https?|mailto):/i.test(href)) return { kind: 'external', url: href };
-  if (href.startsWith('#') && href.length > 1) return { kind: 'anchor', id: href.slice(1) };
+  const trimmed = href.trim();
+  if (isWebLink(trimmed)) return { kind: 'external', url: trimmed };
+  if (trimmed.startsWith('#') && trimmed.length > 1) return { kind: 'anchor', id: trimmed.slice(1) };
   const uri = parseCerboUri(href);
   if (uri?.kind === 'object' || uri?.kind === 'term') {
     const vault = uri.vault === null || uri.vault === vaultId?.toLowerCase() ? null : uri.vault;

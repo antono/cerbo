@@ -6,6 +6,7 @@
   import { FolderOpen, FolderPlus, FolderX, GitBranch, Plus, X } from 'lucide-svelte';
   import { IS_MOBILE } from '#lib/platform.js';
 import { installLinkGuard } from '#lib/link-guard.js';
+import { installLinkPreview } from '#lib/link-preview.js';
   import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
   import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError, initVaultObjectEvents, openPendingSystemLink, initSystemLinks } from '#lib/stores.svelte.js';
@@ -151,8 +152,15 @@ import { installLinkGuard } from '#lib/link-guard.js';
 
   // The agent store outlives the Agent tab: an approval that arrives while the
   // panel is hidden still marks the tab. It follows the open vault.
-  // No link may load a web page in place of the app.
-  onMount(() => installLinkGuard());
+  // No link may load a web page in place of the app; hovering one shows its address.
+  onMount(() => {
+    const stopGuard = installLinkGuard();
+    const stopPreview = installLinkPreview();
+    return () => {
+      stopGuard();
+      stopPreview();
+    };
+  });
 
   onMount(() => {
     initAgentStore();

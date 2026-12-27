@@ -4,17 +4,18 @@
  * their own links; this catches every link they do not (a table drawn in the
  * Write mode, a middle click, a view added later).
  *
- * A web link opens in the system browser. In the Write mode a plain click
- * only places the caret, so there it takes Ctrl/Cmd or the middle button, as
- * the Cerbo links of the editor do.
+ * An external link (`http`, `https`, `mailto`, `tel` or `tg`) opens in the
+ * system's default handler. In the Write mode a plain click only places the
+ * caret, so there it takes Ctrl/Cmd or the middle button, as the Cerbo links
+ * of the editor do.
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
 
-const WEB = /^(https?|mailto):/i;
+const EXTERNAL = /^(https?|mailto|tel|tg):/i;
 
-/** Whether `href` leaves the app: a web address or a mail address. */
-export function isWebLink(href: string | null | undefined): href is string {
-  return !!href && WEB.test(href.trim());
+/** Whether `href` leaves the app: a web, mail, phone or other system-scheme address. */
+export function isWebLink(href: string | null | undefined): boolean {
+  return !!href && EXTERNAL.test(href.trim());
 }
 
 function onLinkClick(ev: MouseEvent) {
@@ -27,7 +28,7 @@ function onLinkClick(ev: MouseEvent) {
   ev.preventDefault();
 
   const href = link.getAttribute('href') ?? link.getAttribute('xlink:href');
-  if (!isWebLink(href)) return;
+  if (!href || !isWebLink(href)) return;
   const deliberate = ev.button === 1 || ev.ctrlKey || ev.metaKey;
   if (link.closest('.cm-editor') && !deliberate) return;
   openUrl(href.trim()).catch((e) => console.error('Failed to open external URL:', e));

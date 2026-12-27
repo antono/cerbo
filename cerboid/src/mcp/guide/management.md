@@ -32,11 +32,11 @@ You may change this vault. Every change goes through the daemon, which may ask t
 
 ## Views
 
-A view is an alternative sidebar tree over the same pages. Make one to gather pages for a task ("everything for the Berlin trip") instead of moving pages: a view never moves or copies a page, so the vault's own folders stay as they are, and the user switches between views in the sidebar.
+A view is an alternative sidebar tree over the vault's objects. Make one to gather the objects for a task ("everything for the Berlin trip") instead of moving them: a view never moves or copies an object, so the vault's own folders stay as they are, and the user switches between views in the sidebar.
 
-- {{tool:view_list}} and {{tool:view_read}} read views. {{tool:view_read}} returns the tree with each page looked up (a deleted page is marked missing) and each query node's pages.
-- {{tool:view_create}} takes a title and a tree: an array of nodes. A `folder` has a `name` and `children`; a `page` has the page's `uuid`; a `query` has a `name` and a `sparql` SELECT that binds `?page`, and shows the pages it finds, kept up to date. The same page may appear in several places. Every page must exist and every query must run, or nothing is created.
-- {{tool:view_update}} replaces the whole tree, so read the view first and send the full tree back with your change. {{tool:view_delete}} moves the view to the trash; its pages are not touched.
+- {{tool:view_list}} and {{tool:view_read}} read views. {{tool:view_read}} returns the tree with each object looked up (a deleted object is marked missing) and each query node's pages.
+- {{tool:view_create}} takes a title and a tree: an array of nodes. A `folder` has a `name` and `children`; an `object` has any existing object's `uuid` (notes, canvases, databases, attachments, ontologies, memories; the older `page` kind is still accepted); a `query` has a `name` and a `sparql` SELECT that binds `?page`, and shows the pages it finds, kept up to date. The same object may appear in several places. Every object must exist and every query must run, or nothing is created.
+- {{tool:view_update}} replaces the whole tree, so read the view first and send the full tree back with your change. A view tree has `folder`, `object` (any vault object UUID; `page` is still accepted) and `query` nodes. {{tool:view_delete}} moves the view to the trash; its objects are not touched.
 - {{tool:view_list}} lists the default view "All notes" first (`default: true`). It shows every object but views by folder (an object that is not a page is an `object` node with its `objectType`); {{tool:view_read}} reads it, but you cannot update or delete it, and views never change a page's folder.
 
 ## Databases

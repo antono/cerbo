@@ -42,6 +42,7 @@ import {
   shownRightPanelTab,
 } from './stores.svelte';
 import { kindById } from './object-kinds/registry.js';
+import { viewerById } from './viewers/registry.js';
 import { gitState } from './git.svelte';
 import { runSync } from './git-sync.svelte';
 
@@ -101,6 +102,10 @@ export const appActions: ActionContext = {
   },
   get customView() {
     return customActiveView() !== null;
+  },
+  get modeAvailable() {
+    if (app.viewer) return viewerById(app.viewer.viewer)?.editable === true;
+    return app.currentUuid !== null;
   },
 
   toggleDialog(dialog) {

@@ -849,3 +849,21 @@ html.mobile body {
 .zoomable-surface .mermaid-diagram:not([data-mermaid-error]) > svg {
   cursor: zoom-in;
 }
+
+/* A link's address on hover/focus (link-preview.ts). */
+.link-href-popover {
+  position: fixed;
+  z-index: 10050;
+  max-width: min(32rem, calc(100vw - 1rem));
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

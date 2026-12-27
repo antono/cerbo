@@ -34,6 +34,8 @@ describe('isWebLink', () => {
     expect(isWebLink(YOUTUBE)).toBe(true);
     expect(isWebLink('HTTP://example.org')).toBe(true);
     expect(isWebLink('mailto:x@example.org')).toBe(true);
+    expect(isWebLink('tg://resolve?domain=cerbo')).toBe(true);
+    expect(isWebLink('tel:+123')).toBe(true);
     expect(isWebLink('#heading')).toBe(false);
     expect(isWebLink('cerbo:object/137')).toBe(false);
     expect(isWebLink(null)).toBe(false);
@@ -60,6 +62,12 @@ describe('installLinkGuard', () => {
     a.addEventListener('click', (e) => e.preventDefault());
     click(a);
     expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it('opens a Telegram link through the opener', () => {
+    const ev = click(link('<a href="tg://resolve?domain=cerbo">telegram</a>'));
+    expect(ev.defaultPrevented).toBe(true);
+    expect(openUrl).toHaveBeenCalledExactlyOnceWith('tg://resolve?domain=cerbo');
   });
 
   it('stops any other link from navigating, without opening anything', () => {

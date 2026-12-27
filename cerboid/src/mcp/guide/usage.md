@@ -65,7 +65,7 @@ If the tool says no Cerbo window is open, answer in text.
 
 ## Views
 
-{{tool:view_list}} lists the user's views, alternative sidebar trees over the pages, and {{tool:view_read}} reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
+{{tool:view_list}} lists the user's views, alternative sidebar trees over the vault's objects, and {{tool:view_read}} reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
 
 ## Databases
 

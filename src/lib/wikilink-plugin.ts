@@ -4,6 +4,7 @@
  */
 
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { isWebLink } from './link-guard';
 import { isForeignObjectUri, objectUuidInVault } from './cerbo-uri';
 import { titleToSlug } from './markdown/cerbo-rules';
 import { NOT_DOWNLOADED_TITLE, notDownloadedLabel, type VaultObject } from './markdown/cerbo-images';
@@ -63,11 +64,11 @@ export function attachPreviewClickHandler(
     const target = (ev.target as HTMLElement | null)?.closest?.('a');
     if (!target) return;
 
-    // Handle External Links
+    // Handle External Links (web, mail, phone, Telegram and other system schemes)
     const href = target.getAttribute('href');
-    if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+    if (href && isWebLink(href)) {
       ev.preventDefault();
-      openUrl(href).catch((err) => console.error('Failed to open external URL:', err));
+      openUrl(href.trim()).catch((err) => console.error('Failed to open external URL:', err));
       return;
     }
 

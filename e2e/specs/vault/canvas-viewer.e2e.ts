@@ -149,6 +149,16 @@ async function openCanvas(uuid = CANVAS_UUID, title = 'Board') {
   );
 }
 
+/** Switch the canvas between view (`preview`) and edit (`write`) mode. */
+async function setMode(target: 'write' | 'preview') {
+  const toggle = tb('floating-mode');
+  if ((await toggle.getAttribute('data-mode')) !== target) await click('[data-testid="floating-mode"]');
+  await browser.waitUntil(async () => (await toggle.getAttribute('data-mode')) === target, {
+    timeout: 10_000,
+    timeoutMsg: `canvas did not switch to ${target} mode`,
+  });
+}
+
 /** The middle of `selector` on screen, in whole pixels. */
 async function centerOf(selector: string): Promise<{ x: number; y: number }> {
   return browser.execute((s) => {
@@ -236,7 +246,30 @@ describe('canvas viewer', () => {
     expect(inView).toBe(true);
   });
 
+  it('opens in view mode and its zoom buttons work', async () => {
+    await expect(tb('canvas-viewer')).toHaveAttribute('data-mode', 'preview');
+    expect(await tb('canvas-add-text').isExisting()).toBe(false);
+    const board = await browser.execute(() => document.querySelector('[data-testid="canvas-board"]')!.getBoundingClientRect().toJSON());
+    const before = await browser.execute(() => document.querySelector<HTMLElement>('.svelte-flow__viewport')!.style.transform);
+    await click('[data-testid="canvas-zoom-in"]');
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector<HTMLElement>('.svelte-flow__viewport')!.style.transform)) !== before,
+      { timeout: 5_000, timeoutMsg: 'Zoom in did not change the board' },
+    );
+    const zoomed = await browser.execute(() => document.querySelector<HTMLElement>('.svelte-flow__viewport')!.style.transform);
+    await click('[data-testid="canvas-zoom-out"]');
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector<HTMLElement>('.svelte-flow__viewport')!.style.transform)) !== zoomed,
+      { timeout: 5_000, timeoutMsg: 'Zoom out did not change the board' },
+    );
+    expect(board.width).toBeGreaterThan(0);
+    // View mode does not edit: a double-click opens no text dialog.
+    await browser.execute((s) => document.querySelector(s)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), cardSel(CARD.text));
+    expect(await tb('canvas-text-dialog').isExisting()).toBe(false);
+  });
+
   it('adds a text card and an object card from the toolbar and saves them', async () => {
+    await setMode('write');
     await addText('Idea');
     let saved = await waitForSaved((c) => c.nodes.some((n) => n.type === 'text' && n.text === 'Idea'), 'the text card was not saved');
     const idea = saved.nodes.find((n) => n.text === 'Idea')!;
@@ -285,6 +318,7 @@ describe('canvas viewer', () => {
     const saved = await readCanvas();
     await browser.refresh();
     await openCanvas();
+    await setMode('write');
     await browser.waitUntil(async () => (await boardCards()).length === saved.nodes.length, {
       timeout: 10_000,
       timeoutMsg: `not ${saved.nodes.length} cards after the reload`,
@@ -475,6 +509,7 @@ describe('canvas viewer', () => {
       // Open it at desktop size, where the tree shows its row.
       await openCanvas();
       await asPhone();
+      await setMode('write');
     });
     after(async () => {
       await asDesktop();

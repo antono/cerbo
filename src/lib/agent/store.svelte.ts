@@ -102,6 +102,8 @@ export class AgentStore {
   error = $state.raw<string | null>(null);
   /** A session is being created or loaded. */
   busy = $state.raw(false);
+  /** The agent of a new session the daemon is still creating, or null. */
+  creating = $state.raw<AgentKind | null>(null);
   loadingEvents = $state.raw(false);
   /** Messages written while their session's agent was busy, waiting their turn. */
   queued = $state.raw<MessageQueues>({});
@@ -127,10 +129,14 @@ export class AgentStore {
   working = $derived(this.sessionState === 'working');
   /** The agent is still starting (creating a session answers before it is ready). */
   starting = $derived(this.sessionState === 'starting');
+  /** A new session is being created or its agent is still starting. */
+  initializing = $derived(this.creating !== null || this.starting);
   vaultPending = $derived(pendingForVault(this.pending, app.activeVaultId));
   panelView = $derived(panelView({ connection: this.connection.state, agents: this.agents, selected: this.selected }));
   /** The agent a new session starts with. */
   agent = $derived(this.agents ? pickAgent(this.agents, this.selected) : null);
+  /** The agent the panel is initializing, or the active session's agent. */
+  initializingAgent = $derived<AgentKind | null>(this.creating ?? this.activeInfo?.agent ?? this.agent);
 
   #started = false;
   #unlisten: UnlistenFn[] = [];
@@ -269,6 +275,8 @@ export class AgentStore {
     const epoch = ++this.#epoch;
     this.sessions = [];
     this.activeId = null;
+    this.creating = null;
+    this.busy = false;
     this.eventsBySession = {};
     this.queued = {};
     this.#awaitingTurn.clear();
@@ -365,27 +373,44 @@ export class AgentStore {
   /** Start a new session with the chosen agent; the old live one is ended. */
   async newSession(agent: AgentKind | null = this.agent, resumeFrom?: string): Promise<SessionInfo | null> {
     const vault = this.#vault;
-    if (!vault || !agent) return null;
+    if (!vault || !agent || this.creating) return null;
+    const previous = this.activeInfo;
+    const previousId = this.activeId;
     this.error = null;
     this.busy = true;
+    // Show the new chat at once, before the daemon's slow session_create
+    // answer; the old session stays in `sessions` so a failure can restore it.
+    this.creating = agent;
+    this.activeId = null;
+    this.syncStatus();
     try {
-      const previous = this.activeInfo;
       const info = await call<SessionInfo>('session_create', { vault, agent, resumeFrom: resumeFrom ?? null });
       if (vault !== this.#vault) return null;
       this.sessions = [info, ...this.sessions.filter((s) => s.id !== info.id)];
       this.eventsBySession = { ...this.eventsBySession, [info.id]: [] };
       this.activeId = info.id;
+      this.creating = null;
       if (previous && previous.id !== info.id && isLive(previous.state)) {
         void call('session_end', { session: previous.id }).catch((e) => (this.error = errorText(e)));
       }
       await this.#loadEvents(info.id, 0);
       return info;
     } catch (e) {
-      this.error = errorText(e);
+      if (vault === this.#vault) {
+        this.error = errorText(e);
+        if (!this.activeId) {
+          this.activeId = previousId && this.sessions.some((s) => s.id === previousId)
+            ? previousId
+            : pickActiveSession(this.sessions);
+        }
+      }
       return null;
     } finally {
-      this.busy = false;
-      this.syncStatus();
+      if (vault === this.#vault) {
+        this.creating = null;
+        this.busy = false;
+        this.syncStatus();
+      }
     }
   }
 
@@ -472,6 +497,7 @@ export class AgentStore {
    * (or older messages still wait), queue it to go out when the turn ends.
    */
   async submit(text: string, context: PageRef[], attachments: Attachment[] = []): Promise<boolean> {
+    if (this.creating) return false;
     const id = this.activeId;
     const sending = id !== null && (this.#draining.has(id) || this.#awaitingTurn.has(id));
     if (id && (sending || mustQueue(this.sessionState, this.activeQueue.length))) {

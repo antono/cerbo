@@ -6,7 +6,6 @@
    * step (design D5). Drag uses mouse events, not native DnD (D8, D7).
    */
   import {
-    FileText,
     Folder,
     FolderOpen,
     ChevronRight,
@@ -40,19 +39,21 @@
     collapsedPaths,
     viewRemoveNode,
     viewMoveNode,
-    addPageToView,
+    addObjectToView,
+    saveActiveViewNodes,
     setError,
     openCerboObject,
     saveTemporaryHere,
   } from './stores.svelte';
   import { rowIcon, rowTypeLabel, type RowObject } from './object-icons';
   import TemporarySection from './TemporarySection.svelte';
-  import { addToChatItem, objectRowMenu } from './tree-menu';
+  import { objectRowMenu, type TreeMenuItem } from './tree-menu';
   import { AGENT_CONTEXT_AVAILABLE, agentContext } from './agent/context.svelte';
   import { kinds, kindsInTree } from './object-kinds/registry.js';
   import { newMenuItems } from './object-kinds/menu';
   import { isInputFocused } from './hotkeys';
   import { revealedAfterFocus } from './toolbar';
+  import { insertionFor } from './link-picker';
   import {
     canMoveBy,
     flattenVisible,
@@ -65,7 +66,7 @@
     type TreeRow,
   } from './page-tree';
   import { dropPlacement, dropZone, passedThreshold, rootPlacement, type DropZone } from './tree-drag';
-  import { addableViews, canMoveAt } from './view-tree';
+  import { addableViews, canMoveAt, dropViewNode, dropViewNodeAtRoot, viewDropZone, type StoredNode } from './view-tree';
   import RowMenu, { type RowMenuItem } from './RowMenu.svelte';
   import ViewSwitcher from './ViewSwitcher.svelte';
 
@@ -154,22 +155,15 @@
 
   let menu = $state<{ x: number; y: number; items: RowMenuItem[] } | null>(null);
 
-  /** The menu of a row in a view: its own order, adding and removing; never page or folder changes. */
-  function viewMenuItems(row: TreeRow): RowMenuItem[] {
+  /** The view-local order and removal entries of a stored node. */
+  function viewOrderItems(row: TreeRow): RowMenuItem[] {
     const path = row.nodePath ?? null;
-    const items: RowMenuItem[] = [];
-    if (row.kind === 'page' && !row.missing) {
-      items.push({ label: 'Open', icon: FileText, onSelect: () => openRow(row) });
-      if (AGENT_CONTEXT_AVAILABLE) items.push(addToChatItem(() => addRowToChat(row)));
-    }
-    if (path) {
-      items.push(
-        { label: 'Move up', icon: ArrowUp, disabled: !canMoveAt(app.viewNodes, path, -1), onSelect: () => void moveRow(row, -1) },
-        { label: 'Move down', icon: ArrowDown, disabled: !canMoveAt(app.viewNodes, path, 1), onSelect: () => void moveRow(row, 1) },
-        { label: 'Remove from view', icon: FolderMinus, danger: true, onSelect: () => void viewRemoveNode(path) },
-      );
-    }
-    return items;
+    if (!path) return [];
+    return [
+      { label: 'Move up', icon: ArrowUp, disabled: !canMoveAt(app.viewNodes, path, -1), onSelect: () => void moveRow(row, -1) },
+      { label: 'Move down', icon: ArrowDown, disabled: !canMoveAt(app.viewNodes, path, 1), onSelect: () => void moveRow(row, 1) },
+      { label: 'Remove from view', icon: FolderMinus, danger: true, onSelect: () => void viewRemoveNode(path) },
+    ];
   }
 
   function orderItems(row: TreeRow): RowMenuItem[] {
@@ -179,10 +173,38 @@
     ];
   }
 
-  /** "Add to view" entries for a page, one per view it is not already standing in at the top. */
+  /** "Add to view" entries for an object, one per other view. */
   function addToViewItems(uuid: string): RowMenuItem[] {
     return addableViews(app.views, app.activeViewId)
-      .map((v) => ({ label: `Add to view: ${v.title}`, icon: FilePlus, onSelect: () => void addPageToView(v.uuid, uuid) }));
+      .map((v) => ({ label: `Add to view: ${v.title}`, icon: FilePlus, onSelect: () => void addObjectToView(v.uuid, uuid) }));
+  }
+
+  function copyRowLink(row: Extract<TreeRow, { kind: 'page' }>) {
+    navigator.clipboard
+      .writeText(insertionFor('link', { uuid: row.uuid, title: row.title }))
+      .catch((e) => setError(`Copy link failed: ${e}`));
+  }
+
+  /** The full object row menu, shared by the default tree and a view. */
+  function objectMenuItems(
+    row: Extract<TreeRow, { kind: 'page' }>,
+    order: TreeMenuItem[],
+    addToView: TreeMenuItem[],
+  ): TreeMenuItem[] {
+    if (row.missing) return order;
+    return objectRowMenu(
+      row,
+      {
+        open: () => openRow(row),
+        move: () => triggerMove(row.uuid),
+        rename: () => triggerRename(row.uuid),
+        remove: () => triggerDelete(row.uuid),
+        copyLink: () => copyRowLink(row),
+        addToChat: AGENT_CONTEXT_AVAILABLE ? () => addRowToChat(row) : undefined,
+      },
+      order,
+      addToView,
+    );
   }
 
   /** Add an object row to the agent composer's context (change `add-agent-chat-context`). */
@@ -193,7 +215,8 @@
 
   function menuItemsFor(row: TreeRow): RowMenuItem[] {
     if (viewMode) {
-      return [...viewMenuItems(row), ...(row.kind === 'page' && !row.missing ? addToViewItems(row.uuid) : [])];
+      if (row.kind === 'folder') return viewOrderItems(row);
+      return objectMenuItems(row, viewOrderItems(row), row.missing ? [] : addToViewItems(row.uuid));
     }
     if (row.kind === 'folder') {
       const path = row.path;
@@ -209,19 +232,7 @@
       }
       return items;
     }
-    const uuid = row.uuid;
-    return objectRowMenu(
-      row,
-      {
-        open: () => openRow(row),
-        move: () => triggerMove(uuid),
-        rename: () => triggerRename(uuid),
-        remove: () => triggerDelete(uuid),
-        addToChat: AGENT_CONTEXT_AVAILABLE ? () => addRowToChat(row) : undefined,
-      },
-      orderItems(row),
-      addToViewItems(uuid),
-    );
+    return objectMenuItems(row, orderItems(row), addToViewItems(row.uuid));
   }
 
   // Every kind, at the root (spec `object-creation`, "New menu").
@@ -389,7 +400,9 @@
   // `mousedown` fires for every press.
 
   interface Drag {
-    item: TreeItem;
+    item: TreeItem | null;
+    /** The stored node of a view row being moved. */
+    nodePath: number[] | null;
     key: string;
     label: string;
     x: number;
@@ -405,8 +418,9 @@
   let suppressClick = false;
 
   function onRowMouseDown(e: MouseEvent, row: TreeRow) {
-    // A view is ordered by its menu and keys; dragging would move pages.
-    if (viewMode || e.button !== 0 || (e.target as Element | null)?.closest('.page-actions')) return;
+    if (e.button !== 0 || (e.target as Element | null)?.closest('.page-actions')) return;
+    // A query child is computed, not stored: nothing to move in the view.
+    if (viewMode && !row.nodePath) return;
     pending = { row, x: e.clientX, y: e.clientY };
     window.addEventListener('mousemove', onPointerMove, true);
     window.addEventListener('mouseup', onPointerUp, true);
@@ -421,11 +435,25 @@
       const target = rows.find((r) => rowKey(r) === li.dataset.key);
       if (!target) return { target: null, placement: null };
       const rect = li.getBoundingClientRect();
+      if (viewMode) {
+        if (!target.nodePath || !d.nodePath) return { target: null, placement: null };
+        const zone = viewDropZone(target, rect.top, rect.height, y);
+        const next = dropViewNode(app.viewNodes, d.nodePath, target.nodePath, zone);
+        return next
+          ? { target: { key: rowKey(target), zone }, placement: null }
+          : { target: null, placement: null };
+      }
+      if (!d.item) return { target: null, placement: null };
       const zone = dropZone(target, rect.top, rect.height, y);
       const placement = dropPlacement(tree, d.item, target, zone);
       return placement ? { target: { key: rowKey(target), zone }, placement } : { target: null, placement: null };
     }
     if (el?.closest('.page-list .root-drop')) {
+      if (viewMode) {
+        const next = d.nodePath ? dropViewNodeAtRoot(app.viewNodes, d.nodePath) : null;
+        return next ? { target: 'root', placement: null } : { target: null, placement: null };
+      }
+      if (!d.item) return { target: null, placement: null };
       const placement = rootPlacement(tree, d.item);
       return placement ? { target: 'root', placement } : { target: null, placement: null };
     }
@@ -437,7 +465,8 @@
       if (!pending || !passedThreshold(e.clientX - pending.x, e.clientY - pending.y)) return;
       const row = pending.row;
       drag = {
-        item: itemOf(row),
+        item: viewMode ? null : itemOf(row),
+        nodePath: viewMode ? (row.nodePath ?? null) : null,
         key: rowKey(row),
         label: row.kind === 'folder' ? row.name : row.title,
         x: e.clientX,
@@ -459,6 +488,17 @@
     if (!finished) return;
     suppressClick = true;
     setTimeout(() => (suppressClick = false), 0);
+    if (finished.nodePath) {
+      const target = finished.target;
+      let next: StoredNode[] | null = null;
+      if (target === 'root') next = dropViewNodeAtRoot(app.viewNodes, finished.nodePath);
+      else if (target) {
+        const row = rows.find((r) => rowKey(r) === target.key);
+        if (row?.nodePath) next = dropViewNode(app.viewNodes, finished.nodePath, row.nodePath, target.zone);
+      }
+      if (next) void saveActiveViewNodes(next);
+      return;
+    }
     void place(finished.placement);
   }
 
@@ -651,7 +691,7 @@
     <!-- The space below the rows: dropping here puts the row last at the
          root; right-clicking it opens the Add menu. -->
     <div class="root-drop" class:visible={drag !== null} class:drop-target={drag?.target === 'root'} role="presentation">
-      {#if drag}<span>Drop here to move to the root</span>{/if}
+      {#if drag}<span>{viewMode ? 'Drop here to move to the end' : 'Drop here to move to the root'}</span>{/if}
     </div>
   </div>
 </aside>

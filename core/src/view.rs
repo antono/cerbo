@@ -1,8 +1,9 @@
-//! Views: alternative sidebar trees over the vault's pages (spec `vault-views`,
-//! design D1-D6). A view is an object of type `View` (`schema:ItemList`) in
-//! `vault/<uuid>/`: `meta.ttl` holds its title and one `schema:hasPart`
-//! per page it references, `view.toml` holds the tree. A view never moves or
-//! copies a page, and it has no `page.md`, so it is never listed as a page.
+//! Views: alternative sidebar trees over the vault's objects (spec
+//! `vault-views`, design D1-D6). A view is an object of type `View`
+//! (`schema:ItemList`) in `vault/<uuid>/`: `meta.ttl` holds its title and one
+//! `schema:hasPart` per object it references, `view.toml` holds the tree. A
+//! view never moves or copies an object, and it has no `page.md`, so it is
+//! never listed as a page.
 //!
 //! The "All notes" default view is a view object too (spec `vault-tree-view`),
 //! but it has no nodes: it shows every page, and its `view.toml` holds the
@@ -26,8 +27,8 @@ pub const VIEW_FILE: &str = "view.toml";
 pub const QUERY_ROW_CAP: usize = 137;
 
 const HEADER: &str = "# Sidebar view, written by Cerbo. Safe to edit by hand.\n\
-# kind = \"folder\" (name, children), \"page\" (uuid) or \"query\" (name, sparql\n\
-# selecting ?page).\n\n";
+# kind = \"folder\" (name, children), \"object\" (any object's uuid; the older\n\
+# \"page\" still reads) or \"query\" (name, sparql selecting ?page).\n\n";
 
 /// One node of a view's tree, in the JSON shape agents send and in `view.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +39,10 @@ pub enum ViewNode {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         children: Vec<ViewNode>,
     },
-    Page {
+    /// Any vault object (a note, canvas, attachment, …). `page` is the older
+    /// name of this node and still reads.
+    #[serde(rename = "object", alias = "page")]
+    Object {
         uuid: String,
     },
     Query {
@@ -75,14 +79,14 @@ impl ViewMeta {
     }
 }
 
-/// A node with its pages looked up, as `view_get` returns it.
+/// A node with its objects looked up, as `view_get` returns it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ResolvedNode {
     Folder { name: String, children: Vec<ResolvedNode> },
     /// `missing` is set when no page has this UUID any more (design D4).
     Page { uuid: String, title: String, missing: bool },
-    /// An object without a `page.md` in the default view (spec `object-tree`).
+    /// An object without a `page.md` (spec `object-tree`).
     Object {
         uuid: String,
         title: String,
@@ -135,9 +139,11 @@ fn parse_uuid(uuid: &str) -> Result<String, String> {
         .map_err(|_| format!("not a view id: {uuid}"))
 }
 
-/// A page is a live object with a `page.md`, which a view never has.
-fn page_exists(ctx: &CerboContext, uuid: &str) -> bool {
-    object::object_path(ctx, uuid).join("page.md").is_file()
+/// A live object is a directory with `meta.ttl` or `page.md`; a view never has
+/// `page.md`, so it cannot be mistaken for a note.
+fn object_exists(ctx: &CerboContext, uuid: &str) -> bool {
+    let dir = object::object_path(ctx, uuid);
+    dir.join("meta.ttl").is_file() || dir.join("page.md").is_file()
 }
 
 fn read_tree(ctx: &CerboContext, uuid: &str) -> Result<Vec<ViewNode>, String> {
@@ -184,10 +190,10 @@ fn validate(ctx: &CerboContext, nodes: &[ViewNode], run: QueryRunner<'_>) -> Res
                 check_name(name, "folder")?;
                 validate(ctx, children, run)?;
             }
-            ViewNode::Page { uuid } => {
-                let id = Uuid::parse_str(uuid).map_err(|_| format!("not a page id: {uuid}"))?;
-                if !page_exists(ctx, &id.hyphenated().to_string()) {
-                    return Err(format!("no page has the id {uuid}"));
+            ViewNode::Object { uuid } => {
+                let id = Uuid::parse_str(uuid).map_err(|_| format!("not an object id: {uuid}"))?;
+                if !object_exists(ctx, &id.hyphenated().to_string()) {
+                    return Err(format!("no object has the id {uuid}"));
                 }
             }
             ViewNode::Query { name, sparql } => {
@@ -199,12 +205,12 @@ fn validate(ctx: &CerboContext, nodes: &[ViewNode], run: QueryRunner<'_>) -> Res
     Ok(())
 }
 
-/// Every page a tree references directly, once each, in first-seen order.
-fn referenced_pages(nodes: &[ViewNode], out: &mut Vec<String>) {
+/// Every object a tree references directly, once each, in first-seen order.
+fn referenced_objects(nodes: &[ViewNode], out: &mut Vec<String>) {
     for node in nodes {
         match node {
-            ViewNode::Folder { children, .. } => referenced_pages(children, out),
-            ViewNode::Page { uuid } => {
+            ViewNode::Folder { children, .. } => referenced_objects(children, out),
+            ViewNode::Object { uuid } => {
                 if let Ok(id) = Uuid::parse_str(uuid) {
                     let id = id.hyphenated().to_string();
                     if !out.contains(&id) {
@@ -220,7 +226,7 @@ fn referenced_pages(nodes: &[ViewNode], out: &mut Vec<String>) {
 // ── Writing ──────────────────────────────────────────────────────────────────
 
 /// Write `view.toml` and `meta.ttl` (title plus one `schema:hasPart` per
-/// referenced page) and refresh the index. `view.toml` goes first: a crash in
+/// referenced object) and refresh the index. `view.toml` goes first: a crash in
 /// between leaves a stale membership list, never a tree without its view.
 fn write_view(ctx: &CerboContext, uuid: &str, meta: &ObjectMeta, nodes: &[ViewNode]) -> Result<(), String> {
     let dir = object::object_path(ctx, uuid);
@@ -230,12 +236,12 @@ fn write_view(ctx: &CerboContext, uuid: &str, meta: &ObjectMeta, nodes: &[ViewNo
     crate::fsio::write_atomic_str(&view_file_path(ctx, uuid), &format!("{HEADER}{body}"))
         .map_err(|e| format!("cannot write {VIEW_FILE}: {e}"))?;
 
-    let mut pages = Vec::new();
-    referenced_pages(nodes, &mut pages);
+    let mut objects = Vec::new();
+    referenced_objects(nodes, &mut objects);
     let subject = crate::rdf::object_iri(uuid);
-    let parts: Vec<Triple> = pages
+    let parts: Vec<Triple> = objects
         .iter()
-        .map(|page| Triple::new(subject.clone(), crate::rdf::schema("hasPart"), Term::from(crate::rdf::object_iri(page))))
+        .map(|object| Triple::new(subject.clone(), crate::rdf::schema("hasPart"), Term::from(crate::rdf::object_iri(object))))
         .collect();
     crate::fsio::write_atomic_str(&dir.join("meta.ttl"), &meta.to_turtle_with(uuid, &parts))
         .map_err(|e| format!("cannot write meta.ttl: {e}"))?;
@@ -358,14 +364,17 @@ fn default_view_nodes(ctx: &CerboContext) -> Result<Vec<ResolvedNode>, String> {
     Ok(convert(crate::tree::folder_tree(ctx)?))
 }
 
-fn page_node(ctx: &CerboContext, uuid: &str) -> ResolvedNode {
-    if !page_exists(ctx, uuid) {
-        return ResolvedNode::Page { uuid: uuid.to_string(), title: String::new(), missing: true };
+fn object_node(ctx: &CerboContext, uuid: &str) -> ResolvedNode {
+    let dir = object::object_path(ctx, uuid);
+    let meta = ObjectMeta::read_from_file(&dir.join("meta.ttl")).ok();
+    let title = meta.as_ref().map(|m| m.title.clone()).unwrap_or_default();
+    if dir.join("page.md").is_file() {
+        return ResolvedNode::Page { uuid: uuid.to_string(), title, missing: false };
     }
-    let title = ObjectMeta::read_from_file(&object::object_path(ctx, uuid).join("meta.ttl"))
-        .map(|m| m.title)
-        .unwrap_or_default();
-    ResolvedNode::Page { uuid: uuid.to_string(), title, missing: false }
+    match meta {
+        Some(meta) => ResolvedNode::Object { uuid: uuid.to_string(), title: meta.title, object_type: meta.object_type },
+        None => ResolvedNode::Page { uuid: uuid.to_string(), title: String::new(), missing: true },
+    }
 }
 
 fn resolve(ctx: &CerboContext, nodes: &[ViewNode], run: QueryRunner<'_>) -> Vec<ResolvedNode> {
@@ -375,16 +384,16 @@ fn resolve(ctx: &CerboContext, nodes: &[ViewNode], run: QueryRunner<'_>) -> Vec<
             ViewNode::Folder { name, children } => {
                 ResolvedNode::Folder { name: name.clone(), children: resolve(ctx, children, run) }
             }
-            ViewNode::Page { uuid } => {
+            ViewNode::Object { uuid } => {
                 let id = Uuid::parse_str(uuid).map(|u| u.hyphenated().to_string()).unwrap_or_else(|_| uuid.clone());
-                page_node(ctx, &id)
+                object_node(ctx, &id)
             }
             ViewNode::Query { name, sparql } => match run(sparql) {
                 Ok(found) => {
                     // A page listed twice by the query shows once.
                     let mut seen = BTreeSet::new();
                     let unique: Vec<String> = found.into_iter().filter(|u| seen.insert(u.clone())).collect();
-                    let children = unique.iter().take(QUERY_ROW_CAP).map(|u| page_node(ctx, u)).collect();
+                    let children = unique.iter().take(QUERY_ROW_CAP).map(|u| object_node(ctx, u)).collect();
                     ResolvedNode::Query { name: name.clone(), children, total: unique.len(), error: None }
                 }
                 Err(e) => ResolvedNode::Query { name: name.clone(), children: Vec::new(), total: 0, error: Some(e) },
@@ -439,15 +448,15 @@ mod tests {
         Err("no queries in this test".into())
     }
 
-    fn page_node_of(uuid: &str) -> ViewNode {
-        ViewNode::Page { uuid: uuid.into() }
+    fn object_node_of(uuid: &str) -> ViewNode {
+        ViewNode::Object { uuid: uuid.into() }
     }
 
     #[test]
     fn a_view_is_not_a_page_and_lists_by_title() {
         let (_tmp, ctx) = test_context();
         let p = page(&ctx, "Home");
-        let v = view_create(&ctx, "Trip", &[page_node_of(&p)], &no_query).unwrap();
+        let v = view_create(&ctx, "Trip", &[object_node_of(&p)], &no_query).unwrap();
         assert_eq!(crate::page::page_list(&ctx).unwrap().len(), 1);
         assert_eq!(view_list(&ctx).unwrap(), vec![ViewMeta::other(v, "Trip".into())]);
     }
@@ -457,8 +466,8 @@ mod tests {
         let (_tmp, ctx) = test_context();
         let p = page(&ctx, "Home");
         let nodes = vec![
-            ViewNode::Folder { name: "Start".into(), children: vec![page_node_of(&p)] },
-            ViewNode::Folder { name: "Today".into(), children: vec![page_node_of(&p)] },
+            ViewNode::Folder { name: "Start".into(), children: vec![object_node_of(&p)] },
+            ViewNode::Folder { name: "Today".into(), children: vec![object_node_of(&p)] },
         ];
         let v = view_create(&ctx, "Two", &nodes, &no_query).unwrap();
         let tree = view_get(&ctx, &v, &no_query).unwrap();
@@ -478,10 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn creation_refuses_an_unknown_page_and_writes_nothing() {
+    fn creation_refuses_an_unknown_object_and_writes_nothing() {
         let (_tmp, ctx) = test_context();
         let ghost = Uuid::new_v4().to_string();
-        let err = view_create(&ctx, "Bad", &[page_node_of(&ghost)], &no_query).unwrap_err();
+        let err = view_create(&ctx, "Bad", &[object_node_of(&ghost)], &no_query).unwrap_err();
         assert!(err.contains(&ghost), "{err}");
         assert!(view_list(&ctx).unwrap().is_empty());
         assert_eq!(std::fs::read_dir(object::objects_dir(&ctx)).unwrap().count(), 0);
@@ -498,10 +507,49 @@ mod tests {
     }
 
     #[test]
+    fn a_view_holds_any_object_and_reads_legacy_page_nodes() {
+        let (_tmp, ctx) = test_context();
+        let board = crate::canvas::canvas_create(&ctx, "Board", None).unwrap();
+        let image = object::attachment_add_bytes(&ctx, "map.png", b"png").unwrap();
+        let nodes = vec![object_node_of(&board), object_node_of(&image)];
+        let v = view_create(&ctx, "Mixed", &nodes, &no_query).unwrap();
+
+        let tree = view_get(&ctx, &v, &no_query).unwrap();
+        assert_eq!(
+            tree.nodes,
+            vec![
+                ResolvedNode::Object { uuid: board.clone(), title: "Board".into(), object_type: ObjectType::Canvas },
+                ResolvedNode::Object { uuid: image.clone(), title: "map.png".into(), object_type: ObjectType::Attachment },
+            ]
+        );
+        // The file writes the canonical object kind; an older page kind still reads.
+        let file = std::fs::read_to_string(view_file_path(&ctx, &v)).unwrap();
+        assert!(file.contains("kind = \"object\""), "{file}");
+        let legacy = view_file_path(&ctx, &v).with_file_name("legacy.toml");
+        std::fs::write(&legacy, format!("[[node]]\nkind = \"page\"\nuuid = \"{board}\"\n")).unwrap();
+        let parsed: ViewFile = toml::from_str(&std::fs::read_to_string(&legacy).unwrap()).unwrap();
+        assert_eq!(parsed.node, vec![object_node_of(&board)]);
+        let ttl = std::fs::read_to_string(object::object_path(&ctx, &v).join("meta.ttl")).unwrap();
+        assert!(ttl.contains(&board) && ttl.contains(&image), "{ttl}");
+    }
+
+    #[test]
+    fn a_deleted_object_reads_as_missing_and_the_file_is_unchanged() {
+        let (_tmp, ctx) = test_context();
+        let board = crate::canvas::canvas_create(&ctx, "Board", None).unwrap();
+        let v = view_create(&ctx, "V", &[object_node_of(&board)], &no_query).unwrap();
+        let before = std::fs::read_to_string(view_file_path(&ctx, &v)).unwrap();
+        crate::page::page_delete(&ctx, board.clone()).unwrap();
+        let tree = view_get(&ctx, &v, &no_query).unwrap();
+        assert_eq!(tree.nodes, vec![ResolvedNode::Page { uuid: board, title: String::new(), missing: true }]);
+        assert_eq!(std::fs::read_to_string(view_file_path(&ctx, &v)).unwrap(), before);
+    }
+
+    #[test]
     fn a_deleted_page_reads_as_missing_and_the_file_is_unchanged() {
         let (_tmp, ctx) = test_context();
         let p = page(&ctx, "Gone");
-        let v = view_create(&ctx, "V", &[page_node_of(&p)], &no_query).unwrap();
+        let v = view_create(&ctx, "V", &[object_node_of(&p)], &no_query).unwrap();
         let before = std::fs::read_to_string(view_file_path(&ctx, &v)).unwrap();
         crate::page::page_delete(&ctx, p.clone()).unwrap();
         let tree = view_get(&ctx, &v, &no_query).unwrap();
@@ -510,13 +558,13 @@ mod tests {
     }
 
     #[test]
-    fn meta_records_has_part_for_direct_pages_only() {
+    fn meta_records_has_part_for_direct_objects_only() {
         let (_tmp, ctx) = test_context();
         let a = page(&ctx, "A");
         let b = page(&ctx, "B");
         let nodes = vec![
-            page_node_of(&a),
-            ViewNode::Folder { name: "F".into(), children: vec![page_node_of(&a), page_node_of(&b)] },
+            object_node_of(&a),
+            ViewNode::Folder { name: "F".into(), children: vec![object_node_of(&a), object_node_of(&b)] },
         ];
         let v = view_create(&ctx, "V", &nodes, &no_query).unwrap();
         let ttl = std::fs::read_to_string(object::object_path(&ctx, &v).join("meta.ttl")).unwrap();
@@ -524,7 +572,7 @@ mod tests {
         assert_eq!(ttl.matches(&format!("cerbo:///{b}")).count(), 1, "{ttl}");
         assert!(ttl.contains("hasPart"), "{ttl}");
         // An update drops a page that left the view.
-        view_update(&ctx, &v, None, &[page_node_of(&a)], &no_query).unwrap();
+        view_update(&ctx, &v, None, &[object_node_of(&a)], &no_query).unwrap();
         let ttl = std::fs::read_to_string(object::object_path(&ctx, &v).join("meta.ttl")).unwrap();
         assert!(!ttl.contains(&b), "{ttl}");
         assert_eq!(ObjectMeta::read_from_file(&object::object_path(&ctx, &v).join("meta.ttl")).unwrap().title, "V");
@@ -578,7 +626,7 @@ mod tests {
     fn deleting_a_view_moves_it_to_the_trash_and_spares_pages() {
         let (_tmp, ctx) = test_context();
         let p = page(&ctx, "Keep");
-        let v = view_create(&ctx, "V", &[page_node_of(&p)], &no_query).unwrap();
+        let v = view_create(&ctx, "V", &[object_node_of(&p)], &no_query).unwrap();
         view_delete(&ctx, &v).unwrap();
         assert!(view_list(&ctx).unwrap().is_empty());
         assert_eq!(crate::page::page_list(&ctx).unwrap().len(), 1);
@@ -673,7 +721,7 @@ mod tests {
         crate::tree::folder_create(&ctx, "inbox").unwrap();
         let file = object::object_path(&ctx, &d).join(VIEW_FILE);
         let before = std::fs::read_to_string(&file).unwrap();
-        let err = view_update(&ctx, &d, Some("Mine"), &[page_node_of(&p)], &no_query).unwrap_err();
+        let err = view_update(&ctx, &d, Some("Mine"), &[object_node_of(&p)], &no_query).unwrap_err();
         assert_eq!(err, DEFAULT_VIEW_NODES_ERROR);
         assert_eq!(view_nodes(&ctx, &d).unwrap_err(), DEFAULT_VIEW_NODES_ERROR);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);

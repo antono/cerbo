@@ -80,15 +80,23 @@ describe('object row menu', () => {
   const actions = { open: vi.fn(), move: vi.fn(), rename: vi.fn(), remove: vi.fn() };
   const addToView = [{ label: 'Add to view: Reading', onSelect: vi.fn() }];
 
-  it('offers Open, Move to…, Rename and Delete for an object', () => {
+  it('offers Open, Move to…, Rename, Add to view and Delete for any object', () => {
     const items = objectRowMenu({ noPage: true }, actions, [], addToView);
-    expect(items.map((i) => i.label)).toEqual(['Open', 'Move to…', 'Rename', 'Delete']);
+    expect(items.map((i) => i.label)).toEqual(['Open', 'Move to…', 'Rename', 'Add to view: Reading', 'Delete']);
     expect(items.at(-1)?.danger).toBe(true);
   });
 
-  it('keeps "Add to view" for pages', () => {
-    const items = objectRowMenu({}, actions, [{ label: 'Move up', onSelect: vi.fn() }], addToView);
-    expect(items.map((i) => i.label)).toEqual(['Open', 'Move to…', 'Rename', 'Move up', 'Add to view: Reading', 'Delete']);
+  it('offers Copy link and keeps the row order entries', () => {
+    const copyLink = vi.fn();
+    const items = objectRowMenu(
+      { noPage: true },
+      { ...actions, copyLink },
+      [{ label: 'Move up', onSelect: vi.fn() }],
+      addToView,
+    );
+    expect(items.map((i) => i.label)).toEqual(['Open', 'Move to…', 'Rename', 'Copy link', 'Move up', 'Add to view: Reading', 'Delete']);
+    items.find((i) => i.id === 'row.copy-link')!.onSelect();
+    expect(copyLink).toHaveBeenCalled();
   });
 
   it('runs the row action', () => {

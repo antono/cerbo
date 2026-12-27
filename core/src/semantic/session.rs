@@ -1314,7 +1314,7 @@ mod tests {
         let linker = vault.page("Zed", &format!("[T](cerbo:///{target})"));
         let ran = |_: &str| -> Result<Vec<String>, String> { Ok(vec![queried.clone()]) };
         let nodes = [
-            ViewNode::Page { uuid: target.clone() },
+            ViewNode::Object { uuid: target.clone() },
             ViewNode::Query { name: "Q".into(), sparql: "SELECT ?page WHERE { ?page a ?t }".into() },
         ];
         let view = view_create(&vault.cerbo(), "Work", &nodes, &ran).unwrap();

@@ -35,12 +35,15 @@
 
   let {
     working,
+    disabled = false,
     queued = [],
     onSend,
     onCancel,
     onUnqueue,
   }: {
     working: boolean;
+    /** The new session is not created yet: sending waits. */
+    disabled?: boolean;
     /** Messages waiting for the agent, oldest first. */
     queued?: readonly QueuedMessage[];
     onSend: (text: string, context: PageRef[], attachments: Attachment[]) => boolean | Promise<boolean>;
@@ -222,7 +225,7 @@
   }
 
   async function send() {
-    if (!canSend(text, context.length + attachments.length) || sending) return;
+    if (disabled || !canSend(text, context.length + attachments.length) || sending) return;
     sending = true;
     const sent = text;
     const ctx = context;
@@ -395,7 +398,7 @@
     <p class="attach-problem" role="status" data-testid="agent-attachment-problem">{attachProblem}</p>
   {/if}
 
-  <div class="field">
+  <div class="field" class:disabled>
     {#if popupOpen}
       <ul class="mentions" role="listbox" aria-label="Pages to mention" data-testid="agent-mentions">
         {#each candidates as page, i (page.uuid)}
@@ -427,6 +430,7 @@
       aria-label="Message to the agent"
       data-placeholder="Ask the agent… (@ names a page)"
       data-testid="agent-input"
+      aria-disabled={disabled}
       oninput={(e) => {
         sync(e instanceof InputEvent && e.isComposing);
         updateTrigger();
@@ -480,9 +484,9 @@
     <button
       class="action send"
       data-testid="agent-send"
-      aria-label={working ? 'Send when the agent is done' : 'Send'}
-      title={working ? 'Send when the agent is done (Enter)' : 'Send (Enter)'}
-      disabled={!canSend(text, context.length + attachments.length) || sending}
+      aria-label={disabled ? 'The agent is initializing' : working ? 'Send when the agent is done' : 'Send'}
+      title={disabled ? 'The agent is initializing' : working ? 'Send when the agent is done (Enter)' : 'Send (Enter)'}
+      disabled={disabled || !canSend(text, context.length + attachments.length) || sending}
       onclick={send}
     >
       <Send size={14} />
@@ -620,6 +624,10 @@
     border-radius: calc(var(--radius) * 2);
     background: var(--accent);
     transition: border-color 0.12s;
+  }
+
+  .field.disabled {
+    opacity: 0.65;
   }
 
   .field:focus-within {

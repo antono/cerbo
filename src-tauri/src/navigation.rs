@@ -20,9 +20,10 @@ pub fn stays_in_app(url: &Url, dev_url: Option<&Url>) -> bool {
     }
 }
 
-/// Whether `url` is one the system browser (or mail program) opens.
+/// Whether `url` is one the system's default handler opens: web, mail, phone
+/// or another registered scheme such as Telegram's `tg:`.
 fn opens_outside(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https" | "mailto")
+    matches!(url.scheme(), "http" | "https" | "mailto" | "tel" | "tg")
 }
 
 pub fn guard() -> TauriPlugin<Wry> {
@@ -67,6 +68,7 @@ mod tests {
         }
         assert!(!stays_in_app(&url("http://localhost:1420/"), None));
         assert!(opens_outside(&url("https://www.youtube.com/watch?v=137")));
+        assert!(opens_outside(&url("tg://resolve?domain=cerbo")));
         assert!(!opens_outside(&url("file:///etc/passwd")));
     }
 }

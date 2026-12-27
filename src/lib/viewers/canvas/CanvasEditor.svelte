@@ -95,6 +95,7 @@
   let dialog = $state<Dialog | null>(null);
 
   const narrow = $derived(app.widthClass === 'narrow');
+  const editing = $derived(app.editorTab === 'write');
   const selectedNodes = $derived(nodes.filter((n) => n.selected));
   const selectedEdges = $derived(edges.filter((e) => e.selected));
   const hasSelection = $derived(selectedNodes.length + selectedEdges.length > 0);
@@ -245,10 +246,12 @@
 
   setCanvasEditor({
     editText: (id) => {
+      if (app.editorTab !== 'write') return;
       const card = nodes.find((n) => n.id === id)?.data.card;
       dialog = { kind: 'text', id, value: typeof card?.text === 'string' ? card.text : '' };
     },
     editLabel: (id) => {
+      if (app.editorTab !== 'write') return;
       const edge = edges.find((e) => e.id === id)?.data?.edge;
       dialog = { kind: 'label', id, value: typeof edge?.label === 'string' ? edge.label : '' };
     },
@@ -259,8 +262,23 @@
     relayout: () => {
       nodes = reparent(nodes);
     },
+    editing: () => app.editorTab === 'write',
     vaultId: () => app.activeVaultId,
     prefixes: () => app.prefixMap,
+  });
+
+  // Leaving edit mode closes a dialog it opened and drops the selection.
+  let wasEditing = untrack(() => editing);
+  $effect(() => {
+    const now = editing;
+    if (!now && wasEditing) {
+      untrack(() => {
+        dialog = null;
+        if (nodes.some((n) => n.selected)) nodes = nodes.map((n) => (n.selected ? { ...n, selected: false } : n));
+        if (edges.some((e) => e.selected)) edges = edges.map((e) => (e.selected ? { ...e, selected: false } : e));
+      });
+    }
+    wasEditing = now;
   });
 
   // ── Changing the board ───────────────────────────────────────────────────
@@ -377,6 +395,14 @@
     dialog = null;
   }
 
+  /** Zoom the board by `factor` around the middle of the visible area. */
+  function zoomBoard(factor: number) {
+    const board = container?.getBoundingClientRect();
+    const at = { x: (board?.width ?? 0) / 2, y: (board?.height ?? 0) / 2 };
+    const next = zoomViewportAt(flow.getViewport(), factor, at);
+    void flow.setViewport(next, { duration: 150 });
+  }
+
   // ── Pinch and Ctrl+wheel zoom the board, never the interface ─────────────
 
   /**
@@ -405,70 +431,72 @@
   });
 </script>
 
-<div class="canvas-editor" class:narrow bind:this={editorEl} data-testid="canvas-viewer">
+<div class="canvas-editor" class:narrow class:editing bind:this={editorEl} data-testid="canvas-viewer" data-mode={editing ? 'write' : 'preview'}>
   <ViewerHeader {object} icon={Waypoints} />
   <div class="toolbar" role="toolbar" aria-label="Canvas" data-testid="canvas-toolbar">
-    <Button
-      variant="ghost"
-      size={narrow ? 'icon' : 'sm'}
-      data-testid="canvas-add-text"
-      aria-label="Add text"
-      title="Add a text card"
-      disabled={!base}
-      onclick={() => (dialog = { kind: 'text', id: null, value: '' })}
-    >
-      <Type />{#if !narrow}Text{/if}
-    </Button>
-    <Button
-      variant="ghost"
-      size={narrow ? 'icon' : 'sm'}
-      data-testid="canvas-add-object"
-      aria-label="Add object"
-      title="Add a card for a note or object"
-      disabled={!base}
-      onclick={() => (dialog = { kind: 'object' })}
-    >
-      <FilePlus2 />{#if !narrow}Object{/if}
-    </Button>
-    <Button
-      variant="ghost"
-      size={narrow ? 'icon' : 'sm'}
-      data-testid="canvas-add-link"
-      aria-label="Add link"
-      title="Add a card for a web page"
-      disabled={!base}
-      onclick={() => (dialog = { kind: 'link', value: '', error: null })}
-    >
-      <Link />{#if !narrow}Link{/if}
-    </Button>
-    <span class="sep" aria-hidden="true"></span>
-    <Button
-      variant="ghost"
-      size="icon"
-      data-testid="canvas-edit"
-      aria-label="Edit"
-      title="Edit the selected text card or edge label"
-      disabled={!editable}
-      onclick={editSelected}
-    >
-      <Pencil />
-    </Button>
-    <Button
-      variant="ghost"
-      size="icon"
-      data-testid="canvas-delete"
-      aria-label="Delete"
-      title="Delete the selected cards and edges (Delete)"
-      disabled={!hasSelection}
-      onclick={deleteSelected}
-    >
-      <Trash2 />
-    </Button>
-    <span class="sep" aria-hidden="true"></span>
-    <Button variant="ghost" size="icon" data-testid="canvas-zoom-in" aria-label="Zoom in" title="Zoom in" onclick={() => void flow.zoomIn({ duration: 150 })}>
+    {#if editing}
+      <Button
+        variant="ghost"
+        size={narrow ? 'icon' : 'sm'}
+        data-testid="canvas-add-text"
+        aria-label="Add text"
+        title="Add a text card"
+        disabled={!base}
+        onclick={() => (dialog = { kind: 'text', id: null, value: '' })}
+      >
+        <Type />{#if !narrow}Text{/if}
+      </Button>
+      <Button
+        variant="ghost"
+        size={narrow ? 'icon' : 'sm'}
+        data-testid="canvas-add-object"
+        aria-label="Add object"
+        title="Add a card for a note or object"
+        disabled={!base}
+        onclick={() => (dialog = { kind: 'object' })}
+      >
+        <FilePlus2 />{#if !narrow}Object{/if}
+      </Button>
+      <Button
+        variant="ghost"
+        size={narrow ? 'icon' : 'sm'}
+        data-testid="canvas-add-link"
+        aria-label="Add link"
+        title="Add a card for a web page"
+        disabled={!base}
+        onclick={() => (dialog = { kind: 'link', value: '', error: null })}
+      >
+        <Link />{#if !narrow}Link{/if}
+      </Button>
+      <span class="sep" aria-hidden="true"></span>
+      <Button
+        variant="ghost"
+        size="icon"
+        data-testid="canvas-edit"
+        aria-label="Edit"
+        title="Edit the selected text card or edge label"
+        disabled={!editable}
+        onclick={editSelected}
+      >
+        <Pencil />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        data-testid="canvas-delete"
+        aria-label="Delete"
+        title="Delete the selected cards and edges (Delete)"
+        disabled={!hasSelection}
+        onclick={deleteSelected}
+      >
+        <Trash2 />
+      </Button>
+      <span class="sep" aria-hidden="true"></span>
+    {/if}
+    <Button variant="ghost" size="icon" data-testid="canvas-zoom-in" aria-label="Zoom in" title="Zoom in" onclick={() => zoomBoard(1.2)}>
       <ZoomIn />
     </Button>
-    <Button variant="ghost" size="icon" data-testid="canvas-zoom-out" aria-label="Zoom out" title="Zoom out" onclick={() => void flow.zoomOut({ duration: 150 })}>
+    <Button variant="ghost" size="icon" data-testid="canvas-zoom-out" aria-label="Zoom out" title="Zoom out" onclick={() => zoomBoard(1 / 1.2)}>
       <ZoomOut />
     </Button>
     <Button
@@ -500,14 +528,17 @@
         minZoom={BOARD_MIN_ZOOM}
         maxZoom={BOARD_MAX_ZOOM}
         connectionMode={ConnectionMode.Loose}
+        nodesDraggable={editing}
+        nodesConnectable={editing}
+        elementsSelectable={editing}
         panOnScroll
         zoomOnDoubleClick={false}
         elevateNodesOnSelect={false}
-        deleteKey={['Delete', 'Backspace']}
+        deleteKey={editing ? ['Delete', 'Backspace'] : []}
         onlyRenderVisibleElements={nodes.length > 200}
         onbeforeconnect={connect}
         onbeforedelete={async () => {
-          deleteSelected();
+          if (editing) deleteSelected();
           return false;
         }}
         onnodedragstop={() => {
@@ -517,7 +548,11 @@
         <Background variant={BackgroundVariant.Dots} gap={24} />
       </SvelteFlow>
       {#if nodes.length === 0}
-        <p class="empty" data-testid="canvas-empty">An empty canvas. Add a text, an object or a link card from the toolbar.</p>
+        <p class="empty" data-testid="canvas-empty">
+          {editing
+            ? 'An empty canvas. Add a text, an object or a link card from the toolbar.'
+            : 'An empty canvas.'}
+        </p>
       {/if}
     {/if}
   </div>
@@ -621,6 +656,12 @@
     background: var(--accent);
     color: var(--fg);
     font-size: 0.85rem;
+  }
+
+  /* In view mode handles and resize frames stay out of the way. */
+  .canvas-editor:not(.editing) :global(.canvas-handle.svelte-flow__handle) {
+    opacity: 0 !important;
+    pointer-events: none;
   }
 
   .board {

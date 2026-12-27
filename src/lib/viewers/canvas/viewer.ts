@@ -4,6 +4,7 @@ import type { ViewerPlugin } from '../registry.js';
 const canvas: ViewerPlugin = {
   id: 'canvas',
   label: 'Canvas',
+  editable: true,
   matches: (object) => object.objectType === 'Canvas',
   load: () => import('./CanvasViewer.svelte'),
 };

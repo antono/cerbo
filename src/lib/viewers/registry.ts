@@ -37,6 +37,8 @@ export interface ViewerPlugin {
   matches(object: ViewedObject): boolean;
   /** When several viewers match, the highest wins (default 0). */
   priority?: number;
+  /** The viewer supports the app's view/edit mode toggle (default false). */
+  editable?: boolean;
   /** Load the viewer's component (a dynamic `import()`). */
   load(): Promise<{ default: Component<ViewerProps> }>;
 }

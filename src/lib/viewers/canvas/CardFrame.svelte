@@ -45,7 +45,7 @@
 </script>
 
 <NodeResizer
-  isVisible={selected}
+  isVisible={selected && editor.editing()}
   minWidth={group ? 80 : 40}
   minHeight={group ? 60 : 30}
   handleClass="canvas-resize-handle"

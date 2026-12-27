@@ -193,7 +193,7 @@ Usage: `cerbo page <SUBCOMMAND>`
 - `cerbo page write <UUID> <CONTENT> [--json]` - Replace the whole content of a page with `CONTENT`; its links and annotations are re-extracted, and a link to a missing object is reported on stderr while the save still succeeds
 - `cerbo page delete <UUID> [--json]` - Delete a page by its UUID (moved to the trash, see below)
 - `cerbo page move <UUID> <PATH> [--json]` / `cerbo page move <UUID> --root [--json]` - Set the page's virtual path (its folder in the symlink tree and in the desktop sidebar) to `PATH`, or clear it with `--root`. Exactly one of `PATH` and `--root` is required. `PATH` is segments joined by `/` with no leading or trailing slash, no empty segment and no `.` or `..` segment; an invalid path exits non-zero with the broken rule on stderr and writes nothing. Only the page's own `meta.ttl` changes; slug, title and content stay. Prints `Moved <uuid> to <path>` (or `to root`); with `--json`, `{"uuid": ..., "virtualPath": <string or null>}`.
-- `cerbo page backlinks <UUID> [--json] [--vault <ID>]` - List the pages that link to an object and the views that list it as a page node, one per line as `<uuid>: <title>` (a view ends in ` (view)`), ordered by title then UUID. A view's query nodes and the default view "All notes" do not count. With `--json`, stdout is only a JSON array of objects with `uuid`, `title` and `objectType` (`View` for a view, else the object's type such as `Note`). An unknown UUID exits non-zero with "Object not found".
+- `cerbo page backlinks <UUID> [--json] [--vault <ID>]` - List the pages that link to an object and the views that list it as an object node, one per line as `<uuid>: <title>` (a view ends in ` (view)`), ordered by title then UUID. A view's query nodes and the default view "All notes" do not count. With `--json`, stdout is only a JSON array of objects with `uuid`, `title` and `objectType` (`View` for a view, else the object's type such as `Note`). An unknown UUID exits non-zero with "Object not found".
 
 **Backlinks come from the semantic index.** A page's links are stored only in its own `page.md`; saving a page never writes to the objects it links to. Cerbo keeps a per-machine index of every page's links in the user cache (`$XDG_CACHE_HOME/cerbo/index/`, never inside the vault; see SEMANTIC INDEX) and answers `cerbo page backlinks` from it. Before answering, the index picks up pages that were added, edited or deleted outside Cerbo (by git, file sync or an editor), so a synced page that links here is listed without running `cerbo index`. The first command that needs the index builds it, with progress on stderr. While another Cerbo process (such as the desktop app) is using the index, the command waits up to 5 seconds and then fails with "index busy". Deleting the index directory loses nothing; it is rebuilt from the vault files.
 
@@ -223,19 +223,19 @@ A slug collision inside the target folder (two pages that would share `<folder>/
 
 ## view
 
-Operate on views: alternative sidebar trees over the same pages. A view is an object of type `View` (`schema:ItemList`) stored in `vault/<uuid>/`: `meta.ttl` holds its title and one `schema:hasPart` per page it references, and `view.toml` holds the tree. A view never moves or copies a page and is not itself a page. The default view "All notes" is a view object too, with a uuid derived from the vault id (the same on every clone): it shows every page by its path, and its `view.toml` holds the folder layout (see `folder`) instead of nodes. It is written on the first folder change; until then it is listed all the same. It cannot be deleted, and `view set` refuses it with `the default view has no nodes`.
+Operate on views: alternative sidebar trees over the same objects. A view is an object of type `View` (`schema:ItemList`) stored in `vault/<uuid>/`: `meta.ttl` holds its title and one `schema:hasPart` per object it references, and `view.toml` holds the tree. A view never moves or copies an object and is not itself a page. The default view "All notes" is a view object too, with a uuid derived from the vault id (the same on every clone): it shows every object but views by its path, and its `view.toml` holds the folder layout (see `folder`) instead of nodes. It is written on the first folder change; until then it is listed all the same. It cannot be deleted, and `view set` refuses it with `the default view has no nodes`.
 
-A tree is a JSON array of nodes: `{"kind": "folder", "name": "...", "children": [...]}`, `{"kind": "page", "uuid": "..."}` and `{"kind": "query", "name": "...", "sparql": "SELECT ?page WHERE {...}"}`. The same page may appear any number of times. A page node must name an existing page and a query must run, or nothing is written. A `view.toml` that does not parse is reported and never overwritten.
+A tree is a JSON array of nodes: `{"kind": "folder", "name": "...", "children": [...]}`, `{"kind": "object", "uuid": "..."}` (any object of the vault, notes, canvases, databases, attachments, ontologies and memories alike; the older `"page"` kind is still accepted) and `{"kind": "query", "name": "...", "sparql": "SELECT ?page WHERE {...}"}`. The same object may appear any number of times. An object node must name an existing object and a query must run, or nothing is written. A `view.toml` that does not parse is reported and never overwritten.
 
 Usage: `cerbo view [--vault <ID>] <SUBCOMMAND>`
 
 ### Subcommands:
 
 - `cerbo view list [--json]` - Print the views, one `Title  <uuid>` per line: "All notes" first, then the others by title. With `--json`, a JSON array of objects with `uuid`, `title` and `default` (true for "All notes" only).
-- `cerbo view show <UUID> [--json]` - Print the view's tree with pages looked up and queries run (for "All notes", every object but views by folder, as `folder list` orders it), two spaces of indent per level: a folder as `name/`, a page as `Title  <uuid>`, another object as `Title [Type]  <uuid>`, a deleted page as `(missing page)  <uuid>`, a query as `? name`. A query shows at most 137 pages and its own error if it fails. With `--json`, the resolved tree.
+- `cerbo view show <UUID> [--json]` - Print the view's tree with objects looked up and queries run (for "All notes", every object but views by folder, as `folder list` orders it), two spaces of indent per level: a folder as `name/`, a page as `Title  <uuid>`, another object as `Title [Type]  <uuid>`, a deleted object as `(missing page)  <uuid>`, a query as `? name`. A query shows at most 137 pages and its own error if it fails. With `--json`, the resolved tree.
 - `cerbo view create <TITLE> [--tree FILE] [--json]` - Create a view. `--tree` is a file with the JSON array of nodes, or `-` for standard input; without it the view is empty. Prints the new UUID; with `--json`, an object with `uuid`.
 - `cerbo view set <UUID> [--title TITLE] [--tree FILE] [--json]` - Replace the whole tree (`--tree`) and/or rename the view (`--title`); one of the two is required.
-- `cerbo view delete <UUID> [--json]` - Move the view to the trash. Pages are not touched. "All notes" is refused with `the default view cannot be deleted`.
+- `cerbo view delete <UUID> [--json]` - Move the view to the trash. Its objects are not touched. "All notes" is refused with `the default view cannot be deleted`.
 
 When a daemon serves the vault, the changes go through it like other writes.
 
@@ -750,7 +750,7 @@ Each object's `meta.ttl` records its type as `rdf:type` with a class (`schema:` 
 - **Memory** (`Memory`, `cerbo:AgentMemory`) - What an agent remembers about the vault, in `page.md`. Diffable.
 - **Database** (`Database`, `schema:Dataset`) - Tables of rows: `schema.toml` and `tables/<name>.csv`. Diffable.
 - **Ontology** (`Ontology`, `schema:DefinedTermSet`) - An ontology in `ontology.ttl` (Schema.org and FOAF bundled by default). Diffable.
-- **View** (`View`, `schema:ItemList`) - A sidebar tree over pages, in `view.toml`. Diffable.
+- **View** (`View`, `schema:ItemList`) - A sidebar tree over the vault's objects, in `view.toml`. Diffable.
 - **Canvas** (`Canvas`, `cerbo:Canvas`) - A board of cards and edges, in `canvas.json`. Diffable.
 - **Attachment** (`Attachment`, `schema:MediaObject`) - An attached file; the MIME type is in `schema:encodingFormat`. Not diffable.
 

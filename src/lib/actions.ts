@@ -82,6 +82,8 @@ export interface ActionContext {
   gitBacked?: boolean;
   /** The sidebar shows a view of the person's own, not "All notes"; absent means no. */
   customView?: boolean;
+  /** An open object supports the edit/preview mode toggle; absent falls back to `hasPage`. */
+  modeAvailable?: boolean;
 
   /** Open or close one dialog; opening closes every other transient element. */
   toggleDialog(
@@ -345,7 +347,7 @@ export const ACTIONS: readonly Action[] = [
     iconFor: (ctx) => (ctx.editorTab === 'write' ? Eye : Pencil),
     hotkey: { mod: true, key: 'e' },
     synonyms: ['edit', 'preview', 'read', 'mode', 'toggle'],
-    when: hasPage,
+    when: (ctx) => ctx.modeAvailable ?? hasPage(ctx),
     run: (ctx) => ctx.toggleEditorMode(),
     helpLabel: 'Switch between edit and preview',
   },

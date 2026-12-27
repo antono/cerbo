@@ -13,6 +13,7 @@ describe('linkTarget', () => {
   it('opens web and mail links outside the app', () => {
     expect(linkTarget('https://example.com/137', VAULT)).toEqual({ kind: 'external', url: 'https://example.com/137' });
     expect(linkTarget('mailto:a@b.c', VAULT).kind).toBe('external');
+    expect(linkTarget('tg://resolve?domain=cerbo', VAULT)).toEqual({ kind: 'external', url: 'tg://resolve?domain=cerbo' });
   });
 
   it('opens objects of this vault, relative or absolute', () => {
@@ -61,6 +62,12 @@ describe('renderAgentMarkdown', () => {
     expect(raw).not.toContain('onerror');
     expect(raw).not.toContain('<script');
     expect(raw).not.toContain('javascript:');
+  });
+
+  it('keeps a tg: link through sanitizing', async () => {
+    const { renderAgentMarkdown } = await import('./markdown');
+    const html = renderAgentMarkdown('[Telegram](tg://resolve?domain=cerbo)');
+    expect(html).toContain('href="tg://resolve?domain=cerbo"');
   });
 
   it('renders a GFM table', async () => {

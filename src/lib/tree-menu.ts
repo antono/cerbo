@@ -3,7 +3,7 @@
  * `object-tree`, "Object row actions"). Pure, so the entries are tested
  * without the component.
  */
-import { FileText, FolderInput, MessageSquarePlus, Pencil, Trash2, type FilePlus } from 'lucide-svelte';
+import { FileText, FolderInput, Link, MessageSquarePlus, Pencil, Trash2, type FilePlus } from 'lucide-svelte';
 
 export interface TreeMenuItem {
   id?: string;
@@ -19,17 +19,19 @@ export interface RowActions {
   move(): void;
   rename(): void;
   remove(): void;
+  /** Copy a Markdown link to the object; absent where the row cannot link an object. */
+  copyLink?: () => void;
   /** Add the object to the agent composer's context; absent where there is no Agent panel. */
   addToChat?: () => void;
 }
 
 /**
  * Open, Add to chat context (where there is an Agent panel), Move to…,
- * Rename, the row's order entries, "Add to view" entries (pages only: views
- * hold pages) and Delete last.
+ * Rename, Copy link (where an object can be linked), the row's order entries,
+ * "Add to view" entries (for every object) and Delete last.
  */
 export function objectRowMenu(
-  row: { noPage?: boolean },
+  _row: { noPage?: boolean } = {},
   actions: RowActions,
   order: TreeMenuItem[] = [],
   addToView: TreeMenuItem[] = [],
@@ -39,8 +41,9 @@ export function objectRowMenu(
     ...(actions.addToChat ? [addToChatItem(actions.addToChat)] : []),
     { id: 'row.move', label: 'Move to…', icon: FolderInput, onSelect: actions.move },
     { id: 'row.rename', label: 'Rename', icon: Pencil, onSelect: actions.rename },
+    ...(actions.copyLink ? [{ id: 'row.copy-link', label: 'Copy link', icon: Link, onSelect: actions.copyLink }] : []),
     ...order,
-    ...(row.noPage ? [] : addToView),
+    ...addToView,
     { id: 'row.delete', label: 'Delete', icon: Trash2, danger: true, onSelect: actions.remove },
   ];
 }

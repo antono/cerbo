@@ -1,7 +1,7 @@
 //! Backlinks as a query over the source-side links in the index (design D11).
 //! No backlink is stored anywhere: each page's graph records its own outgoing
 //! `schema:citation` links, and the pages citing an object are found by query.
-//! A view lists its page nodes as `schema:hasPart` in its `meta.ttl`; those
+//! A view lists its object nodes as `schema:hasPart` in its `meta.ttl`; those
 //! views are backlinks too (change `views-in-backlinks`).
 
 use super::query::QueryOutput;

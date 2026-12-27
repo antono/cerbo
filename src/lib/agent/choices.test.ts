@@ -53,7 +53,7 @@ describe('choices', () => {
     const catalogue = sessionOptions({
       id: 'model',
       kind: 'model',
-      current: null,
+      current: undefined,
       values: [
         { value: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek / DeepSeek V4.1 Flash' },
         { value: 'google-vertex/deepseek-v4.1-flash', name: 'Vertex / DeepSeek V4.1 Flash' },

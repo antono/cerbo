@@ -21,8 +21,8 @@ after, as `cerbo migrate --git` does.
   or below a row places it there, a highlighted folder takes it inside, and
   the zone below the list sends it to the root. `Alt+↑`/`Alt+↓` move the
   focused row among its siblings. Right-click a row for **Open**, **Add to
-  chat context**, **Move to…**, **Rename**, **Move up**/**Move down**, **Add
-  to view: …** (pages) and **Delete**; a folder for **New note here**, **New
+  chat context**, **Move to…**, **Rename**, **Copy link**, **Move up**/**Move down**, **Add
+  to view: …** (for every object) and **Delete**; a folder for **New note here**, **New
   database here**, **New canvas here**, **New folder here**, **Rename
   folder**, **Move up**/**Move down** and, when it holds no objects, **Delete
   folder**; empty space for **New note**, **New view**, **New database**,
@@ -33,18 +33,26 @@ after, as `cerbo migrate --git` does.
   `j`/`k` move the focus, `Tab` cycles, `Ctrl+P` searches by title.
   **Views**: the dropdown above the tree switches between the default tree
   ("All notes", every object, as described above) and the vault's views, which
-  are alternative trees over the same pages, for example everything for one
+  are alternative trees over the vault's objects, for example everything for one
   trip. Make one with **New view**, ask an agent (`view_create`), or use
-  `cerbo view create`; a view's `⋯` menu renames and deletes it. A view only references pages: it never moves one, and
-  the same page may stand in several places. In a view, **Move up**, **Move
-  down** (also `Alt`+arrows) and **Remove from view** change that view only;
-  `Delete` removes the row from the view and never deletes the page. A page's
-  menu has **Add to view: ...**. A query row lists the pages a SPARQL query
-  finds, up to 137, and shows its error if it fails; a page that was deleted
-  reads "Missing page". The view you chose is remembered per vault.
+  `cerbo view create`; a view's `⋯` menu renames and deletes it. A view can
+  reference any object (notes, canvases, databases, attachments, ontologies,
+  memories): it never moves one, and the same object may stand in several
+  places. Drag any stored row, folders included, to put it before or after
+  another row, inside a folder or at the end of the root; **Move up**, **Move
+  down** (also `Alt`+arrows) and **Remove from view** change that view only, and
+  its context menu also offers the object actions (Open, Add to chat context,
+  Copy link, Move to…, Rename, Add to view for other views and Delete). A
+  deleted object reads "Missing page". A query row lists the pages a SPARQL
+  query finds, up to 137, and shows its error if it fails. The view you chose is
+  remembered per vault.
 - **Editor**: a Write mode and a Preview mode, switched with `Ctrl+E` or the
   floating button; in Preview, `i`, `Ctrl+I` or a double click goes to
-  writing, and `Esc` leaves Write mode. Saves are queued and written
+  writing, and `Esc` leaves Write mode. Viewers with an edit mode start in view
+  mode too: a canvas pans and zooms in view mode, and its cards are edited (add,
+  move, resize, connect, delete) only after switching to edit mode. Hovering a
+  link shows its address in a small popover; external links including `tg://`
+  open in the system's default handler. Saves are queued and written
   atomically; a page changed on disk by another program shows a diff and asks
   before overwriting.
 - **Right sidebar**: the tabs **Attachments**, **Links**, **Outline**,
@@ -53,8 +61,9 @@ after, as `cerbo migrate --git` does.
   search is enabled with the panel's **Enable** button, its most similar
   notes with a score (not on Android). Enabling downloads the embedding model
   once (about 490 MB) into the user cache; page text never leaves the
-  machine. The **Agent** tab is described in [cli.md](cli.md#agents) and in
-  `man cerbo`, AGENT PERMISSIONS.
+  machine. A new agent chat opens at once and shows a spinner saying the
+  agent is initializing while it starts. The **Agent** tab is described in
+  [cli.md](cli.md#agents) and in `man cerbo`, AGENT PERMISSIONS.
 
 ## Mentions
 

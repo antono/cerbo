@@ -17,6 +17,8 @@ export interface CanvasEditorContext {
   openLink(url: string): void;
   /** Work the groups out again after a card was resized. */
   relayout(): void;
+  /** Whether the canvas is in edit mode (the app's editorTab is `write`). */
+  editing(): boolean;
   /** The open vault's id, for `cerbo:` links with a vault. */
   vaultId(): string | null;
   /** The vault's prefixes, for edge labels that name a property. */

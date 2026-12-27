@@ -566,8 +566,9 @@ struct ViewCreateParams {
     /// The view's title.
     title: String,
     /// The tree, an array of nodes: `{"kind": "folder", "name": "...", "children": [...]}`,
-    /// `{"kind": "page", "uuid": "..."}` (an existing page; the same page may appear many
-    /// times) and `{"kind": "query", "name": "...", "sparql": "SELECT ?page WHERE {...}"}`.
+    /// `{"kind": "object", "uuid": "..."}` (any existing vault object; the same object may
+    /// appear many times; the older `"page"` kind still reads) and
+    /// `{"kind": "query", "name": "...", "sparql": "SELECT ?page WHERE {...}"}`.
     nodes: Vec<Value>,
     /// Not for this tool: only pages, databases and canvases can be temporary.
     temporary: Option<bool>,
@@ -905,24 +906,24 @@ impl VaultServer {
         answer(self.link.call(Call::Sparql { vault: self.vault(), query: p.query }).await)
     }
 
-    #[tool(description = "List the vault's views as {uuid, title, default}; the default view \"All notes\" comes first and cannot be changed. A view is an alternative sidebar tree over the same pages.")]
+    #[tool(description = "List the vault's views as {uuid, title, default}; the default view \"All notes\" comes first and cannot be changed. A view is an alternative sidebar tree over the vault's objects.")]
     async fn view_list(&self) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewList { vault: self.vault() }).await)
     }
 
     #[tool(
-        description = "Read a view's tree: folders, pages (a deleted page is marked missing) and the pages each query \
-                       node finds. `memories` lists the memories that link to this view ({uuid, title, description, \
-                       kind})."
+        description = "Read a view's tree: folders, objects (a deleted object is marked missing) and the pages each \
+                       query node finds. `memories` lists the memories that link to this view ({uuid, title, \
+                       description, kind})."
     )]
     async fn view_read(&self, Parameters(p): Parameters<ViewParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewGet { vault: self.vault(), view: p.view }).await)
     }
 
     #[tool(
-        description = "Create a view: an alternative sidebar tree over existing pages, for one task. It does not move or \
-                       copy pages. Every page must exist and every query must run, or nothing is created. May wait for the \
-                       user's approval."
+        description = "Create a view: an alternative sidebar tree over existing objects, for one task. It does not move \
+                       or copy objects. Every object must exist and every query must run, or nothing is created. May \
+                       wait for the user's approval."
     )]
     async fn view_create(&self, Parameters(p): Parameters<ViewCreateParams>) -> Result<CallToolResult, ErrorData> {
         if let Some(refusal) = not_temporary(p.temporary, "a view") {
@@ -948,7 +949,7 @@ impl VaultServer {
         }
     }
 
-    #[tool(description = "Delete a view by moving it to the vault trash; its pages are not touched. May wait for the user's approval.")]
+    #[tool(description = "Delete a view by moving it to the vault trash; its objects are not touched. May wait for the user's approval.")]
     async fn view_delete(&self, Parameters(p): Parameters<ViewParams>) -> Result<CallToolResult, ErrorData> {
         answer(self.link.call(Call::ViewDelete { vault: self.vault(), view: p.view }).await)
     }

@@ -1052,7 +1052,7 @@ pub enum Call {
     Sparql { vault: String, query: String },
     /// The vault's views (spec `vault-views`): a list of `{uuid, title}`.
     ViewList { vault: String },
-    /// One view with its pages looked up and its query nodes run.
+    /// One view with its objects looked up and its query nodes run.
     ViewGet { vault: String, view: String },
     /// The vault's memories without their bodies (spec `agent-memory`).
     MemoryList { vault: String },
@@ -1177,7 +1177,7 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
-    /// Create a view: an alternative sidebar tree over pages. The answer holds
+    /// Create a view: an alternative sidebar tree over objects. The answer holds
     /// the new view's `uuid`.
     ViewCreate {
         vault: String,
@@ -2089,7 +2089,7 @@ mod tests {
                 nodes: vec![
                     crate::view::ViewNode::Folder {
                         name: "Cities".into(),
-                        children: vec![crate::view::ViewNode::Page { uuid: "p".into() }],
+                        children: vec![crate::view::ViewNode::Object { uuid: "p".into() }],
                     },
                     crate::view::ViewNode::Query { name: "Open".into(), sparql: "SELECT ?page WHERE {}".into() },
                 ],

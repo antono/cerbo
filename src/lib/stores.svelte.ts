@@ -86,7 +86,7 @@ import {
   type TreeRow,
 } from './page-tree';
 import {
-  appendPage,
+  appendObject,
   buildViewTree,
   moveAt,
   removeAt,
@@ -573,7 +573,7 @@ export function onEditorModeToggle(toggle: () => void): () => void {
 
 /** Switch the open page between edit and preview (`Ctrl+E`, toolbar toggle). */
 export function toggleEditorMode(): void {
-  if (!app.currentUuid) return;
+  if (!app.currentUuid && !app.viewer) return;
   if (editorModeToggle) editorModeToggle();
   else app.editorTab = app.editorTab === 'write' ? 'preview' : 'write';
 }
@@ -1760,6 +1760,13 @@ async function saveViewNodes(id: string, nodes: StoredNode[]): Promise<void> {
   if (app.activeViewId === id) await loadActiveView();
 }
 
+/** Replace the active view's stored tree with `nodes` (a drag/drop result). */
+export async function saveActiveViewNodes(nodes: StoredNode[]): Promise<void> {
+  const id = app.activeViewId;
+  if (!id || !inView()) return;
+  await saveViewNodes(id, nodes);
+}
+
 /** Take the node at `path` out of the active view; the page itself stays. */
 export async function viewRemoveNode(path: number[]): Promise<void> {
   const id = app.activeViewId;
@@ -1775,19 +1782,22 @@ export async function viewMoveNode(path: number[], delta: -1 | 1): Promise<void>
   if (next !== app.viewNodes) await saveViewNodes(id, next);
 }
 
-/** Add a reference to page `uuid` at the end of view `viewId`, whether or not it is the active one. */
-export async function addPageToView(viewId: string, uuid: string): Promise<void> {
+/** Add a reference to object `uuid` at the end of view `viewId`, whether or not it is the active one. */
+export async function addObjectToView(viewId: string, uuid: string): Promise<void> {
   try {
     const stored = viewId === app.activeViewId && inView()
       ? app.viewNodes
       : await invoke<StoredNode[]>('view_nodes', { uuid: viewId });
-    await invoke('view_update', { uuid: viewId, title: null, nodes: appendPage(stored, uuid) });
+    await invoke('view_update', { uuid: viewId, title: null, nodes: appendObject(stored, uuid) });
   } catch (e) {
     setError(String(e));
     return;
   }
   if (app.activeViewId === viewId) await loadActiveView();
 }
+
+/** The older name of {@link addObjectToView}. */
+export const addPageToView = addObjectToView;
 
 /** Set the collapsed folders of the open vault and remember them in ui.toml. */
 export function setCollapsedFolders(paths: string[]): void {
@@ -1972,7 +1982,7 @@ export async function newPage(path = ''): Promise<string | undefined> {
     const uuid = await vaultWrite(() =>
       invoke<string>('page_create', { title: NEW_PAGE_TITLE, slug: null, virtualPath: path || null }),
     );
-    if (viewId) await addPageToView(viewId, uuid);
+    if (viewId) await addObjectToView(viewId, uuid);
     await loadPages();
     app.selectTitleUuid = uuid;
     app.editorTab = 'write';

@@ -12,6 +12,7 @@
   import { maxPanelWidth, rightPanelMax, RIGHT_MIN } from '#lib/layout.js';
   import { controlTitle } from '#lib/toolbar.js';
   import { IS_MOBILE } from '#lib/platform.js';
+  import { viewerById } from '#lib/viewers/registry.js';
 
   // The edit/preview toggle floats at the bottom right of the editor, on every
   // window width (spec `desktop-window-toolbar`, "Edit and preview toggle").
@@ -22,6 +23,10 @@
   function toggleMode() {
     if (actionAvailable(modeAction, appActions)) modeAction.run(appActions);
   }
+
+  const viewerEditable = $derived(
+    app.viewer ? viewerById(app.viewer.viewer)?.editable === true : app.currentUuid !== null,
+  );
 
   // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -74,6 +79,21 @@
   {/if}
 {/snippet}
 
+{#snippet modeButton()}
+  {#if viewerEditable}
+    <button
+      class="floating-mode"
+      data-testid="floating-mode"
+      data-mode={app.editorTab}
+      title={controlTitle(modeLabel, modeAction.hotkey)}
+      aria-label={modeLabel}
+      onclick={toggleMode}
+    >
+      <ModeIcon size={18} />
+    </button>
+  {/if}
+{/snippet}
+
 {#if app.diff || app.mainView || app.viewer || app.currentUuid}
   <div class="editor-area" class:is-resizing={isResizingBacklinks}>
     {#if app.diff}
@@ -100,6 +120,7 @@
         {@render temporaryBar()}
         <div class="editor-body">
           <ObjectViewer uuid={app.viewer.uuid} viewer={app.viewer.viewer} />
+          {@render modeButton()}
         </div>
       </div>
     {:else if app.currentUuid}
@@ -107,17 +128,8 @@
       <div class="editor-wrap" class:temporary={temporary !== null}>
         {@render temporaryBar()}
         <div class="editor-body">
-        <PageEditor uuid={app.currentUuid} />
-        <button
-          class="floating-mode"
-          data-testid="floating-mode"
-          data-mode={app.editorTab}
-          title={controlTitle(modeLabel, modeAction.hotkey)}
-          aria-label={modeLabel}
-          onclick={toggleMode}
-        >
-          <ModeIcon size={18} />
-        </button>
+          <PageEditor uuid={app.currentUuid} />
+          {@render modeButton()}
         </div>
       </div>
     {/if}

@@ -161,7 +161,7 @@ reads nor rewrites it until one class is removed by hand.
 - **Directory**: `vault/<uuid>/`
 - **Files**: `meta.ttl`, `view.toml` (no `page.md`)
 - **Description**: An alternative sidebar tree over the same objects.
-  `meta.ttl` has one `schema:hasPart` per page the view lists; `view.toml`
+  `meta.ttl` has one `schema:hasPart` per object the view lists; `view.toml`
   holds the tree. The default view is described under
   [Sidebar layout](#sidebar-layout).
 

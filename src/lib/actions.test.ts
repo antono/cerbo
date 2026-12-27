@@ -451,6 +451,11 @@ describe('object kind commands (spec `object-creation`)', () => {
     expect(actionById('object.new.view').hotkey).toBeUndefined();
   });
 
+  it('offers the mode toggle for an editable viewer without a page too', () => {
+    expect(actionAvailable(actionById('page.mode'), context({ currentUuid: null, modeAvailable: true }))).toBe(true);
+    expect(actionAvailable(actionById('page.mode'), context({ currentUuid: null, modeAvailable: false }))).toBe(false);
+  });
+
   it('offers Rename view and Delete view only for a view of the person\'s own', () => {
     const ids = (ctx: ActionContext) => availableActions(ctx).map((a) => a.id);
     expect(ids(context())).not.toContain('view.rename');
