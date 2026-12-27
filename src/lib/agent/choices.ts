@@ -72,9 +72,96 @@ export function canChoose(state: SessionState | null): boolean {
   return state === 'idle' || state === 'working';
 }
 
-/** The options whose label, id or hint contain `query`, case-insensitive. */
+/** Lowercase, accent-free alphanumeric words of a text. */
+function searchWords(text: string): string[] {
+  return text
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+type Searchable = {
+  tokens: string[];
+  compact: string;
+  label: string;
+  value: string;
+  hint: string;
+};
+
+function searchable(o: ChoiceOption): Searchable {
+  const fields = [o.label, o.value, o.hint ?? ''];
+  const tokens = fields.flatMap(searchWords);
+  const lower = fields.map((f) => f.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase());
+  return { tokens, compact: tokens.join(''), label: lower[0], value: lower[1], hint: lower[2] };
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  let i = 0;
+  for (const ch of haystack) {
+    if (ch === needle[i]) i += 1;
+    if (i === needle.length) return true;
+  }
+  return false;
+}
+
+/**
+ * How tightly one query token matches an option:
+ * 4 an exact word, 3 the start of a word, 2 inside a word (or joined words,
+ * so `gpt5` finds `gpt-5`), 1 a fuzzy subsequence (a typo like `deepsek`), 0 none.
+ */
+function tokenScore(token: string, s: Searchable): number {
+  let best = 0;
+  for (const word of s.tokens) {
+    if (word === token) return 4;
+    if (word.startsWith(token)) best = Math.max(best, 3);
+    else if (word.includes(token)) best = Math.max(best, 2);
+  }
+  if (best === 0 && s.compact.includes(token)) best = 2;
+  if (best === 0 && token.length >= 2 && isSubsequence(token, s.compact)) best = 1;
+  return best;
+}
+
+/**
+ * Filter choices by a flexible search: every word of `query` must match some
+ * part of the option (label, id or hint), in any order, ignoring case and
+ * punctuation. Words match exact names, prefixes (`deeps` → `deepseek`),
+ * substrings (`router` → `openrouter`) or a fuzzy subsequence for typos.
+ * For each query word the tightest match found among the options wins, so
+ * `go deepseek` and `deeps go` both find DeepSeek in OpenCode Go first (and
+ * an exact word `go` does not drag in every `google` model).
+ */
 export function filterOptions(options: readonly ChoiceOption[], query: string): ChoiceOption[] {
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   if (!q) return [...options];
-  return options.filter((o) => [o.label, o.value, o.hint ?? ''].some((t) => t.toLowerCase().includes(q)));
+  const lower = q.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
+  const words = searchWords(q);
+  if (words.length === 0) {
+    return options.filter((o) => [o.label, o.value, o.hint ?? ''].some((t) => t.toLowerCase().includes(lower)));
+  }
+  const items = options.map((option, index) => ({ option, index, s: searchable(option) }));
+  const best = words.map((word) => Math.max(0, ...items.map(({ s }) => tokenScore(word, s))));
+  if (best.some((score) => score === 0)) return [];
+  const compactQuery = words.join('');
+  const scored: { option: ChoiceOption; score: number; index: number }[] = [];
+  for (const item of items) {
+    let score = 0;
+    let ok = true;
+    for (let i = 0; i < words.length; i += 1) {
+      const one = tokenScore(words[i], item.s);
+      if (one < best[i]) {
+        ok = false;
+        break;
+      }
+      score += one;
+    }
+    if (!ok) continue;
+    if (item.s.label === lower || item.s.value === lower) score += 10;
+    else if (item.s.label.startsWith(lower) || item.s.value.startsWith(lower)) score += 3;
+    if (item.s.compact.includes(compactQuery)) score += 1;
+    scored.push({ option: item.option, score, index: item.index });
+  }
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+  return scored.map(({ option }) => option);
 }

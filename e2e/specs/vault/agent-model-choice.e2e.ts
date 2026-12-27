@@ -23,6 +23,9 @@ const SCRIPT = {
         { value: 'default', name: 'Default (recommended)', description: 'The agent picks' },
         { value: 'sonnet', name: 'Sonnet' },
         { value: 'haiku-137', name: 'Haiku 137' },
+        { value: 'opencode-go/deepseek-v4.1-flash', name: 'OpenCode Go / DeepSeek V4.1 Flash' },
+        { value: 'opencode/deepseek-v4.1-flash', name: 'OpenCode / DeepSeek V4.1 Flash' },
+        { value: 'google-vertex/deepseek-v4.1-flash', name: 'Vertex / DeepSeek V4.1 Flash' },
         ...Array.from({ length: 40 }, (_, i) => ({ value: `extra-${i}`, name: `Extra model ${i}` })),
       ],
     },
@@ -159,7 +162,14 @@ describe('model and effort of agents', () => {
   it('lists many models in pieces and filters them', async () => {
     await byTestId('session-model').click();
     await byTestId('session-model-filter').waitForDisplayed({ timeout: 5_000 });
-    expect((await texts('[data-testid="session-model-option"]')).length).toBe(43);
+    expect((await texts('[data-testid="session-model-option"]')).length).toBe(46);
+    // Service and model in any order, with a prefix: finds DeepSeek in OpenCode Go.
+    await byTestId('session-model-filter').setValue('deeps go');
+    await browser.waitUntil(async () => (await texts('[data-testid="session-model-option"]')).length === 1, {
+      timeout: 5_000,
+      timeoutMsg: 'the flexible filter did not narrow the list',
+    });
+    await expect($('[data-testid="session-model-option"][data-value="opencode-go/deepseek-v4.1-flash"]')).toBeExisting();
     await byTestId('session-model-filter').setValue('Extra model 39');
     await browser.waitUntil(async () => (await texts('[data-testid="session-model-option"]')).length === 1, {
       timeout: 5_000,
@@ -209,6 +219,8 @@ describe('model and effort of agents', () => {
       await byTestId('session-model').click();
       await byTestId('session-model-filter').waitForDisplayed({ timeout: 5_000 });
       await expectOnScreen('[data-testid="session-model-filter"]');
+      await byTestId('session-model-filter').setValue('go deeps');
+      await expectOnScreen('[data-testid="session-model-option"][data-value="opencode-go/deepseek-v4.1-flash"]');
       await byTestId('session-model-filter').setValue('137');
       await expectOnScreen('[data-testid="session-model-option"][data-value="haiku-137"]');
       // Esc closes the list, not the sheet.

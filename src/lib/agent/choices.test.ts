@@ -49,6 +49,39 @@ describe('choices', () => {
     expect(filterOptions(options, '  ')).toHaveLength(3);
   });
 
+  it('finds a model by service and name in any order, with prefixes and fuzzy typos', () => {
+    const catalogue = sessionOptions({
+      id: 'model',
+      kind: 'model',
+      current: null,
+      values: [
+        { value: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek / DeepSeek V4.1 Flash' },
+        { value: 'google-vertex/deepseek-v4.1-flash', name: 'Vertex / DeepSeek V4.1 Flash' },
+        { value: 'openrouter/deepseek/deepseek-v4.1-flash', name: 'OpenRouter / DeepSeek V4.1 Flash' },
+        { value: 'opencode/deepseek-v4.1-flash', name: 'OpenCode / DeepSeek V4.1 Flash' },
+        { value: 'opencode-go/deepseek-v4.1-flash', name: 'OpenCode Go / DeepSeek V4.1 Flash' },
+        { value: 'opencode-go/claude-sonnet-5', name: 'OpenCode Go / Claude Sonnet 5' },
+        { value: 'openai/gpt-5', name: 'OpenAI / GPT-5' },
+      ],
+    });
+    const ids = (q: string) => filterOptions(catalogue, q).map((o) => o.value);
+    expect(ids('go deepseek')).toEqual(['opencode-go/deepseek-v4.1-flash']);
+    expect(ids('deeps go')).toEqual(['opencode-go/deepseek-v4.1-flash']);
+    expect(ids('deepsek go')).toEqual(['opencode-go/deepseek-v4.1-flash']);
+    expect(ids('go claude')).toEqual(['opencode-go/claude-sonnet-5']);
+    expect(ids('router deep')).toEqual(['openrouter/deepseek/deepseek-v4.1-flash']);
+    expect(ids('gpt5')).toEqual(['openai/gpt-5']);
+    expect(ids('open go')).toEqual(['opencode-go/deepseek-v4.1-flash', 'opencode-go/claude-sonnet-5']);
+    expect(ids('deepseek')).toEqual([
+      'deepseek/deepseek-v4.1-flash',
+      'google-vertex/deepseek-v4.1-flash',
+      'openrouter/deepseek/deepseek-v4.1-flash',
+      'opencode/deepseek-v4.1-flash',
+      'opencode-go/deepseek-v4.1-flash',
+    ]);
+    expect(ids('nothing-like-this')).toEqual([]);
+  });
+
   it('only lets a running session choose', () => {
     expect(canChoose('idle')).toBe(true);
     expect(canChoose('working')).toBe(true);
