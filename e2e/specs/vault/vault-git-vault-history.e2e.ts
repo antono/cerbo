@@ -218,7 +218,11 @@ describe('Vault history and trash', () => {
     await byTestId('vault-history-discard-yes').click();
     await waitForTrashCount(1);
     await expect(byTestId('trash-count')).toBeDisplayed();
-    expect(await treeTitles()).not.toContain('Draft idea');
+    // The trash count can update before the page list reloads its tree.
+    await browser.waitUntil(async () => !(await treeTitles()).includes('Draft idea'), {
+      timeout: 10_000,
+      timeoutMsg: 'the discarded page is still in the tree',
+    });
     expect(existsSync(join(sessionVaultDir(), 'vault', draft))).toBe(false);
 
     // The trash replaces the history in the main area.
