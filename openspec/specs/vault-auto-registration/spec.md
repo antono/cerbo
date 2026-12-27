@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change vault-auto-registration. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Auto-register CWD-discovered vault
 When the CWD walk-up finds a vault root that is not present in either the manual registry (`vaults.toml`) or the auto registry (`vaults.auto.toml`), the system SHALL silently record it in `vaults.auto.toml` with the id from its `cerbo.toml` (see `vault-identity`) and the directory name without `.cerbo` as its name. This registration SHALL be idempotent: if the vault path is already in `vaults.auto.toml`, no write occurs. A refused registration (for example a copy of a registered vault) SHALL be a warning on stderr. An old-layout folder is never registered, and `init`, `migrate`, `import-vault`, `daemon`, `mcp`, `agent` and `approvals` SHALL NOT register the vault around the current directory.
 
@@ -58,3 +60,10 @@ The system SHALL provide `cerbo vault approve <id>` that promotes an auto-regist
 - **WHEN** user runs `cerbo vault approve <id>` and the vault's path is already in `vaults.toml`
 - **THEN** the command exits non-zero indicating the vault is already manually registered
 
+### Requirement: init does not register the enclosing vault
+`cerbo init` SHALL NOT auto-register a vault found by the CWD walk-up. It makes a vault in its target folder; the next command run there registers that vault as usual.
+
+#### Scenario: init inside another vault
+- **WHEN** `cerbo init` runs in a folder whose ancestor holds a vault not in any registry
+- **THEN** the ancestor vault is not added to `vaults.auto.toml`
+- **THEN** after a command run in the new vault, `cerbo vault list` shows the new vault only

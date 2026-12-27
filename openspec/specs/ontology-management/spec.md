@@ -111,7 +111,7 @@ When a vault is opened (desktop, daemon or CLI), every Ontology object without `
 - **THEN** a warning SHALL name the object
 
 ### Requirement: Listing an ontology's types
-Listing the types of a prefix (the MCP tool `ontology_read`) SHALL return every class and property declared in the ontology object behind it, imported ontologies included, with label, description and parents. Classes are subjects typed `rdfs:Class` or `owl:Class`; properties are subjects typed `rdf:Property`, `owl:ObjectProperty`, `owl:DatatypeProperty` or `owl:AnnotationProperty`. A prefix with no ontology object SHALL return an empty list.
+Listing the types of a prefix (`ontology_read`) SHALL return every class and property declared in the ontology object behind it, imported ontologies included, with label, description and parents. Classes are subjects typed `rdfs:Class` or `owl:Class`; properties are subjects typed `rdf:Property`, `owl:ObjectProperty`, `owl:DatatypeProperty` or `owl:AnnotationProperty`. A prefix with no ontology object SHALL return an empty list.
 
 #### Scenario: Imported ontology lists its classes
 - **WHEN** an agent lists the types of `foaf` in a vault with the bundled FOAF object
@@ -124,3 +124,19 @@ Listing the types of a prefix (the MCP tool `ontology_read`) SHALL return every 
 #### Scenario: Built-in prefix without an object
 - **WHEN** an agent lists the types of `owl` and no object documents it
 - **THEN** the list SHALL be empty
+
+### Requirement: Vault-owned ontologies
+
+A vault SHALL be able to own an ontology that it creates itself, in the vault's own namespace, with its own prefix registered in `.cerbo/ontology-map.json`. Types SHALL be addable to such an ontology after it was created, each recorded as a class declaration in the ontology object's `meta.ttl` with a label and optional description and parent. Ontologies that are bundled or imported SHALL NOT accept added types.
+
+#### Scenario: Create and extend
+- **WHEN** a vault-owned ontology with prefix `ex` is created and the type `Recipe` is added
+- **THEN** `meta.ttl` of that ontology SHALL declare `Recipe` and `[Pancakes]{ex:Recipe}` SHALL resolve to the vault's namespace followed by `Recipe`
+
+#### Scenario: Taken prefix
+- **WHEN** an ontology is created with a prefix that the map already uses
+- **THEN** the creation SHALL fail and nothing SHALL change
+
+#### Scenario: Imported ontology
+- **WHEN** a type is added to an ontology imported from a URL
+- **THEN** the addition SHALL be refused

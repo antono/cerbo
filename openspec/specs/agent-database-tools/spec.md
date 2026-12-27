@@ -22,8 +22,10 @@ its tables. It SHALL be offered at every agent permission level.
 ### Requirement: Reading a database
 
 The server SHALL offer `database_read`, which takes a database uuid and
-returns its title and, for each table, its name, its columns (name, type and,
-for a `ref` column, the referenced table), the id of each row and each row's
+returns its title and, for each table, its name, its `class` when set, its
+columns (name, type, for a `ref` column the referenced table, and each of
+`multiple`, `unit`, `unit_iri`, `property`, `class` and `options` that is
+set, names as written in `schema.toml`), the id of each row and each row's
 cells in column order. It SHALL refuse a uuid that is not a database and say
 what the object is.
 
@@ -32,6 +34,12 @@ what the object is.
 - **GIVEN** the table "Books" with the columns "Name" and "Year" and two rows
 - **WHEN** the agent calls `database_read` with the database's uuid
 - **THEN** the table "Books" comes back with both columns, both row ids and both rows
+
+#### Scenario: Column meaning
+
+- **GIVEN** column "GPU" of table "Hardware" is an `enum` with `property = "hw:gpu"`, `class = "hw:GPU"` and two options
+- **WHEN** the agent calls `database_read`
+- **THEN** the column comes back with its type, property, class and both options with their `iri` where set
 
 #### Scenario: Not a database
 
@@ -53,9 +61,10 @@ folder and creates a database with one table, "Table", with one column,
 
 The server SHALL offer `database_edit`, which takes a database uuid and one
 edit, the same edits and rules as the desktop grid: add, rename or delete a
-table; add, rename, retype or delete a column; add, update or delete a row by
-its id; give a table its row ids. It SHALL return the database after the edit
-and, for an added row or table, its id or name.
+table; set a table's class; add, rename, retype or delete a column; change a
+column's other attributes; rename an option of an `enum` column; add, update
+or delete a row by its id; give a table its row ids. It SHALL return the
+database after the edit and, for an added row or table, its id or name.
 
 #### Scenario: Adding a row
 
@@ -66,6 +75,16 @@ and, for an added row or table, its id or name.
 
 - **WHEN** the agent calls `database_edit` with `{"kind": "updateRow", "table": "Books", "id": "<row id>", "cells": {"Year": "137"}}`
 - **THEN** only that row's "Year" changes and every other cell and row stays
+
+#### Scenario: Giving a column a meaning
+
+- **WHEN** the agent calls `database_edit` with `{"kind": "updateColumn", "table": "Hardware", "column": "GPU", "property": "hw:gpu", "class": "hw:GPU"}`
+- **THEN** `schema.toml` holds both attributes for "GPU", its other attributes and every cell stay
+
+#### Scenario: Multiple values from an agent
+
+- **WHEN** the agent sets a multiple `enum` cell with `{"Tags": ["gpu", "linux"]}`
+- **THEN** the cell holds both values, and a single string with a line break in it is accepted as the same two values
 
 ### Requirement: Edit validation
 

@@ -19,15 +19,19 @@ The Agent tab SHALL show the session as a feed: the user's messages, the agent's
 
 ### Requirement: Header controls
 
-The tab header SHALL show the name of the chosen agent, the connection state, a New session action, a Sessions list and an Agent settings button. Agent settings SHALL hold the agent picker (OpenCode, Claude Code, and Cerbo's built-in agent Agilo) together with the other settings of the agent, the permission control among them. Picking another agent SHALL start a new session with it, unless that agent is not set up or signed in, in which case the tab SHALL show how to do that.
+The tab header SHALL show the name of the chosen agent, the connection state, a New session action, a Sessions list and an Agent settings button. Agent settings SHALL hold the agent picker (OpenCode, Claude Code, Cerbo's built-in agent Agilo, Codex and Antigravity) together with the other settings of the agent, the permission control among them. Picking another agent SHALL start a new session with it, unless that agent is not set up or signed in, in which case the tab SHALL show how to do that.
 
 #### Scenario: Switch agent
-- **WHEN** the user opens Agent settings and picks Claude Code
-- **THEN** a new session SHALL start with Claude Code
+- **WHEN** the user opens Agent settings and picks Claude Agent
+- **THEN** a new session SHALL start with Claude Agent
 
-### Requirement: Composer
+#### Scenario: Pick Codex or Antigravity
+- **WHEN** Codex or Antigravity is available and the user picks it
+- **THEN** the chosen agent is remembered and a new session starts with it, or the sign-in hint is shown when it is not signed in
 
-The composer SHALL send on Enter and add a new line on Shift+Enter. A new message SHALL start with no context: the open page SHALL NOT be added on its own. The composer SHALL show the context the person added as removable chips: pages and objects as a chip with their title, passages as a quote chip with the start of the passage and its source. Typing `@` SHALL offer vault pages; choosing one SHALL put the page into the message text, in place of the typed `@query`, as a pill with its title that is removed as a whole. The message SHALL be sent with each pill as the Markdown link `[Title](cerbo:///<uuid>)` in its text and SHALL NOT add the page as context. A sent or waiting message SHALL show each `cerbo:///` link of its text as a pill with the title that opens the object. Pasted content SHALL be inserted as plain text. While the agent works or is still starting, a message that is sent SHALL wait in a queue and go out when the agent is free, and the person SHALL be able to take a waiting message out of the queue. While the agent works, a cancel action SHALL be shown beside send; cancelling SHALL put the waiting messages back into the composer.
+#### Scenario: Send context alone### Requirement: Composer
+
+The composer SHALL send on Enter and add a new line on Shift+Enter. A new message SHALL start with no context: the open page SHALL NOT be added on its own. The composer SHALL show the context the person added as removable chips: pages and objects as a chip with their title, passages as a quote chip with the start of the passage and its source. Typing `@` SHALL offer vault pages; choosing one SHALL put the page into the message text, in place of the typed `@query`, as a pill with its title that is removed as a whole. The message SHALL be sent with each pill as the Markdown link `[Title](cerbo:///<uuid>)` in its text and SHALL NOT add the page as context. A sent or waiting message SHALL show each `cerbo:///` link of its text as a pill with the title that opens the object. Pasted content SHALL be inserted as plain text. The message SHALL be sendable when it has some text or at least one context chip; with an empty field the context chips SHALL be the whole message, and the agent SHALL get no empty text block; pasted files SHALL become attachments. While the agent works or is still starting, a message that is sent SHALL wait in a queue and go out when the agent is free, and the person SHALL be able to take a waiting message out of the queue. While the agent works, a cancel action SHALL be shown beside send; cancelling SHALL put the waiting messages back into the composer.
 
 #### Scenario: No context by default
 - **WHEN** a page is open and the person types a message and sends it without adding context
@@ -61,6 +65,19 @@ The composer SHALL send on Enter and add a new line on Shift+Enter. A new messag
 #### Scenario: Remove a context chip
 - **WHEN** the user removes a chip and sends
 - **THEN** the message SHALL be sent without that entry as context
+
+#### Scenario: Paste text
+- **WHEN** the user pastes formatted text
+- **THEN** it SHALL be inserted as plain text and no attachment SHALL be added
+
+
+- **WHEN** the composer holds a quote chip with a comment and its field is empty
+- **THEN** the send action SHALL be enabled
+- **AND** sending SHALL send the quote chip as the whole message, with no text block
+
+#### Scenario: Nothing to send
+- **WHEN** the field holds only spaces and there is no context chip
+- **THEN** the send action SHALL be disabled
 
 ### Requirement: Approval cards
 
@@ -114,14 +131,18 @@ When the turn's `page_changed` events for that object carry files, clicking the 
 
 ### Requirement: Vault objects in replies are links
 
-The agent SHALL be told, in its MCP server instructions and its `usage` guide, to write every page, attachment, view or vocabulary it names as a `[title](cerbo://<vault>/<uuid>)` link, with the vault's id and a UUID taken from a tool result (never an invented one). The vault-local form `cerbo:///<uuid>` stays the form of links in page text. Clicking a `cerbo:` link in a reply SHALL open the object as a page link does: a page in the editor, an image or PDF attachment and an object with a viewer in that viewer, any other attachment in its default application, a view in the sidebar, the vocabulary of a `…#Term` link. A link to an object of another registered vault SHALL switch to that vault first.
+The agent SHALL be told, in its MCP server instructions and its `usage` guide, the vault's id and to write every page, attachment, view or vocabulary it names in a reply as a `[title](cerbo://<vault>/<uuid>)` link with a UUID taken from a tool result, so that the link opens from any application where `cerbo:` links reach Cerbo. Page text SHALL keep the `cerbo:///<uuid>` form. When the daemon does not report the vault id, the instructions SHALL ask for `[title](cerbo:///<uuid>)`. Clicking a `cerbo:` link in a reply SHALL open the object as a page link does: a page in the editor, an attachment in its default application, a view in the sidebar, the vocabulary of a `…#Term` link. A link to an object of another registered vault SHALL switch to that vault first.
+
+#### Scenario: Instructions name the vault
+- **WHEN** an agent connects to the MCP server of vault `W`
+- **THEN** the server instructions SHALL contain `W` and the link form `cerbo://W/<uuid>`
 
 #### Scenario: Open a page from a reply
-- **WHEN** the user clicks `[Trip](cerbo:///P)` in a reply and `P` is a page of the open vault
+- **WHEN** the user clicks `[Trip](cerbo:///P)` or `[Trip](cerbo://W/P)` in a reply and `P` is a page of the open vault `W`
 - **THEN** page `P` SHALL open in the editor
 
 #### Scenario: Open an attachment from a reply
-- **WHEN** the user clicks a link to an attachment of the open vault that no viewer shows
+- **WHEN** the user clicks a link to an attachment of the open vault
 - **THEN** the file SHALL open in its default application
 
 #### Scenario: Object of another vault
@@ -130,7 +151,7 @@ The agent SHALL be told, in its MCP server instructions and its `usage` guide, t
 
 ### Requirement: Empty and error states
 
-With no agent available the tab SHALL explain how to install one and which commands Cerbo looks for. With the chosen agent not signed in the tab SHALL say how to sign in; for Agilo it SHALL show the form for its settings instead. With the daemon unreachable it SHALL show the daemon-unavailable message with Retry.
+With no agent available the tab SHALL explain how to install one and which commands Cerbo looks for, including `codex-acp` and `agy`. With the chosen agent not signed in the tab SHALL say how to sign in; for Agilo it SHALL show the form for its settings instead. With the daemon unreachable it SHALL show the daemon-unavailable message with Retry.
 
 #### Scenario: No agent installed
 - **WHEN** no agent is found
@@ -191,3 +212,55 @@ The tree's row menu of a page or any other object SHALL offer **Add to chat cont
 #### Scenario: Add a database
 - **WHEN** the person adds the database "Contacts" from the tree
 - **THEN** the message SHALL carry the database as context
+
+### Requirement: Paste from the system clipboard
+
+When a paste into the composer carries no file, and its text is empty or only the path list a file manager leaves beside copied files, the composer SHALL ask the system clipboard for copied files and, without any, for a picture, and SHALL attach what it gets within the limits of a message. A picture taken this way SHALL be named `pasted-image.png`. With nothing on the clipboard the text SHALL be pasted as plain text.
+
+#### Scenario: A picture the webview did not expose
+- **WHEN** a picture is on the system clipboard and the paste event carries no file and no text
+- **THEN** the composer SHALL show the chip `pasted-image.png` with a thumbnail
+
+#### Scenario: A picture the webview exposes
+- **WHEN** a picture is on the system clipboard and the person presses Ctrl+V in the composer
+- **THEN** the composer SHALL show one chip for the picture
+
+#### Scenario: Files copied in a file manager
+- **WHEN** the person copied `report.pdf` in a file manager and pastes into the composer
+- **THEN** the composer SHALL show the chip `report.pdf` and SHALL NOT insert the file's path as text
+
+#### Scenario: Plain text
+- **WHEN** the clipboard holds only the text `hello`
+- **THEN** `hello` SHALL be inserted as plain text and no chip SHALL appear
+
+### Requirement: Attach files to a message
+
+The composer SHALL take files as attachments of the message being written, three ways: pasting them, dropping them on the agent panel, and choosing them with an attach button that opens the system's file chooser. Each attachment SHALL be a removable chip above the field with the file's name and size, and a picture SHALL show a thumbnail. A message SHALL be sendable with attachments and no text. At most 10 files of at most 10 MiB each and 20 MiB together SHALL be attached to one message; a file over a limit SHALL NOT be attached and the composer SHALL say why. A message that waits for the agent SHALL keep its attachments, and cancelling the turn SHALL bring them back into the composer with its text. A sent message SHALL show its attachments as chips with their names. On a phone-sized window the attach button and the chips SHALL be on screen.
+
+#### Scenario: Paste a picture
+- **WHEN** the user pastes a picture from the clipboard
+- **THEN** a chip with its name and a thumbnail SHALL appear above the field and the field's text SHALL NOT change
+
+#### Scenario: Drop a file
+- **WHEN** the user drops a file from another application on the agent panel
+- **THEN** it SHALL be attached
+
+#### Scenario: Choose a file on a phone
+- **WHEN** the user taps the attach button and chooses a file
+- **THEN** it SHALL be attached
+
+#### Scenario: Send only an attachment
+- **WHEN** a picture is attached, the field is empty and the user sends
+- **THEN** the message SHALL be sent and SHALL show a chip with the picture's name, and the composer SHALL have no attachments left
+
+#### Scenario: Remove an attachment
+- **WHEN** the user removes an attachment chip and sends
+- **THEN** the message SHALL be sent without that file
+
+#### Scenario: Too large
+- **WHEN** the user attaches a file of 11 MiB
+- **THEN** it SHALL NOT be attached and the composer SHALL say that a file may be at most 10 MiB
+
+#### Scenario: Cancel brings attachments back
+- **WHEN** a message with an attachment waits for the agent and the user cancels the turn
+- **THEN** the attachment SHALL be in the composer again
