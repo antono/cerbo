@@ -20,4 +20,4 @@
 
 - [x] 4.1 Update `cli/man/cerbo.md` for provider config sharing
 - [x] 4.2 Run targeted Rust tests, `nix build .#cerboid .#cerbo`, e2e spec, OpenSpec validation (lib 159, sessions opencode 5, real OpenCode sandbox turn passed, e2e `agent-opencode-provider` 2 passing, OpenSpec strict valid; `nix build .#cerbo .#cerboid .#cerbo-desktop` in progress at commit time)
-- [ ] 4.3 Commit and push cerbo (main and the tracked agent branch), update the-flake cerbo input, switch with `nh home switch --no-rom`, verify live `opencode acp` turn, commit and push the-flake
+- [x] 4.3 Commit and push cerbo (main and the tracked agent branch), update the-flake cerbo input, switch with `nh home switch --no-rom`, verify live `opencode acp` turn, commit and push the-flake
