@@ -128,9 +128,6 @@ let
   };
 
   # The desktop package patches its Tauri config for the frontend it embeds.
-  # The dependency build needs a stand-in frontend (it only compiles the
-  # workspace's dummy crates, never the real frontend), so the frontend
-  # package stays out of the shared Rust dependency derivation.
   desktopPatch = frontend: ''
     # The cdylib in src-tauri/Cargo.toml is for Android: drop it here, or
     # the build would link a 230 MiB libcerbo_lib.so for nothing.
@@ -142,20 +139,16 @@ let
     mv src-tauri/tauri.conf.json.tmp src-tauri/tauri.conf.json
   '';
 
-  dummyFrontend = pkgs.runCommand "cerbo-dummy-frontend" { } ''
-    mkdir -p $out
-    printf '<!doctype html>\n' > $out/index.html
-  '';
-
   # Build the dependencies of all three Rust packages once, into one target
   # directory. Each package's cargo invocation has its own feature set, so
   # the three exact commands are run here; the final packages then find their
   # matching dependency artifacts already built and only compile their own
   # crates. This avoids compiling zbus, tokenizers, fastembed and the rest
-  # two or three times.
+  # two or three times. The dummy source of buildDepsOnly does not run
+  # `postPatch`: no Tauri config or frontend is needed to build the
+  # dependencies, and the frontend stays out of this derivation.
   cargoArtifacts = craneLib.buildDepsOnly (common // {
     pname = "cerbo-workspace";
-    postPatch = desktopPatch dummyFrontend;
     # `cargo check` would compile the dependencies a second time.
     cargoCheckCommand = "true";
     buildPhaseCargoCommand = ''
@@ -167,6 +160,15 @@ let
       cargoWithProfile test --locked -p cerbo --no-run -p cerbo-core
       cargoWithProfile test --locked -p cerboid --no-run
       cargoWithProfile test --locked -p cerbo-desktop --no-run
+    '';
+    # The dummy workspace crates are not products: without removing their
+    # binaries, the final packages would inherit a do-nothing `cerboid` next
+    # to `cerbo` and tests that look for it would try to start it.
+    postBuild = ''
+      rm -f target/release/cerbo target/release/cerboid target/release/cerbo-fake-agent target/release/cerbo-desktop target/release/libcerbo_lib.so
+    '';
+    postCheck = ''
+      rm -f target/release/cerbo target/release/cerboid target/release/cerbo-fake-agent target/release/cerbo-desktop target/release/libcerbo_lib.so
     '';
     doCheck = true;
   });
