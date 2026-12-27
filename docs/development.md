@@ -77,8 +77,16 @@ Release builds go through Nix:
 nix build .#cerbo            # CLI binary          -> result/bin/cerbo
 nix build .#cerbo-desktop    # desktop app         -> result/bin/cerbo-desktop
 nix build .#cerboid          # daemon              -> result/bin/cerboid
-nix flake check              # release workflow, version script, atomic writes, Home Manager module, daemon socket activation
+nix flake check              # Rust tests of the three packages, release workflow, version script, atomic writes, Home Manager module, daemon socket activation
 ```
+
+The packages build without running the Rust tests, so installing Cerbo does
+not wait for them. The tests are the flake checks `cerbo-tests` (the CLI and
+core), `cerboid-tests` and `cerbo-desktop-tests`: always run
+`nix flake check` before merging, or one of them with
+`nix build .#checks.x86_64-linux.cerboid-tests -L`. They run again only when
+the Rust source, `Cargo.lock` or the build settings change (the desktop's also
+when the frontend does).
 
 The e2e suite runs `result/bin/cerbo-desktop`: build it with
 `nix build .#cerbo-desktop` (not `--no-link`) before `bun run test:e2e`, or
@@ -116,16 +124,16 @@ the same checkout stops at once, saying that the port is taken.
 For day-to-day runs, `bun run test:e2e:local` (in the dev shell) builds the
 three binaries with cargo instead and runs the suite against them; arguments
 go to wdio (`bun run test:e2e:local --spec e2e/specs/vault/agent-panel.e2e.ts`).
-After a small change that takes about a minute to build; `nix build` of the
-three packages takes two to three minutes, because it also runs their Rust
-tests. Run the `nix build` route before merging: it tests the packaged app.
+After a small change that takes about a minute to build; `nix build` compiles
+the project's own crates from the start every time. Run the `nix build` route
+before merging: it tests the packaged app.
 
 The Nix packages are built with [crane](https://github.com/ipetkov/crane)
 (`nix/pkgs.nix`). Their Rust dependencies are built once for the whole
 workspace (`cerbo-workspace-deps`), and only a change to `Cargo.lock`, a
 `Cargo.toml` or the build settings repeats that dependency build; the three
-packages then reuse it and compile only their own crates and tests. RocksDB
-is not compiled: on Linux oxigraph links the one of nixpkgs (the feature
+packages then reuse it and compile only their own crates, and so do the test
+checks. RocksDB is not compiled: on Linux oxigraph links the one of nixpkgs (the feature
 `rocksdb-pkg-config` in `core/Cargo.toml`), so a Linux build outside the dev
 shell needs RocksDB 9.10 or newer that `pkg-config` finds. Android compiles
 oxigraph's bundled copy. The Rust dependency build sees only the Rust crates,

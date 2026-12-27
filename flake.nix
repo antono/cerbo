@@ -85,6 +85,12 @@
           inherit screenshot;
         };
 
+        # The Rust tests of each package (nix/pkgs.nix): the packages
+        # themselves build without running them.
+        checks.cerbo-tests = cerbo-pkgs.tests.cerbo-tests;
+        checks.cerboid-tests = cerbo-pkgs.tests.cerboid-tests;
+        checks.cerbo-desktop-tests = cerbo-pkgs.tests.cerbo-desktop-tests;
+
         checks.release-workflow = pkgs.runCommand "release-workflow-check" {
           nativeBuildInputs = [ pkgs.actionlint ];
         } ''

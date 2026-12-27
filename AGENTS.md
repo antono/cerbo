@@ -100,7 +100,9 @@ nix build .#cerbo-desktop
 # Build the daemon
 nix build .#cerboid
 
-# Run build checks (each package build also runs its Rust tests)
+# Before a merge: build the packages, then run the checks. The Rust tests are
+# checks (cerbo-tests, cerboid-tests, cerbo-desktop-tests); a package build
+# does not run them.
 nix build .#cerbo .#cerbo-desktop .#cerboid
 nix flake check
 ```
