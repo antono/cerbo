@@ -43,7 +43,7 @@ export function panelView(input: {
 
 export const AGENT_LABELS: Record<AgentKind, string> = {
   opencode: 'OpenCode',
-  claude: 'Claude Code',
+  claude: 'Claude Agent',
   agilo: 'Agilo',
 };
 

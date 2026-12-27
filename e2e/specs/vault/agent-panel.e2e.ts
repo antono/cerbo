@@ -437,6 +437,7 @@ describe('the Agent tab with a scripted agent', () => {
     const opencode = $('[data-testid="agent-picker-option"][data-value="opencode"]');
     await opencode.waitForDisplayed({ timeout: 5_000 });
     expect(await $$('[data-testid="agent-picker-option"]').length).toBe(3);
+    expect(await $('[data-testid="agent-picker-option"][data-value="claude"]').getProperty('textContent')).toContain('Claude Agent');
     if (process.env.CERBO_E2E_SHOT_PICKER) await browser.saveScreenshot(process.env.CERBO_E2E_SHOT_PICKER);
     await browser.keys('Escape');
     await opencode.waitForDisplayed({ reverse: true, timeout: 5_000 });
@@ -865,6 +866,7 @@ describe('the Agent tab with a scripted agent', () => {
       const option = $('[data-testid="agent-picker-option"][data-value="claude"]');
       await option.waitForDisplayed({ timeout: 5_000 });
       await expectOnScreen('[data-testid="agent-picker-option"][data-value="claude"]');
+      expect(await option.getProperty('textContent')).toContain('Claude Agent');
       await browser.keys('Escape');
       await option.waitForExist({ reverse: true, timeout: 5_000 });
 

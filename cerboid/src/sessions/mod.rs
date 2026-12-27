@@ -314,7 +314,7 @@ fn login_hint(kind: AgentKind) -> &'static str {
 fn agent_title(kind: AgentKind) -> &'static str {
     match kind {
         AgentKind::Opencode => "OpenCode",
-        AgentKind::Claude => "Claude Code",
+        AgentKind::Claude => "Claude Agent",
         AgentKind::Agilo => "Agilo",
     }
 }
@@ -1813,6 +1813,11 @@ mod tests {
 
     fn ev(seq: u64, body: SessionEventBody) -> SessionEvent {
         SessionEvent { seq, at: "t".into(), body }
+    }
+
+    #[test]
+    fn claude_is_named_as_the_panel_names_it() {
+        assert_eq!(agent_title(AgentKind::Claude), "Claude Agent");
     }
 
     #[test]

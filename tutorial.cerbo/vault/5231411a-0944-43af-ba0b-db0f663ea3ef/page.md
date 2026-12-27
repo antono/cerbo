@@ -16,7 +16,7 @@ A new or cloned vault goes into Cerbo's vault storage as a folder named after it
 
 The **[Agent tab]{schema:DefinedTerm}** is in the right sidebar. In its header:
 
-- The gear **Agent settings**, where you pick the agent: [OpenCode]{schema:SoftwareApplication}, [Claude Code]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
+- The gear **Agent settings**, where you pick the agent: [OpenCode]{schema:SoftwareApplication}, [Claude Agent]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
 - **Connection state** of the agent.
 - **New session** and **Sessions**, a list of earlier conversations.
 - A **context pill** next to the model: how full the model's context window is (amber from 70%, red from 90%). Tap it to see the tokens, the cost and what fills the window.
