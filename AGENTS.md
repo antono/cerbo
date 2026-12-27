@@ -12,6 +12,11 @@ Every feature (and every change of behaviour) starts as an OpenSpec change in
 first, then implement it task by task and tick `tasks.md` as you go. Only a
 pure refactor, tooling or docs change goes without one.
 
+When a change is finished — all tasks ticked and the verification green —
+propose archiving it yourself with the `openspec-archive-change` skill (sync
+its delta specs into `openspec/specs/`, move it to `openspec/changes/archive/`);
+do not wait for the user to ask. Archive only after the user agrees.
+
 ## Development Environment (devenv)
 
 The development shell is [devenv](https://devenv.sh) (`devenv.nix`). The
