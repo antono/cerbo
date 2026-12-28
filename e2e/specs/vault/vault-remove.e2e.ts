@@ -23,6 +23,15 @@ async function openSelector() {
   await selector().waitForDisplayed({ timeout: 10_000 });
 }
 
+/**
+ * The confirmation, asked from the selector. The selector fades out over the
+ * confirmation: until it is gone it takes the clicks meant for the buttons.
+ */
+async function waitForConfirmFromSelector() {
+  await confirm().waitForDisplayed({ timeout: 10_000 });
+  await selector().waitForExist({ reverse: true, timeout: 10_000 });
+}
+
 /** Find a command in command mode as a phone does it (⋯, Show all commands, type) and tap it unless `run` is false. */
 async function runCommandByTouch(text: string, action: string, run = true) {
   await $('[data-testid="toolbar-more"]').click();
@@ -56,7 +65,7 @@ describe('removing vaults from the list', () => {
 
   it('removes one vault from the list after asking, and keeps its files', async () => {
     await row(LONG_PATH_VAULT_ID).$('[data-testid="vault-remove"]').click();
-    await confirm().waitForDisplayed({ timeout: 10_000 });
+    await waitForConfirmFromSelector();
     expect(await confirm().getText()).toContain('Its files stay in');
     await confirmButton('Remove').click();
     // Back in the selector, one row fewer.
@@ -69,7 +78,7 @@ describe('removing vaults from the list', () => {
 
   it('removes every vault whose folder is gone', async () => {
     await $('[data-testid="vault-selector-remove-missing"]').click();
-    await confirm().waitForDisplayed({ timeout: 10_000 });
+    await waitForConfirmFromSelector();
     expect(await confirm().getText()).toContain('no longer exists');
     await confirmButton('Remove').click();
     await selector().waitForDisplayed({ timeout: 10_000 });

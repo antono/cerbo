@@ -1,4 +1,4 @@
-import { $, browser, expect } from '@wdio/globals';
+import { $, $$, browser, expect } from '@wdio/globals';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -49,7 +49,10 @@ function registeredId(name: string): string {
 }
 
 async function waitForPages() {
-  await $('.page-list .page-btn').waitForDisplayed({ timeout: 60_000 });
+  await browser.waitUntil(async () => (await $$('.page-list .page-btn')).length > 0, {
+    timeout: 60_000,
+    timeoutMsg: 'the vault did not list any pages',
+  });
 }
 
 /** Pick the vault `id` in the vault switcher (command mode works at any size). */
