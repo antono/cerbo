@@ -221,6 +221,13 @@ renames it everywhere (guides, skills, `AGENTS.md` text, man page, tests),
 with no alias for the old name. The daemon's own calls (`Call::*`) and their
 action words are a separate protocol and keep their names.
 
+## Before pushing
+
+Always make sure the E2E suite is green before pushing: wait for the E2E
+GitHub Actions check of the branch or pull request to pass, or run the e2e
+suite of this checkout (`bun run test:e2e`). Never push while E2E is failing,
+cancelled or still running.
+
 ## Session Completion
 
 When ending a work session:
