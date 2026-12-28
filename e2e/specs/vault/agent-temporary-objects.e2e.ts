@@ -54,6 +54,7 @@ async function openPhoneAgentPanel() {
   await entry.click();
   const sheet = byTestId('right-panel-sheet');
   await sheet.waitForDisplayed({ timeout: 5_000 });
+  await waitForSettled('[data-testid="right-panel-sheet"]');
   await sheet.$('[data-testid="right-tab-agent"]').click();
   await byTestId('agent-panel').waitForDisplayed({ timeout: 10_000 });
 }

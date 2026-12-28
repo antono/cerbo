@@ -61,6 +61,9 @@ async function switchTo(id: string) {
   const row = $(`[data-testid="vault-row"][data-vault-id="${id}"] .vault-item`);
   await row.waitForDisplayed({ timeout: 10_000 });
   await row.click();
+  // The selector fades out while the next dialog opens: until it is gone it
+  // covers that dialog's buttons.
+  await $('.vault-selector-modal').waitForExist({ reverse: true, timeout: 5_000 });
 }
 
 async function openVaultInfo() {
@@ -76,12 +79,14 @@ async function runCommand(query: string, id: string) {
   const item = $(`.search-modal [data-action="${id}"]`);
   await item.waitForExist({ timeout: 10_000, timeoutMsg: `command mode does not offer ${id}` });
   await item.click();
+  await $('.search-modal').waitForExist({ reverse: true, timeout: 5_000 });
 }
 
 async function openNewVaultFromSelector() {
   await byTestId('toolbar-vault').click();
   await byTestId('vault-selector-new').waitForDisplayed({ timeout: 10_000 });
   await byTestId('vault-selector-new').click();
+  await $('.vault-selector-modal').waitForExist({ reverse: true, timeout: 5_000 });
   await byTestId('new-vault-dialog').waitForDisplayed({ timeout: 10_000 });
 }
 
