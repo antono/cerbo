@@ -44,7 +44,7 @@
 ## 7. Integration checks
 
 - [x] 7.1 `nix build .#cerbo .#cerbo-desktop`, cargo tests, vitest and svelte-check pass
-- [ ] 7.2 Full e2e suite passes on the `result/` build
+- [x] 7.2 Full e2e suite passes (the green E2E run of `fc03458` on GitHub, on its release build)
 - [ ] 7.3 By hand with a real agent: ask for a detailed report and see a temporary object open with a summary and a link in the chat
 
 ## Workflow follow-up

@@ -12,7 +12,7 @@ The desktop app's main window SHALL open without native window decorations on ev
 #### Scenario: Start the app
 - **WHEN** the user starts the desktop app
 - **THEN** the window SHALL have no native title bar
-- **THEN** the app's own title bar SHALL be visible at the top
+- **THEN** the app's own window toolbar, defined by `desktop-window-toolbar`, SHALL be visible at the top
 
 ### Requirement: App-drawn title bar
 
@@ -33,15 +33,19 @@ The app SHALL draw a title bar, the window toolbar, across the full width of the
 
 ### Requirement: Close button inside the app
 
-The title bar SHALL contain a close button at its top-right corner. It SHALL be reachable with the keyboard, SHALL have the accessible name "Quit Cerbo", and SHALL start the application exit flow defined by `application-lifecycle`. It SHALL be the only window button: there SHALL be no minimize or maximize buttons.
+The toolbar SHALL end with a close button at its top-right corner, set apart from the other controls by a separator. It SHALL be reachable with the keyboard, SHALL have the accessible name "Quit Cerbo", and SHALL start the application exit flow defined by `application-lifecycle`. It SHALL be the only window button: there SHALL be no minimize or maximize buttons. No other control in the window SHALL use the same ✕ glyph.
 
 #### Scenario: Close button visible
 - **WHEN** the app window is open, in any theme and at its minimum width
 - **THEN** the close button SHALL be visible at the top-right corner
 
 #### Scenario: Close button is the only window control
-- **WHEN** the user looks at the title bar
+- **WHEN** the user looks at the toolbar
 - **THEN** it SHALL contain no minimize or maximize button
+
+#### Scenario: Hiding a panel is not a close button
+- **WHEN** the right panel is shown
+- **THEN** it SHALL have no ✕ button, and it SHALL be hidden with the toolbar's right panel toggle
 
 ### Requirement: Window stays resizable without a frame
 

@@ -27,7 +27,7 @@
 
 - [x] 5.1 Run `cargo test` (core, cerboid, cli, src-tauri) and `bun run check` / vitest; fix any failures
 - [x] 5.2 Update the canvas e2e spec for view mode by default and the zoom buttons; verify it with `bun run build` and targeted checks
-- [ ] 5.3 Run the desktop and phone e2e suite and `nix build` for the changed packages before merging
+- [x] 5.3 Run the desktop and phone e2e suite and `nix build` for the changed packages before merging (2026-12-30: vitest, svelte-check, cargo test and nix build pass; e2e: the green E2E run of `fc03458`.)
 
 ## Workflow follow-up
 

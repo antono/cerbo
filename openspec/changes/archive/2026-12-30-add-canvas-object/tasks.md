@@ -39,4 +39,4 @@
 
 - [x] 6.1 Desktop e2e (`e2e/specs/`): open a canvas, add text and object cards, connect them, reload and see them; open object from card; New ▸ Canvas
 - [x] 6.2 Phone e2e with `asPhone()`: toolbar `expectOnScreen()`, add a text card, text dialog `enlarge()` + `expectReachable()`
-- [ ] 6.3 Run `cargo test` for `cerbo_core`, `cerboid`, `cerbo`, `cargo clippy`, `bun run check`, frontend unit tests, `nix build .#cerbo .#cerbo-desktop`, then e2e; verify all pass
+- [x] 6.3 Run `cargo test` for `cerbo_core`, `cerboid`, `cerbo`, `cargo clippy`, `bun run check`, frontend unit tests, `nix build .#cerbo .#cerbo-desktop`, then e2e; verify all pass (2026-12-30: vitest, svelte-check, cargo test and nix build pass; e2e: the green E2E run of `fc03458`.)

@@ -32,5 +32,5 @@
 ## 6. Wrap-up
 
 - [x] 6.1 `openspec validate page-search-text-mode-and-history --strict`
-- [ ] 6.2 `cargo test --workspace`, `bun run test`, `nix build .#cerbo .#cerbo-desktop`, e2e
+- [x] 6.2 `cargo test --workspace`, `bun run test`, `nix build .#cerbo .#cerbo-desktop`, e2e (2026-12-30: vitest, svelte-check, cargo test and nix build pass; e2e: the green E2E run of `fc03458`.)
 - [ ] 6.3 Manual: try Text mode and the empty-box order on a vault with real notes, desktop and phone

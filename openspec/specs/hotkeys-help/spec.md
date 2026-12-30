@@ -17,11 +17,15 @@ The desktop application MUST open keyboard shortcuts help from the "Keyboard sho
 - **THEN** the keyboard shortcuts help SHALL open
 
 ### Requirement: Hotkeys help content
-The keyboard shortcuts help MUST include the vault selector shortcut.
+The keyboard shortcuts help MUST include the vault selector shortcut, the panel toggles, the edit/preview toggle and the command mode shortcut.
 
 #### Scenario: Vault selector shortcut listed
 - **WHEN** the keyboard shortcuts help is open
 - **THEN** it SHALL list the vault selector shortcut
+
+#### Scenario: New shortcuts listed
+- **WHEN** the keyboard shortcuts help is open
+- **THEN** it SHALL list `Ctrl+O`, `Ctrl+\`, `Ctrl+Shift+\`, `Ctrl+E` and `Ctrl+Shift+P` with their actions
 
 ### Requirement: Hotkeys help dismissal
 The hotkeys help modal MUST be dismissible with the existing dialog close behavior.

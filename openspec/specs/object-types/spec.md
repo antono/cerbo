@@ -25,6 +25,10 @@ A type SHALL be diffable when its files are text: Note, Memory, Database, Canvas
 - **WHEN** the text files of a database with the tables "Tasks" and "Bugs" are listed
 - **THEN** they SHALL be `schema.toml`, `tables/Bugs.csv`, `tables/Tasks.csv`
 
+#### Scenario: A canvas diffs its board
+- **WHEN** the text files of a canvas are listed
+- **THEN** they SHALL be `canvas.json`
+
 #### Scenario: An attachment is not diffable
 - **WHEN** the type table is asked whether Attachment is diffable
 - **THEN** it SHALL answer no
