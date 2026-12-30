@@ -1,0 +1,32 @@
+# A workspace of its own: the packages of the main one must not fetch and lock
+# Rune (design D1 of the change `add-cerbruno-native-ui`).
+[workspace]
+
+[package]
+name = "cerbruno"
+version = "0.2.21"
+description = "Native GPU-rendered desktop UI for Cerbo (experimental)"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+
+[dependencies]
+cerbo-core = { path = "../core" }
+pulldown-cmark = { version = "0.13.6", default-features = false }
+regex = "1"
+# Pre-release: every Rune crate must be pinned to the same revision.
+rune = { git = "https://github.com/anomalyco/rune", rev = "81485f63ea61d5a818ba020873cd4478aef8242e" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "81485f63ea61d5a818ba020873cd4478aef8242e" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
