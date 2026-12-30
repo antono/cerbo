@@ -14,6 +14,7 @@ The key ideas of [Cerbo]{schema:SoftwareApplication}, one page each. Every conce
 | [Folder](cerbo:///f4b2d001-939c-4446-877e-965e7003c504) | Where a page lives in the tree |
 | [View](cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a) | An extra sidebar tree for one task |
 | [Database](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825) | Tables of typed rows |
+| [Canvas](cerbo:///94c100d6-d700-4c79-a7e2-49408f64db24) | A board of cards and arrows |
 | [Trash](cerbo:///ccf5b563-0b29-4989-8822-a20d87165457) | Where deleted objects go, ready to restore |
 | [Git Sync](cerbo:///1bcef174-7fda-4ab1-a414-fd0c5f6c9674) | History and sync for the whole vault with [Git]{schema:SoftwareApplication} |
 

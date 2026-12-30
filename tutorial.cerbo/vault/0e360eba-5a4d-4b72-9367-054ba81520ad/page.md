@@ -22,7 +22,7 @@ The topics are grouped by level. Start with **Basic**, which is enough for every
 |---|-------|----------------|
 | 6 | [Annotations](cerbo:///ad5a3acc-9733-4d25-a28d-46a661680af7) | Giving words a type: `[Berlin]{schema:Place}` |
 | 7 | [Search by Meaning](cerbo:///af85cd22-73ce-4be2-9cd0-a49d69d26415) | Finding ideas in any language, offline |
-| 8 | [Views and Databases](cerbo:///c4fdafb7-a0ab-4515-8060-e870a2fa2ae3) | Sidebars for tasks; tables of typed rows |
+| 8 | [Views and Databases](cerbo:///c4fdafb7-a0ab-4515-8060-e870a2fa2ae3) | Sidebars for tasks; tables of typed rows; boards of cards |
 | 9 | [Git Sync](cerbo:///d8ba3fdd-cfe7-4afe-928a-3a3e0e2c1bdd) | History, sync, and a safety net for agent work |
 
 ## 🔴 Advanced

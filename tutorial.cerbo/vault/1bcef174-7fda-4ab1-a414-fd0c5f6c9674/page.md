@@ -9,6 +9,7 @@
 ## Key facts
 
 - Set up with `cerbo git init --remote <url>`, over HTTPS or SSH. Name the repository `<name>.cerbo.git`, like the vault folder. Status and conflicts are shown **per page**, not per file.
+- The **Vault history** button in the toolbar shows the uncommitted changes, each with **View diff** and **Discard changes**, and every commit of the vault.
 - The **History** tab shows a page's commits: **Preview** a change as a word diff, or **Restore** the page as it was.
 - [Cerbo]{schema:SoftwareApplication} writes the commit subject and trailers, so the history says which pages changed and how.
 - An [Agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) gets `git_status`, `git_log`, `git_show`, `git_commit`, `git_sync` and `git_resolve`. Its commits are marked `Cerbo-Trigger: agent`.

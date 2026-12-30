@@ -23,18 +23,30 @@ _:m4 schema:name "Claude Agent" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "19:97" .
 <cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m5 .
-_:m5 schema:name "OpenAI" ;
-	a schema:Organization ;
-	cerbo:position "19:246" .
+_:m5 schema:name "Codex" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "19:141" .
 <cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m6 .
-_:m6 schema:name "composer" ;
+_:m6 schema:name "Antigravity" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "19:178" .
+<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m7 .
+_:m7 schema:name "OpenAI" ;
+	a schema:Organization ;
+	cerbo:position "19:326" .
+<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m8 .
+_:m8 schema:name "composer" ;
 	a schema:DefinedTerm ;
 	cerbo:position "42:12" .
-<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m7 .
-_:m7 schema:name "Berlin" ;
+<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m9 .
+_:m9 schema:name "Berlin" ;
 	a schema:Place ;
 	cerbo:position "44:26" .
-<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m8 .
-_:m8 schema:name "daemon" ;
+<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m10 .
+_:m10 schema:name "temporary object" ;
 	a schema:DefinedTerm ;
-	cerbo:position "74:31" .
+	cerbo:position "74:100" .
+<cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef> schema:mentions _:m11 .
+_:m11 schema:name "daemon" ;
+	a schema:DefinedTerm ;
+	cerbo:position "78:31" .

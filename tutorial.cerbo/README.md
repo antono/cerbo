@@ -33,6 +33,7 @@ The pages of this Cerbo vault, by folder. Cerbo keeps this list up to date.
 - [Annotation](vault/04b567d3-b3ab-4f91-b257-77700c0b4a5d/page.md)
 - [Approval](vault/243eb146-4264-4521-9ddd-b2bc2f9972e8/page.md)
 - [Backlinks](vault/1ed27336-6f65-4cd1-b878-4d918f20e998/page.md)
+- [Canvas](vault/94c100d6-d700-4c79-a7e2-49408f64db24/page.md)
 - [Chat Context](vault/3d8e7ab8-42cb-43ca-9ed5-bf785520b176/page.md)
 - [Database](vault/95417a6b-6fb5-49d0-98d2-7867e21a7825/page.md)
 - [Folder](vault/f4b2d001-939c-4446-877e-965e7003c504/page.md)

@@ -37,4 +37,4 @@ _:m7 schema:name "Text" ;
 <cerbo:///ef0baea4-b6b8-4511-bd35-d4d06666c2d2> schema:mentions _:m8 .
 _:m8 schema:name "JSON Canvas" ;
 	a schema:DefinedTerm ;
-	cerbo:position "54:90" .
+	cerbo:position "54:139" .

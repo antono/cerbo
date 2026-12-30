@@ -9,7 +9,7 @@ _:m0 schema:name "view" ;
 <cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a> schema:mentions _:m1 .
 _:m1 schema:name "query nodes" ;
 	a schema:DefinedTerm ;
-	cerbo:position "11:153" .
+	cerbo:position "11:309" .
 <cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a> schema:mentions _:m2 .
 _:m2 schema:name "SPARQL" ;
 	a schema:ComputerLanguage ;

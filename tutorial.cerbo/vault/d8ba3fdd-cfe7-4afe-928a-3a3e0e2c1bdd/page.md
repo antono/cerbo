@@ -26,6 +26,7 @@ You can also ask the agent: "Commit today's changes with a short summary." Its c
 ## In the desktop app
 
 - The git indicator in the toolbar shows the number of changes and the commits to push (↑) or pull (↓). A click opens one **Commit & sync** dialog: write a message, commit and sync in one go.
+- The **Vault history** button shows the whole vault: uncommitted changes on top, each with **View diff** and **Discard changes** (back to the last commit), and the commits below.
 - **Add vault from git** clones a vault and shows its progress.
 - The **History** tab lists the commits of the open page. **Preview** shows a commit's change as a word diff, and **Restore** brings back the page (text, title and folder, or all files of a database) as that commit left it, as a new commit on top.
 - Remote URL fields have an **HTTPS / SSH** switch.

@@ -11,38 +11,42 @@ _:m1 schema:name "OpenCode" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "5:283" .
 <cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m2 .
-_:m2 schema:name "Model Context Protocol" ;
+_:m2 schema:name "Codex" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "5:323" .
+<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m3 .
+_:m3 schema:name "Model Context Protocol" ;
 	a schema:DefinedTerm ;
 	cerbo:position "7:101" .
-<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m3 .
-_:m3 schema:name "Cerbo" ;
+<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m4 .
+_:m4 schema:name "Cerbo" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "9:83" .
-<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m4 .
-_:m4 schema:name "daemon" ;
+<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m5 .
+_:m5 schema:name "daemon" ;
 	a schema:DefinedTerm ;
 	cerbo:position "43:137" .
-<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m5 .
-_:m5 schema:name "Git" ;
-	a schema:SoftwareApplication ;
-	cerbo:position "134:300" .
 <cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m6 .
-_:m6 schema:name "bubblewrap" ;
+_:m6 schema:name "Git" ;
 	a schema:SoftwareApplication ;
-	cerbo:position "165:90" .
+	cerbo:position "137:300" .
 <cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m7 .
-_:m7 schema:name "OpenAI" ;
-	a schema:Organization ;
-	cerbo:position "168:95" .
+_:m7 schema:name "bubblewrap" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "168:90" .
 <cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m8 .
-_:m8 schema:name "Ollama" ;
-	a schema:SoftwareApplication ;
-	cerbo:position "168:159" .
+_:m8 schema:name "OpenAI" ;
+	a schema:Organization ;
+	cerbo:position "171:95" .
 <cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m9 .
-_:m9 schema:name "llama.cpp" ;
+_:m9 schema:name "Ollama" ;
 	a schema:SoftwareApplication ;
-	cerbo:position "168:199" .
+	cerbo:position "171:159" .
 <cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m10 .
-_:m10 schema:name "schema.org" ;
+_:m10 schema:name "llama.cpp" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "171:199" .
+<cerbo:///1b051d69-606b-42d6-b02b-fc3e117f8156> schema:mentions _:m11 .
+_:m11 schema:name "schema.org" ;
 	a schema:DefinedTermSet ;
-	cerbo:position "182:59" .
+	cerbo:position "185:59" .

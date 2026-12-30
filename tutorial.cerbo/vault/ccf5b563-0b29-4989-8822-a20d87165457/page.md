@@ -11,7 +11,8 @@ The **[trash]{schema:DefinedTerm}** holds deleted objects. Deleting a [Page](cer
 - Lives in the `trash/` folder of the vault.
 - Applies to everyone, at every permission level: even an [Agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) in `auto` mode can't destroy a page.
 - A link to a page in the trash counts as broken until the page is restored.
-- Restore a page from the app, with `page_restore` (agents) or by asking the agent "restore the page I deleted".
+- The **Trash** button in the toolbar opens it: **Restore** brings an object back, and **Empty trash** erases everything in it for good, after asking.
+- Restore a page there, with `page_restore` (agents) or by asking the agent "restore the page I deleted".
 
 ## In the tutorial
 

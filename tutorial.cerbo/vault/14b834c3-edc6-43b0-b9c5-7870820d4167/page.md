@@ -43,6 +43,9 @@ Updating an index page by hand takes about 2 minutes per change. If that happens
 | Tag a thing | `[Berlin]{schema:Place}` |
 | See who links here | Right sidebar → [backlinks](cerbo:///1ed27336-6f65-4cd1-b878-4d918f20e998) |
 | Group pages for a task | Create a view |
+| Lay ideas out on a board | **New canvas**, then `Ctrl+E` to edit |
+| Keep an agent's long answer | **Save to Vault** on its bar |
+| Take back an uncommitted change | **Vault history** → **Discard changes** |
 | Undo a delete | Restore from [trash](cerbo:///ccf5b563-0b29-4989-8822-a20d87165457) |
 | Save history | `cerbo git commit -m "…"` |
 | Ask a structured question | Ask the agent, or `Ctrl+Shift+E` (Advanced: [SPARQL](cerbo:///5f7646e1-2d97-4372-a32f-95524627aea6)) |

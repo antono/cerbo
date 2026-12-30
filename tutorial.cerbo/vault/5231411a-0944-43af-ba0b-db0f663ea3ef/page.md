@@ -16,9 +16,9 @@ A new or cloned vault goes into Cerbo's vault storage as a folder named after it
 
 The **[Agent tab]{schema:DefinedTerm}** is in the right sidebar. In its header:
 
-- The gear **Agent settings**, where you pick the agent: [OpenCode]{schema:SoftwareApplication}, [Claude Agent]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
+- The gear **Agent settings**, where you pick the agent: [OpenCode]{schema:SoftwareApplication}, [Claude Agent]{schema:SoftwareApplication}, [Codex]{schema:SoftwareApplication}, [Antigravity]{schema:SoftwareApplication} or **[Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)**, Cerbo's built-in agent that works with any [OpenAI]{schema:Organization}-compatible API, including a local model. Switching the agent starts a new session.
 - **Connection state** of the agent.
-- **New session** and **Sessions**, a list of earlier conversations.
+- **New session** and **Sessions**, a list of earlier conversations. A new chat opens at once and shows a spinner while the agent starts.
 - A **context pill** next to the model: how full the model's context window is (amber from 70%, red from 90%). Tap it to see the tokens, the cost and what fills the window.
 
 If no agent is installed, the tab tells you what to install and offers to check again. On a phone the Agent tab has one agent, [Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7), running inside the app.
@@ -69,6 +69,10 @@ In **Approve** mode, each change appears in the chat as an **[approval](cerbo://
 
 Pages the agent changed are **[links](cerbo:///91ec057e-4b8c-4603-8731-672d4e1648d7)** in the feed, and so is every page it names in its reply. A click opens the page. A page that is open and has no unsaved edits refreshes by itself. The **Changed** row opens what the agent changed in this turn as a word diff: removed words struck through in red, added words in green.
 
+### Long answers open beside the chat
+
+A report, a comparison table or a diagram does not fit the narrow chat. The agent can put it in a **[temporary object]{schema:DefinedTerm}** instead: a page, [database](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825) or [canvas](cerbo:///94c100d6-d700-4c79-a7e2-49408f64db24) that opens in the main area with a bar on top. It is **not in your vault** until you press **Save to Vault**. **Discard** removes it, and so does closing Cerbo; the quit dialog lists what you have not saved.
+
 ## Step 7. Keep going
 
 Sessions are kept by the Cerbo [daemon]{schema:DefinedTerm}, so an agent keeps working even when you close the window. Open **Sessions** to return to an earlier conversation. To have the agent remember something across sessions, ask it to save a [memory](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a).
@@ -91,8 +95,8 @@ You can always edit [pages](cerbo:///e3e19ec8-b687-48f4-8fba-3e258fd0e7c4) yours
 | `r`, `m`, `Del` (preview) | Rename / move / delete the current page |
 | `F1` | All shortcuts |
 
-- **Left sidebar:** the [folder](cerbo:///f4b2d001-939c-4446-877e-965e7003c504) tree. Drag rows to reorder or move them. Right-click for more actions.
-- **Editor:** **Write** mode shows a live preview while you type: Markdown marks such as `**` or `#` hide until the cursor reaches them, and links, images, tables and task boxes are drawn in place. `Ctrl`+click opens a link. **Preview** shows the finished page. If another program changed the page on disk, Cerbo shows a diff and asks before overwriting.
+- **Left sidebar:** the [folder](cerbo:///f4b2d001-939c-4446-877e-965e7003c504) tree with every kind of object. **Show types** filters it; attachments and agent memories are hidden until you turn them on. Drag rows to reorder or move them. Right-click for more actions, such as **Copy link** and **Add to view**.
+- **Editor:** **Write** mode shows a live preview while you type: Markdown marks such as `**` or `#` hide until the cursor reaches them, and links, images, tables and task boxes are drawn in place. `Ctrl`+click opens a link. **Preview** shows the finished page. Hovering a link shows its address. If another program changed the page on disk, Cerbo shows a diff and asks before overwriting.
 - **Right sidebar:** tabs **Attachments**, **Links** ([backlinks](cerbo:///1ed27336-6f65-4cd1-b878-4d918f20e998) and, after you enable [search by meaning](cerbo:///06e52215-e6c2-4445-96df-9d5367bb3f92), similar notes), **Outline**, **Agent** and **History** (`Ctrl+Alt+1` … `Ctrl+Alt+5`).
 - **History:** every commit that touched the page. **Preview** shows that commit's change as a word diff, **Restore** brings the page back as it was then, as a new commit. See [9. Git Sync](cerbo:///d8ba3fdd-cfe7-4afe-928a-3a3e0e2c1bdd).
 
