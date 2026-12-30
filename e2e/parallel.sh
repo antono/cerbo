@@ -24,7 +24,6 @@ native_port=${CERBO_E2E_NATIVE_PORT:-4445}
 # Several windows on the real display would take the focus from each other.
 unset CERBO_E2E_SHOW
 
-# The logs, and a temp directory per shard for its sessions (session.ts).
 logs=$(mktemp -d "${TMPDIR:-/tmp}/cerbo-e2e.XXXXXX")
 pids=()
 follower=
@@ -46,17 +45,15 @@ signal_shards() {
 }
 
 # The daemon of a session has a process group of its own and outlives a shard
-# that was interrupted.
+# that was interrupted: find it by the variable the shards were started with.
+# (Not by a temp directory per shard: the longer path does not fit the agent's
+# Unix sockets.)
 stop_daemons() {
-  local lock pid
-  for lock in "$logs"/tmp-*/*/run/cerbo/cerboid.lock; do
-    pid=$(cat "$lock" 2>/dev/null) || continue
-    if [[ $pid =~ ^[0-9]+$ ]] && [ "$pid" -gt 1 ]; then
-      kill "$pid" 2>/dev/null || true
-      for _ in {1..50}; do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.1
-      done
+  local environ
+  for environ in /proc/[0-9]*/environ; do
+    if grep -qszxF "CERBO_E2E_RUN=$logs" "$environ"; then
+      environ=${environ#/proc/}
+      kill "${environ%/environ}" 2>/dev/null || true
     fi
   done
 }
@@ -88,8 +85,7 @@ SECONDS=0
 echo "e2e: $shards shards, logs in $logs"
 for ((i = 1; i <= shards; i++)); do
   : > "$logs/shard-$i.log"
-  mkdir "$logs/tmp-$i"
-  TMPDIR="$logs/tmp-$i" CERBO_E2E_DRIVER_PORT=$((driver_port + 2 * (i - 1))) \
+  CERBO_E2E_RUN=$logs CERBO_E2E_DRIVER_PORT=$((driver_port + 2 * (i - 1))) \
     CERBO_E2E_NATIVE_PORT=$((native_port + 2 * (i - 1))) \
     ./run.sh --shard="$i/$shards" > "$logs/shard-$i.log" 2>&1 < /dev/null &
   pids+=($!)
@@ -104,8 +100,6 @@ done
 sleep 1 # the follower prints the last lines
 kill -- "-$follower" 2>/dev/null || true
 wait "$follower" 2>/dev/null || true
-
-rm -rf "$logs"/tmp-*
 
 count() { cat "$logs"/shard-*.log | grep -cE "^\[[0-9-]+\] $1" || true; }
 echo
