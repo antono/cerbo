@@ -66,7 +66,7 @@ If the tool says no Cerbo window is open, answer in text.
 
 ## Views
 
-`view_list` lists the user's views, alternative sidebar trees over the pages, and `view_read` reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
+`view_list` lists the user's views, alternative sidebar trees over the vault's objects, and `view_read` reads one. A view is a good map of a topic the user already organised; read it before you search the whole vault.
 
 ## Databases
 
