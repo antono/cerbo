@@ -74,3 +74,10 @@ On a phone-sized window the New menu, every kind in it and the folder name dialo
 #### Scenario: Phone New menu
 - **WHEN** the window is phone-sized and the person opens the New menu
 - **THEN** every kind in it is on screen and can be chosen
+
+### Requirement: New canvas
+Creating a canvas SHALL create an empty canvas titled "Untitled canvas", open it in the canvas viewer and select its title for editing.
+
+#### Scenario: New canvas
+- **WHEN** the person chooses New ▸ Canvas
+- **THEN** a canvas titled "Untitled canvas" with no cards exists, opens in the canvas viewer, and its title is ready to edit

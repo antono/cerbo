@@ -1,6 +1,6 @@
 {
   "name": "cerbo",
-  "version": "0.2.21",
+  "version": "0.2.23",
   "description": "",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "build:favicon": "sed 's/fill=\"white\"/fill=\"#3b82f6\"/g' src-tauri/icons/logo.svg > src/favicon.svg",
     "dev-debug": "WEBKIT_INSPECTOR_SERVER=127.0.0.1:${CERBO_INSPECTOR_PORT:-9222} WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=${CERBO_INSPECTOR_PORT:-9222} bun run tauri dev",
     "test:e2e": "e2e/run.sh",
+    "test:e2e:parallel": "e2e/parallel.sh",
     "test:e2e:local": "scripts/e2e-local.sh",
     "catalog": "vite --config catalog/vite.config.ts"
   },

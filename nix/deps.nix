@@ -18,6 +18,19 @@
     gobject-introspection
     glib-networking
   ];
+  # The native desktop (change `port-desktop-to-relm4`): GTK 4, apart from the
+  # GTK 3 list above, because one process cannot load both.
+  gtk4-deps = with pkgs; [
+    gtk4
+    libadwaita
+    gtksourceview5
+    # PDF pages (feature `pdf` of the native desktop).
+    poppler
+    # AVIF images (feature `avif-native` of the `image` crate).
+    dav1d
+    graphene
+    at-spi2-core
+  ];
   dev-deps = with pkgs; [
     bun
     cargo-tauri

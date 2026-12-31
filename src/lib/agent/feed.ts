@@ -403,52 +403,72 @@ export function prettyToolText(text: string): string {
 /** A tool call of the feed. */
 export type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
 
-/** Tool calls that follow each other, drawn as one line (change `group-tool-calls`). */
-export interface ToolGroupEntry {
-  kind: 'tools';
-  /** The first call's key: the group keeps it, and its open state, as calls join. */
-  key: number;
-  tools: ToolItem[];
-}
+/** A thought of the feed. */
+export type ThoughtItem = Extract<FeedItem, { kind: 'thought' }>;
 
-/** What the feed draws: an item, or a run of tool calls. */
-export type FeedEntry = Exclude<FeedItem, ToolItem> | ToolGroupEntry;
+/** What a group holds: the agent's calls and the thoughts between them. */
+export type StepItem = ToolItem | ThoughtItem;
 
 /**
- * The feed with every run of consecutive tool calls folded into one group.
- * Any other item (a message, a thought, an approval, a notice) ends a run.
+ * Tool calls and thoughts that follow each other, drawn as one line (changes
+ * `group-tool-calls`, `thinking-in-tool-group`).
+ */
+export interface ToolGroupEntry {
+  kind: 'tools';
+  /** The first step's key: the group keeps it, and its open state, as steps join. */
+  key: number;
+  steps: StepItem[];
+}
+
+/** What the feed draws: an item, or a run of steps. */
+export type FeedEntry = Exclude<FeedItem, StepItem> | ToolGroupEntry;
+
+/**
+ * The feed with every run of consecutive tool calls and thoughts folded into
+ * one group. Any other item (a message, an approval, a notice) ends a run.
  */
 export function groupFeed(items: readonly FeedItem[]): FeedEntry[] {
   const out: FeedEntry[] = [];
   for (const item of items) {
-    if (item.kind !== 'tool') {
+    if (item.kind !== 'tool' && item.kind !== 'thought') {
       out.push(item);
       continue;
     }
     const last = out[out.length - 1];
-    if (last && last.kind === 'tools') last.tools.push(item);
-    else out.push({ kind: 'tools', key: item.key, tools: [item] });
+    if (last && last.kind === 'tools') last.steps.push(item);
+    else out.push({ kind: 'tools', key: item.key, steps: [item] });
   }
   return out;
+}
+
+/** The first line of a thought, without markdown's bold marks, for its row. */
+export function thoughtPreview(text: string): string {
+  return firstLine(text).replaceAll('**', '');
 }
 
 /** What a group's line says. */
 export interface ToolGroupSummary {
   running: boolean;
+  /** Tool calls in the group; its thoughts are not counted. */
+  calls: number;
   failed: number;
   /** "Read page · 3 calls" while one runs, "7 tool calls · 1 failed" after. */
   text: string;
 }
 
-export function toolGroupSummary(tools: readonly ToolItem[]): ToolGroupSummary {
+/** `thinking`: the group's newest step is a thought the agent is still in. */
+export function toolGroupSummary(steps: readonly StepItem[], thinking = false): ToolGroupSummary {
+  const tools = steps.filter((s) => s.kind === 'tool');
+  const calls = tools.length;
   const states = tools.map((t) => toolStatusKind(t.status));
   const failed = states.filter((s) => s === 'failed').length;
   const runningAt = states.lastIndexOf('running');
-  const count = tools.length === 1 ? '1 call' : `${tools.length} calls`;
   if (runningAt >= 0) {
     const label = toolLabel(tools[runningAt].title);
-    return { running: true, failed, text: tools.length === 1 ? label : `${label} · ${count}` };
+    return { running: true, calls, failed, text: calls === 1 ? label : `${label} · ${calls} calls` };
   }
-  const done = tools.length === 1 ? '1 tool call' : `${tools.length} tool calls`;
-  return { running: false, failed, text: failed > 0 ? `${done} · ${failed} failed` : done };
+  if (calls === 0) return { running: thinking, calls, failed, text: 'Thinking' };
+  if (thinking) return { running: true, calls, failed, text: `Thinking · ${calls === 1 ? '1 call' : `${calls} calls`}` };
+  const done = calls === 1 ? '1 tool call' : `${calls} tool calls`;
+  return { running: false, calls, failed, text: failed > 0 ? `${done} · ${failed} failed` : done };
 }

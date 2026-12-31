@@ -58,7 +58,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           BRANCH: ${{ steps.version.outputs.branch }}
         run: |
-          git add Cargo.lock core/Cargo.toml cli/Cargo.toml cerboid/Cargo.toml src-tauri/Cargo.toml src-tauri/tauri.conf.json package.json
+          git add Cargo.lock core/Cargo.toml cli/Cargo.toml cerboid/Cargo.toml src-tauri/Cargo.toml desktop/*/Cargo.toml src-tauri/tauri.conf.json package.json
           git commit -m "chore(release): bump version to ${VERSION}"
           git push origin "HEAD:${BRANCH}"
           git tag -a "${TAG}" -m "Release ${TAG}"

@@ -4,8 +4,89 @@ members = [
     "cli",
     "src-tauri",
     "cerboid",
+    # The native desktop (desktop/README.md).
+    "desktop/services",
+    "desktop/base",
+    "desktop/markdown",
+    "desktop/shell",
+    "desktop/tree",
+    "desktop/editor",
+    "desktop/preview",
+    "desktop/viewers",
+    "desktop/knowledge",
+    "desktop/vaults",
+    "desktop/agent",
+    "desktop/app",
+    "desktop/driver",
+    "desktop/e2e",
 ]
+# A plain `cargo build` in the root stays what it was: GTK 3 and GTK 4 crates
+# share the lockfile, not a build.
+default-members = ["core", "cli", "src-tauri", "cerboid"]
 resolver = "2"
+
+# Everything the native desktop uses, pinned here once. After any change check
+# that `spareval` in Cargo.lock still names "sha2 0.10.9" (desktop/README.md,
+# "Dependencies").
+[workspace.dependencies]
+cerbo-core = { path = "core", features = ["embeddings", "ssh"] }
+cerbo-services = { path = "desktop/services" }
+cerbo-ui = { path = "desktop/base" }
+cerbo-ui-markdown = { path = "desktop/markdown" }
+cerbo-ui-shell = { path = "desktop/shell" }
+cerbo-ui-tree = { path = "desktop/tree" }
+cerbo-ui-editor = { path = "desktop/editor" }
+cerbo-ui-preview = { path = "desktop/preview" }
+cerbo-ui-viewers = { path = "desktop/viewers" }
+cerbo-ui-knowledge = { path = "desktop/knowledge" }
+cerbo-ui-vaults = { path = "desktop/vaults" }
+cerbo-ui-agent = { path = "desktop/agent" }
+cerbo-test-driver = { path = "desktop/driver" }
+
+# The toolkit. `gio`, `glib`, `gdk`, `gsk`, `graphene`, `pango`, `cairo` and
+# `gdk_pixbuf` are reached through `gtk`.
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_22"] }
+adw = { package = "libadwaita", version = "0.9.2", features = ["v1_8"] }
+sourceview5 = { version = "0.11.3", features = ["v5_18"] }
+relm4 = { version = "0.11.0", features = ["libadwaita"] }
+glib-build-tools = "0.22"
+
+# Text: Markdown, code colours, emoji, diffs, folding.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+# syntect's own set lacks TypeScript, TOML and others.
+two-face = { version = "0.5.1", default-features = false, features = ["syntect-default-fancy"] }
+emojis = "0.9"
+similar = { version = "2", features = ["unicode", "inline"] }
+unicode-segmentation = "1"
+unicode-normalization = "0.1"
+regex = "1"
+
+# Pictures, diagrams, documents.
+merman = { version = "0.14.0", features = ["svg", "all-diagrams"] }
+# SVG at any size on any thread; needs no loader from the environment.
+resvg = "0.51"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff", "avif-native"] }
+poppler = { package = "poppler-rs", version = "0.26.0", features = ["v24_12"] }
+
+# Services.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+notify = "8"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+uuid = { version = "1", features = ["v4", "v7"] }
+chrono = "0.4"
+futures-util = "0.3"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+
+# Tests.
+tempfile = "3"
+x11rb = { version = "0.13", features = ["xtest"] }
+xkeysym = "0.2"
+png = "0.18"
+zbus = { version = "5", features = ["blocking-api"] }
 
 # Debug info for dependencies is most of target/debug; our own crates keep
 # line tables for backtraces and stepping.
@@ -14,3 +95,27 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Parsing, colouring and drawing run on every key or page: unoptimised they
+# would make a debug build of the native desktop too slow to judge.
+[profile.dev.package.pulldown-cmark]
+debug = false
+opt-level = 2
+[profile.dev.package.syntect]
+debug = false
+opt-level = 2
+[profile.dev.package.fancy-regex]
+debug = false
+opt-level = 2
+[profile.dev.package.regex-automata]
+debug = false
+opt-level = 2
+[profile.dev.package.image]
+debug = false
+opt-level = 2
+[profile.dev.package.resvg]
+debug = false
+opt-level = 2
+[profile.dev.package.tiny-skia]
+debug = false
+opt-level = 2

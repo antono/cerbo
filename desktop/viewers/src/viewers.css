@@ -1,0 +1,234 @@
+.viewer-header {
+  padding: 6px;
+}
+
+/* ── Canvas ─────────────────────────────────────────────────────────────── */
+
+canvasboard {
+  background-color: var(--view-bg-color);
+  color: var(--view-fg-color);
+}
+
+.canvas-card {
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background-color: color-mix(in srgb, currentColor 4%, var(--view-bg-color));
+}
+
+.canvas-card.coloured {
+  border-color: var(--card-colour);
+  background-color: color-mix(in srgb, var(--card-colour) 10%, var(--view-bg-color));
+}
+
+.canvas-card.group {
+  border: 2px dashed var(--border-color);
+  background-color: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.canvas-card.group.coloured {
+  border-color: var(--card-colour);
+  background-color: color-mix(in srgb, var(--card-colour) 8%, transparent);
+}
+
+.canvas-card.selected {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 0;
+}
+
+.canvas-card textview {
+  background: none;
+}
+
+.canvas-card .canvas-open {
+  min-height: 0;
+  padding: 3px 6px;
+}
+
+.canvas-group-label {
+  font-weight: bold;
+}
+
+.canvas-edge-label {
+  padding: 0 6px;
+  border-radius: 6px;
+  background-color: var(--view-bg-color);
+}
+
+.canvas-edge-label.property {
+  color: var(--accent-color);
+  text-decoration: underline;
+}
+
+.canvas-edge-label.selected {
+  outline: 2px solid var(--accent-color);
+}
+
+.canvas-zoom {
+  padding: 3px;
+  border-radius: 9px;
+}
+
+.canvas-writing textview {
+  background: none;
+}
+
+.canvas-objects {
+  padding: 0 12px 12px;
+}
+
+@media (prefers-contrast: more) {
+  .canvas-card,
+  .canvas-card.group {
+    border-color: currentColor;
+  }
+}
+
+/* ── Database ───────────────────────────────────────────────────────────── */
+
+.database-bar {
+  padding: 6px;
+}
+
+columnview.database > listview > row > cell {
+  padding: 0;
+}
+
+.database-cell {
+  min-height: 34px;
+  padding: 0 6px;
+  border: 2px solid transparent;
+}
+
+.database-cell.selected {
+  border-color: var(--accent-color);
+}
+
+.database-cell.invalid,
+.database-cell.not-of-class {
+  color: var(--error-color);
+}
+
+.database-cell.not-of-class .database-link {
+  color: var(--warning-color);
+}
+
+.database-cell.missing {
+  opacity: var(--dim-opacity);
+}
+
+.database-cell entry {
+  min-height: 30px;
+  padding: 0;
+  background: none;
+  outline: none;
+}
+
+/* The text of a link starts where the text of the other cells does. */
+.database-link {
+  min-height: 0;
+  padding: 3px 0;
+  font-weight: normal;
+  color: var(--accent-color);
+}
+
+.database-chip {
+  margin: 3px 6px 3px 0;
+  padding: 0 6px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.database-picker {
+  padding: 6px;
+}
+
+/* A toggle with a child of its own has no padding. */
+#database-tables toggle,
+#ontology-views toggle {
+  padding: 0 12px;
+}
+
+.database-type {
+  font-weight: normal;
+}
+
+/* ── Ontology ───────────────────────────────────────────────────────────── */
+
+/* The arrow of the heading stands under those of the classes. */
+#ontology-properties {
+  padding-left: 0;
+}
+
+/* The names start where the titles of the other rows do. */
+.ontology-property {
+  padding: 6px;
+}
+
+.ontology-property button {
+  padding: 3px 6px;
+  font-weight: normal;
+}
+
+.ontology-about {
+  padding: 0 12px 6px;
+}
+
+.ontology-list {
+  padding: 6px 6px 0;
+}
+
+.ontology-twisty {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.ontology-card-bar {
+  min-height: 34px;
+  padding: 6px 12px 0;
+}
+
+.ontology-card-body {
+  padding: 6px 12px 12px;
+}
+
+ontologygraph {
+  background-color: var(--view-bg-color);
+  color: var(--view-fg-color);
+}
+
+/* The graph counts with this padding and border when it places the classes. */
+.ontology-node {
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 9px;
+  background-color: color-mix(in srgb, currentColor 6%, var(--view-bg-color));
+}
+
+.ontology-node.external {
+  border-style: dashed;
+  background-color: var(--view-bg-color);
+}
+
+.ontology-node.selected {
+  border-color: var(--accent-bg-color);
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+.ontology-node:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.ontology-edge {
+  padding: 0 6px;
+  border-radius: 6px;
+  background-color: var(--view-bg-color);
+}
+
+@media (prefers-contrast: more) {
+  .ontology-node {
+    border-color: currentColor;
+  }
+}

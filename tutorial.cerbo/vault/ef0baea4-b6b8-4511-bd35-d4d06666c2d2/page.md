@@ -48,10 +48,10 @@ Each name links to its page in [Concepts](cerbo:///341a2c9f-a428-4546-8abf-5b078
 | **[Link](cerbo:///91ec057e-4b8c-4603-8731-672d4e1648d7)** | `[title](cerbo:///<uuid>)`. The three slashes mean "a page in this vault". |
 | **[Backlinks](cerbo:///1ed27336-6f65-4cd1-b878-4d918f20e998)** | The list of pages that link *to* the current page. Cerbo computes it for you. |
 | **[Folder](cerbo:///f4b2d001-939c-4446-877e-965e7003c504)** | A virtual path, such as `projects/2026`. Moving a page only changes this path. |
-| **[View](cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a)** | An extra sidebar tree for one task. It never moves pages, and one page can appear in many views. |
+| **[View](cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a)** | An extra sidebar tree for one task. It can show any object, never moves one, and the same object can appear in many views. |
 | **[Annotation](cerbo:///04b567d3-b3ab-4f91-b257-77700c0b4a5d)** | `[Text]{prefix:Type}` gives a word a type, for example a person or a place. |
 | **[Database](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825)** | A table of typed rows (text, numbers, dates, choices, links to rows, pages and files, and more). |
-| **Canvas** | A board of cards (notes, pages, other objects) joined by arrows, stored as [JSON Canvas]{schema:DefinedTerm} so other apps can open it. |
+| **[Canvas](cerbo:///94c100d6-d700-4c79-a7e2-49408f64db24)** | A board of cards (notes, pages, other objects) joined by arrows, stored as [JSON Canvas]{schema:DefinedTerm} so other apps can open it. |
 | **[Memory](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a)** | A note an agent keeps about the vault or about you, stored in the vault. |
 | **[Trash](cerbo:///ccf5b563-0b29-4989-8822-a20d87165457)** | Deleting moves a page to `trash/`, and you can restore it. |
 

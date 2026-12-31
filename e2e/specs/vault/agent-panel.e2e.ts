@@ -175,6 +175,54 @@ async function longAnswerToolFlow(tag: string, phone = false) {
 }
 
 /**
+ * Thoughts between tool calls stay in the calls' group (change
+ * `thinking-in-tool-group`): one line, and a row each once opened.
+ */
+async function thinkingInGroupFlow(tag: string, phone = false) {
+  writeAgentScript({
+    turns: [
+      [
+        { do: 'thought', text: `**First ${tag}**\n\nLook at 137 pages.` },
+        { do: 'tool_call', id: `${tag}-1`, title: 'mcp__cerbo__page_list', kind: 'read', status: 'completed', raw_input: { limit: 137 } },
+        { do: 'thought', text: `Second ${tag}` },
+        { do: 'sleep', ms: 2_500 },
+        { do: 'tool_call', id: `${tag}-2`, title: 'mcp__cerbo__page_read', kind: 'read', status: 'completed', raw_input: { page: 'x' } },
+        { do: 'text', text: `${tag} done` },
+      ],
+    ],
+  });
+  await startAndSend(`Think ${tag}`);
+  const group = $('[data-testid="agent-tools"]');
+  const summary = async () => ((await group.$('[data-testid="agent-tools-summary"]').getProperty('textContent')) as string).trim();
+  await group.waitForExist({ timeout: 10_000 });
+  // While the agent thinks after the first call, the line says so.
+  await browser.waitUntil(async () => (await summary()) === 'Thinking · 1 call', { timeout: 10_000, timeoutMsg: 'the line never said the agent thinks' });
+  await expect(group).toHaveAttribute('data-running', 'true');
+
+  await waitForAgentText(`${tag} done`);
+  expect(await $$('[data-testid="agent-tools"]').length).toBe(1);
+  await expect(group).toHaveAttribute('data-running', 'false');
+  expect(await summary()).toBe('2 tool calls');
+  expect(await $('[data-testid="agent-thought"]').isExisting()).toBe(false);
+
+  await group.$('[data-testid="agent-tools-toggle"]').click();
+  await group.$('[data-testid="agent-tools-list"]').waitForDisplayed({ timeout: 5_000 });
+  expect(await texts('[data-testid="agent-tools-list"] [data-testid$="-name"]')).toEqual(['Thinking', 'Page list', 'Thinking', 'Page read']);
+
+  // A call and a thought share the accordion.
+  const call = (await group.$$('[data-testid="agent-tool-row"]'))[0];
+  const thought = (await group.$$('[data-testid="agent-thought"]'))[0];
+  await call.$('[data-testid="agent-tool-toggle"]').click();
+  await expect(call).toHaveAttribute('data-open', 'true');
+  if (phone) await expectOnScreen('[data-testid="agent-thought-toggle"]');
+  await thought.$('[data-testid="agent-thought-toggle"]').click();
+  await expect(thought).toHaveAttribute('data-open', 'true');
+  await expect(call).toHaveAttribute('data-open', 'false');
+  expect(await texts('[data-testid="agent-thought-text"]')).toEqual([`**First ${tag}**\n\nLook at 137 pages.`]);
+  if (phone) await expectReachable('[data-testid="agent-thought-text"]');
+}
+
+/**
  * A cerbo MCP call names a page by UUID: the collapsed row shows the tool in
  * words and the page by its title; opened, it shows the tool's own name, the
  * call id and the UUID.
@@ -824,6 +872,24 @@ describe('the Agent tab with a scripted agent', () => {
     // A second tap on the line closes the list.
     await group.$('[data-testid="agent-tools-toggle"]').click();
     await group.$('[data-testid="agent-tools-list"]').waitForExist({ reverse: true, timeout: 5_000 });
+  });
+
+  it('keeps thoughts in the group of the tool calls around them', async () => {
+    await thinkingInGroupFlow('deskthink');
+  });
+
+  it('keeps thoughts in the group of the tool calls on a phone', async () => {
+    await asPhone();
+    try {
+      await openPhoneAgentPanel();
+      await thinkingInGroupFlow('phonethink', true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+    }
   });
 
   it('shows every tool call of a group after a long answer', async () => {

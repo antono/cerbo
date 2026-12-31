@@ -1,0 +1,30 @@
+.zoom-viewer {
+  background-color: var(--view-bg-color);
+}
+
+.zoom-bar {
+  border-radius: 12px;
+}
+
+.pdf-page {
+  /* hig: a PDF page is paper, which is white in a dark theme too */
+  background-color: white;
+  box-shadow:
+    0 0 0 1px var(--border-color),
+    0 1px 4px var(--shade-color);
+}
+
+.outline-row {
+  border-left: 3px solid transparent;
+}
+
+.outline-row.current {
+  border-left-color: var(--accent-bg-color);
+  font-weight: bold;
+}
+
+/* Two lines of text need no more room than one of the other buttons. */
+.viewer-title {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}

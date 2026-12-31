@@ -23,19 +23,23 @@ let
   nixpkgs = locked "nixpkgs";
   fpkgs = import nixpkgs { inherit system; };
 
-  inherit (import ./nix/deps.nix { pkgs = fpkgs; }) tauri-deps dev-deps;
+  inherit (import ./nix/deps.nix { pkgs = fpkgs; }) tauri-deps gtk4-deps dev-deps;
   tauri-driver = import ./nix/tauri-driver.nix { pkgs = fpkgs; };
   gtk3 = fpkgs.gtk3;
+  gtk4 = fpkgs.gtk4;
   gschema = fpkgs.gsettings-desktop-schemas;
 in
 {
   packages =
     tauri-deps
+    ++ gtk4-deps
     ++ dev-deps
-    ++ [ gtk3 fpkgs.gtk4 gschema fpkgs.adwaita-icon-theme fpkgs.glib fpkgs.mandown ]
+    ++ [ gtk3 gschema fpkgs.adwaita-icon-theme fpkgs.glib fpkgs.mandown ]
     # e2e: webkitgtk_4_1 (in tauri-deps) ships WebKitWebDriver matching the app.
     # xclip puts files on the suite's own X clipboard for the paste tests.
     ++ [ tauri-driver fpkgs.xvfb-run fpkgs.xclip ]
+    # The GTK 4 e2e harness starts Xvfb itself, one per test.
+    ++ [ fpkgs.xvfb ]
     # The vault git CLI tests read Cerbo's commits back with the git program;
     # the LFS interop test also needs git-lfs.
     ++ [ fpkgs.git fpkgs.git-lfs ]
@@ -75,7 +79,7 @@ in
 
   enterShell = ''
     # GTK file chooser requires gsettings-schemas path (per Tauri docs)
-    export XDG_DATA_DIRS="${gschema}/share/gsettings-schemas/${gschema.name}:${gtk3}/share/gsettings-schemas/${gtk3.name}:$XDG_DATA_DIRS"
+    export XDG_DATA_DIRS="${gschema}/share/gsettings-schemas/${gschema.name}:${gtk3}/share/gsettings-schemas/${gtk3.name}:${gtk4}/share/gsettings-schemas/${gtk4.name}:$XDG_DATA_DIRS"
 
     # This checkout's own ports (CERBO_DEV_PORT, CERBO_E2E_DRIVER_PORT, ...).
     . "$DEVENV_ROOT/scripts/dev-ports.sh"

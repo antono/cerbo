@@ -102,7 +102,20 @@ set `CERBO_DESKTOP_BIN`. It needs the daemon and the fake agent too: see
 | Atomic-write guard | `python3 scripts/check-atomic-writes.py core/src` | the same rule without cargo; also a flake check |
 | Frontend unit | `bunx vitest run` | `src/lib/**/*.test.ts`, `e2e/fixtures/*.test.ts` |
 | Version script | `python3 -m unittest discover -s scripts -p 'test_version.py'` | also a flake check |
-| Desktop end-to-end | `bun run test:e2e` | see below |
+| Desktop end-to-end | `bun run test:e2e` | see below; `bun run test:e2e:parallel` is the faster way to run all of it |
+
+### The native desktop
+
+`desktop/test.sh` builds `cerbo-gtk` and runs its unit and e2e tests on
+displays of their own (Xvfb), so nothing appears on yours and no vault of
+yours is touched. More in [desktop/README.md](../desktop/README.md).
+
+```bash
+desktop/test.sh                    # everything
+desktop/test.sh tree               # one area
+desktop/test.sh --e2e window       # some e2e tests
+nix build .#cerbo-gtk              # the package
+```
 
 ### End-to-end
 
@@ -120,6 +133,12 @@ A run starts its own `tauri-driver` and WebKitWebDriver on this checkout's
 ports (see [Ports and git worktrees](#ports-and-git-worktrees)) and its own
 Xvfb display, so runs in different worktrees do not meet. A second run in
 the same checkout stops at once, saying that the port is taken.
+
+`bun run test:e2e:parallel` runs the same suite split into four shards at
+the same time, against the same binaries (about 4 minutes instead of 12). It
+prints a line per finished spec file and then the failures; the full logs are
+kept when something failed. `bun run test:e2e:parallel 2` takes another
+number of shards, from 1 to 5: each needs a few CPU cores.
 
 For day-to-day runs, `bun run test:e2e:local` (in the dev shell) builds the
 three binaries with cargo instead and runs the suite against them; arguments
@@ -234,6 +253,7 @@ core/        cerbo-core: vault store, RDF metadata, semantic index, search
 cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
 cerboid/     the daemon: vault owner, MCP server (`cerbo mcp`), agent sessions
 src-tauri/   cerbo-desktop: Tauri commands, window, icons
+desktop/     cerbo-gtk: the native desktop (GTK 4, libadwaita, relm4), its crates and e2e tests
 src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
 test-vault.cerbo/  fixture vault (flat layout) copied by the e2e suite

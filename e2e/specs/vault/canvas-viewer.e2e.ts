@@ -191,6 +191,30 @@ async function addText(text: string) {
   await tb('canvas-text-dialog').waitForExist({ reverse: true, timeout: 5_000 });
 }
 
+/**
+ * A touchpad pinch over the board (spec `touchpad-pinch`). WebDriver has none,
+ * so this sends what the app sends for one: the pointer's place and the scale.
+ */
+async function pinchZoomsBoard() {
+  const state = () =>
+    browser.execute(() => ({
+      board: new DOMMatrix(getComputedStyle(document.querySelector('.svelte-flow__viewport')!).transform).a,
+      interface: visualViewport!.scale * devicePixelRatio,
+    }));
+  const before = await state();
+  await browser.execute(async () => {
+    const r = document.querySelector('[data-testid="canvas-board"]')!.getBoundingClientRect();
+    const payload = { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight, factor: 1.1 };
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> } }).__TAURI_INTERNALS__;
+    await tauri.invoke('plugin:event|emit', { event: 'touchpad-pinch', payload });
+  });
+  await browser.waitUntil(async () => Math.abs((await state()).board / before.board - 1.1) < 0.01, {
+    timeout: 5_000,
+    timeoutMsg: 'the pinch did not zoom the board by its scale',
+  });
+  expect((await state()).interface).toBe(before.interface);
+}
+
 describe('canvas viewer', () => {
   before(async () => {
     await asDesktop();
@@ -475,6 +499,10 @@ describe('canvas viewer', () => {
     );
   });
 
+  it('zooms the board on a touchpad pinch, not the interface', async () => {
+    await pinchZoomsBoard();
+  });
+
   it('makes a new canvas from the New menu, its title ready to type', async () => {
     await tb('toolbar-new').click();
     await $('.row-menu').waitForDisplayed({ timeout: 5_000 });
@@ -513,6 +541,10 @@ describe('canvas viewer', () => {
     });
     after(async () => {
       await asDesktop();
+    });
+
+    it('zooms the board on a touchpad pinch', async () => {
+      await pinchZoomsBoard();
     });
 
     it('keeps the toolbar on screen', async () => {

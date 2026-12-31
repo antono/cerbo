@@ -65,12 +65,14 @@ bun run tauri dev      # the app with hot reload, on $CERBO_DEV_PORT
 bun run catalog        # the design system showcase, on $CERBO_CATALOG_PORT
 bun run dev-debug      # the app with the WebKit inspector on $CERBO_INSPECTOR_PORT
 bun run test:e2e       # the e2e suite, on its own Xvfb display
+bun run test:e2e:parallel   # the same suite in four shards at once
 ```
 
 An e2e run starts its own `tauri-driver` and WebKitWebDriver on the
 checkout's two WebDriver ports and stops them when it ends. Runs in
 different checkouts do not meet. A second run in the same checkout stops at
-once with "port N is taken".
+once with "port N is taken". The parallel run takes two ports per shard, the
+first pair and the ones after it, all inside the checkout's own ten.
 
 ## Android
 

@@ -1,0 +1,33 @@
+[package]
+name = "cerbo-ui-markdown"
+version = "0.2.23"
+description = "Markdown for the native desktop: parser, code colours, rendered view, diagrams"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-ui.workspace = true
+cerbo-core.workspace = true
+gtk.workspace = true
+adw.workspace = true
+relm4.workspace = true
+pulldown-cmark.workspace = true
+syntect.workspace = true
+two-face.workspace = true
+emojis.workspace = true
+merman.workspace = true
+resvg.workspace = true
+image.workspace = true
+regex.workspace = true
+unicode-segmentation.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+cerbo-test-driver.workspace = true
+tempfile.workspace = true
+
+# Its own main: GTK wants the main thread, and a display of its own.
+[[test]]
+name = "view"
+harness = false

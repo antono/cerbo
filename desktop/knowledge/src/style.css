@@ -1,0 +1,16 @@
+/* The first column starts where the query does. */
+#sparql-table.data-table > header > button:first-child,
+#sparql-table.data-table > listview > row > cell:first-child {
+  padding-left: 12px;
+}
+
+#sparql-table.data-table > listview > row > cell {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+/* Text under a title needs the height of its lines, not of one row. */
+listview.search-results > row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}

@@ -15,10 +15,26 @@ _:m2 schema:name "OpenCode" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "12:30" .
 <cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b> schema:mentions _:m3 .
-_:m3 schema:name "Claude Code" ;
+_:m3 schema:name "Claude Agent" ;
 	a schema:SoftwareApplication ;
 	cerbo:position "12:74" .
 <cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b> schema:mentions _:m4 .
-_:m4 schema:name "Agilo" ;
+_:m4 schema:name "Claude Code" ;
 	a schema:SoftwareApplication ;
-	cerbo:position "12:124" .
+	cerbo:position "12:120" .
+<cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b> schema:mentions _:m5 .
+_:m5 schema:name "Codex" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "12:166" .
+<cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b> schema:mentions _:m6 .
+_:m6 schema:name "Antigravity" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "12:207" .
+<cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b> schema:mentions _:m7 .
+_:m7 schema:name "Agilo" ;
+	a schema:SoftwareApplication ;
+	cerbo:position "12:257" .
+<cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b> schema:mentions _:m8 .
+_:m8 schema:name "temporary object" ;
+	a schema:DefinedTerm ;
+	cerbo:position "15:72" .

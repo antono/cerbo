@@ -14,6 +14,7 @@
 #   CERBO_DEV_HMR_PORT       Vite HMR with TAURI_DEV_HOST           1421 + 10*slot
 #   CERBO_E2E_DRIVER_PORT    tauri-driver                           4444 + 10*slot
 #   CERBO_E2E_NATIVE_PORT    WebKitWebDriver behind it              4445 + 10*slot
+#                            (e2e/parallel.sh: up to four more pairs after it)
 #   CERBO_CATALOG_PORT       design system showcase                 6100 + 10*slot
 #   CERBO_INSPECTOR_PORT     WebKit inspector of `dev-debug`        9222 + 10*slot
 

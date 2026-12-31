@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The colours of GtkSourceView's Adwaita styles, for syntect. -->
+<plist version="1.0">
+<dict>
+  <key>name</key><string>Adwaita</string>
+  <key>settings</key>
+  <array>
+    <dict><key>settings</key><dict><key>foreground</key><string>#504E55</string></dict></dict>
+    <dict>
+      <key>name</key><string>Comments</string>
+      <key>scope</key><string>comment, punctuation.definition.comment</string>
+      <key>settings</key><dict><key>foreground</key><string>#77767B</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Strings</string>
+      <key>scope</key><string>string, markup.raw, markup.inline.raw</string>
+      <key>settings</key><dict><key>foreground</key><string>#218787</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Escapes</string>
+      <key>scope</key><string>constant.character.escape, constant.other.placeholder, string.regexp</string>
+      <key>settings</key><dict><key>foreground</key><string>#ED333B</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Numbers and constants</string>
+      <key>scope</key><string>constant, constant.numeric, constant.language, support.constant, variable.language, markup.link</string>
+      <key>settings</key><dict><key>foreground</key><string>#4E57BA</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Functions</string>
+      <key>scope</key><string>entity.name.function, support.function, variable.function, meta.function-call variable.function, meta.function-call entity.name.function, support.macro, entity.name.macro</string>
+      <key>settings</key><dict><key>foreground</key><string>#1C71D8</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Keywords</string>
+      <key>scope</key><string>keyword, storage.modifier, storage.type.function, storage.type.class, storage.type.keyword, keyword.declaration, storage</string>
+      <key>settings</key><dict><key>foreground</key><string>#C64600</string><key>fontStyle</key><string>bold</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Operators</string>
+      <key>scope</key><string>keyword.operator, punctuation</string>
+      <key>settings</key><dict><key>foreground</key><string>#504E55</string><key>fontStyle</key><string></string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Preprocessor</string>
+      <key>scope</key><string>meta.preprocessor, keyword.control.import.c, keyword.control.directive, meta.annotation, variable.annotation, meta.attribute, entity.name.function.preprocessor</string>
+      <key>settings</key><dict><key>foreground</key><string>#C64600</string><key>fontStyle</key><string></string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Types</string>
+      <key>scope</key><string>entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, entity.name.interface, entity.name.namespace, support.type, support.class, storage.type.primitive, storage.type.numeric, entity.other.inherited-class</string>
+      <key>settings</key><dict><key>foreground</key><string>#218787</string><key>fontStyle</key><string>bold</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Tags</string>
+      <key>scope</key><string>entity.name.tag</string>
+      <key>settings</key><dict><key>foreground</key><string>#218787</string><key>fontStyle</key><string></string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Attributes</string>
+      <key>scope</key><string>entity.other.attribute-name</string>
+      <key>settings</key><dict><key>foreground</key><string>#C64600</string><key>fontStyle</key><string></string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Keys</string>
+      <key>scope</key><string>meta.mapping.key string, meta.object-literal.key, support.type.property-name, variable.other.member.key, entity.name.tag.yaml, meta.mapping.key.json string</string>
+      <key>settings</key><dict><key>foreground</key><string>#218787</string><key>fontStyle</key><string></string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Headings</string>
+      <key>scope</key><string>markup.heading, entity.name.section</string>
+      <key>settings</key><dict><key>foreground</key><string>#C64600</string><key>fontStyle</key><string>bold</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Bold</string>
+      <key>scope</key><string>markup.bold</string>
+      <key>settings</key><dict><key>foreground</key><string>#504E55</string><key>fontStyle</key><string>bold</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Inserted</string>
+      <key>scope</key><string>markup.inserted</string>
+      <key>settings</key><dict><key>foreground</key><string>#218787</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Deleted</string>
+      <key>scope</key><string>markup.deleted, invalid</string>
+      <key>settings</key><dict><key>foreground</key><string>#ED333B</string></dict>
+    </dict>
+  </array>
+</dict>
+</plist>

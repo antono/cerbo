@@ -2,7 +2,7 @@
 
 ← [Cerbo Tutorial](cerbo:///0e360eba-5a4d-4b72-9367-054ba81520ad) · 📖 Concepts: [Agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b), [MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee), [Memory](cerbo:///811f9743-2ba5-497e-a3ea-5c52be3e881a), [Permission Level](cerbo:///8f55780c-4c6b-4f15-bb2c-bf147e2ffb3f), [Approval](cerbo:///243eb146-4264-4521-9ddd-b2bc2f9972e8), [Sandbox](cerbo:///50cc0e34-e932-4b2f-bdd0-a7129fb8fbac), [Host Access](cerbo:///5728a52a-ad1d-4501-ab94-03d349e0eac2), [Agilo](cerbo:///07cf5cf5-82eb-4d60-8809-074236c402c7)
 
-[2. Getting Started](cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef) shows the Agent tab of the desktop app. This page explains what happens underneath, and how to connect **your own** [agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) ([Claude Code]{schema:SoftwareApplication}, [OpenCode]{schema:SoftwareApplication}, or any MCP client) to the same vault.
+[2. Getting Started](cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef) shows the Agent tab of the desktop app. This page explains what happens underneath, and how to connect **your own** [agent](cerbo:///1ed35740-a914-42a4-86c4-ad3beb1f242b) ([Claude Code]{schema:SoftwareApplication}, [OpenCode]{schema:SoftwareApplication}, [Codex]{schema:SoftwareApplication}, or any MCP client) to the same vault.
 
 Every agent works on the vault through **[MCP](cerbo:///076f8d88-af45-40d4-b4fe-cb037e862aee)**, the [Model Context Protocol]{schema:DefinedTerm}.
 
@@ -123,12 +123,14 @@ cerbo approvals log Notes --limit 137  # what agents changed, newest last
 | `page_delete`, `page_restore` | Trash and restore |
 | `view_create`, `view_update`, `view_delete` | [Views](cerbo:///8a4c72d4-f29f-4a01-b85b-a215ec34090a) |
 | `database_create`, `database_edit` | [Databases](cerbo:///95417a6b-6fb5-49d0-98d2-7867e21a7825) |
-| `canvas_create`, `canvas_edit` | Canvases: boards of cards and arrows |
+| `canvas_create`, `canvas_edit` | [Canvases](cerbo:///94c100d6-d700-4c79-a7e2-49408f64db24): boards of cards and arrows |
 | `ontology_create`, `ontology_add_type` | Your own [vocabulary](cerbo:///ac3bf1f3-0282-4959-9364-898cdc283c8e) and types |
 | `ontology_import` | Fetch an ontology from the web. Waits for you in `approve`; applies at once in `auto` |
 | `index_rebuild` | Rebuild the index |
 | `memory_create`, `memory_update`, `memory_delete` | Memories. These never wait for approval. |
 | `host_list`, `host_read`, `host_write` | Files outside the vault, only when host access is on |
+
+`page_create`, `database_create` and `canvas_create` take `temporary: true`: the object opens in the app but stays outside the vault until you save it (see [2. Getting Started](cerbo:///5231411a-0944-43af-ba0b-db0f663ea3ef)).
 
 Every tool is named *object first, then verb*: `page_read`, `memory_update`, `view_list`. `read` returns a `version`, and `update` takes it back as `base_version`, so an agent never overwrites a change it hasn't seen.
 

@@ -1,0 +1,110 @@
+id	status	evidence	tests
+tree-01	done	desktop/services/src/model/page_tree.rs:176	what_other_programs_change_appears_and_a_text_does_not_disturb, nests_by_path_folders_first_by_name
+tree-02	done	desktop/services/src/model/page_tree.rs:176	names_sort_as_people_count_and_a_stored_order_wins, numbered_titles_go_by_value
+tree-03	done	desktop/services/src/model/page_tree.rs:176	names_sort_as_people_count_and_a_stored_order_wins, listed_children_come_first_then_the_rest
+tree-04	done	desktop/services/src/model/page_tree.rs:176	pinned_folders_show_even_when_empty, new_rename_and_delete_a_folder
+tree-05	done	desktop/tree/src/sidebar.rs:424	every_type_has_a_row_and_the_filter_hides_types
+tree-06	partial	desktop/base/src/lists.rs:56 (the layout part is proved; that the pages are listed when object_list fails has no test)	a_broken_layout_is_said_and_the_tree_still_shows
+tree-07	done	desktop/tree/src/row.rs:221	every_type_has_a_row_and_the_filter_hides_types, on_a_phone_the_tree_covers_the_page_and_a_choice_closes_it
+tree-08	done	desktop/tree/src/row.rs:197	assistive_technology_finds_a_tree, looks_right_in_the_dark
+tree-09	done	desktop/tree/src/row.rs:186	assistive_technology_finds_a_tree, a_row_says_its_type_unless_it_is_a_note
+tree-10	done	desktop/tree/src/list.rs:150	assistive_technology_finds_a_tree, collapsed_folders_stay_so_and_opening_a_note_shows_it, a_view_shows_its_own_structure_and_is_remembered
+tree-11	done	desktop/tree/src/sidebar.rs:701	the_vault_is_a_tree_and_a_click_opens, a_view_shows_its_own_structure_and_is_remembered
+tree-12	done	desktop/tree/src/drag.rs:163	drags_order_rows_and_move_them_into_folders
+tree-13	done	desktop/tree/src/row.rs:21	the_buttons_of_a_row_show_under_the_pointer
+tree-14	done	desktop/tree/src/row.rs:26	the_buttons_of_a_row_show_under_the_pointer
+tree-15	done	desktop/tree/src/sidebar.rs:246	a_filter_that_hides_all_says_so, a_view_shows_its_own_structure_and_is_remembered
+tree-16	done	desktop/tree/src/sidebar.rs:803	new_rename_and_delete_a_folder, an_object_moves_by_the_dialog_with_suggestions, delete_moves_to_the_trash_with_a_way_back
+tree-17	done	desktop/app/src/navigation.rs:66	what_other_programs_change_appears_and_a_text_does_not_disturb
+tree-18	done	desktop/services/src/local/watcher.rs:322	only_what_the_lists_show_is_a_change
+tree-20	done	desktop/tree/src/sidebar.rs:575	keys_walk_the_rows_without_opening_them, collapsed_folders_stay_so_and_opening_a_note_shows_it, omits_what_is_in_a_collapsed_folder
+tree-21	done	desktop/tree/src/sidebar.rs:593	collapsed_folders_stay_so_and_opening_a_note_shows_it, collapsed_folders_follow_the_tree
+tree-22	done	desktop/services/src/model/page_tree.rs:336	a_renamed_folder_stays_collapsed_and_one_with_hidden_files_cannot_go, collapsed_folders_follow_the_tree
+tree-23	done	desktop/tree/src/sidebar.rs:530	collapsed_folders_stay_so_and_opening_a_note_shows_it
+tree-24	done	desktop/tree/src/sidebar.rs:920	reveal_shows_the_row_of_the_open_page, reveal_shows_the_hidden_sidebar_with_the_page
+tree-25	done	desktop/base/src/icons.rs:87	every_type_has_a_row_and_the_filter_hides_types, a_view_shows_its_own_structure_and_is_remembered, a_filter_that_hides_all_says_so
+tree-26	done	desktop/tree/src/head.rs:44	every_type_has_a_row_and_the_filter_hides_types, the_filter_offers_what_the_vault_has
+tree-27	done	desktop/tree/src/sidebar.rs:623	every_type_has_a_row_and_the_filter_hides_types, the_filter_reads_what_it_saves
+tree-28	done	desktop/services/src/model/page_tree.rs:176	every_type_has_a_row_and_the_filter_hides_types, the_filter_hides_rows_and_folders_but_counts_them
+tree-29	done	desktop/tree/src/menus.rs:109	a_renamed_folder_stays_collapsed_and_one_with_hidden_files_cannot_go
+tree-30	done	desktop/services/src/model/page_tree.rs:376	keys_walk_the_rows_without_opening_them, keys_move_the_focus_and_fold
+tree-31	done	desktop/services/src/model/page_tree.rs:376	keys_walk_the_rows_without_opening_them, keys_move_the_focus_and_fold
+tree-32	done	desktop/services/src/model/page_tree.rs:376	keys_walk_the_rows_without_opening_them, keys_move_the_focus_and_fold
+tree-33	done	desktop/services/src/model/page_tree.rs:376	keys_walk_the_rows_without_opening_them, keys_move_the_focus_and_fold
+tree-34	done	desktop/tree/src/menus.rs:150	new_rename_and_delete_a_folder, r_and_m_without_a_row_are_about_the_page, a_note_and_a_file_are_renamed_in_the_dialog
+tree-35	done	desktop/tree/src/menus.rs:150	an_object_moves_by_the_dialog_with_suggestions, r_and_m_without_a_row_are_about_the_page
+tree-36	done	desktop/tree/src/menus.rs:150	delete_moves_to_the_trash_with_a_way_back, a_view_is_edited_by_keys_menu_and_drags_and_nothing_else_changes
+tree-37	done	desktop/tree/src/sidebar.rs:747	a_row_moves_with_alt_and_an_arrow_and_keeps_the_focus
+tree-38	done	desktop/tree/src/sidebar.rs:707	next_and_previous_note_go_round_the_visible_rows, shift_j_steps_through_the_rows_of_the_view
+tree-39	done	desktop/app/src/navigation.rs:316	an_object_opens_by_what_can_show_it, a_view_among_the_backlinks_opens_in_the_sidebar
+tree-40	done	desktop/app/src/navigation.rs:363	a_dead_link_says_what_is_wrong, a_temporary_object_is_saved_or_discarded_from_its_bar
+tree-41	done	desktop/app/src/navigation.rs:405	back_and_forward_walk_the_opened_objects, a_step_whose_page_is_gone_is_passed_over
+tree-42	done	desktop/app/src/navigation.rs:190	the_last_vault_opens_with_a_page, an_empty_vault_gets_its_index_page, a_vault_opens_where_it_was_left
+tree-43	done	desktop/tree/src/changes.rs:251	a_message_goes_by_itself_and_one_that_stays_waits_for_the_person, a_broken_layout_is_said_and_the_tree_still_shows
+tree-44	done	desktop/tree/src/menus.rs:58	the_menus_have_their_entries_in_order_and_the_ends_are_off
+tree-45	done	desktop/tree/src/menus.rs:58	a_link_is_copied_and_an_object_goes_to_the_chat
+tree-46	done	desktop/tree/src/menus.rs:96	a_link_is_copied_and_an_object_goes_to_the_chat
+tree-47	done	desktop/tree/src/menus.rs:109	the_menus_have_their_entries_in_order_and_the_ends_are_off, new_objects_are_made_in_the_folder_of_the_menu, a_renamed_folder_stays_collapsed_and_one_with_hidden_files_cannot_go
+tree-48	done	desktop/tree/src/changes.rs:263	new_rename_and_delete_a_folder, a_renamed_folder_stays_collapsed_and_one_with_hidden_files_cannot_go
+tree-49	done	desktop/tree/src/menus.rs:131	the_menus_have_their_entries_in_order_and_the_ends_are_off, new_objects_are_made_in_the_folder_of_the_menu, rows_of_a_view_have_their_own_menus
+tree-50	done	desktop/tree/src/menus.rs:38	the_menus_have_their_entries_in_order_and_the_ends_are_off, the_ends_of_a_folder_do_not_move_on
+tree-51	done	desktop/base/src/widgets/menu.rs:193	a_menu_works_from_the_keyboard, a_menu_is_walked_with_arrows_and_letters, the_dialogs_fit_a_phone
+tree-52	done	desktop/tree/src/drag.rs:180	a_drag_shows_where_and_escape_gives_it_up, drags_order_rows_and_move_them_into_folders
+tree-53	done	desktop/services/src/model/tree_drag.rs:15	drags_order_rows_and_move_them_into_folders, a_row_has_two_or_three_zones
+tree-54	done	desktop/tree/src/drag.rs:306	a_drag_shows_where_and_escape_gives_it_up
+tree-55	done	desktop/tree/src/changes.rs:44	drags_order_rows_and_move_them_into_folders, a_drop_places_an_object
+tree-56	done	desktop/services/src/model/tree_drag.rs:31	a_folder_is_dragged_with_all_in_it, a_folder_moves_but_not_into_itself
+tree-57	done	desktop/tree/src/drag.rs:299	a_drag_shows_where_and_escape_gives_it_up, drags_order_rows_and_move_them_into_folders, below_the_tree_is_last_at_the_top
+tree-58	done	desktop/tree/src/drag.rs:358	a_drag_shows_where_and_escape_gives_it_up
+tree-59	done	desktop/tree/src/dialogs.rs:119	an_object_moves_by_the_dialog_with_suggestions, r_and_m_without_a_row_are_about_the_page, the_dialogs_fit_a_phone
+tree-60	done	desktop/base/src/widgets/path_row.rs:31	an_object_moves_by_the_dialog_with_suggestions, offers_folders_that_begin_with_the_text
+tree-61	done	desktop/base/src/widgets/path_row.rs:31	r_and_m_without_a_row_are_about_the_page, says_what_is_wrong
+tree-62	done	desktop/tree/src/dialogs.rs:147	new_rename_and_delete_a_folder
+tree-63	done	desktop/tree/src/dialogs.rs:147	new_rename_and_delete_a_folder, the_dialogs_fit_a_phone
+tree-64	done	desktop/tree/src/dialogs.rs:192	new_rename_and_delete_a_folder, the_dialogs_fit_a_phone, a_new_name_keeps_the_parent
+tree-65	done	desktop/tree/src/changes.rs:58	new_rename_and_delete_a_folder, a_renamed_folder_stays_collapsed_and_one_with_hidden_files_cannot_go, says_what_stayed_behind
+tree-66	done	desktop/tree/src/dialogs.rs:49	a_note_and_a_file_are_renamed_in_the_dialog, the_dialogs_fit_a_phone
+tree-67	done	desktop/tree/src/dialogs.rs:49	a_note_and_a_file_are_renamed_in_the_dialog, a_new_view_is_named_at_once_renamed_and_deleted_with_a_way_back
+tree-68	done	desktop/tree/src/changes.rs:228 (hig.md: no question, a toast with Undo)	delete_moves_to_the_trash_with_a_way_back, after_a_deletion_the_first_other_note_opens
+tree-69	done	desktop/tree/src/changes.rs:228 (hig.md: the question is an Undo toast, so there is no dialog whose keys matter)	delete_moves_to_the_trash_with_a_way_back
+tree-70	done	desktop/base/src/actions/table.rs:191	the_new_menu_makes_objects_at_once
+tree-71	done	desktop/tree/src/changes.rs:146	new_objects_are_made_in_the_folder_of_the_menu, the_new_menu_makes_objects_at_once
+tree-72	done	desktop/tree/src/changes.rs:121	objects_join_a_view_from_the_menu_and_when_made_in_it
+tree-73	done	desktop/tree/src/changes.rs:170	new_objects_are_made_in_the_folder_of_the_menu, the_new_menu_makes_objects_at_once
+tree-74	done	desktop/tree/src/sidebar.rs:953	a_new_view_is_named_at_once_renamed_and_deleted_with_a_way_back
+tree-75	done	desktop/base/src/actions/table.rs:191	the_commands_make_objects_by_other_words_too, labels_match_before_other_words
+tree-76	done	desktop/tree/src/head.rs:71	a_view_shows_its_own_structure_and_is_remembered, a_remembered_view_that_is_gone_gives_way_to_all_notes
+tree-77	done	desktop/tree/src/sidebar.rs:449	a_view_shows_its_own_structure_and_is_remembered, a_remembered_view_that_is_gone_gives_way_to_all_notes
+tree-78	done	desktop/tree/src/head.rs:97	a_new_view_is_named_at_once_renamed_and_deleted_with_a_way_back, a_view_shows_its_own_structure_and_is_remembered
+tree-79	done	desktop/tree/src/sidebar.rs:965 (hig.md: no question, a toast with Undo)	a_new_view_is_named_at_once_renamed_and_deleted_with_a_way_back
+tree-80	done	desktop/tree/src/sidebar.rs:577 (the page says it in words, Details has the reason; no tooltip)	a_view_that_cannot_be_read_says_why, a_broken_view_or_query_is_told_in_words
+tree-81	done	desktop/services/src/model/view_tree.rs:25	a_view_shows_its_own_structure_and_is_remembered, keeps_the_stored_order_with_unique_keys
+tree-82	done	desktop/tree/src/row.rs:218 (the reason is the tooltip)	a_query_shows_a_part_of_many_and_says_what_is_wrong, a_broken_view_or_query_is_told_in_words
+tree-83	done	desktop/tree/src/row.rs:221	a_view_shows_its_own_structure_and_is_remembered, rows_of_a_view_have_their_own_menus
+tree-84	done	desktop/tree/src/menus.rs:49	rows_of_a_view_have_their_own_menus, a_query_shows_a_part_of_many_and_says_what_is_wrong
+tree-85	done	desktop/tree/src/changes.rs:110	a_view_is_edited_by_keys_menu_and_drags_and_nothing_else_changes, drops_next_to_and_into_other_nodes
+tree-86	done	desktop/tree/src/changes.rs:126	objects_join_a_view_from_the_menu_and_when_made_in_it
+tree-87	done	desktop/tree/src/sidebar.rs:941	a_view_among_the_backlinks_opens_in_the_sidebar
+tree-88	done	desktop/services/src/local/vaults.rs:87	an_old_tree_file_becomes_the_layout_of_the_default_view
+tree-90	done	desktop/base/src/actions/table.rs:128	what_was_chosen_is_there_at_the_next_start, a_docked_pane_is_a_choice_to_remember, the_buttons_of_the_panes_are_pressed_while_they_are_shown
+tree-91	done	desktop/shell/src/layout.rs:107	the_edges_make_the_panes_wider_and_the_page_keeps_its_room, a_pane_is_dragged_within_its_limits_and_leaves_the_content_its_room
+tree-92	done	desktop/shell/src/layout.rs:123	the_hidden_sidebar_comes_back_at_the_edge, the_sidebar_peeks_from_the_edge_until_the_pointer_has_passed_it
+tree-93	done	desktop/tree/src/sidebar.rs:567 (with vaults but none open it offers to choose one)	a_window_without_a_vault_offers_to_add_one, without_a_vault_there_is_nothing_to_make, with_vaults_but_none_open_one_can_be_chosen
+tree-95	done	desktop/tree/src/text.rs:43	the_trash_lists_what_was_deleted_and_gives_it_back, emptying_asks_first_and_enter_does_not_empty, counts_the_trash_in_words
+tree-96	done	desktop/tree/src/trash.rs:284	the_trash_lists_what_was_deleted_and_gives_it_back
+tree-97	done	desktop/tree/src/trash.rs:111	the_trash_lists_what_was_deleted_and_gives_it_back, emptying_asks_first_and_enter_does_not_empty, the_trash_on_a_phone_and_in_the_dark
+tree-98	done	desktop/tree/src/trash.rs:382	the_trash_lists_what_was_deleted_and_gives_it_back, emptying_asks_first_and_enter_does_not_empty
+tree-99	done	desktop/tree/src/trash.rs:219	the_trash_lists_what_was_deleted_and_gives_it_back, only_the_newest_copy_comes_back_and_never_over_a_live_object
+tree-100	done	desktop/tree/src/trash.rs:219 (it names the object by its title)	only_the_newest_copy_comes_back_and_never_over_a_live_object, an_object_that_does_not_come_back_is_named_by_its_title
+tree-101	done	desktop/tree/src/trash.rs:336	emptying_asks_first_and_enter_does_not_empty, the_trash_on_a_phone_and_in_the_dark, says_what_emptying_does
+tree-102	done	desktop/tree/src/sidebar.rs:989	what_an_agent_makes_opens_at_once_and_follows_its_edits
+tree-103	done	desktop/tree/src/temporary.rs:158	what_an_agent_makes_opens_at_once_and_follows_its_edits, a_temporary_note_is_edited_and_saved_to_the_vault, many_reports_leave_room_for_the_tree_also_on_a_phone
+tree-104	done	desktop/tree/src/temporary.rs:18	what_an_agent_makes_opens_at_once_and_follows_its_edits, discarding_asks_and_goes_back_to_what_was_open, many_reports_leave_room_for_the_tree_also_on_a_phone, the_section_leaves_most_of_the_sidebar_to_the_tree
+tree-105	done	desktop/tree/src/temporary.rs:45	discarding_asks_and_goes_back_to_what_was_open
+tree-106	done	desktop/tree/src/changes.rs:277	a_temporary_note_is_edited_and_saved_to_the_vault
+tree-107	done	desktop/tree/src/changes.rs:290	discarding_asks_and_goes_back_to_what_was_open
+tree-108	done	desktop/tree/src/sidebar.rs:989	what_an_agent_makes_opens_at_once_and_follows_its_edits
+tree-109	done	desktop/services/src/context.rs:47	a_temporary_note_is_edited_and_saved_to_the_vault, nothing_temporary_is_left_after_the_end_and_the_last_page_is_of_the_vault, an_object_is_read_from_the_vault_or_its_temporary_store
+tree-110	done	desktop/shell/src/quit.rs:88	quitting_lists_what_is_not_saved_and_saves_it_from_there, enter_cancels_the_question_and_tab_reaches_every_button, the_note_counts_what_is_left
+tree-111	done	desktop/services/src/local/mod.rs:95	nothing_temporary_is_left_after_the_end_and_the_last_page_is_of_the_vault, a_start_deletes_temporary_objects_of_a_crash_but_not_of_a_running_app
+tree-112	done	desktop/services/src/daemon/link.rs:165	what_an_agent_makes_opens_at_once_and_follows_its_edits, forwards_events_and_reconnects_after_the_daemon_drops

@@ -225,8 +225,9 @@ action words are a separate protocol and keep their names.
 
 Always make sure the E2E suite is green before pushing: wait for the E2E
 GitHub Actions check of the branch or pull request to pass, or run the e2e
-suite of this checkout (`bun run test:e2e`). Never push while E2E is failing,
-cancelled or still running.
+suite of this checkout (`bun run test:e2e:parallel`, or `bun run test:e2e`
+without the split). Never push while E2E is failing, cancelled or still
+running.
 
 ## Session Completion
 

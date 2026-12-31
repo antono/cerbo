@@ -264,3 +264,70 @@ The composer SHALL take files as attachments of the message being written, three
 #### Scenario: Cancel brings attachments back
 - **WHEN** a message with an attachment waits for the agent and the user cancels the turn
 - **THEN** the attachment SHALL be in the composer again
+
+### Requirement: A compact comment box
+
+The comment dialog SHALL be one compact card: the source and the quoted
+passage, then a text input with a small send button. It SHALL NOT reserve
+more vertical space than its content needs.
+
+#### Scenario: A short comment
+
+- **WHEN** the person selects a passage and opens the comment dialog
+- **THEN** the source, the passage and a one-line input with a small send button are shown together
+- **AND** the dialog is no taller than that content
+
+#### Scenario: A long passage
+
+- **WHEN** the quoted passage is longer than the preview
+- **THEN** the passage scrolls in its own box and the input and send button stay on screen
+
+### Requirement: Enter sends the comment
+
+Pressing Enter in the comment input SHALL add the quote with the comment to
+the agent chat context and close the dialog. Shift+Enter SHALL add a line to
+the comment instead. The send button SHALL be disabled while the comment is
+empty.
+
+#### Scenario: Enter sends
+
+- **WHEN** the person types a comment and presses Enter
+- **THEN** the quote and comment are added to the chat context and the dialog closes
+
+#### Scenario: Shift+Enter
+
+- **WHEN** the person presses Shift+Enter
+- **THEN** the input gets a new line and nothing is sent
+
+#### Scenario: An empty comment
+
+- **WHEN** the input is empty
+- **THEN** the send button is disabled
+
+#### Scenario: On a phone
+
+- **WHEN** the dialog is shown in a phone-sized window
+- **THEN** the input and the send button are on screen
+
+### Requirement: New session shows immediately
+
+When the person starts a new session (the header's New session button or by
+picking another agent), the Agent tab SHALL immediately leave the previous
+conversation and show an empty new chat with a spinner and a label saying that
+the chosen agent is initializing. This SHALL appear before the daemon answers
+the create request and SHALL remain while the session is in the `starting`
+state. Sending SHALL be disabled until the session exists; after it exists and
+is starting, messages SHALL queue as before. If creating the session fails, the
+previous conversation SHALL return and the error SHALL be shown.
+
+#### Scenario: Click New session while creation is slow
+- **WHEN** the person clicks New session and the daemon takes several seconds to answer
+- **THEN** the old feed disappears at once and the panel shows a spinner with "Initializing OpenCode…"
+
+#### Scenario: Agent still starting
+- **WHEN** the create request has answered but the agent has not become ready
+- **THEN** the spinner and initializing label remain until the session is idle
+
+#### Scenario: Creation fails
+- **WHEN** the create request is refused
+- **THEN** the previous conversation is shown again and the error appears

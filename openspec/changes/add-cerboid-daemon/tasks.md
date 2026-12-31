@@ -45,7 +45,7 @@
 
 ## 7. Desktop client (staged)
 
-- [ ] 7.1 Daemon client in `src-tauri`: connect, start if absent (not when socket activation exists), handshake, reconnect
+- [x] 7.1 Daemon client in `src-tauri`: connect, start if absent (not when socket activation exists), handshake, reconnect
 - [ ] 7.2 Daemon-unavailable banner with Retry
 - [ ] 7.3 Move page, attachment and link commands behind the client; reload or show the external-change dialog on change events
 - [ ] 7.4 Move index, backlinks, similar notes and search behind the client

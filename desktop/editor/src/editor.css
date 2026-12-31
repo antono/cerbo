@@ -1,0 +1,46 @@
+textview.editor-text,
+textview.editor-text > text {
+  background: none;
+}
+
+/* Read by the code for text tags, which know no style classes. */
+.editor-code {
+  color: color-mix(in srgb, var(--accent-orange) 70%, var(--view-fg-color));
+}
+
+.editor-tint {
+  color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.dimmed-text {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.editor-drop {
+  outline: 2px dashed var(--accent-color);
+  outline-offset: -6px;
+  background-color: color-mix(in srgb, var(--accent-bg-color) 6%, transparent);
+}
+
+/* GTK's own frame around a place to drop would be a second one. */
+.editor-drop:drop(active),
+.editor-drop :drop(active) {
+  box-shadow: none;
+}
+
+.editor-tools {
+  padding: 3px 6px;
+}
+
+/* The boxes lie over "[ ]", so they are no higher than a line. */
+#editor-task checkbutton {
+  padding: 0;
+  min-height: 0;
+}
+
+#editor-task check {
+  min-height: 1em;
+  min-width: 1em;
+  padding: 1px;
+  margin: 0;
+}

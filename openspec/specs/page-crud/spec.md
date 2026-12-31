@@ -74,7 +74,7 @@ The system SHALL read the raw markdown content of a page from `vault/<uuid>/page
 - **THEN** the system SHALL return an error indicating the page does not exist
 
 ### Requirement: Unified Editor Interface
-The system SHALL provide a unified editor interface using a tabbed layout (e.g., "Write" and "Preview") to switch between editing and viewing modes. The editor SHALL support a standard set of plugins for enhanced productivity.
+The system SHALL provide a unified editor interface using a tabbed layout ("Write" and "Preview") to switch between editing and viewing modes. The "Write" tab SHALL be a live preview editor as specified by the `live-preview-editing` capability, and the "Preview" tab SHALL render the page as specified by the `markdown-rendering` capability. The editor SHALL support a standard set of plugins for enhanced productivity.
 
 #### Scenario: Switching to preview mode
 - **WHEN** the user selects the "Preview" tab in the editor
@@ -85,6 +85,7 @@ The system SHALL provide a unified editor interface using a tabbed layout (e.g.,
 - **WHEN** the user types markdown in the "Write" tab
 - **THEN** the system SHALL provide syntax highlighting for code blocks
 - **THEN** the system SHALL support emoji shortcodes and a file attachment picker
+- **THEN** the system SHALL hide markdown syntax outside the element under the caret and show it within that element
 
 #### Scenario: Keyboard-driven mode switching
 - **WHEN** the user is in preview mode and presses `i` or `Ctrl+I` (Linux/Windows) or `Cmd+I` (Mac)

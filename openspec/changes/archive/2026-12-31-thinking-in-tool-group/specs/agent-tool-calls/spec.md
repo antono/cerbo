@@ -1,0 +1,71 @@
+## MODIFIED Requirements
+
+### Requirement: Tool calls in a row are one line
+
+Tool calls and thoughts that follow each other in the feed SHALL be one group,
+closed by default, as a single line; any other item ends it. While a call
+runs, the line SHALL show an animated brain spinner (still under reduced
+motion) and the running call's name; once all are done, a check (a cross when
+any failed), the number of calls and the number that failed.
+
+#### Scenario: A turn with several calls
+
+- **WHEN** the agent makes 7 tool calls in a row and 1 of them fails
+- **THEN** the feed shows one closed line reading "7 tool calls · 1 failed" with a cross
+
+#### Scenario: A call running
+
+- **WHEN** the third call of a group is running
+- **THEN** the line shows the brain spinner and the third call's name
+
+### Requirement: The group opens to a dense list
+
+A tap on the group's line SHALL open the list of its steps, calls and
+thoughts, one line each, in order, stacked without gaps; a second tap SHALL
+close it. A thought's line SHALL show "Thinking" and the thought's first line.
+A group opened by the person SHALL stay open while new steps join it.
+
+#### Scenario: Opening a group
+
+- **WHEN** the person taps a group's line
+- **THEN** every call and thought of the group shows as one line, in order
+
+### Requirement: One call open at a time
+
+Each call in an open group SHALL open to its details (the tool's own name,
+the call id, input and output with Copy buttons), and each thought to its
+text. Opening a step SHALL close any other open step of the same group. A
+group of one thought alone SHALL open with the thought's text shown.
+
+#### Scenario: Accordion
+
+- **WHEN** the first call is open and the person opens the second
+- **THEN** the second shows its details and the first is closed
+
+#### Scenario: Opening a thought
+
+- **WHEN** a call is open and the person opens a thought of the same group
+- **THEN** the thought's text shows and the call is closed
+
+## ADDED Requirements
+
+### Requirement: Thoughts do not count as calls
+
+A group's line SHALL count its tool calls only. While no call runs and the
+agent is thinking, the line SHALL show the spinner and "Thinking". A group of
+thoughts alone SHALL read "Thinking", without a check.
+
+#### Scenario: Thinking between calls
+
+- **WHEN** the agent thinks, makes a call, thinks again and makes two more calls
+- **THEN** the feed shows one closed line reading "3 tool calls"
+
+#### Scenario: Thinking now
+
+- **WHEN** a turn runs, the group's calls are done and its newest step is a thought
+- **THEN** the line shows the brain spinner and "Thinking" with the number of calls
+
+#### Scenario: Only a thought
+
+- **WHEN** the agent thinks and then answers, with no call
+- **THEN** the thought is one closed line reading "Thinking"

@@ -16,11 +16,16 @@ pub fn use_app_dirs(app: &tauri::AppHandle) {
             return;
         }
     };
-    std::env::set_var("HOME", &data);
-    std::env::set_var("XDG_CONFIG_HOME", data.join("config"));
-    std::env::set_var("XDG_DATA_HOME", data.join("data"));
-    std::env::set_var("XDG_STATE_HOME", data.join("state"));
-    std::env::set_var("XDG_CACHE_HOME", &cache);
+    // Runs on the main thread before any other thread starts, so changing
+    // the environment is safe even though `set_var` is `unsafe` since
+    // Rust 1.86.
+    unsafe {
+        std::env::set_var("HOME", &data);
+        std::env::set_var("XDG_CONFIG_HOME", data.join("config"));
+        std::env::set_var("XDG_DATA_HOME", data.join("data"));
+        std::env::set_var("XDG_STATE_HOME", data.join("state"));
+        std::env::set_var("XDG_CACHE_HOME", &cache);
+    }
     use_system_certificates();
 }
 

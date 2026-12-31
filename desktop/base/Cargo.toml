@@ -1,0 +1,24 @@
+[package]
+name = "cerbo-ui"
+version = "0.2.23"
+description = "What every area of the native desktop shares: contract, messages, bus, actions, dialogs, preferences"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-services.workspace = true
+cerbo-core.workspace = true
+gtk.workspace = true
+adw.workspace = true
+relm4.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-util.workspace = true
+
+[build-dependencies]
+glib-build-tools.workspace = true
+
+[dev-dependencies]
+cerbo-test-driver.workspace = true
+tempfile.workspace = true

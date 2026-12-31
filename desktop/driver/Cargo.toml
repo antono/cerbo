@@ -1,0 +1,17 @@
+[package]
+name = "cerbo-test-driver"
+version = "0.2.23"
+description = "Test socket inside the native desktop, and a window that shows one area alone"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-ui.workspace = true
+cerbo-services.workspace = true
+cerbo-core.workspace = true
+gtk.workspace = true
+adw.workspace = true
+relm4.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
