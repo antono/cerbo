@@ -4,6 +4,7 @@ use adw::prelude::*;
 use gtk::glib;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 /// What the app's hotkeys do while a dialog is open.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,8 +41,35 @@ type MakeKeys = Box<dyn Fn() -> gtk::EventControllerKey>;
 
 impl Dialogs {
     pub fn new(window: &impl IsA<gtk::Window>, events: EventBus) -> Self {
-        let window = window.clone().upcast::<gtk::Window>().downgrade();
-        Self { window, open: Rc::default(), covered: Rc::default(), events, keys: Rc::default() }
+        let window = window.clone().upcast::<gtk::Window>();
+        let me = Self {
+            window: window.downgrade(),
+            open: Rc::default(),
+            covered: Rc::default(),
+            events,
+            keys: Rc::default(),
+        };
+        let dialogs = me.clone();
+        window.connect_focus_widget_notify(move |window| {
+            if gtk::prelude::GtkWindowExt::focus(window).is_none() && !dialogs.open.borrow().is_empty() {
+                dialogs.focus_soon();
+            }
+        });
+        me
+    }
+
+    /// A dialog without the focus does not hear Esc. It loses it when the
+    /// widget that had it, or was to get it back from another dialog, is gone.
+    fn focus_soon(&self) {
+        let me = self.clone();
+        // libadwaita and the areas move the focus themselves first.
+        glib::timeout_add_local_once(Duration::from_millis(100), move || {
+            let lost = me.window.upgrade().is_some_and(|w| gtk::prelude::GtkWindowExt::focus(&w).is_none());
+            let front = me.open.borrow().last().map(|o| o.dialog.clone());
+            if let Some(front) = front.filter(|d| lost && d.is_mapped()) {
+                front.child_focus(gtk::DirectionType::TabForward);
+            }
+        });
     }
 
     /// Give every dialog a controller for the hotkeys: libadwaita keeps the

@@ -34,7 +34,7 @@ agent-32	done	desktop/agent/src/logic/sessions.rs:24 the failed start is seen in
 agent-33	done	desktop/agent/src/store.rs:855	the_first_message_starts_a_session_and_streams_the_reply,a_tool_or_a_turn_end_starts_a_new_message
 agent-34	done	desktop/agent/src/ui/feed.rs:28 also tells about @	a_new_session_shows_at_once_while_the_agent_starts
 agent-35	done	desktop/agent/src/ui/message.rs:79	an_at_sign_names_a_page_that_goes_as_a_link,a_passage_of_the_preview_is_quoted
-agent-36	written	desktop/agent/src/ui/message.rs:105	a_passage_of_the_preview_is_quoted,the_bubble_beside_a_selection_asks_for_a_comment,an_object_of_the_tree_goes_once_as_context
+agent-36	done	desktop/agent/src/ui/message.rs:105	a_passage_of_the_preview_is_quoted,the_bubble_beside_a_selection_asks_for_a_comment,an_object_of_the_tree_goes_once_as_context
 agent-37	done	desktop/agent/src/ui/message.rs:130	chosen_files_go_as_links_and_without_a_word
 agent-38	done	desktop/agent/src/ui/message.rs:196	a_reply_is_formatted_and_can_be_copied
 agent-39	done	desktop/agent/src/ui/message.rs:196	a_reply_is_formatted_and_can_be_copied,the_chat_is_readable_in_the_dark
@@ -101,9 +101,9 @@ agent-99	done	desktop/agent/src/ui/text_menu.rs:57	a_passage_of_the_preview_is_q
 agent-100	done	desktop/editor/src/view/mod.rs the menu of the editor has the entries of cerbo_ui::chat_menu()	the_open_page_is_added_from_the_menu_of_its_text, a_passage_is_quoted_while_writing
 agent-101	done	desktop/agent/src/ui/feed.rs:154	a_passage_of_the_chat_is_quoted_and_without_one_there_is_no_menu
 agent-102	done	desktop/agent/src/logic/compose.rs:123	a_quote_is_cut_when_long_and_none_when_blank,an_object_and_a_passage_are_added_once
-agent-103	written	desktop/agent/src/ui/comment.rs:96	the_bubble_beside_a_selection_asks_for_a_comment
-agent-104	written	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,the_composer_and_the_comment_fit_a_phone
-agent-105	written	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,a_passage_is_quoted_while_writing
+agent-103	done	desktop/agent/src/ui/comment.rs:96	the_bubble_beside_a_selection_asks_for_a_comment
+agent-104	done	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,the_composer_and_the_comment_fit_a_phone
+agent-105	done	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,a_passage_is_quoted_while_writing
 agent-106	done	desktop/agent/src/logic/queue.rs:19	a_passage_of_the_preview_is_quoted
 agent-107	done	desktop/agent/src/ui/settings.rs:401	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden
 agent-108	done	desktop/agent/src/logic/permission.rs:57	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden,host_access_is_told_while_it_is_on

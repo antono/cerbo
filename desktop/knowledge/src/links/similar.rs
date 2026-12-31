@@ -40,9 +40,10 @@ pub struct Similar {
 impl Similar {
     /// A question about `page` starts. While embeddings are made only the page
     /// is noted: its list loads when they are done. A list of the same page
-    /// stays until the answer comes.
+    /// stays until the answer comes, and so does the button that enables them:
+    /// it must not go away under the pointer.
     pub fn asked(&mut self, page: &str) {
-        let same = self.page.as_deref() == Some(page) && matches!(self.status, Status::Ready(_));
+        let same = self.page.as_deref() == Some(page) && matches!(self.status, Status::Ready(_) | Status::Off);
         self.page = Some(page.into());
         if self.status != Status::Enabling && !same {
             self.status = Status::Loading;
@@ -159,6 +160,16 @@ mod tests {
         assert!(s.answered(Some(A), A, Ok(Vec::new())));
         assert_eq!(s.status, Status::Ready(Vec::new()));
         s.asked(B);
+        assert_eq!(s.status, Status::Loading);
+    }
+
+    #[test]
+    fn the_button_stays_while_the_page_is_asked_for_again() {
+        let mut s = asked("a");
+        assert!(s.answered(Some("a"), "a", Err(IndexError::NoEmbeddings)));
+        s.asked("a");
+        assert_eq!(s.status, Status::Off);
+        s.asked("b");
         assert_eq!(s.status, Status::Loading);
     }
 

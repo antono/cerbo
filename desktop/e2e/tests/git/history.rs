@@ -337,10 +337,14 @@ fn a_database_is_previewed_by_table_and_restored_whole() {
 
     open_tab(&app);
     eventually("the entries", || (texts(&app, "history-entry").first()? == "Add Fiasco").then_some(()));
+    // The row about the uncommitted change goes, and the list moves up.
+    eventually("the commit to be known", || texts(&app, "history-uncommitted").is_empty().then_some(()));
     app.click_text("Add Fiasco");
     app.click("history-preview");
     app.wait_state("mainView", &json!("diff"));
-    assert_eq!(texts(&app, "object-diff-file").len(), 1, "only the table changed");
+    let files = texts(&app, "object-diff-file");
+    let heads = texts(&app, "object-diff-file-heading");
+    assert_eq!(files.len(), 1, "only the table changed: {heads:?} {files:?}");
     assert!(app.find("object-diff-file-heading").is_none(), "one file needs no heading");
     app.wait("the row", || app.tree().iter().any(|n| n.visible() && n.text().contains("Fiasco")).then_some(()));
     app.screenshot("git-diff-database.png");
