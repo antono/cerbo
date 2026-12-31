@@ -51,6 +51,13 @@ fn a_bracket_offers_the_objects() {
     app.expect_on_screen(LINKS);
     shot(&app, "editor-link-picker");
 
+    // The pointer learns which one it is: at the top of the vault by the uuid.
+    let (x, y) = app.get(&format!("page-picker-row-{TEST_PAGE}")).center();
+    app.move_to(x, y);
+    app.move_to(x + 1.0, y);
+    app.get_text(TEST_PAGE);
+    app.move_to(5.0, 5.0);
+
     app.key("Return");
     wait_text(&app, &with(&index()));
     app.gone(LINKS);

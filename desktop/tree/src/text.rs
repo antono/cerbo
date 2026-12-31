@@ -50,8 +50,15 @@ pub fn trash_count(count: usize) -> String {
 
 pub fn empty_trash(count: usize, git_backed: bool) -> String {
     let objects = if count == 1 { "1 object".into() } else { format!("{count} objects") };
-    let history = if git_backed { " Versions already committed stay in the vault's history." } else { "" };
+    let history = if git_backed { " Versions already committed stay in the vault’s history." } else { "" };
     format!("{objects} will be removed from the trash for good. This cannot be undone from Cerbo.{history}")
+}
+
+/// Why something was not restored, with the object's title in place of its uuid.
+pub fn not_restored(reason: &str, uuid: &str, title: &str) -> String {
+    let title = if title.trim().is_empty() { "The object".into() } else { quoted(title) };
+    let named = if uuid.is_empty() { reason.to_owned() } else { reason.replace(uuid, &title) };
+    capitalized(&named)
 }
 
 /// The type an entry of the trash had, from the name the trash gives it.
@@ -105,6 +112,23 @@ pub fn when(then: i64, now: i64) -> String {
     }
 }
 
+// ── Views ───────────────────────────────────────────────────────────────────
+
+/// What is wrong with a view that cannot be read, in words for the person; the
+/// reason itself is in the details.
+pub fn view_problem(reason: &str) -> &'static str {
+    if reason.starts_with("cannot parse") {
+        "Its file has a mistake. Correct it in a text editor."
+    } else {
+        "Its file could not be read."
+    }
+}
+
+/// The reason a query of a view failed, from the note of its row.
+pub fn query_problem(note: &str) -> Option<String> {
+    note.strip_prefix("error:").map(|reason| capitalized(reason.trim_start()))
+}
+
 // ── Temporary objects ───────────────────────────────────────────────────────
 
 /// "Temporary note", "Temporary database", "Temporary canvas".
@@ -149,7 +173,23 @@ mod tests {
             "1 object will be removed from the trash for good. This cannot be undone from Cerbo."
         );
         assert!(empty_trash(137, true).starts_with("137 objects"));
-        assert!(empty_trash(137, true).ends_with("stay in the vault's history."));
+        assert!(empty_trash(137, true).ends_with("stay in the vault’s history."));
+    }
+
+    #[test]
+    fn an_object_that_does_not_come_back_is_named_by_its_title() {
+        let reason = "137-a already exists in the vault; nothing was restored";
+        assert_eq!(not_restored(reason, "137-a", "Trip"), "“Trip” already exists in the vault; nothing was restored");
+        assert!(not_restored(reason, "137-a", " ").starts_with("The object already exists"));
+        assert_eq!(not_restored("no space left", "", ""), "No space left");
+    }
+
+    #[test]
+    fn a_broken_view_or_query_is_told_in_words() {
+        assert!(view_problem("cannot parse /x/view.toml: TOML parse error").contains("mistake"));
+        assert_eq!(view_problem("cannot read /x/view.toml: gone"), "Its file could not be read.");
+        assert_eq!(query_problem("error: unknown word").as_deref(), Some("Unknown word"));
+        assert_eq!(query_problem("137 of 140"), None);
     }
 
     #[test]

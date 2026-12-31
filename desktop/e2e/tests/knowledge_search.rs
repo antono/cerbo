@@ -446,7 +446,8 @@ fn text_of_pages_shows_words_in_bold_and_says_when_only_words_were_used() {
     assert_eq!(titles(&app), ["House"]);
     assert!(app.find(&format!("search-row-{shelf}")).is_none());
     // The vault has no embeddings: only words were used, and it says so.
-    assert!(app.get("search-text-note").text().starts_with("Embeddings are off in this vault"));
+    assert!(app.get("search-text-note").text().starts_with("Search by meaning is off for this vault"));
+    app.get("search-enable-meaning");
     picture(&app, "knowledge-search-text.png");
 
     app.key("ctrl+a");
@@ -528,6 +529,24 @@ impl Embedder for Flat {
 }
 
 #[test]
+fn search_by_meaning_is_turned_on_from_the_search() {
+    let setup = setup();
+    page(&setup, "House", "The boiler was serviced for 137 euro.\n");
+    let app = start(setup);
+    search(&app, "ctrl+f");
+    app.type_text("boiler");
+    wait_titles(&app, &["House"]);
+    app.click("search-enable-meaning");
+    app.gone("search-text-note");
+    assert!(app.find("search-enable-meaning").is_none());
+    app.wait("the hit", || titles(&app).contains(&"House".to_owned()).then_some(()));
+    // The keys still go to the field, and to the window.
+    wait_focus(&app, FIELD);
+    app.key("Escape");
+    wait_dialog(&app, None);
+}
+
+#[test]
 fn a_busy_index_is_waited_for_and_named() {
     let setup = setup();
     page(&setup, "House", "The boiler was serviced for 137 euro.\n");
@@ -546,7 +565,7 @@ fn a_busy_index_is_waited_for_and_named() {
     drop(index);
     app.key("BackSpace");
     app.wait("the answer", || {
-        app.find("search-text-note").is_some_and(|n| n.text().starts_with("Embeddings are off")).then_some(())
+        app.find("search-text-note").is_some_and(|n| n.text().starts_with("Search by meaning is off")).then_some(())
     });
 }
 

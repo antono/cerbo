@@ -31,6 +31,13 @@ fn expect_listed(app: &App, titles: &[&str]) {
     app.wait(&format!("{titles:?} in the trash, not {:?}", listed(app)), || (listed(app) == titles).then_some(()));
 }
 
+/// Whether the row of this object looks like the open one.
+fn marked(app: &App, uuid: &str) -> bool {
+    let tree = app.tree();
+    let at = tree.iter().position(|n| n.name() == row(uuid) && n.visible()).expect("the row");
+    tree[at - 1].0["selected"] == true
+}
+
 fn entry_dir(app: &App, uuid: &str) -> std::path::PathBuf {
     let list = cerbo_core::trash::list(&ctx(app)).unwrap();
     let entry = list.as_array().unwrap().iter().find(|e| e["uuid"] == *uuid).unwrap();
@@ -54,9 +61,12 @@ fn the_trash_lists_what_was_deleted_and_gives_it_back() {
     // What another program deletes appears, the newest first.
     object_delete(&ctx(&app), &alpha).unwrap();
     expect_listed(&app, &["Alpha", "Beta"]);
+    // Only what is shown is marked in the sidebar.
+    assert!(!marked(&app, TEST_PAGE));
     // The button, Close, and opening something all leave it.
     app.click("trash-button");
     app.wait_state("mainView", &json!("preview"));
+    app.wait("the mark of the open page", || marked(&app, TEST_PAGE).then_some(()));
     app.click("trash-button");
     app.click("trash-close");
     app.wait_state("mainView", &json!("preview"));
@@ -82,7 +92,7 @@ fn only_the_newest_copy_comes_back_and_never_over_a_live_object() {
     copy_dir(&first, &live);
     app.click(&format!("trash-restore-{alpha}"));
     app.wait("the reason", || {
-        app.find("trash-error").filter(|n| n.text().contains("already exists in the vault; nothing was restored"))
+        app.find("trash-error").filter(|n| n.text() == "“Alpha” already exists in the vault; nothing was restored")
     });
     expect_listed(&app, &["Alpha", "Beta", "Alpha"]);
     app.screenshot("trash-refused.png");
@@ -103,7 +113,7 @@ fn emptying_asks_first_and_enter_does_not_empty() {
         app.tree().into_iter().find(|n| {
             n.visible()
                 && n.text().starts_with("2 objects will be removed from the trash for good.")
-                && n.text().ends_with("Versions already committed stay in the vault's history.")
+                && n.text().ends_with("Versions already committed stay in the vault’s history.")
         })
     });
     app.screenshot("trash-question.png");
@@ -120,7 +130,7 @@ fn emptying_asks_first_and_enter_does_not_empty() {
     assert_eq!(app.get("trash-button").0["tooltip"], json!("Trash is empty"));
     assert_eq!(cerbo_core::trash::list(&ctx(&app)).unwrap(), json!([]));
     app.screenshot("trash-empty.png");
-    app.click("trash-close-empty");
+    app.click("trash-close");
     app.wait_state("mainView", &json!("preview"));
 }
 

@@ -114,9 +114,8 @@ impl Info {
             self.groups.borrow_mut().push(group);
         }
         self.stack.set_visible_child_name("facts");
-        let kept = focus.is_some_and(|name| {
-            name.starts_with("vault-info-") && focus_named(self.page.upcast_ref(), &name)
-        });
+        let kept =
+            focus.is_some_and(|name| name.starts_with("vault-info-") && focus_named(self.page.upcast_ref(), &name));
         if !kept && self.vaults.cx().dialogs.front().as_deref() == Some(NAME) {
             // Without the focus the dialog would not hear Esc.
             focus_named(self.page.upcast_ref(), "vault-info-rename");
@@ -222,10 +221,11 @@ impl Info {
             let row = forms::text_row(&format!("vault-info-{}", remote.name), &remote.name, &remote.url);
             if remote.name == "origin" {
                 let change = suffix(&row, icon_button("vault-info-change-remote", icons::EDIT, "Change Remote…"));
-                self.on_click(
-                    &change,
-                    |me| async move { setup::ask(&me.vaults, &me.vault, Setup::ChangeRemote).await },
-                );
+                let url = remote.url.clone();
+                self.on_click(&change, move |me| {
+                    let url = url.clone();
+                    async move { setup::ask(&me.vaults, &me.vault, Setup::ChangeRemote, &url).await }
+                });
             }
             group.add(&row);
         }
@@ -243,7 +243,7 @@ impl Info {
         row.connect_activated(move |_| {
             if let Some(me) = weak.upgrade() {
                 relm4::spawn_local(async move {
-                    if setup::ask(&me.vaults, &me.vault, setup).await {
+                    if setup::ask(&me.vaults, &me.vault, setup, "").await {
                         me.read();
                     }
                 });
@@ -346,7 +346,8 @@ fn suffix(row: &adw::ActionRow, button: gtk::Button) -> gtk::Button {
 }
 
 fn commit_text(commit: &CommitBrief) -> String {
-    format!("{} · {}, {}", commit.subject, commit.author, date_text(&commit.date))
+    let hash = commit.commit.get(..7).unwrap_or(&commit.commit);
+    format!("{hash} {} · {}, {}", commit.subject, commit.author, date_text(&commit.date))
 }
 
 fn focus_named(widget: &gtk::Widget, name: &str) -> bool {

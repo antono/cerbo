@@ -44,16 +44,28 @@ const NORMAL_EM: f64 = 44.0 / 3.0;
 pub struct MarkdownView(Rc<Inner>);
 
 enum Shown {
-    Task { check: gtk::CheckButton, task: Rc<Cell<(usize, bool)>> },
+    Task {
+        check: gtk::CheckButton,
+        task: Rc<Cell<(usize, bool)>>,
+    },
     Code(CodeCard),
     Diagram(adw::Bin, String),
-    Table { _keeps_sorting: TableGrid },
+    /// Its headers sort only while it is kept.
+    Table(TableGrid),
     Other,
 }
 
 struct Child {
     holder: Fit,
     shown: Shown,
+}
+
+/// A link under the pointer.
+#[derive(Debug, Clone, PartialEq)]
+enum Pointed {
+    /// Its unit and its number there.
+    Text((usize, usize)),
+    Table(TableLink),
 }
 
 /// One unit that is in the buffer.
@@ -101,7 +113,10 @@ struct Inner {
     address: Address,
     address_text: gtk::Label,
     /// The link under the pointer.
-    hover: Cell<Option<(usize, usize)>>,
+    hover: RefCell<Option<Pointed>>,
+    /// Frames until the address of the focused link in a table is shown: the
+    /// focus still scrolls the table.
+    soon: Cell<u8>,
     updating: Cell<bool>,
     theme: RefCell<Vec<glib::SignalHandlerId>>,
 }
@@ -185,7 +200,8 @@ impl MarkdownView {
         } else {
             (view.clone().upcast(), None)
         };
-        let env = Env::new(Rc::new(on), 0, kind == ViewKind::Chat);
+        let mut env = Env::new(Rc::new(on), 0, kind == ViewKind::Chat);
+        env.addresses = true;
         let address_text = gtk::Label::builder()
             .css_classes(["caption"])
             .ellipsize(pango::EllipsizeMode::Middle)
@@ -222,7 +238,8 @@ impl MarkdownView {
             target: RefCell::default(),
             address,
             address_text,
-            hover: Cell::new(None),
+            hover: RefCell::default(),
+            soon: Cell::new(0),
             updating: Cell::new(false),
             theme: RefCell::default(),
         });
@@ -530,6 +547,17 @@ impl Inner {
             }
         });
 
+        // The focus left a link in a table.
+        let inside = gtk::EventControllerFocus::new();
+        let me = self.me.clone();
+        inside.connect_contains_focus_notify(move |inside| {
+            if let Some(me) = me.upgrade().filter(|_| !inside.contains_focus()) {
+                me.address.popdown();
+                me.each_table(TableGrid::left);
+            }
+        });
+        view.add_controller(inside);
+
         view.set_has_tooltip(true);
         let me = self.me.clone();
         view.connect_query_tooltip(move |view, x, y, keyboard, tooltip| {
@@ -613,7 +641,7 @@ impl Inner {
         self.doc.replace(doc);
         self.updating.set(true);
         self.unfocus_link();
-        self.hover.set(None);
+        self.hover.replace(None);
         self.address.popdown();
 
         let old = self.units.replace(new);
@@ -1052,10 +1080,14 @@ impl Inner {
             }
             Slot::Table(model) => {
                 let table = TableGrid::in_page(env, model);
-                Child {
-                    holder: Fit::new(env, left, Width::Own, table.widget()),
-                    shown: Shown::Table { _keeps_sorting: table },
-                }
+                let me = self.me.clone();
+                table.on_scroll(move || {
+                    if let Some(me) = me.upgrade() {
+                        me.address.popdown();
+                        me.show_table_link_soon();
+                    }
+                });
+                Child { holder: Fit::new(env, left, Width::Own, table.widget()), shown: Shown::Table(table) }
             }
             Slot::Image { source, alt, title, link } => {
                 let picture = picture_view(env, source, alt, title, link.clone());
@@ -1233,31 +1265,97 @@ impl Inner {
     }
 
     fn point_at(&self, at: Option<(f64, f64)>) {
-        let link = at.and_then(|(x, y)| self.link_at(x, y));
-        if self.hover.replace(link) == link {
+        let link = at.and_then(|(x, y)| {
+            let in_table = self.table_link_at(x, y).map(Pointed::Table);
+            in_table.or_else(|| self.link_at(x, y).map(Pointed::Text))
+        });
+        if *self.hover.borrow() == link {
             return;
         }
-        self.view.set_cursor_from_name(link.map(|_| "pointer"));
-        match link.or(self.focus.get()) {
-            Some(link) => self.show_address(link),
+        self.hover.replace(link.clone());
+        // A label in a table has a pointer of its own.
+        self.view.set_cursor_from_name(matches!(link, Some(Pointed::Text(_))).then_some("pointer"));
+        let focused = || {
+            let in_text = self.focus.get().map(Pointed::Text);
+            in_text.or_else(|| self.table(TableGrid::focused_link).map(Pointed::Table))
+        };
+        match link.or_else(focused) {
+            Some(Pointed::Text(link)) => self.show_address(link),
+            Some(Pointed::Table(link)) => self.show_table_address(&link),
             None => self.address.popdown(),
         }
     }
 
+    /// What the first table answers.
+    fn table<T>(&self, ask: impl Fn(&TableGrid) -> Option<T>) -> Option<T> {
+        let rows = self.rows.borrow();
+        rows.iter().flat_map(|r| r.children.iter().flatten()).find_map(|c| match &c.shown {
+            Shown::Table(table) => ask(table),
+            _ => None,
+        })
+    }
+
+    fn each_table(&self, tell: impl Fn(&TableGrid)) {
+        self.table(|t| {
+            tell(t);
+            None::<()>
+        });
+    }
+
+    /// The focus moved to another part of a widget, or into one.
+    fn stepped(&self, back: bool) {
+        self.each_table(|t| t.stepped(back));
+        self.address.popdown();
+        self.show_table_link_soon();
+    }
+
+    fn table_link_at(&self, x: f64, y: f64) -> Option<TableLink> {
+        let label = self.view.pick(x, y, gtk::PickFlags::DEFAULT)?.downcast::<gtk::Label>().ok()?;
+        let at = self.view.compute_point(&label, &gtk::graphene::Point::new(x as f32, y as f32))?;
+        self.table(|t| t.link_at(&label, &at))
+    }
+
+    fn show_table_address(&self, link: &TableLink) {
+        match (link.link.address(), link.rect(&self.view)) {
+            (Some(text), Some(rect)) => self.say(&text, &rect),
+            _ => self.address.popdown(),
+        }
+    }
+
+    /// Show the address of the link in a table that has the focus, once the
+    /// table has scrolled to it.
+    fn show_table_link_soon(&self) {
+        if self.soon.replace(3) > 0 {
+            return;
+        }
+        let me = self.me.clone();
+        self.view.add_tick_callback(move |_, _| {
+            let Some(me) = me.upgrade() else { return glib::ControlFlow::Break };
+            me.soon.set(me.soon.get().saturating_sub(1));
+            if me.soon.get() > 0 {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(link) = me.table(TableGrid::focused_link) {
+                me.show_table_address(&link);
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    fn say(&self, text: &str, below: &gdk::Rectangle) {
+        self.address_text.set_text(text);
+        self.address.set_pointing_to(Some(below));
+        self.address.popup();
+    }
+
     fn show_address(&self, link: (usize, usize)) {
         let Some((range, link)) = self.link(link) else { return };
-        let lines = [link.url.as_str(), link.tip().unwrap_or("")];
-        let text = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
-        if text.is_empty() || text == "#" {
-            return self.address.popdown();
-        }
-        self.address_text.set_text(&text);
+        let Some(text) = link.address() else { return self.address.popdown() };
         let place = |at: usize| self.view.iter_location(&self.buffer.iter_at_offset(at as i32));
         let (a, b) = (place(range.start), place(range.end - 1));
         // Over two lines: below the last one.
         let rect = if a.y() == b.y() { a.union(&b) } else { b };
-        self.address.set_pointing_to(Some(&self.in_widget(&rect)));
-        self.address.popup();
+        self.say(&text, &self.in_widget(&rect));
     }
 
     fn unfocus_link(&self) {
@@ -1303,6 +1401,7 @@ impl Owner for Inner {
         let focus = self.view.focus_child();
         let direction = if back { gtk::DirectionType::TabBackward } else { gtk::DirectionType::TabForward };
         if focus.as_ref().is_some_and(|c| c.child_focus(direction)) {
+            self.stepped(back);
             return true;
         }
         enum Stop {
@@ -1351,6 +1450,7 @@ impl Owner for Inner {
                 Stop::Widget(widget) => {
                     if widget.child_focus(direction) {
                         self.unfocus_link();
+                        self.stepped(back);
                         return true;
                     }
                 }

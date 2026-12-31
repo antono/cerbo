@@ -443,6 +443,7 @@ impl Grid {
         for item in if several { &view.items[..] } else { std::slice::from_ref(view) } {
             let part = self.part(item);
             part.class_if("database-chip", several);
+            part.set_halign(gtk::Align::Start);
             child.append(&part);
         }
         let room = gtk::Inscription::builder().min_chars(1).hexpand(true).build();
@@ -522,11 +523,16 @@ impl Grid {
 
     fn clicked(&self, place: Place, presses: i32) {
         let Some(row) = self.row_at(place) else { return };
+        let edited = self.editing.borrow().as_ref().map(|e| e.place);
+        if let Some(edited) = edited {
+            // A click beside the edited cell ends its edit and does no more.
+            if edited != place {
+                self.focus();
+            }
+            return;
+        }
         if self.narrow.get() {
             return (self.on_event)(GridEvent::Form(row));
-        }
-        if self.editing.borrow().as_ref().is_some_and(|e| e.place == place) {
-            return;
         }
         let is_bool = self.kind(place.col) == "bool";
         self.set_cursor(Some(place));

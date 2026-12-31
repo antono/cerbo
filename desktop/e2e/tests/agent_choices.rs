@@ -120,13 +120,40 @@ fn before_the_first_session_only_the_agents_default_is_there() {
 #[test]
 fn a_default_the_agent_no_longer_offers_is_kept_and_told() {
     let setup = setup(&with_models());
-    setup.config("agent-defaults.toml", "[opencode]\nmodel = \"old-137\"\n");
+    setup.config("agent-defaults.toml", "[opencode]\nmodel = \"old-137\"\neffort = \"old-138\"\n");
     let app = open(setup);
     settings(&app);
     wait_tooltip(&app, "default-model", "Model: old-137");
     press(&app, PAGE, "default-model");
     app.get("default-model-picker-row-old-137");
     app.get_text("Not offered by the agent now");
+    app.key("Escape");
+    app.gone("default-model-picker-search");
+    assert!(inside(&app, "default-effort").contains("old-138"));
+    press(&app, PAGE, "default-effort");
+    app.get_text("Not offered by the agent now");
+    app.settle();
+    app.screenshot("agent-effort-gone.png");
+}
+
+#[test]
+fn a_default_that_cannot_be_stored_does_not_stay() {
+    let app = start(with_models());
+    say(&app, "What are you?");
+    wait_reply(&app, "model=default effort=default");
+    wait_idle(&app);
+    settings(&app);
+    app.wait("the effort", || inside(&app, "default-effort").contains("Agent's default").then_some(()));
+    // A folder in the place of the file: it cannot be written.
+    std::fs::create_dir(app.root().join("config/cerbo/agent-defaults.toml")).unwrap();
+    press(&app, PAGE, "default-effort");
+    app.click_text("High");
+    app.get("agent-defaults-error");
+    app.wait("the stored effort again", || {
+        let shown = inside(&app, "default-effort");
+        (shown.contains("Agent's default") && !shown.contains("High")).then_some(())
+    });
+    assert!(app.find_text("Saved. New sessions start with these.").is_none());
 }
 
 /// 37 % with its parts, then 93 % without, then no window size.
@@ -191,6 +218,33 @@ fn the_pill_tells_how_full_the_context_is_and_with_what() {
     assert!(app.get("context-pill").has_class("filling"));
 }
 
+/// The model, the effort and the share can be read: none is cut to a letter,
+/// and none covers another.
+fn expect_readable(app: &App) {
+    let [model, effort, pill] = ["session-model", "session-effort", "context-pill"].map(|name| app.get(name).bounds());
+    assert!(model[2] > 120.0, "the model has only {}", model[2]);
+    assert!(effort[2] > 80.0, "the effort has only {}", effort[2]);
+    let apart = |a: [f64; 4], b: [f64; 4]| {
+        a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]
+    };
+    assert!(apart(model, effort) && apart(model, pill) && apart(effort, pill), "{model:?} {effort:?} {pill:?}");
+    let share = app.get("context-pill-text").bounds();
+    assert!(share[2] > 22.0, "the share has only {}", share[2]);
+}
+
+#[test]
+fn the_choices_and_the_context_can_be_read_beside_a_page() {
+    let mut script = with_models();
+    script["turns"] = filling()["turns"].clone();
+    let app = start(script);
+    turn(&app, "nothing yet");
+    turn(&app, "some");
+    wait_text(&app, "context-pill-text", "37%");
+    app.settle();
+    expect_readable(&app);
+    app.screenshot("agent-options.png");
+}
+
 #[test]
 fn the_choices_and_the_context_fit_a_phone() {
     let mut script = with_models();
@@ -202,6 +256,7 @@ fn the_choices_and_the_context_fit_a_phone() {
     for part in ["session-model", "session-effort", "context-pill"] {
         app.expect_on_screen(part);
     }
+    expect_readable(&app);
     app.click("context-pill");
     app.expect_on_screen("context-summary");
     app.screenshot("agent-context-phone.png");

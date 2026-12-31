@@ -73,27 +73,39 @@ fn enter_cancels_the_question_and_tab_reaches_every_button() {
     app.wait_state("open", &json!(TEST_PAGE));
     connected(&app);
     let uuid = add_temporary(&app, VAULT_ID, "Answer");
-    app.key("ctrl+q");
-    app.get("quit-dialog");
+    let focused = || app.tree().into_iter().find(|n| n.0["focus"] == true).map(|n| n.text().replace('_', ""));
+    let ask = || {
+        app.key("ctrl+q");
+        app.get("quit-dialog");
+        app.wait("the focus on Cancel", || (focused().as_deref() == Some("Cancel")).then_some(()));
+    };
+    ask();
     app.key("Return");
-    app.settle();
-    // Enter on the focused row button would save; on Cancel it closes.
-    if app.find("quit-dialog").is_some() {
-        app.key("Escape");
-    }
     app.gone("quit-dialog");
-    app.key("ctrl+q");
-    app.get("quit-dialog");
+    app.settle();
+    assert!(!page_dir(&app, &uuid).exists(), "Enter saved it");
+    assert_eq!(app.state("open"), json!(TEST_PAGE), "the app goes on");
+
+    ask();
     let mut seen = Vec::new();
     for _ in 0..8 {
         app.key("Tab");
-        let focused = app.tree().into_iter().find(|n| n.0["focus"] == true).map(|n| n.text().replace('_', ""));
-        seen.extend(focused);
+        seen.extend(focused());
     }
-    for text in ["Cancel", "Quit"] {
+    for text in ["Save to Vault", "Cancel", "Quit"] {
         assert!(seen.iter().any(|t| t == text), "Tab does not reach {text}: {seen:?}");
     }
-    let _ = uuid;
+    // Enter presses the button that has the focus.
+    for _ in 0..8 {
+        if focused().as_deref() == Some("Save to Vault") {
+            break;
+        }
+        app.key("Tab");
+    }
+    app.key("Return");
+    app.get_text("Saved");
+    assert!(page_dir(&app, &uuid).exists());
+    app.get("quit-dialog");
 }
 
 #[test]

@@ -242,10 +242,18 @@ fn a_database_without_content_or_with_an_error_says_so() {
         object(vault, BROKEN, kind, &[("schema.toml", "[[table")]);
     }
     let app = alone(bare, LIBRARY);
-    app.get_text("This database has no tables.");
+    app.get_text("No Tables");
+    for name in ["database-table-menu", "database-add-row", "database-filter", "database-add-column"] {
+        assert!(app.find(name).is_none(), "{name} has no table to work on");
+    }
     app.screenshot("database-empty.png");
+    app.click("database-add-first-table");
+    app.gone("database-none");
+    app.get("database-add-row");
+    app.get("database-table-menu");
     app.probe("open", json!(KITCHEN));
-    app.get_text("No rows.");
+    app.get_text("No Rows");
+    app.screenshot("database-no-rows.png");
     app.probe("open", json!(BROKEN));
     app.get("database-failure");
     app.get_text("Could Not Open the Database");

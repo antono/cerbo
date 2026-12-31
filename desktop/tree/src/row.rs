@@ -65,7 +65,6 @@ impl RowWidget {
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .single_line_mode(true)
                 .build(),
-            // The reason of an error may have many lines; the tooltip has them all.
             note: gtk::Label::builder()
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .single_line_mode(true)
@@ -126,7 +125,8 @@ impl RowWidget {
 
     fn show_buttons(self: &Rc<Self>) {
         let bar = self.buttons.get_or_init(|| {
-            let bar = gtk::Box::builder().css_classes(["tree-row-buttons"]).valign(gtk::Align::Center).build();
+            let bar =
+                gtk::Box::builder().spacing(6).css_classes(["tree-row-buttons"]).valign(gtk::Align::Center).build();
             for (which, name, icon, tooltip) in OF_FOLDER.iter().chain(&OF_OBJECT) {
                 let button = widgets::icon_button(&format!("tree-hover-{name}"), icon, tooltip);
                 // The keys and the menu of the row do the same.
@@ -213,10 +213,11 @@ impl RowWidget {
             false => Some(&folder.path),
         });
         let note = folder.in_view.note.as_deref();
-        let failed = note.is_some_and(|n| n.starts_with("error:"));
-        self.note.set_label(note.unwrap_or_default());
+        let problem = note.and_then(text::query_problem);
+        let failed = problem.is_some();
+        self.note.set_label(if failed { "Query failed" } else { note.unwrap_or_default() });
         self.note.set_visible(note.is_some());
-        self.note.set_tooltip_text(note.filter(|_| failed));
+        self.note.set_tooltip_text(problem.as_deref());
         self.note.set_css_classes(if failed { &["caption", "error"] } else { &["caption", "dimmed"] });
     }
 
@@ -224,7 +225,7 @@ impl RowWidget {
         self.arrow.set_visible(false);
         self.icon.set_margin_start(ARROW);
         self.icon.set_icon_name(Some(match object.missing {
-            true => icons::TAKE_OFF,
+            true => icons::WARNING,
             false => icons::of_object(object.object_type, Some(&object.title)),
         }));
         self.label.set_label(&object.title);

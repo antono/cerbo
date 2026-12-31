@@ -144,6 +144,8 @@ pub fn bar(cx: &AreaCx) -> gtk::Widget {
         .css_classes(["caption"])
         .build();
     let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
+    // The buttons stand at the end.
+    text.set_hexpand(true);
     text.append(&title);
     text.append(&note);
     let save = gtk::Button::builder().name("temporary-save").label("_Save to Vault").use_underline(true).build();

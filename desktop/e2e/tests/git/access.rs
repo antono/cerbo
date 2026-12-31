@@ -36,7 +36,9 @@ fn a_remote_that_wants_a_token_asks_until_it_is_right() {
 
     commit_and_sync(&app);
     app.get("git-sign-in-dialog");
-    wait_part(&app, "Sign In to 127.0.0.1:");
+    app.get_text("Sign In");
+    wait_part(&app, "The server needs a user name and a personal access token.");
+    assert!(!app.tree().iter().any(|n| n.visible() && n.text().contains("authentication failed")));
     wait_part(&app, &format!("Remote: {}", server.url("notes.git")));
     wait_part(&app, "Stored in the system credential store once the sync works.");
     app.screenshot("git-sign-in.png");
@@ -145,6 +147,8 @@ fn a_new_ssh_host_and_a_locked_key_are_asked_about() {
     app.get("ssh-host-dialog");
     app.get_text(&format!("New SSH Host 127.0.0.1:{}", sshd.port));
     assert_eq!(app.get("ssh-host-fingerprint").text(), sshd.fingerprint());
+    // It opens unselected: what is marked cannot be compared well.
+    assert_ne!(app.get("ssh-host-fingerprint").0["focus"], true);
     app.screenshot("git-ssh-host.png");
     app.click_text("Cancel");
     app.gone("ssh-host-dialog");
@@ -192,7 +196,19 @@ fn a_new_ssh_host_and_a_locked_key_are_asked_about() {
     wait_notice(&app, "Sync failed");
     wait_part(&app, "is not the one in ~/.ssh/known_hosts");
     assert!(app.find("ssh-host-dialog").is_none());
+    let warning = || {
+        let warned = |n: &Node| n.visible() && n.text().contains("is not the one in ~/.ssh/known_hosts");
+        app.tree().into_iter().rev().find(warned).expect("the warning")
+    };
+    assert!(warning().text().ends_with("remove its old line from ~/.ssh/known_hosts."), "{}", warning().text());
+    // More than the three lines other notices have.
+    assert!(warning().bounds()[3] > 80.0, "the warning is cut: {:?}", warning().bounds());
     app.screenshot("git-ssh-host-changed.png");
+    app.as_phone();
+    app.expect_on_screen(&format!("notices-remote-{VAULT_ID}"));
+    app.expect_on_screen("sync-again");
+    assert!(warning().bounds()[3] > 80.0, "the warning is cut: {:?}", warning().bounds());
+    app.screenshot("git-ssh-host-changed-phone.png");
 }
 
 #[test]
@@ -205,6 +221,8 @@ fn the_first_commit_asks_who_it_is_from() {
     app.get("commit-subject");
     app.click("commit-confirm");
     app.get("git-identity-dialog");
+    app.get_text("Git Identity");
+    app.get_text("Save and Commit");
     app.screenshot("git-identity.png");
     app.click("git-identity-cancel");
     app.gone("git-identity-dialog");

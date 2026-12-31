@@ -1,7 +1,7 @@
 //! The feed as a pure function of a session's events, so that replaying a
 //! session gives what the live panel showed.
 
-use super::tools::{ToolCall, kept_status};
+use super::tools::{Step, ToolCall, kept_status};
 use cerbo_core::git::FileVersions;
 use cerbo_core::rpc::{
     AgentChoice, ApprovalInfo, ApprovalOutcome, AttachmentInfo, FileTexts, PageRef, ResumeHow, SessionEvent,
@@ -289,12 +289,19 @@ pub fn clip(text: &str) -> Option<&str> {
     text.char_indices().nth(TEXT_LIMIT).map(|(at, _)| &text[..at])
 }
 
-/// What the feed draws: an item, or a run of tool calls as one entry.
+/// What the feed draws: an item, or a run of tool calls and thoughts as one
+/// entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     One(Item),
-    /// `key` is the first call's, so an open group stays open while calls join.
-    Tools { key: u64, calls: Vec<ToolCall> },
+    /// `key` is the first step's, so an open group stays open while others
+    /// join. Every step has the key of its item. `thinking`: the last step is a
+    /// thought the agent is in now.
+    Tools {
+        key: u64,
+        steps: Vec<(u64, Step)>,
+        thinking: bool,
+    },
 }
 
 impl Entry {
@@ -306,14 +313,25 @@ impl Entry {
     }
 }
 
-pub fn group(items: &[Item]) -> Vec<Entry> {
+/// `working`: the agent is in a turn, so a thought at the end goes on.
+pub fn group(items: &[Item], working: bool) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for item in items {
-        match (&item.body, out.last_mut()) {
-            (Body::Tool(call), Some(Entry::Tools { calls, .. })) => calls.push(call.clone()),
-            (Body::Tool(call), _) => out.push(Entry::Tools { key: item.key, calls: vec![call.clone()] }),
-            _ => out.push(Entry::One(item.clone())),
+        let step = match &item.body {
+            Body::Tool(call) => Step::Call(call.clone()),
+            Body::Thought(text) => Step::Thought(text.clone()),
+            _ => {
+                out.push(Entry::One(item.clone()));
+                continue;
+            }
+        };
+        match out.last_mut() {
+            Some(Entry::Tools { steps, .. }) => steps.push((item.key, step)),
+            _ => out.push(Entry::Tools { key: item.key, steps: vec![(item.key, step)], thinking: false }),
         }
+    }
+    if let Some(Entry::Tools { steps, thinking, .. }) = out.last_mut() {
+        *thinking = working && matches!(steps.last(), Some((_, Step::Thought(_))));
     }
     out
 }
@@ -416,9 +434,11 @@ pub mod tests {
         view.items
             .iter()
             .filter_map(|i| match &i.body {
-                Body::Changed { files, .. } => Some(files.as_ref().map(|all| {
-                    all.iter().map(|f| (f.path.as_str(), f.before.as_str(), f.after.as_str())).collect()
-                })),
+                Body::Changed { files, .. } => {
+                    Some(files.as_ref().map(|all| {
+                        all.iter().map(|f| (f.path.as_str(), f.before.as_str(), f.after.as_str())).collect()
+                    }))
+                }
                 _ => None,
             })
             .collect()
@@ -608,16 +628,23 @@ pub mod tests {
     }
 
     #[test]
-    fn calls_in_a_row_are_one_entry() {
+    fn calls_and_thoughts_in_a_row_are_one_entry() {
         let tool = |id: &str| json!({"type": "tool_call", "id": id, "title": "x", "kind": "read", "status": "done"});
         let thought = json!({"type": "agent_thought", "text": "hm"});
-        let view = build(&log(json!([tool("a"), tool("b"), thought, tool("c")])));
-        let entries = group(&view.items);
-        let found: Vec<_> = entries
-            .iter()
-            .map(|e| (e.key(), if let Entry::Tools { calls, .. } = e { calls.len() } else { 0 }))
-            .collect();
-        assert_eq!(found, [(1, 2), (3, 0), (4, 1)]);
+        let text = json!({"type": "agent_text", "text": "So"});
+        let view = build(&log(json!([tool("a"), thought, tool("b"), text, thought, tool("c"), thought])));
+        let found = |items: &[Item], working| -> Vec<(u64, Vec<u64>, bool)> {
+            let entries = group(items, working);
+            let of = |e: &Entry| match e {
+                Entry::Tools { steps, thinking, .. } => (steps.iter().map(|(key, _)| *key).collect(), *thinking),
+                Entry::One(_) => (vec![], false),
+            };
+            entries.iter().map(|e| (e.key(), of(e).0, of(e).1)).collect()
+        };
+        let all = |thinking| vec![(1, vec![1, 2, 3], false), (4, vec![], false), (5, vec![5, 6, 7], thinking)];
+        assert_eq!(found(&view.items, true), all(true));
+        assert_eq!(found(&view.items, false), all(false), "the turn is over");
+        assert_eq!(found(&view.items[..3], true), [(1, vec![1, 2, 3], false)], "a call is the newest");
     }
 
     #[test]

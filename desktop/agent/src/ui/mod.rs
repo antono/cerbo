@@ -57,6 +57,11 @@ pub fn line(name: &str, text: &str, classes: &[&str]) -> gtk::Label {
         .build()
 }
 
+/// One line that is never cut, for a few characters that must be read whole.
+pub fn whole(name: &str, text: &str, classes: &[&str]) -> gtk::Label {
+    gtk::Label::builder().name(name).label(text).css_classes(classes.to_vec()).xalign(0.0).build()
+}
+
 pub fn clear(list: &impl IsA<gtk::Widget>) {
     while let Some(child) = list.as_ref().first_child() {
         child.unparent();

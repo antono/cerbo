@@ -10,6 +10,17 @@ popover.picker listview {
   padding-top: 0;
 }
 
+/* Two lines, a name and a detail, must not touch the edge of the mark. */
+listview.choices > row {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+popover.menu scrolledwindow > listview.choices > row {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
 /* The focus stays in the text field, so the row that Enter takes must show it;
    a menu's list shows only the pointer. */
 listview.choices > row:selected {

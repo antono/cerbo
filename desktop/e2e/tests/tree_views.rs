@@ -126,9 +126,9 @@ fn a_query_shows_a_part_of_many_and_says_what_is_wrong() {
     });
     show_view(&app, "Queries");
     app.get_text("137 of 140");
-    let note = app.wait("the error", || app.tree().into_iter().find(|n| n.visible() && n.text().starts_with("error:")));
+    let note = app.wait("the error", || app.tree().into_iter().find(|n| n.visible() && n.text() == "Query failed"));
     assert!(note.has_class("error"));
-    assert!(note.0["tooltip"].as_str().is_some_and(|t| t.starts_with("error:")), "a long reason can be read");
+    assert!(note.0["tooltip"].as_str().is_some_and(|t| !t.is_empty() && !t.starts_with("error")));
     let height = |at: &str| app.get(&folder_at(at)).bounds()[3];
     assert_eq!(height("0"), height("1"), "a reason of many lines takes one");
     app.screenshot("tree-view-query.png");
@@ -323,6 +323,10 @@ fn a_view_that_cannot_be_read_says_why() {
     show_view(&app, "Shelf");
     app.get("view-error");
     app.get_text("This View Could Not Be Loaded");
+    app.get_text("Its file has a mistake. Correct it in a text editor.");
+    assert!(app.find("view-error-reason").is_none(), "the reason of the parser waits");
+    app.click_text("Details");
+    app.wait("the reason", || app.find("view-error-reason").filter(|n| n.text().contains("view.toml")));
     app.screenshot("tree-view-error.png");
     show_view(&app, "All Notes");
     expect_rows(&app, &["notes/", "Own", "Alpha", "Beta", "Index"]);

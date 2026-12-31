@@ -40,6 +40,13 @@ impl LinkIndex {
         Self(all)
     }
 
+    /// What tells objects with one title apart: the whole path, or the uuid of
+    /// one at the top.
+    pub fn place(&self, uuid: &str) -> Option<String> {
+        let target = &self.0.iter().find(|e| e.target.uuid == uuid)?.target;
+        Some(if target.path.is_empty() { target.uuid.clone() } else { format!("{}/{}", target.path, target.title) })
+    }
+
     /// Titles that begin with the query first, then what contains it.
     pub fn search(&self, query: &str) -> Vec<&Target> {
         let query = query.to_lowercase();
@@ -128,6 +135,13 @@ mod tests {
         assert_eq!(titles("ATTACH"), ["photo.png"]);
         assert_eq!(titles("hamburg"), ["Hamburg", "Notes"]);
         assert!(titles("tripevent").is_empty(), "never across two fields");
+    }
+
+    #[test]
+    fn a_place_tells_equal_titles_apart() {
+        assert_eq!(index().place("5").as_deref(), Some("cities/hamburg/Notes"));
+        assert_eq!(index().place("1").as_deref(), Some("1"), "the uuid of one at the top");
+        assert_eq!(index().place("137"), None);
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub(crate) use code::CodeCard;
 pub(crate) use fit::{Fit, Paint, Width};
 pub(crate) use picture::{diagram_view, picture_view};
 pub use table::TableGrid;
+pub(crate) use table::TableLink;
 
 use crate::context::{ImageSource, LinkTarget};
 use crate::doc::Task;
@@ -55,13 +56,16 @@ pub struct Env {
     /// The text size against the platform's normal one.
     pub factor: Cell<f64>,
     pub chat: bool,
+    /// The page shows the address of a link itself, so tables need no tooltips
+    /// for it.
+    pub addresses: bool,
     /// To measure again when the text size changes.
     pub paints: RefCell<Vec<glib::WeakRef<Paint>>>,
 }
 
 impl Env {
     pub fn new(on: OnEvent, width: i32, chat: bool) -> Self {
-        Self { on, width: Cell::new(width), factor: Cell::new(1.0), chat, paints: RefCell::default() }
+        Self { on, width: Cell::new(width), factor: Cell::new(1.0), chat, addresses: false, paints: RefCell::default() }
     }
 
     pub fn set_factor(&self, factor: f64) {

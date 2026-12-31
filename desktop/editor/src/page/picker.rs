@@ -81,6 +81,21 @@ impl Pickers {
                 me.accept(choice);
             }
         });
+        let (weak, rows) = (Rc::downgrade(&me), me.list.widget());
+        rows.set_has_tooltip(true);
+        rows.connect_query_tooltip(move |rows, x, y, _, tip| {
+            let Some(me) = weak.upgrade() else { return false };
+            let mut under = rows.pick(x.into(), y.into(), gtk::PickFlags::DEFAULT);
+            while let Some(widget) = under {
+                if let Some(uuid) = widget.widget_name().strip_prefix("page-picker-row-") {
+                    let place = me.links.borrow().place(uuid);
+                    tip.set_text(place.as_deref());
+                    return place.is_some();
+                }
+                under = widget.parent();
+            }
+            false
+        });
         me
     }
 

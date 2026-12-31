@@ -158,6 +158,12 @@ impl Console {
         self.ui.result.set_child(Some(&label));
     }
 
+    /// How large the result is. An empty line would push the hint aside.
+    fn count(&self, text: &str) {
+        self.ui.status.set_label(text);
+        self.ui.status.set_visible(!text.is_empty());
+    }
+
     fn answered(&self, vault: &str, answer: Result<SparqlResult, IndexError>, sender: &ComponentSender<Self>) {
         let ui = &self.ui;
         ui.cut.set_visible(false);
@@ -169,7 +175,7 @@ impl Console {
                 ui.error.set_label(&text);
                 ui.result.set_child(Some(&ui.error));
                 ui.error.announce(&text, gtk::AccessibleAnnouncementPriority::High);
-                ui.status.set_label("");
+                self.count("");
                 return;
             }
         };
@@ -216,7 +222,7 @@ impl Console {
                 }
             }
         }
-        ui.status.set_label(&status);
+        self.count(&status);
         if !status.is_empty() {
             ui.status.announce(&status, gtk::AccessibleAnnouncementPriority::Medium);
         }
@@ -320,6 +326,7 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Console>) -
     hint.set_label("Ctrl + ↵ to run · read-only, prefixes predeclared");
     let status = caption("sparql-status");
     status.add_css_class("numeric");
+    status.set_visible(false);
     let cut = caption("sparql-truncated");
     cut.set_visible(false);
     let footer = adw::WrapBox::builder()

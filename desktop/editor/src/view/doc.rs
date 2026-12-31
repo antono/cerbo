@@ -39,6 +39,8 @@ fn content(buffer: &sourceview5::Buffer) -> Rc<str> {
 impl Doc {
     pub fn new(tags: &Tags, text: &str, context: &Rc<Context>) -> Rc<Self> {
         let buffer = sourceview5::Buffer::new(Some(&tags.table));
+        // Its scheme is a light one with black text: the theme colours the text.
+        buffer.set_style_scheme(None::<&sourceview5::StyleScheme>);
         buffer.set_highlight_syntax(false);
         buffer.set_highlight_matching_brackets(false);
         // Newlines at the end of the file are the person's.

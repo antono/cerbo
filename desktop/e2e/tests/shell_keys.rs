@@ -86,11 +86,11 @@ fn over_a_dialog_only_some_keys_work() {
 #[test]
 fn the_interface_zoom_is_in_the_menu_and_remembered() {
     let app = open();
-    let before = app.get("window-title").bounds()[3];
+    let before = app.get("window-title").bounds()[2];
     app.key("ctrl+shift+=");
     app.key("ctrl+shift+=");
     kept(&app, "ui.toml", "zoom = 1.25");
-    assert!(app.get("window-title").bounds()[3] > before, "the text is larger");
+    app.wait("larger text", || (app.get("window-title").bounds()[2] > before).then_some(()));
     app.screenshot("zoom-125.png");
     app.key("ctrl+shift+-");
     kept(&app, "ui.toml", "zoom = 1.1");

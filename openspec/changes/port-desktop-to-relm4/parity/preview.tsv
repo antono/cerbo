@@ -21,22 +21,22 @@ preview-23	done	desktop/preview/src/page.rs:266	links_go_where_they_say
 preview-24	done	desktop/markdown/src/context.rs:98	links_by_what_they_open
 preview-25	done	desktop/markdown/src/unit.rs:137	an_attachment_that_is_not_downloaded_says_so_until_it_is,links_say_what_they_open
 preview-26	done	desktop/markdown/src/widgets/picture.rs:41	a_page_is_drawn_with_all_its_blocks,pictures_and_what_stands_for_them
-preview-27	done	desktop/markdown/src/picture.rs:118	pictures_of_every_usual_format_are_read,a_moving_picture_moves,drawings_and_broken_files
+preview-27	done	desktop/markdown/src/picture.rs:118	pictures_of_every_usual_format_are_read,an_avif_picture_is_read,a_moving_picture_moves,drawings_and_broken_files
 preview-28	done	desktop/markdown/src/widgets/picture.rs:50	an_attachment_that_is_not_downloaded_says_so_until_it_is,pictures_and_what_stands_for_them
-preview-29	done	desktop/preview/src/page.rs:131	an_attachment_that_is_not_downloaded_says_so_until_it_is
+preview-29	done	desktop/preview/src/page.rs:131	a_placeholder_turns_into_the_picture_on_the_open_page
 preview-30	done	desktop/preview/src/page.rs:244	a_picture_that_comes_later_takes_its_place,pictures_and_what_stands_for_them
 preview-31	done	desktop/markdown/src/picture.rs:256	a_picture_comes_from_the_web
 preview-32	done	desktop/preview/src/page.rs:226	images_by_where_they_come_from,the_folder_of_a_page_comes_from_its_title
 preview-33	done	desktop/markdown/src/widgets/code.rs:43	every_feature_keeps_its_structure,blocks_become_text_and_widgets,a_page_is_drawn_with_all_its_blocks
 preview-34	done	desktop/markdown/src/highlight.rs:54	both_styles_colour_code,languages_by_the_names_people_write
-preview-35	done	desktop/markdown/src/view/mod.rs:977	widgets_are_made_near_the_reader,a_large_page_opens_soon_and_reading_writes_nothing
+preview-35	done	desktop/markdown/src/view/mod.rs:975	code_is_coloured_near_the_reader,widgets_are_made_near_the_reader
 preview-36	done	desktop/markdown/src/highlight.rs:92	dark_and_light,the_least_used_goes_first
-preview-37	done	desktop/markdown/src/widgets/picture.rs:107	the_kinds_of_diagrams_people_write,a_page_is_drawn_with_all_its_blocks
+preview-37	done	desktop/markdown/src/unit.rs:373	the_kinds_of_diagrams_people_write,a_page_is_drawn_with_all_its_blocks,an_empty_diagram_is_an_empty_block_of_code,a_broken_diagram_shows_its_source
 preview-38	done	desktop/markdown/src/widgets/picture.rs:132	a_broken_diagram_shows_its_source,a_broken_diagram_says_why
 preview-39	done	desktop/markdown/src/mermaid.rs:21	both_styles_differ,dark_and_light
 preview-40	done	desktop/markdown/src/widgets/table.rs:162	every_feature_keeps_its_structure,a_page_is_drawn_with_all_its_blocks
-preview-41	done	desktop/markdown/src/widgets/table.rs:126	a_wide_table_scrolls_in_its_own_box,a_table_sorts_and_scrolls_alone
-preview-42	done	desktop/markdown/src/widgets/table.rs:131	a_table_sorts_and_scrolls_alone
+preview-41	done	desktop/markdown/src/widgets/table.rs:184	a_wide_table_scrolls_in_its_own_box,a_table_sorts_and_scrolls_alone
+preview-42	done	desktop/markdown/src/widgets/table.rs:213	a_table_sorts_and_scrolls_alone
 preview-43	done	desktop/markdown/src/widgets/table.rs:206	a_table_sorts_only_its_view,a_table_sorts_and_scrolls_alone
 preview-44	done	desktop/markdown/src/cells.rs:47	order_of_cells,numbers_as_people_write_them
 preview-45	done	desktop/markdown/src/doc.rs:297	a_task_is_ticked_and_saved_at_once,every_feature_keeps_its_structure
@@ -47,7 +47,7 @@ preview-49	done	desktop/markdown/src/view/mod.rs:943	ticking_keeps_the_place
 preview-50	done	desktop/preview/src/page.rs:267	outside_links_open_in_the_system_and_say_where_they_lead
 preview-51	done	desktop/preview/src/page.rs:268	a_link_in_the_page_and_the_keys_move_it
 preview-52	done	desktop/preview/src/page.rs:273	links_go_where_they_say
-preview-53	done	desktop/markdown/src/view/mod.rs:1242	outside_links_open_in_the_system_and_say_where_they_lead,the_keyboard_reaches_everything
+preview-53	done	desktop/markdown/src/view/mod.rs:1303	outside_links_open_in_the_system_and_say_where_they_lead,the_keyboard_reaches_everything,links_in_tables_show_their_address,a_link_in_a_table_shows_its_address
 preview-54	done	desktop/markdown/src/view/mod.rs:1211	a_double_click_on_text_starts_writing,a_double_click_says_where_to_edit
 preview-55	done	desktop/app/src/navigation.rs:316	an_object_opens_where_it_belongs
 preview-56	done	desktop/preview/src/page.rs:186	keys_change_the_mode_and_only_one_is_drawn
@@ -77,11 +77,11 @@ preview-79	done	desktop/preview/src/attachments.rs:137	attachments_are_listed_co
 preview-80	done	desktop/preview/src/attachments.rs:144	attachments_are_counted_opened_and_linked,the_tabs_have_names_keys_and_badges
 preview-81	done	desktop/preview/src/attachments.rs:104	attachments_are_counted_opened_and_linked
 preview-82	done	desktop/preview/src/attachments.rs:209	attachments_are_counted_opened_and_linked,an_attachment_that_is_not_downloaded_says_so_until_it_is
-preview-83	done	desktop/preview/src/attachments.rs:159	attachments_are_listed_copied_and_deleted
+preview-83	done	desktop/preview/src/attachments.rs:165; hig.md: done at once with Undo in place of a question	attachments_are_listed_copied_and_deleted,undo_brings_an_attachment_back
 preview-84	done	desktop/preview/src/attachments.rs:213	an_attachment_that_is_not_downloaded_says_so_until_it_is
 preview-85	done	desktop/base/src/state.rs:135	files_get_a_viewer_by_their_extension
 preview-86	done	desktop/app/src/navigation.rs:316	an_object_opens_where_it_belongs
-preview-87	done	desktop/preview/src/viewer.rs:252	what_cannot_be_shown_says_why,says_why_there_is_nothing_to_see,an_attachment_that_is_not_downloaded_says_so_until_it_is
+preview-87	done	desktop/preview/src/viewer.rs:137	what_cannot_be_shown_says_why,says_why_there_is_nothing_to_see,an_attachment_that_is_not_downloaded_says_so_until_it_is
 preview-88	done	desktop/preview/src/viewer.rs:84	a_picture,an_object_opens_where_it_belongs
 preview-89	done	desktop/preview/src/viewer.rs:278	the_title_can_be_changed,the_title_is_changed_in_place
 preview-90	done	desktop/base/src/state.rs:309	another_kind_of_object_has_fewer_tabs_and_the_choice_stays,a_tab_the_object_lacks_falls_back_to_the_agent
@@ -95,12 +95,12 @@ preview-98	done	desktop/preview/src/zoom_math.rs:26	a_small_picture_keeps_its_si
 preview-99	done	desktop/preview/src/zoom.rs:129	zooming_a_picture
 preview-100	done	desktop/preview/src/zoom.rs:320	zooming_a_picture,zooming_a_diagram_keeps_it_sharp
 preview-101	done	desktop/preview/src/zoom_math.rs:42	zooming_a_picture,the_wheel_is_smooth_and_goes_both_ways,the_point_under_the_pointer_stays
-preview-102	done	desktop/preview/src/zoom.rs:358	zooming_a_picture
+preview-102	partial	desktop/preview/src/zoom.rs:417; the mathematics is tested, no test makes the gesture itself	zooming_a_picture,two_fingers_keep_what_is_between_them
 preview-103	done	desktop/preview/src/zoom.rs:358	zooming_a_picture
 preview-104	done	desktop/preview/src/zoom_math.rs:35	the_scale_has_ends
 preview-105	done	desktop/preview/src/zoom.rs:277	zooming_a_diagram_keeps_it_sharp,only_the_part_in_view_is_drawn
 preview-106	done	desktop/preview/src/zoom.rs:246	zooming_a_picture,zooming_a_diagram_keeps_it_sharp
-preview-107	done	desktop/preview/src/zoom.rs:103	the_zoom_viewer_has_the_name_of_the_picture
+preview-107	done	desktop/preview/src/zoom.rs:106	the_zoom_viewer_has_the_name_of_the_picture
 preview-108	done	desktop/agent/src/ui/feed.rs:82	the_agents_messages_have_no_page,a_link_in_a_reply_opens_the_page
 preview-109	done	desktop/markdown/src/widgets/code.rs:75	the_agents_messages_have_no_page
 preview-110	done	desktop/markdown/src/context.rs:78	links_by_what_they_open,a_link_in_a_reply_opens_the_page

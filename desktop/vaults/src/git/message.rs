@@ -79,19 +79,17 @@ pub fn changed_note(before: &DraftRequest, after: Option<&DraftRequest>) -> Stri
     )
 }
 
-/// Heading and text of the question after a commit at quit that failed.
-pub fn exit_failure(error: &ServiceError) -> (&'static str, String) {
+/// What the next start says about a commit at quit that failed.
+pub fn exit_failure(error: &ServiceError) -> String {
     let why = error.message.trim();
     let why = why.strip_suffix('.').unwrap_or(why);
     if error.is(CODE_COMMIT_UNKNOWN) {
-        let text = format!(
-            "Cerbo could not confirm the commit of the vault’s changes: {why}. Cancel to see the vault’s git status \
-             before quitting."
-        );
-        ("Commit Not Confirmed", text)
+        "The commit did not finish before Cerbo quit. The changes are in the vault, not committed.".into()
+    } else if why.contains("no commit identity") {
+        "Cerbo could not commit them when it quit: commits need a name and an email. The changes are in the vault."
+            .into()
     } else {
-        let text = format!("Cerbo could not commit the vault’s changes: {why}. They stay uncommitted in the vault.");
-        ("Changes Not Committed", text)
+        format!("Cerbo could not commit them when it quit: {why}. The changes are in the vault.")
     }
 }
 
@@ -137,12 +135,12 @@ mod tests {
 
     #[test]
     fn a_failed_commit_at_quit_is_told_from_an_unknown_one() {
-        let (heading, text) = exit_failure(&ServiceError::failed("no commit identity is set."));
-        assert_eq!(heading, "Changes Not Committed");
-        assert!(text.contains("changes: no commit identity is set. They stay"), "{text}");
-        let (heading, text) = exit_failure(&ServiceError::new(CODE_COMMIT_UNKNOWN, "no answer"));
-        assert_eq!(heading, "Commit Not Confirmed");
-        assert!(text.contains("no answer. Cancel to see"), "{text}");
+        let text = exit_failure(&ServiceError::failed("the disk is full."));
+        assert!(text.contains("when it quit: the disk is full. The changes are"), "{text}");
+        let text = exit_failure(&ServiceError::failed("no commit identity is set; set one with: git config --global"));
+        assert!(text.contains("a name and an email") && !text.contains("git config"), "{text}");
+        let text = exit_failure(&ServiceError::new(CODE_COMMIT_UNKNOWN, "no answer"));
+        assert!(text.starts_with("The commit did not finish"), "{text}");
     }
 
     #[test]

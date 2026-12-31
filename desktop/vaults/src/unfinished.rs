@@ -1,6 +1,5 @@
 //! The bar about a move of a vault that was cut short.
 
-use adw::prelude::*;
 use cerbo_core::vault_move::Progress;
 use cerbo_ui::{AppMsg, AreaCx};
 
@@ -26,7 +25,6 @@ impl Unfinished {
 
     pub fn show(&self, name: &str, pending: &Progress, problem: Option<&str>) {
         self.0.set_title(&text(name, pending, problem));
-        self.0.set_tooltip_text(Some(&format!("Or run cerbo vault move {}", pending.id)));
         self.0.set_button_label(Some("_Finish Move"));
         self.0.set_revealed(true);
     }

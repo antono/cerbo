@@ -108,6 +108,19 @@ fn the_primary_menu_works_from_the_keyboard() {
 }
 
 #[test]
+fn the_style_is_in_the_menu_and_named_after_the_other_one() {
+    let Pages { app, .. } = open();
+    app.click("primary-menu");
+    app.click_text("Dark Style");
+    app.wait_state("theme", &json!("dark"));
+    app.click("primary-menu");
+    app.click_text("Light Style");
+    app.wait_state("theme", &json!("light"));
+    app.click("primary-menu");
+    app.get_text("Dark Style");
+}
+
+#[test]
 fn the_new_menu_makes_objects_at_once() {
     let Pages { app, .. } = open();
     app.click("new-menu");

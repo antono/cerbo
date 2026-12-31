@@ -63,6 +63,44 @@ fn every_button_says_what_it_does_and_its_key() {
 }
 
 #[test]
+fn the_buttons_of_the_panes_are_pressed_while_they_are_shown() {
+    let app = start();
+    app.as_desktop();
+    app.wait_state("width", &json!("Wide"));
+    let pressed = |name: &str, on: bool| {
+        app.wait(&format!("{name} pressed: {on}"), || (app.get(name).0["active"] == on).then_some(()));
+    };
+    pressed("header-sidebar", true);
+    pressed("header-right-panel", false);
+    app.click("header-sidebar");
+    app.click("header-right-panel");
+    app.wait_state("treeShown", &json!(false));
+    app.wait_state("rightShown", &json!(true));
+    pressed("header-sidebar", false);
+    pressed("header-right-panel", true);
+    app.screenshot("shell-pressed.png");
+    // Not only by a press on them.
+    app.key("ctrl+\\");
+    pressed("header-sidebar", true);
+}
+
+#[test]
+fn messages_leave_the_bar_at_the_bottom_free() {
+    let app = start();
+    app.as_phone();
+    app.expect_on_screen("content-bottom");
+    set(&app, json!({ "notice": "3 new commits on main", "toast": "Link copied", "stays": true }));
+    app.wait("both above the bar", || {
+        let tree = app.tree();
+        let bar = app.find("content-bottom")?.bounds()[1];
+        let notice = tree.iter().find(|n| n.name() == "notices-example" && n.visible())?.bounds();
+        let toast = tree.iter().find(|n| n.0["type"] == "AdwToastWidget" && n.visible())?.bounds();
+        (notice[1] + notice[3] <= bar && toast[1] + toast[3] <= bar).then_some(())
+    });
+    app.screenshot("shell-messages-phone.png");
+}
+
+#[test]
 fn the_mode_switch_and_its_hotkey_change_the_view() {
     let app = start();
     app.get("area-shell-preview");
@@ -223,6 +261,13 @@ fn the_tabs_have_names_keys_and_badges() {
     set(&app, json!({ "attachments": 137 }));
     assert_eq!(app.get("right-tab-badge-attachments").text(), "99+");
     app.expect_on_screen("right-tab-history");
+    let inside = |name: &str| {
+        let tree = app.tree();
+        let at = tree.iter().position(|n| n.name() == format!("right-tab-{name}") && n.visible()).expect(name);
+        let (tab, content) = (tree[at - 1].bounds(), tree[at].bounds());
+        content[0] - tab[0] >= 6.0 && tab[0] + tab[2] - content[0] - content[2] >= 6.0
+    };
+    assert!(inside("attachments") && inside("agent"), "a badge touches the edge of its tab");
     for (state, name) in [
         ("Connected", "Agent connected"),
         ("Working", "Agent working"),

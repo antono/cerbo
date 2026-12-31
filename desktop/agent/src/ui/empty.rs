@@ -21,8 +21,7 @@ pub struct Empty {
 
 impl Empty {
     pub fn new(cx: &AreaCx, store: &Store) -> Self {
-        let root =
-            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+        let root = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
         Self { root, cx: cx.clone(), store: store.clone(), drawn: RefCell::default(), agilo: RefCell::default() }
     }
 
@@ -101,7 +100,8 @@ impl Empty {
                 continue;
             }
             let command = agents::command(agent);
-            let subtitle = info.and_then(|i| i.reason.as_ref()).map_or_else(|| command.into(), |r| format!("{command}\n{r}"));
+            let subtitle =
+                info.and_then(|i| i.reason.as_ref()).map_or_else(|| command.into(), |r| format!("{command}\n{r}"));
             let row = adw::ActionRow::builder()
                 .name(format!("agent-missing-{}", agents::id(agent)))
                 .title(agents::label(agent))
@@ -134,7 +134,8 @@ fn status(name: &str, icon: &str, title: &str) -> adw::StatusPage {
 }
 
 fn connecting() -> gtk::Widget {
-    let page = adw::StatusPage::builder().name("agent-empty-connecting").title("Connecting to the Cerbo Daemon…").build();
+    let page =
+        adw::StatusPage::builder().name("agent-empty-connecting").title("Connecting to the Cerbo Daemon…").build();
     page.add_css_class("compact");
     page.set_paintable(Some(&adw::SpinnerPaintable::new(Some(&page))));
     page.upcast()

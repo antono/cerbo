@@ -78,7 +78,7 @@ pub(super) fn build(git: &Git) -> (gtk::Widget, gtk::Button) {
         .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&clamp)
         .build();
-    let close = icon_button("vault-history-close", icons::CLOSE, "Close Vault History");
+    let close = icon_button("vault-history-close", icons::BACK, "Back");
     let sender = cx.clone();
     close.connect_clicked(move |_| sender.send(AppMsg::CloseOverlay));
     let commits_section = section("Commits");

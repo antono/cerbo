@@ -3,7 +3,7 @@
 use cerbo_core::agent::AgentPermission;
 use cerbo_core::agent_mcp::{McpServerInfo, McpSource};
 use cerbo_core::host_access::{HostPath, HostSettings};
-use cerbo_core::rpc::{ApprovalInfo, ApprovalOutcome};
+use cerbo_core::rpc::{ApprovalInfo, ApprovalOutcome, SessionInfo};
 
 /// The most restricted first.
 pub const ALL: [AgentPermission; 3] = [AgentPermission::Read, AgentPermission::Approve, AgentPermission::Auto];
@@ -82,12 +82,29 @@ pub fn mcp_source(server: &McpServerInfo) -> String {
     format!("{from} · {}", server.transport)
 }
 
+/// "1 of 2 on"; empty without servers, which the description of the group says.
 pub fn mcp_summary(servers: &[McpServerInfo]) -> String {
     match (servers.iter().filter(|s| s.enabled).count(), servers.len()) {
-        (_, 0) => "None in this computer’s setup".into(),
+        (_, 0) => String::new(),
         (0, all) => format!("All {all} off"),
         (on, all) => format!("{on} of {all} on"),
     }
+}
+
+// ── The sandbox ────────────────────────────────────────────────────────────
+
+/// What a session without its full protection says over the chat.
+pub fn exposed(session: &SessionInfo) -> Option<&str> {
+    // A sandbox with a warning has a title of its own: the warning.
+    let title = if session.sandboxed { session.warning.as_deref() } else { Some("The agent runs without a sandbox") };
+    title.filter(|t| !t.is_empty())
+}
+
+/// The whole of it for the settings: what it means and where it is set.
+pub fn exposure(session: &SessionInfo) -> Option<&str> {
+    let told = session.warning.as_deref().filter(|w| !w.is_empty());
+    let known = "The agent runs without a sandbox: it can read and write every file you can.";
+    told.or((!session.sandboxed).then_some(known))
 }
 
 // ── Approvals ──────────────────────────────────────────────────────────────
@@ -129,6 +146,7 @@ pub fn outcome(outcome: ApprovalOutcome) -> (&'static str, &'static str) {
 mod tests {
     use super::*;
     use AgentPermission::{Approve, Auto, Read};
+    use cerbo_core::rpc::{AgentKind, SessionState};
 
     #[test]
     fn only_more_freedom_is_asked_about() {
@@ -168,10 +186,36 @@ mod tests {
             claude_name: "s".into(),
             enabled,
         };
-        assert_eq!(mcp_summary(&[]), "None in this computer’s setup");
+        assert_eq!(mcp_summary(&[]), "");
         assert_eq!(mcp_summary(&[server(false), server(false)]), "All 2 off");
         assert_eq!(mcp_summary(&[server(true), server(false)]), "1 of 2 on");
         assert_eq!(mcp_source(&server(true)), "Claude plugin p137 · stdio");
+    }
+
+    #[test]
+    fn a_session_without_protection_is_told_in_short_and_whole() {
+        let session = |sandboxed, warning: Option<&str>| SessionInfo {
+            id: "s137".into(),
+            vault: "v1".into(),
+            agent: AgentKind::Opencode,
+            title: String::new(),
+            state: SessionState::Idle,
+            created_at: String::new(),
+            updated_at: String::new(),
+            resumable: false,
+            sandboxed,
+            warning: warning.map(Into::into),
+            choices: vec![],
+        };
+        let told = |s: SessionInfo| (exposed(&s).map(str::to_owned), exposure(&s).map(str::to_owned));
+        assert_eq!(told(session(true, None)), (None, None));
+        let (short, whole) = told(session(false, Some("No sandbox (agents.toml): it can read every file.")));
+        assert_eq!(short.as_deref(), Some("The agent runs without a sandbox"));
+        assert_eq!(whole.as_deref(), Some("No sandbox (agents.toml): it can read every file."));
+        assert!(told(session(false, None)).1.unwrap().contains("every file you can"));
+        // Any other warning is never kept back.
+        let odd = Some("The sandbox lets port 137 through".to_owned());
+        assert_eq!(told(session(true, odd.as_deref())), (odd.clone(), odd));
     }
 
     #[test]

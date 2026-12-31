@@ -14,8 +14,8 @@ vaults-git-12	done	desktop/app/src/navigation.rs:84	refuses_a_folder_that_is_no_
 vaults-git-13	done	desktop/services/src/local/watcher.rs:228	the_tree_and_the_links_follow, a_page_shows_up_in_the_drawer_of_a_phone, a_change_by_another_program_reaches_the_lists
 vaults-git-14	done	desktop/services/src/local/watcher.rs:190	many_changes_in_a_row_are_one_report
 vaults-git-15	done	desktop/services/src/local/watcher.rs:322	only_what_the_lists_show_is_a_change, only_what_others_write_is_reported
-vaults-git-16	done	desktop/vaults/src/button.rs:19	keys_move_wrap_and_open, adds_a_vault_by_its_folder
-vaults-git-17	done	desktop/vaults/src/button.rs:19	fits_a_phone_and_the_drawer_has_the_button
+vaults-git-16	done	desktop/vaults/src/button.rs:16	keys_move_wrap_and_open, adds_a_vault_by_its_folder
+vaults-git-17	done	desktop/vaults/src/button.rs:16	fits_a_phone_and_the_drawer_has_the_button
 vaults-git-18	done	desktop/vaults/src/selector.rs:30	keys_move_wrap_and_open
 vaults-git-19	done	desktop/vaults/src/selector.rs:256	keys_move_wrap_and_open
 vaults-git-20	done	desktop/vaults/src/selector.rs:281	keys_move_wrap_and_open, removing_the_open_vault_opens_the_next_and_then_none
@@ -39,7 +39,7 @@ vaults-git-38	done	desktop/vaults/src/names.rs:57	makes_a_vault_in_the_storage
 vaults-git-39	done	desktop/vaults/src/names.rs:25	makes_a_vault_in_the_storage, makes_a_vault_in_a_chosen_folder, checks_a_new_vault
 vaults-git-40	done	desktop/services/src/local/storage.rs:36	makes_a_vault_in_the_storage, shows_a_new_vault_that_cannot_be_made
 vaults-git-41	done	desktop/base/src/actions/table.rs:91	the_folder_is_shown_in_the_file_manager
-vaults-git-42	done	desktop/vaults/src/vaults.rs:245	says_what_happens_to_the_files, removing_the_open_vault_opens_the_next_and_then_none, several_missing_vaults_go_at_once
+vaults-git-42	done	desktop/vaults/src/vaults.rs:253	says_what_happens_to_the_files, removing_the_open_vault_opens_the_next_and_then_none, several_missing_vaults_go_at_once
 vaults-git-43	done	desktop/vaults/src/vaults.rs:146	removing_the_open_vault_opens_the_next_and_then_none
 vaults-git-44	done	desktop/vaults/src/vaults.rs:182	removing_the_open_vault_opens_the_next_and_then_none
 vaults-git-45	done	desktop/base/src/dialogs.rs:150	a_question_answers_with_a_button_and_escape_is_cancel, arrows_choose_the_answer
@@ -53,11 +53,11 @@ vaults-git-52	done	desktop/vaults/src/unfinished.rs:17	finishes_a_move_that_was_
 vaults-git-53	done	desktop/vaults/src/vaults.rs:214	finishes_a_move_that_was_cut_short, a_move_that_fails_again_says_why
 vaults-git-54	done	desktop/shell/src/about.rs:46	about_tells_where_vaults_are_kept
 vaults-git-55	done	desktop/vaults/src/clone/mod.rs:29	clones_into_the_storage_and_opens, checks_the_address_and_the_folder
-vaults-git-56	done	desktop/vaults/src/forms.rs:118	checks_the_address_and_the_folder, rewrites_the_url_and_back
+vaults-git-56	done	desktop/vaults/src/forms.rs:155	checks_the_address_and_the_folder, rewrites_the_url_and_back
 vaults-git-57	done	desktop/vaults/src/remote_url.rs:102	checks_the_address_and_the_folder, refuses_secrets_without_repeating_them
 vaults-git-58	done	desktop/vaults/src/clone/logic.rs:32	checks_the_address_and_the_folder, warns_about_a_repository_not_named_like_a_vault
 vaults-git-59	done	desktop/vaults/src/clone/logic.rs:26	clones_into_the_storage_and_opens
-vaults-git-60	done	desktop/vaults/src/forms.rs:89	checks_the_address_and_the_folder
+vaults-git-60	done	desktop/vaults/src/forms.rs:111	checks_the_address_and_the_folder
 vaults-git-61	done	desktop/vaults/src/names.rs:35	checks_the_address_and_the_folder
 vaults-git-62	done	desktop/vaults/src/clone/mod.rs:134	clones_into_the_storage_and_opens, checks_the_address_and_the_folder, names_a_clone
 vaults-git-63	done	desktop/services/src/daemon/clone.rs:140	clones_into_the_storage_and_opens
@@ -74,15 +74,15 @@ vaults-git-73	done	desktop/vaults/src/clone/mod.rs:197	an_old_layout_is_register
 vaults-git-74	done	desktop/vaults/src/clone/logic.rs:114	says_what_did_not_arrive
 vaults-git-75	done	desktop/vaults/src/import/mod.rs:27	imports_into_a_new_vault
 vaults-git-76	done	desktop/vaults/src/import/logic.rs:11	imports_into_a_new_vault, offers_obsidian_first
-vaults-git-77	done	desktop/vaults/src/import/mod.rs:137	imports_into_a_new_vault
-vaults-git-78	done	desktop/vaults/src/import/mod.rs:339	another_format_is_noticed_and_a_repeat_asks
-vaults-git-79	done	desktop/vaults/src/import/mod.rs:152	imports_into_a_new_vault, another_format_is_noticed_and_a_repeat_asks
+vaults-git-77	done	desktop/vaults/src/import/mod.rs:138	imports_into_a_new_vault
+vaults-git-78	done	desktop/vaults/src/import/mod.rs:344	another_format_is_noticed_and_a_repeat_asks
+vaults-git-79	done	desktop/vaults/src/import/mod.rs:153	imports_into_a_new_vault, another_format_is_noticed_and_a_repeat_asks
 vaults-git-80	done	desktop/vaults/src/import/logic.rs:30	names_a_new_vault_and_its_folder, imports_into_a_chosen_folder_and_tells_what_stays_behind
 vaults-git-81	done	desktop/vaults/src/import/logic.rs:61	imports_into_a_new_vault, describes_a_real_plan
 vaults-git-82	done	desktop/vaults/src/import/logic.rs:80	describes_a_real_plan, imports_into_a_chosen_folder_and_tells_what_stays_behind
-vaults-git-83	done	desktop/vaults/src/import/mod.rs:533	another_format_is_noticed_and_a_repeat_asks
-vaults-git-84	done	desktop/vaults/src/import/mod.rs:313	progress_names_its_phase, progress_runs_through_the_phases_and_never_back
-vaults-git-85	done	desktop/vaults/src/import/mod.rs:519	imports_into_a_new_vault, an_import_that_fails_says_why_and_changes_nothing
+vaults-git-83	done	desktop/vaults/src/import/mod.rs:538	another_format_is_noticed_and_a_repeat_asks
+vaults-git-84	done	desktop/vaults/src/import/mod.rs:318	progress_names_its_phase, progress_runs_through_the_phases_and_never_back
+vaults-git-85	done	desktop/vaults/src/import/mod.rs:524	imports_into_a_new_vault, an_import_that_fails_says_why_and_changes_nothing
 vaults-git-86	done	desktop/services/src/local/import.rs:112	a_target_inside_the_source_is_refused_before_any_write, an_import_that_fails_says_why_and_changes_nothing
 vaults-git-87	done	desktop/vaults/src/opening/migration.rs:14	migrates_an_old_vault_without_git
 vaults-git-88	done	desktop/vaults/src/opening/migration.rs:82	migrates_an_old_vault_without_git
@@ -101,17 +101,17 @@ vaults-git-100	done	desktop/vaults/src/opening/not_fetched.rs:30	fetches_an_empt
 vaults-git-101	done	desktop/vaults/src/opening/not_fetched.rs:32	fetching_from_a_private_server_asks_for_a_token
 vaults-git-102	done	desktop/vaults/src/opening/not_fetched.rs:35	fetches_an_empty_submodule
 vaults-git-103	done	desktop/vaults/src/info/mod.rs:34	shows_sizes_and_objects_of_a_vault_without_git, without_a_remote_the_dialog_points_at_vault_info
-vaults-git-104	done	desktop/vaults/src/info/mod.rs:133	shows_sizes_and_objects_of_a_vault_without_git, the_folder_is_shown_in_the_file_manager
+vaults-git-104	done	desktop/vaults/src/info/mod.rs:132	shows_sizes_and_objects_of_a_vault_without_git, the_folder_is_shown_in_the_file_manager
 vaults-git-105	done	desktop/vaults/src/info/logic.rs:9	splits_the_size, writes_sizes_and_dates, shows_sizes_and_objects_of_a_vault_without_git
 vaults-git-106	done	desktop/vaults/src/info/logic.rs:25	splits_the_size, parts_fill_the_bar_and_small_ones_stay_visible, a_vault_in_git_tells_its_facts
 vaults-git-107	done	desktop/base/src/widgets/size_bar.rs:205	shares_read_as_in_the_vault_information, a_vault_in_git_tells_its_facts
 vaults-git-108	done	desktop/vaults/src/info/logic.rs:48	shows_sizes_and_objects_of_a_vault_without_git, a_vault_in_git_tells_its_facts
-vaults-git-109	done	desktop/vaults/src/info/mod.rs:190	a_vault_in_git_tells_its_facts
-vaults-git-110	done	desktop/vaults/src/info/setup.rs:39	enables_git_and_sets_a_remote
-vaults-git-111	done	desktop/vaults/src/info/setup.rs:29	enables_git_and_sets_a_remote
-vaults-git-112	done	desktop/vaults/src/info/setup.rs:30	enables_git_and_sets_a_remote, another_remote_gets_the_vault_and_a_failure_is_told
-vaults-git-113	done	desktop/vaults/src/info/setup.rs:47	enables_git_and_sets_a_remote, another_remote_gets_the_vault_and_a_failure_is_told
+vaults-git-109	done	desktop/vaults/src/info/mod.rs:189	a_vault_in_git_tells_its_facts
+vaults-git-110	done	desktop/vaults/src/info/setup.rs:44	enables_git_and_sets_a_remote
+vaults-git-111	done	desktop/vaults/src/info/setup.rs:34	enables_git_and_sets_a_remote
+vaults-git-112	done	desktop/vaults/src/info/setup.rs:35	enables_git_and_sets_a_remote, another_remote_gets_the_vault_and_a_failure_is_told
+vaults-git-113	done	desktop/vaults/src/info/setup.rs:52	enables_git_and_sets_a_remote, another_remote_gets_the_vault_and_a_failure_is_told
 vaults-git-114	done	desktop/vaults/src/info/setup.rs:15	enables_git_and_sets_a_remote, a_rename_onto_another_folder_keeps_the_vault
 vaults-git-115	done	desktop/vaults/src/info/setup.rs:22	enables_git_and_sets_a_remote, the_first_commit_asks_who_makes_it, another_remote_gets_the_vault_and_a_failure_is_told
-vaults-git-116	done	desktop/vaults/src/info/setup.rs:32	the_first_commit_asks_who_makes_it
+vaults-git-116	done	desktop/vaults/src/info/setup.rs:37	the_first_commit_asks_who_makes_it
 vaults-git-117	done	desktop/vaults/src/info/mod.rs:268	removes_the_vault_and_looks_right_in_the_dark

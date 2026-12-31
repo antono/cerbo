@@ -1,4 +1,4 @@
-//! The rows of the feed that are text: messages, thoughts, notices, and the
+//! The rows of the feed that are text: messages, notices, and the
 //! line of a changed object.
 
 use super::feed::{Links, Rows};
@@ -24,7 +24,7 @@ pub struct More {
 }
 
 impl More {
-    fn new(show: impl Fn(&str) + 'static) -> Rc<Self> {
+    pub fn new(show: impl Fn(&str) + 'static) -> Rc<Self> {
         let button = gtk::Button::builder().name("agent-expand").halign(gtk::Align::Start).visible(false).build();
         button.add_css_class("flat");
         let me = Rc::new(Self { button, open: Cell::new(false), full: RefCell::default(), show: Box::new(show) });
@@ -38,7 +38,7 @@ impl More {
         me
     }
 
-    fn set(&self, full: &str) {
+    pub fn set(&self, full: &str) {
         self.full.replace(full.into());
         self.draw();
     }
@@ -239,38 +239,6 @@ impl Rows for AgentRow {
     }
 }
 
-pub struct ThoughtRow {
-    root: gtk::Expander,
-    more: Rc<More>,
-}
-
-impl ThoughtRow {
-    pub fn new() -> Self {
-        let body = column("agent-thought-body", 6);
-        body.add_css_class("agent-indent");
-        let label = selectable("agent-thought-text", "", &["dimmed"]);
-        body.append(&label);
-        let more = More::new(move |text| label.set_label(text));
-        body.append(&more.button);
-        let root = gtk::Expander::builder().name("agent-thought").label("Thinking").child(&body).build();
-        root.add_css_class("dimmed");
-        Self { root, more }
-    }
-}
-
-impl Rows for ThoughtRow {
-    fn widget(&self) -> gtk::Widget {
-        self.root.clone().upcast()
-    }
-
-    fn update(&self, entry: &Entry, _: &Links) -> bool {
-        let Entry::One(item) = entry else { return false };
-        let Body::Thought(text) = &item.body else { return false };
-        self.more.set(text);
-        true
-    }
-}
-
 pub struct NoticeRow(gtk::Box);
 
 impl NoticeRow {
@@ -348,12 +316,9 @@ impl Rows for ChangedRow {
         let tooltip = if files.is_some() { "Show the Changes" } else { "Open" };
         self.root.set_tooltip_text(Some(tooltip));
         self.now.replace(Some(match files.clone() {
-            Some(files) => AppMsg::ShowDiff(DiffView {
-                uuid: uuid.clone(),
-                title,
-                files,
-                label: "Changes by the agent".into(),
-            }),
+            Some(files) => {
+                AppMsg::ShowDiff(DiffView { uuid: uuid.clone(), title, files, label: "Changes by the agent".into() })
+            }
             None => AppMsg::open(uuid),
         }));
         true

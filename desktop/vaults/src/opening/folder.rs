@@ -18,7 +18,7 @@ pub async fn ask(vaults: &Vaults, name: &str, check: FolderRename) -> bool {
     form.row(&forms::text_row("folder-rename-to", "To", &check.to.display().to_string()));
     forms::start_on_submit(&form);
     let (me, vault) = (vaults.clone(), check.vault);
-    let renamed = forms::run(vaults.cx(), &form, move || {
+    let renamed = forms::run_blocking(vaults.cx(), &form, move || {
         let (me, vault) = (me.clone(), vault.clone());
         async move {
             let done = me.cx().wait(move |s| s.vault_folder_rename(&vault)).await;

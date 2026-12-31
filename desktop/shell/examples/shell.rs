@@ -34,18 +34,14 @@ fn launch(cx: AreaCx) -> Area {
 
 /// What the other areas would do: `{"attachments": 137}`, `{"agent": "Working"}`,
 /// `{"unsaved": true}`, `{"viewer": "canvas"}`, `{"toast": "…", "stays": true}`,
-/// `{"busy": "Opening Vault…"}`.
+/// `{"busy": "Opening Vault…"}`, `{"notice": "…"}`.
 fn set(cx: &AreaCx, args: &serde_json::Value) -> serde_json::Value {
     if let Some(n) = args["attachments"].as_u64() {
         cx.state.update(Change::Attachments, |s| s.attachment_count = n as usize);
     }
     if let Some(name) = args["agent"].as_str() {
-        let all = [
-            AgentBadge::Disconnected,
-            AgentBadge::Connected,
-            AgentBadge::Working,
-            AgentBadge::WaitingForApproval,
-        ];
+        let all =
+            [AgentBadge::Disconnected, AgentBadge::Connected, AgentBadge::Working, AgentBadge::WaitingForApproval];
         let badge = all.into_iter().find(|b| format!("{b:?}") == name).expect("a state of the agent");
         cx.state.update(Change::Agent, |s| s.agent_badge = badge);
     }
@@ -60,6 +56,9 @@ fn set(cx: &AreaCx, args: &serde_json::Value) -> serde_json::Value {
     if let Some(text) = args["toast"].as_str() {
         let toast = Toast::new(text);
         cx.toast(if args["stays"] == true { toast.stays() } else { toast });
+    }
+    if let Some(text) = args["notice"].as_str() {
+        cx.notices.show(cerbo_ui::widgets::Notice::new("example", text));
     }
     if let Some(what) = args.get("busy") {
         cx.send(AppMsg::Busy(what.as_str().map(str::to_owned)));

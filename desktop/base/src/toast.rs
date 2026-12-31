@@ -1,4 +1,11 @@
 use crate::{AppMsg, AreaCx};
+use adw::prelude::*;
+
+/// About what one line of an `AdwToast` holds.
+const LINE: usize = 50;
+
+/// How long a message with a Details button stays, in seconds.
+const TIME_TO_REACH: u32 = 10;
 
 /// A short message at the bottom of the window. The shell shows it as an
 /// `AdwToast`; there is no other way to show one.
@@ -36,8 +43,15 @@ impl Toast {
     pub fn into_widget(self, cx: &AreaCx) -> adw::Toast {
         let shown = adw::Toast::builder().title(&self.text).use_markup(false).build();
         // An AdwToast cuts its title at one line; a reason must be readable.
-        if self.text.chars().count() > 50 {
-            let label = gtk::Label::builder().label(&self.text).wrap(true).lines(8).max_width_chars(34).xalign(0.0).build();
+        let long = self.text.chars().count() > LINE;
+        if long && self.button.is_none() {
+            shown.set_button_label(Some("Details"));
+            shown.set_timeout(TIME_TO_REACH);
+            let (cx, text) = (cx.clone(), self.text.clone());
+            shown.connect_button_clicked(move |_| details(&cx, &text));
+        } else if long {
+            let label =
+                gtk::Label::builder().label(&self.text).wrap(true).lines(2).max_width_chars(34).xalign(0.0).build();
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
             shown.set_custom_title(Some(&label));
@@ -52,6 +66,25 @@ impl Toast {
         }
         shown
     }
+}
+
+/// "Could not add the vault: the folder ..." as a heading and a sentence.
+fn parts(text: &str) -> (&str, String) {
+    let (heading, rest) = text.split_once(": ").filter(|(h, _)| h.chars().count() <= LINE).unwrap_or(("Message", text));
+    let mut chars = rest.chars();
+    let body = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    (heading, body)
+}
+
+/// The whole of a message that one line does not hold.
+fn details(cx: &AreaCx, text: &str) {
+    let (heading, body) = parts(text);
+    // hig: shown with `cx.dialogs`; there is nothing to ask, so no Question.
+    let dialog = adw::AlertDialog::new(Some(heading), Some(&body));
+    dialog.add_response("close", "_Close");
+    dialog.set_close_response("close");
+    dialog.set_default_response(Some("close"));
+    cx.dialogs.present_blocking("message-dialog", &dialog);
 }
 
 impl From<String> for Toast {
@@ -75,4 +108,21 @@ pub struct Notification {
     pub body: String,
     /// Sent when the person clicks it, after the window was raised.
     pub clicked: Box<AppMsg>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_message_has_a_heading_and_its_reason() {
+        assert_eq!(
+            parts("Could not add the vault: the folder is gone"),
+            ("Could not add the vault", "The folder is gone".into())
+        );
+        let no_reason = "The link points to a vault that is not registered here (137).";
+        assert_eq!(parts(no_reason), ("Message", no_reason.into()));
+        let late = "Not everything is saved. The page of the year before could not be written: no space";
+        assert_eq!(parts(late), ("Message", late.into()));
+    }
 }

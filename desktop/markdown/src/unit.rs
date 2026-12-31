@@ -140,6 +140,13 @@ impl UnitLink {
             _ => Some(self.title.as_str()).filter(|t| !t.is_empty()),
         }
     }
+
+    /// What the popover below the link says: nothing for one without a target.
+    pub fn address(&self) -> Option<String> {
+        let lines = [self.url.as_str(), self.tip().unwrap_or("")];
+        let text = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+        Some(text).filter(|t| !t.is_empty() && t != "#")
+    }
 }
 
 /// Offsets are characters from the start of the unit.
@@ -363,7 +370,8 @@ impl Builder<'_> {
                     self.item(items, *start, *loose, i, Place { above, ..place });
                 }
             }
-            BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("mermaid") => {
+            // An empty one has nothing to draw and nothing wrong with it.
+            BlockKind::Code { lang, text } if lang.eq_ignore_ascii_case("mermaid") && !text.trim().is_empty() => {
                 self.wide(Slot::Diagram(text.clone()), range, place);
             }
             BlockKind::Code { lang, text } => {
@@ -566,6 +574,15 @@ mod tests {
                 "@\tdo"
             ]
         );
+    }
+
+    #[test]
+    fn an_empty_diagram_is_an_empty_block_of_code() {
+        let slots = |text: &str| page(text).into_iter().flat_map(|u| u.slots).map(|s| s.1).collect::<Vec<_>>();
+        assert!(matches!(&slots("```mermaid\ngraph TD\n```\n")[..], [Slot::Diagram(_)]));
+        for empty in ["```mermaid\n```\n", "```mermaid\n\n  \n```\n"] {
+            assert!(matches!(&slots(empty)[..], [Slot::Code { lang, .. }] if lang == "mermaid"), "{empty:?}");
+        }
     }
 
     #[test]

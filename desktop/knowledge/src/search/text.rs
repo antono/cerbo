@@ -2,6 +2,7 @@
 
 use super::objects::{breaks_word, fold, fold_char};
 use cerbo_core::semantic::HybridResults;
+use cerbo_core::semantic::hybrid::NOTE_NO_EMBEDDINGS;
 use cerbo_services::IndexError;
 use std::ops::Range;
 use std::time::Duration;
@@ -11,6 +12,20 @@ pub const LIMIT: usize = 20;
 pub const PAUSE: Duration = Duration::from_millis(150);
 
 pub const BUSY: &str = "The index is busy: another Cerbo process is using it. Try again in a moment.";
+
+/// Core's own words for this name a command of the terminal; here a button does
+/// it.
+pub const WORDS_ONLY: &str = "Search by meaning is off for this vault, so these are word matches only.";
+pub const ENABLING: &str = "Turning on search by meaning. The first time, this downloads the embedding model.";
+
+/// What is done about search by meaning.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Meaning {
+    #[default]
+    Unchanged,
+    Enabling,
+    Failed(String),
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Status {
@@ -29,6 +44,7 @@ pub struct TextSearch {
     newest: u64,
     pub status: Status,
     pub last: Option<HybridResults>,
+    pub meaning: Meaning,
 }
 
 impl TextSearch {
@@ -68,10 +84,22 @@ impl TextSearch {
 
     /// The line above the hits: why it failed, or why only words were used.
     pub fn note(&self) -> Option<String> {
-        match &self.status {
-            Status::Failed(message) => Some(format!("Search failed: {message}")),
+        match (&self.status, &self.meaning) {
+            (_, Meaning::Enabling) => Some(ENABLING.into()),
+            (Status::Failed(message), _) => Some(format!("Search failed: {message}")),
+            (_, Meaning::Failed(why)) => Some(format!("Could not turn on search by meaning: {why}")),
+            _ if self.has_words_only() => Some(WORDS_ONLY.into()),
             _ => self.last.as_ref()?.note.clone(),
         }
+    }
+
+    fn has_words_only(&self) -> bool {
+        self.last.as_ref().and_then(|last| last.note.as_deref()) == Some(NOTE_NO_EMBEDDINGS)
+    }
+
+    /// Whether the person can turn on search by meaning from here.
+    pub fn can_enable(&self) -> bool {
+        self.meaning != Meaning::Enabling && !matches!(self.status, Status::Failed(_)) && self.has_words_only()
     }
 }
 
@@ -165,6 +193,25 @@ mod tests {
         assert_eq!(search.note().unwrap(), format!("Search failed: {BUSY}"));
         assert_eq!(search.typed(""), None);
         assert_eq!((search.status.clone(), search.note()), (Status::Idle, None));
+    }
+
+    #[test]
+    fn words_only_offers_the_meaning_and_says_how_that_goes() {
+        let mut search = TextSearch::default();
+        assert!(!search.can_enable());
+        let first = search.typed("boiler").unwrap();
+        let words = HybridResults { note: Some(NOTE_NO_EMBEDDINGS.into()), ..results("boiler") };
+        search.answered(first, Ok(words));
+        assert_eq!((search.note().as_deref(), search.can_enable()), (Some(WORDS_ONLY), true));
+        search.meaning = Meaning::Enabling;
+        assert_eq!((search.note().as_deref(), search.can_enable()), (Some(ENABLING), false));
+        search.meaning = Meaning::Failed("disk full".into());
+        assert_eq!(search.note().unwrap(), "Could not turn on search by meaning: disk full");
+        assert!(search.can_enable(), "it can be tried again");
+        search.meaning = Meaning::Unchanged;
+        let second = search.typed("boilers").unwrap();
+        search.answered(second, Ok(results("boiler")));
+        assert_eq!((search.note(), search.can_enable()), (None, false));
     }
 
     fn strong<'a>(text: &'a str, query: &str) -> Vec<&'a str> {

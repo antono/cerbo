@@ -14,24 +14,30 @@ pub enum Choice {
     Diff,
     Load,
     Overwrite,
+    /// Both texts stay as they are; the draft is not saved.
+    Later,
 }
 
 fn dialog(responses: &[(&str, &str)], answer: impl Fn(Choice) + 'static) -> adw::AlertDialog {
     // hig: `ask` and `compare` present it.
     let dialog = adw::AlertDialog::new(
         Some("External Changes Detected"),
-        Some("This page changed on disk. Load the updated version or overwrite it with your current draft."),
+        Some(
+            "This page changed on disk. Load the updated version or overwrite it with your current draft. \
+             Until you choose, the draft is not saved.",
+        ),
     );
+    dialog.add_response("cancel", "_Cancel");
     responses.iter().for_each(|(id, label)| dialog.add_response(id, label));
-    dialog.set_response_appearance("load", adw::ResponseAppearance::Suggested);
     dialog.set_response_appearance("overwrite", adw::ResponseAppearance::Destructive);
-    // The draft is what the person sees, so closing keeps it.
-    dialog.set_close_response("overwrite");
+    // Either answer throws a text away, so closing gives none.
+    dialog.set_close_response("cancel");
     dialog.connect_response(None, move |_, response| {
         answer(match response {
             "diff" => Choice::Diff,
             "load" => Choice::Load,
-            _ => Choice::Overwrite,
+            "overwrite" => Choice::Overwrite,
+            _ => Choice::Later,
         });
     });
     dialog

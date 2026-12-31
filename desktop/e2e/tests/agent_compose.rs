@@ -420,7 +420,7 @@ fn cancel_brings_back_what_waited_with_its_context() {
 fn a_message_that_cannot_be_sent_stays_in_the_field() {
     let app = start(json!({ "init_error": "no luck 137" }));
     say(&app, "Keep me");
-    app.get("agent-error");
+    wait_text(&app, "agent-error", "The agent failed to start.");
     assert_eq!(app.get("agent-input").text(), "Keep me");
     app.wait("the button again", || app.get("agent-send").enabled().then_some(()));
 }

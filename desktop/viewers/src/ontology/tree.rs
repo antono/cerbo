@@ -334,6 +334,7 @@ impl Tree {
             Row::Property { name, label, .. } => {
                 item.set_accessible_label(name);
                 let line = self.line(item, &format!("ontology-property-{name}"));
+                line.append(&no_arrow());
                 named(&line, name, label.as_deref());
                 line.upcast()
             }
@@ -343,7 +344,10 @@ impl Tree {
 
     fn fold(&self, count: usize, open: bool) -> gtk::Button {
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        line.append(&gtk::Image::from_icon_name(if open { icons::COLLAPSE } else { icons::EXPAND }));
+        let arrow = gtk::Image::from_icon_name(if open { icons::COLLAPSE } else { icons::EXPAND });
+        // As wide as the arrows of the classes.
+        arrow.add_css_class("ontology-twisty");
+        line.append(&arrow);
         let label = gtk::Label::new(Some(&format!("Properties ({count})")));
         label.add_css_class("heading");
         line.append(&label);
@@ -397,9 +401,7 @@ impl Tree {
             });
             line.append(&twisty);
         } else {
-            let space = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            space.add_css_class("ontology-twisty");
-            line.append(&space);
+            line.append(&no_arrow());
         }
         let name = named(&line, &row.name, row.label.as_deref());
         if row.external {
@@ -420,6 +422,13 @@ impl Tree {
         }
         line
     }
+}
+
+/// The room of an arrow, for a row that has none.
+fn no_arrow() -> gtk::Box {
+    let space = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    space.add_css_class("ontology-twisty");
+    space
 }
 
 /// The name of a term and its label, where that says more.

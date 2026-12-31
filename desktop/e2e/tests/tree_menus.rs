@@ -100,6 +100,8 @@ fn a_menu_works_from_the_keyboard() {
     close_menu(&app);
     expect_focus(&app, &row(&alpha));
     // What cannot be chosen is passed over: the first row does not move up.
+    // The pointer would mark the entry that comes to lie under it.
+    app.move_to(700.0, 500.0);
     app.key("Home");
     expect_focus(&app, &folder("notes"));
     app.key("Menu");

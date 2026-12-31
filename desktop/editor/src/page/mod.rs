@@ -71,6 +71,8 @@ struct Saving {
     timer: Option<glib::SourceId>,
     caret_timer: Option<glib::SourceId>,
     running: bool,
+    /// How many saves have ended.
+    ended: u64,
     carets: usize,
     /// The file changed while a save ran.
     look_again: bool,
@@ -92,6 +94,10 @@ pub struct Page {
     carets: HashMap<Key, CursorPosition>,
     saving: Saving,
     asking: bool,
+    /// The question about an outside change was put off: nothing is saved by
+    /// itself, and `undecided` offers to answer it.
+    later: bool,
+    undecided: adw::Banner,
     objects: Option<(String, Vec<VaultObject>)>,
     asked: u64,
     looked_for: HashSet<String>,
@@ -115,9 +121,11 @@ pub enum Msg {
     Saved(Job, ServiceResult<Outcome>),
     KeepCaret,
     CaretKept,
-    /// What the file holds now; `force`: take it without asking.
-    Disk(Key, bool, ServiceResult<String>),
+    /// What the file holds now; `force`: take it without asking. The number is
+    /// how many saves had ended when it was read.
+    Disk(Key, bool, u64, ServiceResult<String>),
     Conflict(Key, Choice),
+    AskAgain,
     Compare(Key, ServiceResult<String>),
     /// The person chose the text of the file over the draft.
     Load(Key, ServiceResult<String>),
@@ -160,6 +168,15 @@ impl Component for Page {
         let weak = Rc::downgrade(&pickers);
         view.on_key(move |key, state| weak.upgrade().is_some_and(|p| p.key(key, state)));
         let find = find::Find::new(&cx, &view);
+        let undecided = adw::Banner::builder()
+            .name("external-change-banner")
+            .title("This page also changed on disk. Your draft is not saved.")
+            .use_markup(false)
+            .button_label("_Choose…")
+            .build();
+        let input = sender.input_sender().clone();
+        undecided.connect_button_clicked(move |_| input.emit(Msg::AskAgain));
+        root.append(&undecided);
         root.append(&tools::toolbar(&view));
         root.append(find.widget());
         root.append(view.widget());
@@ -199,6 +216,8 @@ impl Component for Page {
             carets: HashMap::new(),
             saving: Saving::default(),
             asking: false,
+            later: false,
+            undecided,
             objects: None,
             asked: 0,
             looked_for: HashSet::new(),
@@ -251,8 +270,17 @@ impl Component for Page {
                 self.saving.carets -= 1;
                 self.settle();
             }
-            Msg::Disk(key, force, answer) => self.disk_is(key, force, answer, &sender),
+            // A save went by meanwhile: what was read may be older than it.
+            Msg::Disk(key, force, ended, _) if ended != self.saving.ended && self.is_open(&key) => {
+                self.read_disk(force, &sender)
+            }
+            Msg::Disk(key, force, _, answer) => self.disk_is(key, force, answer, &sender),
             Msg::Conflict(key, choice) => self.decided(key, choice, &sender),
+            Msg::AskAgain => {
+                if self.later && !self.asking && !self.saving.running {
+                    self.ask_which(&sender);
+                }
+            }
             Msg::Compare(key, answer) => match answer {
                 Ok(disk) if self.is_open(&key) => {
                     let input = sender.input_sender().clone();
@@ -271,7 +299,10 @@ impl Component for Page {
                     self.settle();
                 }
                 Ok(_) => {}
-                Err(e) => self.cx.failed("read the changed page", &e),
+                Err(e) => {
+                    self.cx.failed("read the changed page", &e);
+                    self.put_off(self.is_open(&key));
+                }
             },
             Msg::Leave(leaver) => {
                 self.stop_timer();
@@ -344,6 +375,7 @@ impl Page {
                 self.follow_state(sender);
             }
             Change::Lists => {
+                self.view.times().lists += 1;
                 self.read_objects(sender);
                 if let Some(open) = &mut self.open
                     && let Some(title) = self.cx.state.read().title(&open.key.1)
@@ -407,6 +439,7 @@ impl Page {
         if self.unsaved() && !self.saving.running {
             self.save(false, sender);
         }
+        self.put_off(false);
         let Some(open) = self.open.take() else { return };
         let Some(doc) = open.doc.filter(|d| d.exact) else { return };
         self.kept.retain(|(key, _)| *key != open.key);
@@ -636,7 +669,12 @@ impl Page {
         self.publish(self.text(), unsaved);
         self.stop_timer();
         let input = sender.input_sender().clone();
-        if unsaved && !self.asking {
+        if self.later && !unsaved {
+            // The draft is gone, so there is nothing left to choose.
+            self.put_off(false);
+            self.read_disk(false, sender);
+        }
+        if unsaved && !self.asking && !self.later {
             self.saving.timer = Some(glib::timeout_add_local_once(SAVE_AFTER, move || input.emit(Msg::SaveNow)));
         }
         if let Some(timer) = self.saving.caret_timer.take() {
@@ -803,6 +841,7 @@ impl Page {
 
     fn saved(&mut self, job: Job, answer: ServiceResult<Outcome>, sender: &ComponentSender<Self>) {
         self.saving.running = false;
+        self.saving.ended += 1;
         let look_again = std::mem::take(&mut self.saving.look_again);
         let key = (job.vault, job.uuid);
         if !self.is_open(&key) {
@@ -842,13 +881,16 @@ impl Page {
                         self.view.refresh();
                     }
                 }
+                self.put_off(false);
                 if renamed {
                     self.cx.send(AppMsg::ReloadLists);
                 }
                 self.publish_unsaved(self.unsaved());
                 if look_again {
                     self.read_disk(false, sender);
-                } else if !self.saving.leavers.is_empty() {
+                } else if !self.saving.leavers.is_empty() || self.saving.timer.is_none() {
+                    // What changed meanwhile asked for a save that could not
+                    // begin: nobody else would ask again.
                     self.save(false, sender);
                 }
                 self.settle();
@@ -892,7 +934,9 @@ impl Page {
     fn read_disk(&self, force: bool, sender: &ComponentSender<Self>) {
         let Some(key) = self.open.as_ref().map(|o| o.key.clone()) else { return };
         let ((vault, uuid), input) = (key.clone(), sender.input_sender().clone());
-        self.cx.ask(move |s| s.page_read(&vault, &uuid), move |answer| input.emit(Msg::Disk(key, force, answer)));
+        let ended = self.saving.ended;
+        self.cx
+            .ask(move |s| s.page_read(&vault, &uuid), move |answer| input.emit(Msg::Disk(key, force, ended, answer)));
     }
 
     fn disk_is(&mut self, key: Key, force: bool, answer: ServiceResult<String>, sender: &ComponentSender<Self>) {
@@ -910,11 +954,24 @@ impl Page {
             return;
         };
         if force {
+            self.put_off(false);
             self.take(disk)
+        } else if self.later && self.unsaved() && *self.text() != *disk && !self.was_saved(&disk) {
+            // The person knows, and the banner still offers the question.
         } else {
             self.compare_with(disk, sender)
         }
         self.settle();
+    }
+
+    /// Whether the file held this text when it was read or written last.
+    fn was_saved(&self, disk: &str) -> bool {
+        self.open.as_ref().is_some_and(|o| *o.saved == *disk)
+    }
+
+    fn put_off(&mut self, later: bool) {
+        self.later = later;
+        self.undecided.set_revealed(later);
     }
 
     /// Take the text of the file for good; Undo does not bring the old one back.
@@ -925,6 +982,7 @@ impl Page {
             self.view.replace_outside(doc, &disk);
             self.view.refresh();
         }
+        self.put_off(false);
         self.publish(disk, false);
     }
 
@@ -944,8 +1002,8 @@ impl Page {
     }
 
     fn compare_with(&mut self, disk: String, sender: &ComponentSender<Self>) {
+        let same_as_before = self.was_saved(&disk);
         let Some(open) = &self.open else { return };
-        let same_as_before = *open.saved == *disk;
         let uuid = open.key.1.clone();
         let text = self.text();
         match on_page_changed(Some(&uuid), &uuid, &text, &disk, self.unsaved()) {
@@ -953,11 +1011,13 @@ impl Page {
                 if let Some(open) = &mut self.open {
                     open.saved = disk.into();
                 }
+                self.put_off(false);
                 self.publish_unsaved(false);
                 self.settle();
             }
             // No news: go on with the save that waited.
             PageChange::Ask if same_as_before => {
+                self.put_off(false);
                 self.text_changed(sender);
                 if !self.saving.leavers.is_empty() {
                     self.stop_timer();
@@ -992,7 +1052,11 @@ impl Page {
             return;
         }
         match choice {
-            Choice::Overwrite => self.save(true, sender),
+            Choice::Later => self.put_off(true),
+            Choice::Overwrite => {
+                self.put_off(false);
+                self.save(true, sender);
+            }
             _ => {
                 let ((vault, uuid), input) = (key.clone(), sender.input_sender().clone());
                 self.cx.ask(move |s| s.page_read(&vault, &uuid), move |answer| input.emit(Msg::Load(key, answer)));
@@ -1150,6 +1214,7 @@ impl Probe {
             "pastes_files": cerbo_ui::clipboard::may_hold(&self.0.text_view().clipboard()),
             "keys_us": times.keys,
             "refresh_us": times.refresh,
+            "lists": times.lists,
         });
         if args.get("reset").is_some() {
             times.keys.clear();

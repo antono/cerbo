@@ -11,7 +11,7 @@ use crate::menus::{self, Menus};
 use crate::row::RowButton;
 use crate::shown::{OwnView, Shown, key_of_place, node_place, outline};
 use crate::temporary::Section;
-use crate::text::quoted;
+use crate::text::{self, quoted};
 use adw::prelude::*;
 use cerbo_core::object::{ObjectEntry, ObjectType};
 use cerbo_core::rpc::{Event, TemporaryChange};
@@ -70,6 +70,8 @@ pub enum Msg {
     ViewMade(String),
     /// Show or hide a type.
     Show(ObjectType, bool),
+    /// Show all types.
+    ShowAll,
     /// Expand the folder at the path and those around it.
     Expand(Option<String>),
     /// A folder has a new path: what is collapsed in it stays so.
@@ -116,7 +118,13 @@ pub struct Sidebar {
     shown: Shown,
     pages: gtk::Stack,
     failed: adw::StatusPage,
+    /// The whole reason under it.
+    reason: gtk::Label,
     empty: adw::StatusPage,
+    show_all: gtk::Button,
+    no_vault: adw::StatusPage,
+    add_vault: gtk::Button,
+    choose_vault: gtk::Button,
 
     /// The vault's settings were read.
     ready: bool,
@@ -151,6 +159,10 @@ const LOADING: &str = "loading";
 
 fn status(name: &str, title: &str) -> adw::StatusPage {
     adw::StatusPage::builder().name(name).title(title).css_classes(["compact"]).vexpand(true).build()
+}
+
+fn pill(name: &str, label: &str) -> gtk::Button {
+    gtk::Button::builder().name(name).label(label).halign(gtk::Align::Center).css_classes(["pill"]).build()
 }
 
 impl Component for Sidebar {
@@ -234,16 +246,35 @@ impl Component for Sidebar {
         let empty = status("tree-empty", "No Pages Yet");
         let menus = Menus { cx: cx.clone(), shown: shown.clone(), sidebar: input.clone() };
         context_menu(&empty, "tree-menu", move |_| menus.of_space());
+        let show_all = pill("tree-show-all", "Show All Types");
+        let i = input.clone();
+        show_all.connect_clicked(move |_| i.emit(Msg::ShowAll));
+        empty.set_child(Some(&show_all));
         pages.add_named(&empty, Some(EMPTY));
-        let none = status("tree-no-vault", "No Vault");
-        none.set_description(Some("Add a vault to get started."));
-        let add = gtk::Button::builder().name("tree-add-vault").label("Add Vault…").halign(gtk::Align::Center).build();
-        add.add_css_class("pill");
+        let no_vault = status("tree-no-vault", "No Vault");
+        let (add_vault, choose_vault) =
+            (pill("tree-add-vault", "Add Vault…"), pill("tree-choose-vault", "Choose Vault…"));
         let c = cx.clone();
-        add.connect_clicked(move |_| c.send(AppMsg::AddVault));
-        none.set_child(Some(&add));
-        pages.add_named(&none, Some(NO_VAULT));
+        add_vault.connect_clicked(move |_| c.send(AppMsg::AddVault));
+        let c = cx.clone();
+        choose_vault.connect_clicked(move |_| c.send(AppMsg::ToggleVaultSelector));
+        let buttons = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        buttons.append(&add_vault);
+        buttons.append(&choose_vault);
+        no_vault.set_child(Some(&buttons));
+        pages.add_named(&no_vault, Some(NO_VAULT));
         let failed = status("view-error", "This View Could Not Be Loaded");
+        let reason = gtk::Label::builder()
+            .name("view-error-reason")
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .xalign(0.0)
+            .selectable(true)
+            .css_classes(["caption"])
+            .build();
+        failed.set_child(Some(
+            &gtk::Expander::builder().name("view-error-details").label("Details").child(&reason).build(),
+        ));
         pages.add_named(&failed, Some(FAILED));
 
         root.append(&head.root);
@@ -274,7 +305,12 @@ impl Component for Sidebar {
             shown,
             pages,
             failed,
+            reason,
             empty,
+            show_all,
+            no_vault,
+            add_vault,
+            choose_vault,
             ready: false,
             objects: Vec::new(),
             layout: TreeLayout::default(),
@@ -321,6 +357,10 @@ impl Component for Sidebar {
                 self.cx.send(AppMsg::ShowTree);
             }
             Msg::Show(object_type, on) => self.show_type(object_type, on),
+            Msg::ShowAll => {
+                self.hidden.clear();
+                self.filter_changed();
+            }
             Msg::Expand(path) => self.expand(path.as_deref()),
             Msg::FolderMoved { from, to, placed } => {
                 self.set_collapsed(carry_collapsed(&self.collapsed, &from, &to));
@@ -471,7 +511,8 @@ impl Sidebar {
     fn show_temporary(&self) {
         let (objects, open) = {
             let state = self.cx.state.read();
-            (state.temporary.clone(), state.open_uuid().map(str::to_owned))
+            let open = state.open_uuid().filter(|_| state.overlay.is_none());
+            (state.temporary.clone(), open.map(str::to_owned))
         };
         self.temporary.show(&objects, open.as_deref());
     }
@@ -517,21 +558,33 @@ impl Sidebar {
     }
 
     fn show_page(&self) {
-        let (no_vault, loaded) = {
+        let (no_vault, known, loaded) = {
             let state = self.cx.state.read();
-            (state.vault.is_none(), state.lists_loaded)
+            (state.vault.is_none(), !state.vaults.is_empty(), state.lists_loaded)
         };
+        if no_vault {
+            let (title, what) = match known {
+                true => ("No Vault Open", "Choose a vault to see what is in it."),
+                false => ("No Vault", "Add a vault to get started."),
+            };
+            self.no_vault.set_title(title);
+            self.no_vault.set_description(Some(what));
+            self.choose_vault.set_visible(known);
+            self.add_vault.set_visible(!known);
+        }
         let empty = self.shown.with_rows(<[TreeRow]>::is_empty);
         self.head.root.set_visible(!no_vault);
-        self.failed.set_description(self.view_error.as_deref());
+        self.failed.set_description(self.view_error.as_deref().map(text::view_problem));
+        self.reason.set_label(self.view_error.as_deref().unwrap_or_default());
         if empty {
-            let (title, why) = if self.own_view().is_some() {
-                ("Nothing in This View", "Add to it from the menu of an object in All Notes.")
+            let (title, why, hidden) = if self.own_view().is_some() {
+                ("Nothing in This View", "Add to it from the menu of an object in All Notes.", false)
             } else if self.objects.iter().all(|o| o.object_type == ObjectType::View) {
-                ("No Pages Yet", "")
+                ("No Pages Yet", "", false)
             } else {
-                ("Everything Is Hidden", "The filter above hides all types of objects in this vault.")
+                ("Everything Is Hidden", "The filter above hides all types of objects in this vault.", true)
             };
+            self.show_all.set_visible(hidden);
             self.empty.set_title(title);
             self.empty.set_description(Some(why).filter(|w| !w.is_empty()));
         }
@@ -546,16 +599,20 @@ impl Sidebar {
     }
 
     fn open_changed(&mut self) {
-        let (open, folder) = {
+        let (open, folder, covered) = {
             let state = self.cx.state.read();
             let open = state.open_uuid().map(str::to_owned);
             // Only a note makes its folders open; a file or a memory was looked
             // for elsewhere.
             let note = open.as_ref().and_then(|u| state.objects.iter().find(|o| o.uuid == *u));
             let folder = note.filter(|o| o.object_type == ObjectType::Note).and_then(|o| o.virtual_path.clone());
-            (open, folder)
+            (open, folder, state.overlay.is_some())
         };
+        // The trash and the history have a mark of their own: one at a time.
+        let marked = open.as_deref().filter(|_| !covered);
         if open == self.open {
+            self.list.set_active(marked);
+            self.show_temporary();
             return;
         }
         self.open = open.clone();
@@ -563,7 +620,7 @@ impl Sidebar {
             self.expand(folder.as_deref());
         }
         self.show_temporary();
-        if self.list.set_active(open.as_deref()) {
+        if self.list.set_active(marked) {
             self.list.show_active();
         }
     }
@@ -643,6 +700,11 @@ impl Sidebar {
         if !on {
             self.hidden.push(object_type);
         }
+        self.filter_changed();
+    }
+
+    /// Remember which types are hidden, and show the others.
+    fn filter_changed(&mut self) {
         if let Some(vault) = self.cx.state.read().vault.clone() {
             let names = self.hidden.iter().map(|t| name_of(*t)).collect();
             self.save("remember the filter", move |s| s.set_tree_hidden_types(&vault, names));

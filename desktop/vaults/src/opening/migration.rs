@@ -69,10 +69,10 @@ pub async fn ask(cx: &AreaCx, vault: &str, name: &str, check: MigrationCheck) ->
     }
 
     let (app, id) = (cx.clone(), vault.to_owned());
-    let done = forms::run(cx, &form, move || {
+    let done = forms::run_blocking(cx, &form, move || {
         let (cx, id, git) = (app.clone(), id.clone(), git.as_ref().is_some_and(|g| g.is_active()));
         async move {
-            if git && !identity::ensure(&cx, "migration").await {
+            if git && !identity::ensure(&cx, "migration", "Migrate").await {
                 return Err("The commits need a name and email. Give them, or migrate without git.".into());
             }
             cx.wait(move |s| s.vault_migrate(&id, git)).await.map_err(|e| e.to_string())
@@ -92,11 +92,31 @@ fn refuse(cx: &AreaCx, name: &str, check: &MigrationCheck, reason: &str) {
     let dialog = adw::AlertDialog::new(
         Some("Vault Cannot Be Opened"),
         Some(&format!(
-            "“{name}” in {} uses an old layout. This vault cannot be migrated: {reason}.",
-            check.path.display()
+            "“{name}” in {} uses an old layout. This vault cannot be migrated: {}.",
+            check.path.display(),
+            without_command(reason)
         )),
     );
-    dialog.add_response("cancel", "_Cancel");
-    dialog.set_close_response("cancel");
+    dialog.add_response("close", "_Close");
+    dialog.set_close_response("close");
     cx.dialogs.present_blocking("migration-dialog", &dialog);
+}
+
+/// The window has Import Vault where the terminal has a command.
+fn without_command(reason: &str) -> String {
+    reason.replace("again with 'cerbo import-vault' into a new vault", "again into a new vault with Import Vault")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vault_that_is_too_old_points_at_no_command() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".cerbo")).unwrap();
+        std::fs::write(dir.path().join(".cerbo/ontology-map.json"), "{}").unwrap();
+        let reason = without_command(&cerbo_core::layout_migration::too_old(dir.path()).unwrap());
+        assert!(reason.contains("into a new vault with Import Vault") && !reason.contains("cerbo import"), "{reason}");
+    }
 }

@@ -50,6 +50,11 @@
   background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 
+/* The description has a link in it, which must not be faint. */
+.agilo-fields .labels > .dimmed {
+  opacity: 1;
+}
+
 .agent-small {
   min-width: 24px;
   min-height: 24px;
@@ -86,8 +91,10 @@
   padding: 6px 12px 12px;
 }
 
+/* The buttons in it stay clear of the ring that shows the focus. */
 .agent-field {
-  border-radius: 9px;
+  padding: 3px;
+  border-radius: 12px;
   background-color: color-mix(in srgb, currentColor 8%, transparent);
 }
 

@@ -25,6 +25,7 @@ fn migrates_an_old_vault_without_git() {
     wait_dialog(&app, "migration-dialog");
     wait_words(&app, "uses the old layout");
     assert_eq!(app.state("vault"), json!(null));
+    expect_no_hotkeys(&app, "migration-dialog");
     shot(&app, "vaults-migration.png");
     on_phone(&app, "vaults-migration-phone.png", &["migration-submit", "migration-cancel"]);
     // Cancel changes nothing, and the next try asks again.
@@ -52,6 +53,7 @@ fn migrates_into_a_new_repository() {
     app.key("Return");
     // Nobody has said who makes the commits.
     app.get("git-identity-name");
+    app.get_text("Save and Migrate");
     shot(&app, "vaults-migration-identity.png");
     app.key("Escape");
     app.get("migration-message");
@@ -114,6 +116,8 @@ fn a_vault_that_is_too_old_stays_closed() {
     wait_dialog(&app, "migration-dialog");
     wait_words(&app, "cannot be migrated");
     assert!(app.find("migration-submit").is_none());
+    app.get_text("Close");
+    assert!(!has_words(&app, "cerbo import-vault"), "a command of the terminal");
     shot(&app, "vaults-too-old.png");
     app.key("Escape");
     wait_no_dialog(&app);
@@ -136,8 +140,19 @@ fn renames_a_folder_without_its_ending() {
         wait_dialog(&app, "folder-rename-dialog");
     };
     open();
+    expect_no_hotkeys(&app, "folder-rename-dialog");
     shot(&app, "vaults-folder-rename.png");
-    on_phone(&app, "vaults-folder-rename-phone.png", &["folder-rename-to", "folder-rename-submit"]);
+    app.as_phone();
+    app.expect_on_screen("folder-rename-submit");
+    expect_last_row(&app, "folder-rename-to");
+    shot(&app, "vaults-folder-rename-phone.png");
+    app.key("Escape");
+    wait_no_dialog(&app);
+    // The same when it opens in a narrow window.
+    open();
+    expect_last_row(&app, "folder-rename-to");
+    app.as_desktop();
+    app.expect_on_screen("folder-rename-to");
     app.key("Escape");
     wait_no_dialog(&app);
     assert_eq!(app.state("vault"), json!(VAULT_ID));
@@ -206,8 +221,13 @@ fn fetches_an_empty_submodule() {
         wait_dialog(&app, "not-fetched-dialog");
     };
     open();
+    expect_no_hotkeys(&app, "not-fetched-dialog");
     shot(&app, "vaults-not-fetched.png");
-    on_phone(&app, "vaults-not-fetched-phone.png", &["not-fetched-submit"]);
+    app.as_phone();
+    app.expect_on_screen("not-fetched-submit");
+    expect_last_row(&app, "not-fetched-project");
+    shot(&app, "vaults-not-fetched-phone.png");
+    app.as_desktop();
     app.key("Escape");
     wait_no_dialog(&app);
     assert_eq!(fs::read_dir(&notes).unwrap().count(), 0);

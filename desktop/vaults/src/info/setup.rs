@@ -9,8 +9,8 @@ use adw::prelude::*;
 use cerbo_ui::AppMsg;
 use cerbo_ui::widgets::{Check, Form};
 
-/// Whether it was done.
-pub async fn ask(vaults: &Vaults, vault: &str, setup: Setup) -> bool {
+/// Whether it was done. `now` is the remote there is, or empty.
+pub async fn ask(vaults: &Vaults, vault: &str, setup: Setup, now: &str) -> bool {
     let cx = vaults.cx();
     let form = Form::new("git-setup", setup.title(), setup.verb());
     form.describe(setup.text());
@@ -21,6 +21,11 @@ pub async fn ask(vaults: &Vaults, vault: &str, setup: Setup) -> bool {
         "" if setup != Setup::Enable => Check::Missing,
         url => Check::from_problem(url_problem(url)),
     });
+    if !now.is_empty() {
+        remote.url.set_text(now);
+        // Often only its end changes, and typing replaces all of it.
+        remote.url.select_region(0, -1);
+    }
     let (app, id, url) = (cx.clone(), vault.to_owned(), remote.url.clone());
     let sync = forms::run(cx, &form, move || {
         let (cx, id, url) = (app.clone(), id.clone(), url.text().trim().to_owned());
@@ -29,7 +34,7 @@ pub async fn ask(vaults: &Vaults, vault: &str, setup: Setup) -> bool {
                 let set = cx.wait(move |s| s.git_set_remote(&id, &url)).await.map_err(|e| e.to_string())?;
                 return Ok(set.changed);
             }
-            if !identity::ensure(&cx, "first commit").await {
+            if !identity::ensure(&cx, "first commit", "Enable").await {
                 return Err("The first commit needs a name and email.".into());
             }
             // The first commit holds what the person sees.

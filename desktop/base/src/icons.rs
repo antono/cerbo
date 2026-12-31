@@ -71,7 +71,7 @@ icons! {
     MOVE = "go-jump";
     DELETE = "user-trash";
     /// Off a list, without deleting it.
-    TAKE_OFF = "edit-clear";
+    TAKE_OFF = "list-remove";
     RESTORE = "edit-undo";
     REDO = "edit-redo";
     COPY = "edit-copy";
@@ -84,7 +84,7 @@ icons! {
     SAVE = "document-save";
     IMPORT = "folder-download";
     REFRESH = "view-refresh";
-    FILTER = "view-sort-descending";
+    FILTER = "filter";
     PIN = "view-pin";
     DRAG = "list-drag-handle";
     EXPAND = "pan-end";
@@ -140,6 +140,7 @@ icons! {
     // Agent.
     AGENT = "ai";
     NEW_CHAT = "chat-new";
+    SESSIONS = "view-list";
     SEND = "document-send";
     STOP = "media-playback-stop";
     TOOL = "cogged-wheel";
@@ -169,6 +170,7 @@ pub const BUNDLED: &[&str] = &[
     NEW_NOTE,
     EDIT,
     READ,
+    FILTER,
     OPEN_OUTSIDE,
     TAG,
     CODE,

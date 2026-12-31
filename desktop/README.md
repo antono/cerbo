@@ -134,7 +134,8 @@ buttons, the shortcuts dialog and the command palette are made from it.
 - Add your own in `launch` with `cx.actions.contribute`.
 - Each action is the `GAction` `win.<id>`.
 - `actions::live_menu` makes a `GMenu` whose labels follow the state;
-  `widgets::action_button` and `widgets::menu_button` make the buttons.
+  `widgets::action_button` and `widgets::menu_button` make the buttons. An action
+  with `pressed` gets a toggle button.
 - A menu about one row is not made of app actions: give the row its own
   `gio::SimpleActionGroup`.
 - Keys a widget handles itself (arrows in the tree) go into the shortcuts dialog
@@ -200,6 +201,7 @@ A widget of our own needs a reason. Add yours here.
 | `Picker`, `ChoiceList` | `cerbo-ui` | `GtkDropDown` cannot keep the focus in the entry, rank by what is typed, or show groups and marks |
 | `DiffView` | `cerbo-ui` | nothing shows a text with its removed and added words; a `GtkTextView` inside |
 | `SizeBar` | `cerbo-ui` | `GtkLevelBar` has one value, not parts |
+| the bar of a temporary object | `cerbo-ui-tree` | an `AdwBanner` has one button; this state has two ways out, Save to Vault and Discard, and neither may hide in a menu |
 | `NoticeList` | `cerbo-ui` | an `AdwToast` has one line and one button, an `AdwBanner` is one state of the window |
 | `PageText` | `cerbo-ui-markdown` | the page itself: a `GtkTextView` that also draws the bars of quotes, tells its children the width of the column and moves the focus from link to link |
 | `Fit` | `cerbo-ui-markdown` | a table or picture inside the text must be as wide as the page, which `GtkTextView` does not tell its children |

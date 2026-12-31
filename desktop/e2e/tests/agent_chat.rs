@@ -31,18 +31,19 @@ fn the_first_message_starts_a_session_and_streams_the_reply() {
     assert_eq!(texts(&app, "agent-message-text")[0], "How many?");
     assert_eq!(app.get("agent-input").text(), "");
     assert!(app.get("agent-sandbox-warning").text().contains("without a sandbox"));
-    // The thought is closed until it is asked for.
-    assert!(app.find("agent-thought-text").is_none());
-    app.click_text("Thinking");
-    assert_eq!(app.get("agent-thought-text").text(), "Let me see.");
-    app.click_text("Thinking");
-
+    // What the agent thought and did is one line, closed until it is asked for.
     let tools = app.get("agent-tools");
     assert!(tools.has_class("done"));
+    assert_eq!(texts(&app, "agent-tools-summary"), ["1 tool call"]);
+    assert!(app.find("agent-tools-list").is_none() && app.find("agent-thought-text").is_none());
     app.click("agent-tools-toggle");
-    assert_eq!(app.get("agent-tool-name").text(), "Look at the page");
-    assert!(app.get("agent-tool-preview").text().contains("notes/137.md"));
-    app.click("agent-tool-toggle");
+    wait_texts(&app, "agent-tool-name", &["Thinking", "Look at the page"]);
+    let previews = texts(&app, "agent-tool-preview");
+    assert!(previews[0] == "Let me see." && previews[1].contains("notes/137.md"), "{previews:?}");
+    press_nth(&app, "agent-tool-toggle", 0);
+    assert_eq!(app.get("agent-thought-text").text(), "Let me see.");
+    press_nth(&app, "agent-tool-toggle", 1);
+    app.gone("agent-thought-text");
     assert!(app.get("agent-tool-input").text().contains("\"limit\": 137"));
     assert_eq!(app.get("agent-tool-output").text(), "looked");
     app.settle();
@@ -109,6 +110,52 @@ fn calls_in_a_row_are_one_line_that_opens_to_a_list() {
     app.screenshot("agent-tools.png");
     app.click("agent-tools-toggle");
     app.gone("agent-tools-list");
+}
+
+#[test]
+fn thoughts_between_calls_are_steps_of_the_same_line() {
+    let call = |id: &str, tool: &str| {
+        json!({ "do": "tool_call", "id": id, "title": format!("mcp__cerbo__{tool}"), "kind": "read",
+            "status": "completed", "raw_input": { "limit": 137 } })
+    };
+    let app = start(json!({ "turns": [
+        [{ "do": "thought", "text": "**First**\n\nLook at 137 pages." }, call("1", "page_list"),
+         { "do": "thought", "text": "Second" }, { "do": "sleep", "ms": 2500 },
+         call("2", "page_read"), { "do": "text", "text": "All done" }],
+        [{ "do": "thought", "text": "Only this, 137" }, { "do": "text", "text": "Short" }],
+    ] }));
+    say(&app, "Go");
+    // The agent is in its second thought: the line spins and counts the call.
+    app.wait("the thinking line", || (app.find("agent-tools-summary")?.text() == "Thinking · 1 call").then_some(()));
+    assert!(app.get("agent-tools").has_class("running"));
+    wait_reply(&app, "All done");
+    wait_idle(&app);
+    wait_texts(&app, "agent-tools-summary", &["2 tool calls"]);
+    assert!(app.get("agent-tools").has_class("done"));
+    app.click("agent-tools-toggle");
+    wait_texts(&app, "agent-tool-name", &["Thinking", "Page list", "Thinking", "Page read"]);
+    assert_eq!(texts(&app, "agent-tool-preview")[0], "First");
+    // A call and a thought close each other.
+    press_nth(&app, "agent-tool-toggle", 1);
+    app.get("agent-tool-body");
+    press_nth(&app, "agent-tool-toggle", 0);
+    assert_eq!(app.get("agent-thought-text").text(), "**First**\n\nLook at 137 pages.");
+    app.gone("agent-tool-body");
+    app.settle();
+    app.screenshot("agent-thoughts.png");
+    app.click("agent-tools-toggle");
+    app.gone("agent-tools-list");
+
+    // A thought alone opens with its text, and has no tick.
+    say(&app, "And?");
+    wait_reply(&app, "Short");
+    wait_idle(&app);
+    wait_texts(&app, "agent-tools-summary", &["2 tool calls", "Thinking"]);
+    press_nth(&app, "agent-tools-toggle", 1);
+    assert_eq!(app.get("agent-thought-text").text(), "Only this, 137");
+    let marks = all(&app, "agent-tools-state");
+    assert_eq!(marks[0].0["tooltip"], "Done");
+    assert_ne!(marks[1].0["tooltip"], "Done");
 }
 
 #[test]

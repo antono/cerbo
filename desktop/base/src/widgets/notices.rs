@@ -19,6 +19,10 @@ pub enum NoticeKind {
 
 type Run = Rc<dyn Fn()>;
 
+/// A warning or an error of more characters scrolls, so that the buttons stay
+/// in a small window.
+const LONG: usize = 500;
+
 /// One message. A new one with the same `id` takes the place of the old one.
 #[derive(Clone)]
 pub struct Notice {
@@ -197,10 +201,23 @@ impl NoticeList {
         head.append(&close);
         card.append(&head);
         for line in &notice.lines {
-            let line = text(line);
-            line.set_lines(3);
-            line.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            card.append(&line);
+            let label = text(line);
+            if matches!(notice.kind, NoticeKind::Information | NoticeKind::Success) {
+                label.set_lines(3);
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                card.append(&label);
+            } else if line.chars().count() <= LONG {
+                // What went wrong is never cut.
+                card.append(&label);
+            } else {
+                let scrolled = gtk::ScrolledWindow::builder()
+                    .hscrollbar_policy(gtk::PolicyType::Never)
+                    .propagate_natural_height(true)
+                    .max_content_height(200)
+                    .child(&label)
+                    .build();
+                card.append(&scrolled);
+            }
         }
         if !notice.buttons.is_empty() {
             let row = adw::WrapBox::builder().child_spacing(6).line_spacing(6).align(1.0).margin_top(6).build();

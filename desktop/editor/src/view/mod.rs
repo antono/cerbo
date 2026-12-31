@@ -67,6 +67,8 @@ pub enum Event {
 pub struct Times {
     pub keys: Vec<u64>,
     pub refresh: Vec<u64>,
+    /// How often the vault's lists were read.
+    pub lists: usize,
 }
 
 type OnKey = Box<dyn Fn(gdk::Key, gdk::ModifierType) -> bool>;

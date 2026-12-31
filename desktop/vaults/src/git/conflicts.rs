@@ -222,6 +222,9 @@ impl View {
                 if list.is_none() {
                     self.git.no_longer_stopped(&self.vault);
                 }
+                if let Some(list) = &list {
+                    self.git.conflicts_left(&self.vault, list.conflicts.len());
+                }
                 self.known.replace(Some(list));
             }
             Err(e) => {
@@ -462,7 +465,7 @@ impl View {
         let cancel = cancel.build();
         let send = gtk::Button::builder()
             .name("conflicts-agent-send")
-            .label("_Send to Agent")
+            .label("_Send")
             .use_underline(true)
             .tooltip_text("Send to Agent (Ctrl+Enter)")
             .css_classes(["suggested-action"])

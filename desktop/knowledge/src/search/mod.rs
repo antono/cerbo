@@ -24,7 +24,7 @@ use query::Mode;
 use relm4::{Component, ComponentParts, ComponentSender};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use text::{Status, TextSearch};
+use text::{Meaning, Status, TextSearch};
 
 pub const NAME: &str = "search-dialog";
 
@@ -62,6 +62,8 @@ struct Ui {
     modes: adw::ToggleGroup,
     busy: adw::Spinner,
     note: gtk::Label,
+    /// Turns on search by meaning.
+    enable: gtk::Button,
     pages: gtk::Stack,
     nothing: adw::StatusPage,
     create: gtk::Button,
@@ -87,6 +89,10 @@ pub enum Msg {
     /// The pause after a key is over.
     Ask(u64),
     Answer(u64, Result<HybridResults, IndexError>),
+    /// Turn on search by meaning.
+    Enable,
+    /// The vault it was turned on in.
+    Enabled(String, Result<(), IndexError>),
 }
 
 impl Component for Search {
@@ -188,6 +194,25 @@ impl Component for Search {
                     self.refresh();
                 }
             }
+            Msg::Enable => self.enable(&sender),
+            Msg::Enabled(vault, _) if self.cx.state.read().vault.as_ref() != Some(&vault) => {
+                // The open vault was not meant.
+                self.text.meaning = Meaning::Unchanged;
+                self.refresh();
+            }
+            Msg::Enabled(_, result) => {
+                self.text.meaning = match result {
+                    Ok(()) => {
+                        // Not true any more, though the next answer takes a moment.
+                        self.text.last.iter_mut().for_each(|last| last.note = None);
+                        Meaning::Unchanged
+                    }
+                    Err(IndexError::Busy) => Meaning::Failed(BUSY.into()),
+                    Err(e) => Meaning::Failed(e.to_string()),
+                };
+                // The same words again, now by meaning too.
+                sender.input(Msg::Typed);
+            }
         }
     }
 }
@@ -241,6 +266,12 @@ impl Search {
         ui.busy.set_visible(busy);
         let note = if mode == Mode::Text { self.text.note() } else { None };
         show_note(&ui.note, note.as_deref());
+        let can_enable = mode == Mode::Text && self.text.can_enable();
+        // A button that goes with the focus leaves no key to the window.
+        if !can_enable && ui.enable.has_focus() {
+            focus_end(&ui.input);
+        }
+        ui.enable.set_visible(can_enable);
 
         let empty = self.list.is_empty();
         // Nothing is known yet, or the note says why there is no answer.
@@ -346,6 +377,19 @@ impl Search {
             move |s| s.search_text(&vault, &term, text::LIMIT),
             move |answer| input.emit(Msg::Answer(question, answer)),
         );
+    }
+
+    fn enable(&mut self, sender: &ComponentSender<Self>) {
+        let Some(vault) = self.cx.state.read().vault.clone().filter(|_| self.text.can_enable()) else { return };
+        self.text.meaning = Meaning::Enabling;
+        let input = sender.input_sender().clone();
+        let asked = vault.clone();
+        // Also when another vault is opened meanwhile, or it would never end.
+        self.cx.ask_always(
+            move |s| s.embeddings_refresh(&vault).map(drop),
+            move |result| input.emit(Msg::Enabled(asked, result)),
+        );
+        self.refresh();
     }
 
     fn pick(&self, row: u32) {
@@ -495,12 +539,23 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Search>) ->
         .name("search-text-note")
         .wrap(true)
         .xalign(0.0)
-        .margin_start(18)
-        .margin_end(18)
-        .margin_bottom(6)
+        .hexpand(true)
         .css_classes(["caption", "dimmed"])
         .visible(false)
         .build();
+    let enable = gtk::Button::builder()
+        .name("search-enable-meaning")
+        .label("Enable")
+        .tooltip_text("Turn On Search by Meaning")
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    let turn_on = emit(|| Msg::Enable);
+    enable.connect_clicked(move |_| turn_on());
+    let said = gtk::Box::builder().spacing(12).margin_start(18).margin_end(18).margin_bottom(6).build();
+    said.append(&note);
+    said.append(&enable);
+    note.bind_property("visible", &said, "visible").sync_create().build();
 
     let create = gtk::Button::builder()
         .name("search-create")
@@ -523,7 +578,7 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Search>) ->
     pages.add_named(&gtk::Box::default(), Some("unknown"));
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&note);
+    content.append(&said);
     content.append(&pages);
 
     let footer = adw::WrapBox::builder()
@@ -582,7 +637,7 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Search>) ->
     });
     take_keys(cx, &view, &focus, sender);
     close_on_press_outside(cx, NAME, dialog, view.upcast_ref());
-    (Ui { field, input: focus, modes, busy, note, pages, nothing, create, hints }, list)
+    (Ui { field, input: focus, modes, busy, note, enable, pages, nothing, create, hints }, list)
 }
 
 /// The keys of the list, before the field would move its caret.

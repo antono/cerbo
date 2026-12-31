@@ -68,9 +68,10 @@ impl AgiloForm {
         provider_group.add(&second);
 
         let group = adw::PreferencesGroup::builder().name("agilo-fields").build();
+        group.add_css_class("agilo-fields");
         let base_url = adw::EntryRow::builder().name("agilo-base-url").title("Base URL").build();
         base_url.set_input_purpose(gtk::InputPurpose::Url);
-        let model = adw::EntryRow::builder().name("agilo-model").title("Model, Such as gpt-4.1-mini").build();
+        let model = adw::EntryRow::builder().name("agilo-model").title("Model").build();
         let key = adw::PasswordEntryRow::builder().name("agilo-api-key").title("API Key").build();
         let stored_key = adw::ActionRow::builder().name("agilo-key-hint").title("API Key").use_markup(false).build();
         stored_key.add_css_class("property");
@@ -137,16 +138,19 @@ impl AgiloForm {
         me.0.connect(&remove);
         me.0.fill();
         let weak = Rc::downgrade(&me.0);
-        cx.ask_always(|s| s.agilo_settings(), move |answer| {
-            let Some(me) = weak.upgrade() else { return };
-            match answer {
-                Ok(settings) => {
-                    me.settings.replace(settings);
-                    me.fill();
+        cx.ask_always(
+            |s| s.agilo_settings(),
+            move |answer| {
+                let Some(me) = weak.upgrade() else { return };
+                match answer {
+                    Ok(settings) => {
+                        me.settings.replace(settings);
+                        me.fill();
+                    }
+                    Err(e) => say(&me.error, Some(&sentence(&e.message))),
                 }
-                Err(e) => say(&me.error, Some(&sentence(&e.message))),
-            }
-        });
+            },
+        );
         me
     }
 
@@ -227,17 +231,23 @@ impl Inner {
         self.base_url.set_visible(other);
         self.model.set_visible(other);
         self.key.set_visible(!has_key);
-        self.key.set_title(if other { "API Key (Empty for a Local Server)" } else { "API Key (sk-or-…)" });
         self.stored_key.set_visible(has_key);
         self.stored_key.set_subtitle(self.settings.borrow().key_hint.as_deref().unwrap_or("••••"));
         self.save.set_visible(other || !has_key);
-        let about = (!other && !has_key).then(|| {
-            format!(
+        let about = match (other, has_key) {
+            (true, true) => Some("The model is named as the API names it, such as gpt-4.1-mini.".to_owned()),
+            (true, false) => Some(
+                "The model is named as the API names it, such as gpt-4.1-mini. Leave the key empty for a local \
+                 server that needs none."
+                    .to_owned(),
+            ),
+            (false, true) => None,
+            (false, false) => Some(format!(
                 "Paste an API key from <a href=\"{0}\">openrouter.ai/keys</a>. Agilo starts on OpenRouter’s automatic \
                  model; pick another under “Model and Effort”.",
                 agilo::OPENROUTER_KEYS
-            )
-        });
+            )),
+        };
         self.group.set_description(about.as_deref());
     }
 
@@ -290,20 +300,23 @@ impl Inner {
     fn store_it(self: &Rc<Self>, change: AgiloChange, tell: bool) {
         self.set_saving(true, change.api_key.is_some());
         let me = self.clone();
-        self.cx.write(move |s| s.agilo_settings_set(&change), move |answer| {
-            me.set_saving(false, false);
-            match answer {
-                Err(e) => say(&me.error, Some(&sentence(&e.message))),
-                Ok(settings) => {
-                    me.settings.replace(settings);
-                    me.fill();
-                    me.saved.set_visible(tell);
-                    // The panel turns to the chat, or lists other models.
-                    me.cx.send(AppMsg::ReloadAgents);
-                    me.store.agilo_saved();
+        self.cx.write(
+            move |s| s.agilo_settings_set(&change),
+            move |answer| {
+                me.set_saving(false, false);
+                match answer {
+                    Err(e) => say(&me.error, Some(&sentence(&e.message))),
+                    Ok(settings) => {
+                        me.settings.replace(settings);
+                        me.fill();
+                        me.saved.set_visible(tell);
+                        // The panel turns to the chat, or lists other models.
+                        me.cx.send(AppMsg::ReloadAgents);
+                        me.store.agilo_saved();
+                    }
                 }
-            }
-        });
+            },
+        );
     }
 
     fn set_saving(&self, on: bool, checks: bool) {

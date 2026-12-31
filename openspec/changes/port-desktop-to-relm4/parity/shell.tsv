@@ -10,7 +10,7 @@ shell-08	partial	desktop/shell/src/frame.rs:89 moving works; the double click th
 shell-09	done	desktop/shell/src/frame.rs:89	closing_the_window_ends_the_app
 shell-10	done	desktop/app/src/main.rs:113	the_window_is_moved_by_its_bar_and_resized_at_its_edges
 shell-11	done	desktop/app/src/main.rs:108	the_app_starts_with_every_area_in_its_slot
-shell-12	done	desktop/app/src/main.rs:113	everything_in_the_header_bar_is_reachable_in_the_smallest_window
+shell-12	done	desktop/app/src/main.rs:110 (1200x760, not 800x600: hig.md docks the panes at 999 and 699 sp, and at 800 the right panel would always cover the page; the last size is remembered. The least is the 360x294 of the HIG)	everything_in_the_header_bar_is_reachable_in_the_smallest_window,the_first_window_has_room_for_three_panes,a_window_is_never_smaller_than_the_least
 shell-13	done	desktop/app/src/main.rs:209	a_broken_size_is_not_used,a_broken_window_size_is_ignored_and_the_new_one_is_kept,what_was_chosen_is_there_at_the_next_start
 shell-14	partial	desktop/app/src/navigation.rs:441 saved on every close; that a maximized window keeps its normal size is GTK's default_size and no test can prove it without a window manager	a_broken_window_size_is_ignored_and_the_new_one_is_kept,a_window_manager_that_closes_the_window_loses_nothing
 shell-15	done	desktop/shell/src/lib.rs:109	a_window_manager_that_closes_the_window_loses_nothing
@@ -18,29 +18,29 @@ shell-16	done	desktop/shell/src/busy.rs:1	what_takes_its_time_is_said
 shell-17	done	desktop/shell/src/lib.rs:215	a_message_goes_by_itself_and_one_that_stays_waits_for_the_person
 shell-18	done	desktop/app/src/navigation.rs:85	a_guide_file_that_cannot_follow_a_change_is_said,a_guide_that_cannot_be_updated_is_told_and_stops_nothing
 shell-19	done	desktop/vaults/src/unfinished.rs:17	finishes_a_move_that_was_cut_short,a_move_that_fails_again_says_why
-shell-20	done	desktop/shell/src/empty.rs:31	without_a_vault_there_is_nothing_to_make,adds_a_vault_by_its_folder
+shell-20	done	desktop/shell/src/empty.rs:34 (with vaults but none open it offers to choose one)	without_a_vault_there_is_nothing_to_make,adds_a_vault_by_its_folder,with_vaults_but_none_open_one_can_be_chosen
 shell-21	done	desktop/shell/src/frame.rs:345	without_a_vault_there_is_nothing_to_make,a_window_without_a_vault_offers_to_add_one
-shell-22	done	desktop/shell/src/empty.rs:29	with_nothing_open_the_window_says_what_to_do
+shell-22	done	desktop/shell/src/empty.rs:30	with_nothing_open_the_window_says_what_to_do
 shell-23	done	desktop/base/src/state.rs:277	a_diff_covers_an_overlay_and_both_cover_the_object,what_covers_the_page_has_its_name_in_the_header,with_nothing_open_the_window_says_what_to_do
 shell-24	done	desktop/app/src/navigation.rs:190	an_empty_vault_gets_its_index_page,each_vault_opens_with_its_last_page,the_last_vault_opens_with_a_page
 shell-25	done	desktop/shell/src/frame.rs:112	the_mode_switch_and_its_hotkey_change_the_view
-shell-26	done	desktop/tree/src/temporary.rs:137	a_temporary_object_is_saved_or_discarded_from_its_bar,a_temporary_page_has_a_ground_of_its_own
+shell-26	done	desktop/tree/src/temporary.rs:158	a_temporary_object_is_saved_or_discarded_from_its_bar,a_temporary_page_has_a_ground_of_its_own
 shell-27	done	desktop/shell/src/frame.rs:77	everything_in_the_header_bar_is_reachable_in_the_smallest_window,every_button_says_what_it_does_and_its_key,on_a_phone_the_sidebar_has_the_menus_and_goes_when_something_is_picked
 shell-28	done	desktop/shell/src/frame.rs:90	the_last_vault_opens_with_a_page,what_covers_the_page_has_its_name_in_the_header
 shell-29	done	desktop/base/src/widgets/mod.rs:57	every_button_says_what_it_does_and_its_key,the_tabs_have_names_keys_and_badges
 shell-30	done	desktop/base/src/widgets/mod.rs:70	every_button_says_what_it_does_and_its_key
-shell-31	done	desktop/vaults/src/button.rs:11	fits_a_phone_and_the_drawer_has_the_button,adds_a_vault_by_its_folder
-shell-32	done	desktop/shell/src/frame.rs:92	every_button_says_what_it_does_and_its_key,a_panel_is_docked_when_wide_and_covers_the_page_when_narrow
+shell-31	done	desktop/vaults/src/button.rs:9	fits_a_phone_and_the_drawer_has_the_button,adds_a_vault_by_its_folder
+shell-32	done	desktop/base/src/widgets/mod.rs:77	every_button_says_what_it_does_and_its_key,a_panel_is_docked_when_wide_and_covers_the_page_when_narrow,the_buttons_of_the_panes_are_pressed_while_they_are_shown,the_toggles_of_the_panes_are_pressed_while_they_are_shown
 shell-33	done	desktop/shell/src/frame.rs:94	back_and_forward_walk_the_opened_objects
 shell-34	done	desktop/shell/src/frame.rs:86	it_opens_empty_with_every_object_and_finds_by_title
 shell-35	done	desktop/vaults/src/git/indicator.rs:19	the_indicator_counts_and_a_clean_vault_offers_only_a_sync,local_commits_are_pushed_from_the_indicator,a_vault_without_git_has_no_indicator
 shell-36	done	desktop/vaults/src/git/indicator.rs:21	the_button_shows_the_commits_and_goes_back,a_vault_without_git_has_no_indicator
-shell-37	done	desktop/tree/src/trash.rs:82	the_trash_lists_what_was_deleted_and_gives_it_back
+shell-37	done	desktop/tree/src/trash.rs:111 (Close is in the header bar, which has the title)	the_trash_lists_what_was_deleted_and_gives_it_back
 shell-38	done	desktop/shell/src/frame.rs:104	a_dot_shows_text_that_is_not_saved
 shell-39	done	desktop/shell/src/lib.rs:230	closing_the_window_ends_the_app,a_window_manager_that_closes_the_window_loses_nothing
 shell-40	done	desktop/shell/src/frame.rs:81	the_new_menu_makes_objects_at_once,new_rename_and_delete_a_folder
 shell-41	done	desktop/shell/src/frame.rs:100	the_page_menu_names_what_can_be_done_with_the_page,copy_link_puts_a_markdown_link_on_the_clipboard,reveal_shows_the_hidden_sidebar_with_the_page,with_nothing_open_the_window_says_what_to_do
-shell-42	done	desktop/shell/src/frame.rs:83	the_primary_menu_works_from_the_keyboard,menus_name_real_actions_and_labels_are_header_case,labels_and_conditions_follow_the_state,the_primary_menu_opens_the_commands
+shell-42	done	desktop/base/src/actions/table.rs:16 (New Folder is in the New menu beside it; Quit is left out by the HIG and has Ctrl+Q and the palette)	the_primary_menu_works_from_the_keyboard,menus_name_real_actions_and_labels_are_header_case,labels_and_conditions_follow_the_state,the_primary_menu_opens_the_commands,the_style_is_in_the_menu_and_named_after_the_other_one,the_menus_have_the_style_and_new_folder_and_quit_has_its_keys
 shell-43	done	desktop/base/src/widgets/menu.rs:203	a_menu_is_walked_with_arrows_and_letters,the_primary_menu_works_from_the_keyboard
 shell-44	done	desktop/shell/src/frame.rs:260	a_menu_is_walked_with_arrows_and_letters
 shell-45	done	desktop/shell/src/layout.rs:143	both_dock_when_wide_only_the_tree_when_medium_none_when_narrow,the_right_panel_covers_the_page_in_a_medium_window
@@ -57,16 +57,16 @@ shell-55	done	desktop/shell/src/lib.rs:329	the_edges_make_the_panes_wider_and_th
 shell-56	done	desktop/shell/src/lib.rs:329	the_edges_make_the_panes_wider_and_the_page_keeps_its_room,choices_are_written_when_they_are_made,what_was_chosen_is_there_at_the_next_start
 shell-57	done	desktop/shell/src/layout.rs:243	the_hidden_sidebar_comes_back_at_the_edge,the_sidebar_peeks_from_the_edge_until_the_pointer_has_passed_it
 shell-58	done	desktop/shell/src/lib.rs:366	what_was_chosen_is_there_at_the_next_start,choices_are_written_when_they_are_made
-shell-59	done	desktop/shell/src/tabs.rs:53	the_tabs_have_names_keys_and_badges
+shell-59	done	desktop/shell/src/tabs.rs:113	the_tabs_have_names_keys_and_badges
 shell-60	done	desktop/shell/src/tabs.rs:63	a_tab_is_chosen_by_click_key_and_hotkey,keys_walk_the_tabs_and_wrap
-shell-61	done	desktop/shell/src/tabs.rs:35	the_tabs_have_names_keys_and_badges,a_count_is_capped_and_none_is_not_shown,a_tab_is_named_with_what_its_badge_says
+shell-61	done	desktop/shell/src/tabs.rs:113	the_tabs_have_names_keys_and_badges,a_count_is_capped_and_none_is_not_shown,a_tab_is_named_with_what_its_badge_says
 shell-62	done	desktop/shell/src/tabs.rs:75	the_tabs_have_names_keys_and_badges
 shell-63	done	desktop/base/src/state.rs:447	another_kind_of_object_has_fewer_tabs_and_the_choice_stays,a_tab_the_object_lacks_falls_back_to_the_agent
 shell-64	done	desktop/shell/src/lib.rs:366	the_tabs_have_names_keys_and_badges,what_was_chosen_is_there_at_the_next_start
 shell-65	done	desktop/shell/src/lib.rs:176	a_tab_is_chosen_by_click_key_and_hotkey
 shell-66	done	desktop/shell/src/lib.rs:251	each_tab_of_the_right_panel_keeps_its_place,a_hidden_tab_asks_nothing_and_a_shown_one_once_for_each_page
 shell-67	done	desktop/shell/src/frame.rs:327	with_nothing_open_the_window_says_what_to_do
-shell-68	done	desktop/shell/src/lib.rs:202	over_a_dialog_only_some_keys_work,labels_and_conditions_follow_the_state,the_dark_style_reaches_the_window
+shell-68	done	desktop/base/src/actions/table.rs:21	over_a_dialog_only_some_keys_work,labels_and_conditions_follow_the_state,the_dark_style_reaches_the_window,the_style_is_in_the_menu_and_named_after_the_other_one
 shell-69	done	desktop/shell/src/lib.rs:382	choices_are_written_when_they_are_made,what_was_chosen_is_there_at_the_next_start
 shell-70	partial	desktop/shell/src/lib.rs:389 "system" is the first choice and is kept, but no test changes the desktop's style while the app runs	preferences_have_the_general_page
 shell-71	done	desktop/shell/src/lib.rs:103	dark_and_light,the_page_reads_well_in_the_dark,it_follows_the_dark_style,a_page_with_everything
@@ -74,11 +74,11 @@ shell-72	done	desktop/shell/src/lib.rs:401	the_interface_zoom_is_in_the_menu_and
 shell-73	done	desktop/base/src/actions/table.rs:19	the_interface_zoom_is_in_the_menu_and_remembered,labels_and_conditions_follow_the_state
 shell-74	done	desktop/base/src/scale.rs:100	steps_go_to_the_next_level_and_stop_at_the_ends,the_interface_zoom_is_in_the_menu_and_remembered,what_was_chosen_is_there_at_the_next_start
 shell-75	done	desktop/base/src/style.css:2	style_and_zoom_follow_the_preferences,over_a_dialog_only_some_keys_work,the_dark_style_reaches_the_window
-shell-76	done	desktop/base/src/icons.rs:217	every_icon_is_in_the_theme,every_icon_is_there,bundled_icons_and_the_resource_file_agree,every_type_has_a_row_and_the_filter_hides_types
+shell-76	done	desktop/base/src/icons.rs:87	every_icon_is_in_the_theme,every_icon_is_there,bundled_icons_and_the_resource_file_agree,every_type_has_a_row_and_the_filter_hides_types
 shell-77	done	desktop/base/examples/widgets.rs:55	everything_can_be_reached_in_a_narrow_window
 shell-78	done	desktop/base/src/actions/mod.rs:266	ids_and_hotkeys_are_unique,menus_name_real_actions_and_labels_are_header_case,every_hotkey_is_listed_with_a_text,a_contributed_hotkey_changes_the_state_and_the_news_arrives
 shell-79	done	desktop/base/src/actions/hotkey.rs:269	letters_follow_a_latin_layout_and_the_place_on_any_other,modifiers_match_exactly,a_hotkey_works_with_a_layout_without_latin_letters
-shell-81	done	desktop/base/src/actions/keys.rs:29	over_a_dialog_only_marked_hotkeys_work_and_over_a_question_none,over_a_dialog_only_some_keys_work,a_question_keeps_every_hotkey_away
+shell-81	partial	desktop/base/src/actions/keys.rs:29 the vault dialogs that must be answered block every hotkey too; open menus (popovers) do not	over_a_dialog_only_marked_hotkeys_work_and_over_a_question_none,over_a_dialog_only_some_keys_work,a_question_keeps_every_hotkey_away,migrates_an_old_vault_without_git,renames_a_folder_without_its_ending,fetches_an_empty_submodule
 shell-82	done	desktop/base/src/actions/keys.rs:51	keys_of_the_page_are_not_for_text_fields,plain_keys_work_only_in_the_preview_outside_text,single_letters_work_on_the_page_that_is_read
 shell-83	done	desktop/base/src/actions/keys.rs:36	without_a_vault_there_is_nothing_to_make
 shell-84	done	desktop/base/src/actions/table.rs:41	it_opens_empty_with_every_object_and_finds_by_title
@@ -106,9 +106,9 @@ shell-105	done	desktop/base/src/actions/table.rs:62	the_history_comes_first_unti
 shell-106	done	desktop/knowledge/src/search/mod.rs:200	the_buttons_change_what_is_searched_and_keep_the_text,commands_open_with_their_prefix_and_close_with_the_same_key
 shell-107	done	desktop/knowledge/src/search/mod.rs:539	the_field_and_the_keys_below_follow_the_mode,a_click_opens_and_a_click_outside_or_escape_closes
 shell-108	done	desktop/base/src/dialogs.rs:119	over_a_dialog_only_some_keys_work,over_another_dialog_only_the_commands_open
-shell-109	done	desktop/base/src/widgets/form.rs:82	a_form_waits_for_its_fields_and_says_what_is_wrong,everything_can_be_reached_in_a_narrow_window,the_dialogs_fit_a_phone
+shell-109	done	desktop/base/src/widgets/form.rs:84	a_form_waits_for_its_fields_and_says_what_is_wrong,everything_can_be_reached_in_a_narrow_window,the_dialogs_fit_a_phone
 shell-110	done	desktop/base/src/dialogs.rs:226	a_question_answers_with_a_button_and_escape_is_cancel,a_question_is_answered_with_the_arrows
-shell-111	done	desktop/base/src/dialogs.rs:221	enter_cancels_the_question_and_tab_reaches_every_button
+shell-111	done	desktop/shell/src/quit.rs:115	enter_cancels_the_question_and_tab_reaches_every_button
 shell-112	done	desktop/tree/src/changes.rs:228	delete_moves_to_the_trash_with_a_way_back
 shell-113	done	desktop/tree/src/sidebar.rs:980	a_new_view_is_named_at_once_renamed_and_deleted_with_a_way_back
 shell-114	done	desktop/tree/src/changes.rs:290	a_temporary_object_is_saved_or_discarded_from_its_bar,discarding_asks_and_goes_back_to_what_was_open
@@ -122,8 +122,8 @@ shell-121	done	desktop/shell/src/about.rs:26	about_gives_the_facts_for_a_bug_rep
 shell-122	done	desktop/shell/src/about.rs:17	about_gives_the_facts_for_a_bug_report
 shell-123	done	desktop/shell/src/quit.rs:55	quitting_lists_what_is_not_saved_and_saves_it_from_there,nothing_is_asked_when_nothing_is_lost
 shell-124	done	desktop/app/src/navigation.rs:436	a_window_manager_that_closes_the_window_loses_nothing,quitting_commits_the_changes_and_ends_the_app,quitting_right_after_the_start_ends_well,quitting_lists_what_is_not_saved_and_saves_it_from_there
-shell-125	done	desktop/vaults/src/git/exit.rs:62	quitting_commits_the_changes_and_ends_the_app,a_commit_nobody_confirms_at_quit_is_told
-shell-126	done	desktop/vaults/src/git/exit.rs:43	a_commit_that_fails_at_quit_is_not_passed_over,a_commit_nobody_confirms_at_quit_is_told
+shell-125	done	desktop/vaults/src/git/exit.rs:137	quitting_commits_the_changes_and_ends_the_app,a_commit_nobody_confirms_at_quit_is_told_at_the_next_start
+shell-126	done	desktop/vaults/src/git/exit.rs:58 nothing is lost, so nothing is asked; the next start tells the reason with Commit	a_commit_that_fails_at_quit_is_told_at_the_next_start,a_commit_nobody_confirms_at_quit_is_told_at_the_next_start
 shell-127	done	desktop/shell/src/quit.rs:104	quitting_lists_what_is_not_saved_and_saves_it_from_there
 shell-128	done	desktop/app/src/navigation.rs:316	back_and_forward_walk_the_opened_objects,an_object_opens_where_it_belongs
 shell-129	done	desktop/app/src/navigation.rs:405	back_and_forward_walk_the_opened_objects,a_step_whose_page_is_gone_is_passed_over,steps_skip_objects_that_are_gone_or_elsewhere

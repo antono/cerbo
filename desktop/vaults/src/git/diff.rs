@@ -46,7 +46,7 @@ pub(super) fn build(git: &Git) -> (gtk::Widget, gtk::Button) {
         .child(&clamp)
         .css_classes(["view"])
         .build();
-    let close = icon_button("object-diff-close", icons::CLOSE, "Close Changes");
+    let close = icon_button("object-diff-close", icons::BACK, "Back");
     let sender = cx.clone();
     close.connect_clicked(move |_| sender.send(AppMsg::CloseDiff));
 

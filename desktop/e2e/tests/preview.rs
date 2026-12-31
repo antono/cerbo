@@ -290,6 +290,46 @@ fn an_attachment_that_is_not_downloaded_says_so_until_it_is() {
 }
 
 #[test]
+fn a_placeholder_turns_into_the_picture_on_the_open_page() {
+    let pointer = format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 137\n", "a".repeat(64));
+    let it = alone_with(&[("Far", &format!("# Far\n\n![Far away](cerbo:///{FAR})\n"))], |vault| {
+        attach(vault, FAR, "far.png", "image/png", pointer.as_bytes());
+        commit_all(vault);
+    });
+    let app = &it.app;
+    it.open_page(0);
+    app.get("attachment-not-downloaded");
+    assert!(app.find("page-image").is_none());
+    std::fs::write(it.vault().join("vault").join(FAR).join("far.png"), png(40, 40)).unwrap();
+    app.get("page-image");
+    app.gone("attachment-not-downloaded");
+    assert_eq!(app.state("open"), json!(it.pages[0]));
+}
+
+#[test]
+fn a_link_in_a_table_shows_its_address() {
+    let it = alone(&[("Table", "| Far | None |\n|---|---|\n| [website](https://example.com/137) | [empty](#) |\n")]);
+    let app = &it.app;
+    it.open_page(0);
+    let point = |text: &str| {
+        app.settle();
+        let (x, y) = app.get_text(text).center();
+        app.move_to(x, y);
+        app.move_to(x + 1.0, y);
+    };
+    at_rest(app, "website");
+    point("website");
+    app.get("link-href-popover");
+    app.get_text("https://example.com/137");
+    app.screenshot("preview-table-address.png");
+    app.move_to(5.0, 5.0);
+    app.gone("link-href-popover");
+    point("empty");
+    app.settle();
+    assert!(app.find("link-href-popover").is_none());
+}
+
+#[test]
 fn a_table_sorts_and_scrolls_alone() {
     let wide = |cell: &str| (1..=20).map(|n| format!("| {cell} {n} of the row ")).collect::<String>() + "|\n";
     let text = format!(
@@ -314,8 +354,43 @@ fn a_table_sorts_and_scrolls_alone() {
     app.screenshot("preview-table-sorted.png");
     app.wait_state("mode", &json!("Preview"));
 
-    // The wheel to the side moves the wide one only.
     let at = |text: &str| app.get_text(text).bounds()[0];
+    // A shadow is on each edge that hides something: whether the pixels just
+    // inside the left and right edge differ from the ground of the row.
+    let shadows = |cell: &str, name: &str| {
+        let row = app.get_text(cell).bounds()[1] + 3.0;
+        let tables = app.tree().into_iter().filter(|n| n.name() == "markdown-table" && n.visible());
+        let table = tables.map(|n| n.bounds()).find(|b| b[1] < row && row < b[1] + b[3]).expect("its table");
+        let shot = app.screenshot(name);
+        let at = |x: f64| pixel(&shot, (x, row));
+        // At most one of the three is a line between columns.
+        let [a, b, c] = [0.0, 4.0, 8.0].map(|x| at(table[0] + table[2] / 2.0 + x));
+        let ground = if a == b || a == c { a } else { b };
+        let (left, right) = (table[0], table[0] + table[2]);
+        [[left + 2.0, left + 3.0, left + 5.0], [right - 3.0, right - 4.0, right - 6.0]]
+            .map(|edge| edge.into_iter().any(|x| at(x) != ground))
+    };
+    let wide = |name: &str| shadows("Cell 1 of the row", name);
+    assert_eq!(shadows("Rome", "preview-table-start.png"), [false, false], "all of it is there");
+    assert_eq!(wide("preview-table-start.png"), [false, true]);
+
+    // The arrows move the wide one when it has the focus, to its ends.
+    let start = at("Cell 1 of the row");
+    app.click_text("Head 1 of the row");
+    app.key("Right");
+    app.wait("the arrow to move it", || (at("Cell 1 of the row") < start - 20.0).then_some(()));
+    assert_eq!(wide("preview-table-middle.png"), [true, true]);
+    app.key("Left");
+    app.key("Left");
+    app.wait("it to move back", || (at("Cell 1 of the row") == start).then_some(()));
+    let before = at("Cell 20 of the row");
+    (0..80).for_each(|_| app.key("Right"));
+    app.wait("it to move to its end", || (at("Cell 20 of the row") < before - 300.0).then_some(()));
+    assert_eq!(wide("preview-table-end.png"), [true, false]);
+    (0..80).for_each(|_| app.key("Left"));
+    app.wait("it to move back", || (at("Cell 1 of the row") == start).then_some(()));
+
+    // The wheel to the side moves the wide one only.
     let (town, cell) = (at("Town"), at("Cell 1 of the row"));
     let (x, y) = app.get_text("Cell 2 of the row").center();
     app.move_to(x, y);

@@ -1,15 +1,29 @@
-//! Quitting commits what is not committed yet.
+//! Quitting commits what is not committed yet. When that fails nothing is
+//! lost, the changes are saved in the vault: quitting goes on, and the next
+//! start tells of it.
 
-use super::Git;
 use super::message::exit_failure;
+use super::status::change_count;
+use super::{Git, commit as commit_dialog};
 use adw::prelude::*;
-use cerbo_ui::{LeaveReason, Question};
+use cerbo_ui::widgets::{Notice, NoticeKind};
+use cerbo_ui::{AreaCx, LeaveReason};
 use gtk::glib;
+use relm4::tokio::sync::oneshot;
 use std::time::Duration;
 
 const NAME: &str = "exit-commit-dialog";
 /// A commit that is quicker than this needs no words.
 const QUICK: Duration = Duration::from_millis(200);
+/// The notice about the last quit.
+const NOTICE: &str = "exit-commit";
+/// Our part of `gtk.toml`.
+const AREA: &str = "vaults";
+
+/// Where `gtk.toml` keeps why the commit of this vault failed.
+fn key(vault: &str) -> String {
+    format!("exit-commit-failed-{vault}")
+}
 
 pub(super) fn hook(git: &Git) {
     let weak = git.downgrade();
@@ -18,34 +32,95 @@ pub(super) fn hook(git: &Git) {
         async move {
             match git {
                 Some(git) => commit(&git).await,
-                None => Ok(()),
+                None => {}
             }
+            Ok(())
         }
     });
 }
 
-/// `Err` with nothing in it when the person stays.
-async fn commit(git: &Git) -> Result<(), String> {
+async fn commit(git: &Git) {
     let cx = git.cx();
-    let Some(vault) = git.vault() else { return Ok(()) };
+    let Some(vault) = git.vault() else { return };
     let dialog = waiting();
     let (dialogs, shown) = (cx.dialogs.clone(), dialog.clone());
     let timer = glib::spawn_future_local(async move {
         glib::timeout_future(QUICK).await;
         dialogs.present_blocking(NAME, &shown);
     });
-    let answer = cx.wait(move |s| s.git_exit_commit(&vault)).await;
+    let id = vault.clone();
+    let answer = cx.wait(move |s| s.git_exit_commit(&id)).await;
     timer.abort();
     dialog.set_can_close(true);
     cx.dialogs.close(NAME);
-    let Err(error) = answer else { return Ok(()) };
-    let (heading, text) = exit_failure(&error);
-    let question = Question::new("quit-uncommitted", heading, "_Quit Anyway").destructive().body(text);
-    if cx.dialogs.ask(question).await {
-        return Ok(());
+    if let Err(error) = answer {
+        eprintln!("Error: could not commit at quit: {error}");
+        remember(cx, &vault, exit_failure(&error)).await;
     }
-    git.refresh();
-    Err(String::new())
+}
+
+/// Keep it for the next start.
+async fn remember(cx: &AreaCx, vault: &str, why: String) {
+    let key = key(vault);
+    let (tx, rx) = oneshot::channel();
+    cx.write(
+        move |s| {
+            let mut settings = s.gtk_settings()?;
+            settings.areas.entry(AREA.into()).or_default().insert(key, why.into());
+            s.gtk_settings_save(&settings)
+        },
+        move |result| drop(tx.send(result)),
+    );
+    if let Ok(Err(e)) = rx.await {
+        eprintln!("Error: could not save gtk.toml: {e}");
+    }
+}
+
+/// A vault was opened: say once that the last quit left it uncommitted.
+pub(super) fn tell_last(git: &Git) {
+    let Some(vault) = git.vault() else { return };
+    let (me, id, key) = (git.clone(), vault.clone(), key(&vault));
+    git.cx().write(
+        move |s| {
+            let mut settings = s.gtk_settings()?;
+            let Some(why) = settings.areas.get_mut(AREA).and_then(|ours| ours.remove(&key)) else { return Ok(None) };
+            s.gtk_settings_save(&settings)?;
+            Ok(why.as_str().map(str::to_owned))
+        },
+        move |answer| match answer {
+            Ok(Some(why)) => drop(relm4::spawn_local(async move { tell(&me, &id, why).await })),
+            Ok(None) => {}
+            Err(e) => eprintln!("Error: cannot tell whether the last quit committed: {e}"),
+        },
+    );
+}
+
+async fn tell(git: &Git, vault: &str, why: String) {
+    git.refreshed().await;
+    if !git.is_open(vault) {
+        return remember(git.cx(), vault, why).await;
+    }
+    // It may have been committed after all, or by another program since.
+    if git.status().is_some_and(|s| change_count(&s) == 0) {
+        return;
+    }
+    git.0.exit_told.replace(Some(vault.into()));
+    let weak = git.downgrade();
+    let notice = Notice::new(NOTICE, "Changes are not committed").kind(NoticeKind::Warning).line(why);
+    git.cx().notices.show(notice.button("exit-commit-again", "Commit…", move || {
+        if let Some(git) = weak.upgrade() {
+            commit_dialog::toggle(&git);
+        }
+    }));
+}
+
+/// The notice goes with the vault it is about, and with the changes.
+pub(super) fn follow(git: &Git) {
+    let Some(vault) = git.0.exit_told.borrow().clone() else { return };
+    if !git.is_open(&vault) || git.status().is_some_and(|s| change_count(&s) == 0) {
+        git.0.exit_told.replace(None);
+        git.cx().notices.remove(NOTICE);
+    }
 }
 
 /// It goes by itself; there is nothing to press.

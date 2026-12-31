@@ -111,7 +111,7 @@ fn each_form_of_answer_takes_the_place_of_the_one_before() {
     assert!(error.text().starts_with("SPARQL syntax error: "), "{}", error.text());
     assert!(error.text().contains("1:"), "it says where: {}", error.text());
     assert!(app.find("sparql-turtle").is_none());
-    assert_eq!(app.get("sparql-status").text(), "");
+    assert!(app.find("sparql-status").is_none(), "there is nothing to count");
     picture(&app, "knowledge-sparql-error.png");
     run(&app, "INSERT DATA { <cerbo:///x> schema:name \"x\" }");
     wait_text(&app, "sparql-error", "Only read-only queries are allowed (SELECT, ASK, CONSTRUCT, DESCRIBE).");

@@ -88,7 +88,7 @@ fn enables_git_and_sets_a_remote() {
     scroll_to(&app, "vault-info-change-remote");
     app.click("vault-info-change-remote");
     wait_dialog(&app, "git-setup-dialog");
-    fill(&app, "git-setup-url", bare.to_str().unwrap());
+    assert_eq!(app.get("git-setup-url").text(), bare.to_str().unwrap());
     app.key("Return");
     wait_dialog(&app, "vault-info-dialog");
     assert_eq!(git_says(&bare, &["rev-parse", "main"]), head);
@@ -157,7 +157,8 @@ fn a_vault_in_git_tells_its_facts() {
     for fact in ["branch", "commits", "last-commit", "first-commit", "backup", "add-remote"] {
         app.get(&format!("vault-info-{fact}"));
     }
-    wait_words(&app, "second · E2E, ");
+    let hash = git_says(&app.vault(), &["rev-parse", "HEAD"]);
+    wait_words(&app, &format!("{} second · E2E, ", &hash[..7]));
     wait_words(&app, "vault · E2E, ");
     wait_words(&app, "https://example.com/ann/backup.git");
     scroll_to(&app, "vault-info-add-remote");
@@ -182,6 +183,7 @@ fn another_remote_gets_the_vault_and_a_failure_is_told() {
     scroll_to(&app, "vault-info-change-remote");
     app.click("vault-info-change-remote");
     wait_dialog(&app, "git-setup-dialog");
+    assert_eq!(app.get("git-setup-url").text(), first.to_str().unwrap(), "the URL there is can be edited");
     fill(&app, "git-setup-url", second.to_str().unwrap());
     // Another git program is changing the settings.
     let lock = vault.join(".git/config.lock");

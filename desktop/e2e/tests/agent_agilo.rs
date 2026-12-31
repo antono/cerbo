@@ -160,6 +160,16 @@ fn the_form_asks_for_what_is_missing_and_refuses_a_wrong_key() {
 
     press(&app, SETUP, "agilo-provider-other");
     wait_text(&app, "agilo-base-url", "https://api.openai.com/v1");
+    // Hints are in the text above, which wraps; the titles are only names.
+    app.wait("the hints", || {
+        let form = inside(&app, "agilo-fields");
+        let title = |name: &str| form.lines().any(|l| l == name);
+        (form.contains("such as gpt-4.1-mini")
+            && form.contains("Leave the key empty")
+            && title("Model")
+            && title("API Key"))
+        .then_some(())
+    });
     press(&app, SETUP, "agilo-save");
     wait_error(&app, "Enter the model name");
     fill(&app, SETUP, "agilo-model", "m137");

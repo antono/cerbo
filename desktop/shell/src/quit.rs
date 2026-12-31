@@ -15,6 +15,9 @@ use std::time::Duration;
 /// app from quitting, without a word, for the minute a call can take.
 const ANSWER: Duration = Duration::from_secs(2);
 
+/// Frames after which a new dialog has chosen its focus; it does in the second.
+const FOCUS_SET: u32 = 6;
+
 /// A temporary object, of any vault.
 #[derive(Debug, Clone, PartialEq)]
 struct Unsaved {
@@ -107,6 +110,18 @@ fn list(cx: &AreaCx, found: Vec<Unsaved>) -> gtk::Box {
     let whole = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
     whole.append(&text);
     whole.append(&scrolled);
+    // An AdwAlertDialog gives the focus to its extra child first, where Enter
+    // would save. While that cannot have it, Cancel gets it.
+    whole.set_can_focus(false);
+    let frames = Cell::new(0);
+    whole.add_tick_callback(move |whole, _| {
+        frames.set(frames.get() + 1);
+        if frames.get() < FOCUS_SET {
+            return glib::ControlFlow::Continue;
+        }
+        whole.set_can_focus(true);
+        glib::ControlFlow::Break
+    });
     whole
 }
 

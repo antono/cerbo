@@ -245,6 +245,8 @@ fn a_temporary_object_is_saved_or_discarded_from_its_bar() {
     app.get_text("Temporary note");
     app.get_text("It is not in your vault and is deleted when Cerbo closes.");
     app.screenshot("temporary-bar.png");
+    let ([x, _, w, _], [at, _, width, _]) = (app.get("temporary-bar").bounds(), app.get("temporary-discard").bounds());
+    assert!(x + w - at - width <= 13.0, "the buttons are at the end");
     app.as_phone();
     app.expect_on_screen("temporary-save");
     app.expect_on_screen("temporary-discard");

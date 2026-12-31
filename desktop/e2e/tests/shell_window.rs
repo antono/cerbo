@@ -124,11 +124,63 @@ fn with_nothing_open_the_window_says_what_to_do() {
 }
 
 #[test]
+fn the_first_window_has_room_for_three_panes() {
+    let setup = Setup::new().vault();
+    // Without a remembered size.
+    setup.config("ui.toml", "");
+    let app = setup.start();
+    app.wait_state("open", &json!(TEST_PAGE));
+    let [_, _, width, height] = app.window_place();
+    assert_eq!((width, height), (1200, 760));
+    app.wait_state("width", &json!("Wide"));
+    app.key("ctrl+shift+\\");
+    app.wait_state("rightShown", &json!(true));
+    app.expect_on_screen("area-knowledge-links");
+    app.expect_on_screen("area-tree-sidebar");
+    // A long name may be cut there; the tooltip has it whole.
+    let tooltip = app.get("toolbar-vault").0["tooltip"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(tooltip.lines().next(), Some(VAULT_NAME));
+}
+
+#[test]
+fn a_window_is_never_smaller_than_the_least() {
+    let setup = Setup::new().vault();
+    setup.config("ui.toml", "[windowBounds]\nwidth = 330.0\nheight = 250.0\n");
+    let app = setup.start();
+    app.wait_state("open", &json!(TEST_PAGE));
+    let [_, _, width, height] = app.window_place();
+    assert_eq!((width, height), (360, 294));
+}
+
+#[test]
+fn with_vaults_but_none_open_one_can_be_chosen() {
+    let setup = Setup::new();
+    setup.register("00000000-0000-4000-8000-000000000138", "Moved Away", &setup.root().join("gone.cerbo"));
+    let app = setup.start();
+    app.wait("the list of vaults", || (app.find_text("No Vault Open").is_some()).then_some(()));
+    assert_eq!(app.state("vault"), json!(null));
+    app.get_text("Choose a vault to see what is in it.");
+    app.get_text("Choose one of your vaults, or add another one.");
+    assert!(app.find("tree-add-vault").is_none());
+    assert!(app.get("empty-choose-vault").has_class("suggested-action"));
+    assert!(!app.get("empty-new-vault").has_class("suggested-action"));
+    app.screenshot("vault-none-open.png");
+    for button in ["tree-choose-vault", "empty-choose-vault"] {
+        app.click(button);
+        app.get("vault-selector-dialog");
+        app.key("Escape");
+        app.gone("vault-selector-dialog");
+    }
+}
+
+#[test]
 fn without_a_vault_there_is_nothing_to_make() {
     let app = App::start();
     assert!(!app.get("new-menu").enabled(), "its menu would be empty");
     assert_eq!(app.get("toolbar-vault-name").text(), "Add Vault");
     app.get_text("Add a vault to get started.");
+    assert!(app.find("empty-choose-vault").is_none(), "there is none to choose");
+    assert!(app.find("tree-choose-vault").is_none());
     for name in ["empty-new-vault", "empty-add-vault", "empty-clone-vault", "tree-add-vault"] {
         assert!(app.get(name).enabled(), "{name}");
     }

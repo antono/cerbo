@@ -92,6 +92,7 @@ Then choose it in the vault selector (`Ctrl+O`) and start with the page
 | [docs/devenv.md](docs/devenv.md) | Working in the devenv shell: worktrees and ports, the Android profile |
 | [docs/cli.md](docs/cli.md) | The `cerbo` command line, with the full reference in [`man cerbo`](cli/man/cerbo.md) |
 | [docs/desktop.md](docs/desktop.md) | The desktop app: panels, SPARQL console, window, shortcuts |
+| [desktop/README.md](desktop/README.md) | The native GTK desktop `cerbo-gtk`, which is to replace the app above: crates, looks, tests |
 | [docs/links-and-annotations.md](docs/links-and-annotations.md) | `cerbo://` links and `[Text]{prefix:Type}` annotations |
 | [docs/storage.md](docs/storage.md) | What is on disk: the vault store, file formats, cache, config, older formats |
 
@@ -100,7 +101,8 @@ live in [openspec/](openspec/).
 
 ## Tech stack
 
-Rust workspace (`core` library, `cli`, `cerboid` daemon, `src-tauri` desktop) ·
+Rust workspace (`core` library, `cli`, `cerboid` daemon, `src-tauri` desktop,
+`desktop/` native desktop on GTK 4, libadwaita and relm4) ·
 [Svelte 5](https://svelte.dev/) + [CodeMirror 6](https://codemirror.net/) +
 Tailwind CSS · [Bun](https://bun.sh/) · [Nix Flakes](https://nixos.org/explore/#nix-flakes) ·
 [Oxigraph](https://github.com/oxigraph/oxigraph) for the RDF store.

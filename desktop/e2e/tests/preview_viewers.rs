@@ -61,6 +61,7 @@ fn what_cannot_be_shown_says_why() {
     app.get_text("This image cannot be shown.");
     it.open("a7000137-0000-4000-8000-000000000006");
     app.get_text("gone.png has no file.");
+    app.get_text("Cannot Show This File");
     it.open("a7000137-0000-4000-8000-000000000005");
     app.wait("the reason", || {
         app.tree().iter().any(|n| n.visible() && n.text().starts_with("This PDF cannot be shown: ")).then_some(())
@@ -277,7 +278,7 @@ fn the_zoom_viewer_has_the_name_of_the_picture() {
     // Its bytes go while the page still shows it.
     std::fs::remove_file(it.vault().join("vault").join(PICTURE).join("dot.png")).unwrap();
     app.click("page-image");
-    assert_eq!(app.get("zoom-problem").text(), "This picture cannot be shown.");
+    assert_eq!(app.get("zoom-problem").text(), "Cannot Show This Picture");
     app.expect_on_screen("zoom-close");
     app.screenshot("preview-zoom-problem.png");
     app.click("zoom-close");

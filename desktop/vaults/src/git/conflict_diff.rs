@@ -141,8 +141,8 @@ fn place_widget(review: &Rc<Review>, place: &Place, number: usize, total: usize)
     root.update_property(&[gtk::accessible::Property::Label(&name)]);
     let state = gtk::Label::builder().name("conflict-place-state").css_classes(["heading"]).xalign(0.0).wrap(true);
     let state = state.build();
-    let remote = button("conflict-place-accept", "_Accept", "Take the remote’s text here");
-    let local = button("conflict-place-reject", "_Reject", "Keep this machine’s text here");
+    let remote = button("conflict-place-accept", "Take _Theirs", "Take the remote’s text here");
+    let local = button("conflict-place-reject", "Take _Mine", "Keep this machine’s text here");
     let both = button("conflict-place-both", "_Keep Both", "Keep this machine’s text, then the remote’s");
     let undo = button("conflict-place-undo", "U_ndo", "Decide again");
     let bar = adw::WrapBox::builder().child_spacing(6).line_spacing(6).build();
@@ -164,8 +164,8 @@ fn place_widget(review: &Rc<Review>, place: &Place, number: usize, total: usize)
             review.choices.borrow_mut()[number] = choice;
             let said = match choice {
                 None => String::new(),
-                Some(Choice::Remote) => " · Accepted: the remote’s text".into(),
-                Some(Choice::Local) => " · Rejected: this machine’s text kept".into(),
+                Some(Choice::Remote) => " · Theirs taken".into(),
+                Some(Choice::Local) => " · Mine taken".into(),
                 Some(Choice::Both) => " · Both kept".into(),
             };
             state.set_label(&format!("{name}{said}"));

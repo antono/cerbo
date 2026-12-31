@@ -198,6 +198,27 @@ pub fn on_phone(app: &App, file: &str, names: &[&str]) {
     app.as_desktop();
 }
 
+/// The last row of a dialog is all there in a phone-sized window, with room
+/// below it.
+pub fn expect_last_row(app: &App, name: &str) {
+    app.wait(&format!("{name} to be whole"), || {
+        let [_, y, _, h] = app.find(name)?.bounds();
+        (h > 0.0 && y + h + 6.0 <= f64::from(PHONE.1)).then_some(())
+    });
+}
+
+/// Press hotkeys that work elsewhere: the dialog `name`, which must be answered
+/// first, stays in front.
+pub fn expect_no_hotkeys(app: &App, name: &str) {
+    let objects = app.state("objects");
+    for key in ["ctrl+n", "ctrl+t", "ctrl+o", "ctrl+shift+p", "ctrl+shift+e", "F1"] {
+        app.key(key);
+        app.settle();
+        assert_eq!(app.probe("dialog", json!(null)), json!(name), "after {key}");
+    }
+    assert_eq!(app.state("objects"), objects);
+}
+
 /// Click a switch and wait until it has turned: GTK moves its knob first and
 /// only then changes its value, so a button pressed at once sends the old one.
 pub fn turn(app: &App, name: &str, on: bool) {

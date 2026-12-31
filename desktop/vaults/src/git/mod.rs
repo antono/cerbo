@@ -53,6 +53,8 @@ struct Inner {
     parts: RefCell<Vec<(Slot, gtk::Widget, HeaderItems)>>,
     settling: Cell<bool>,
     downloads: Cell<bool>,
+    /// The vault of the notice about the last quit.
+    exit_told: RefCell<Option<String>>,
     _news: RefCell<Option<Subscription>>,
 }
 
@@ -73,14 +75,15 @@ pub(crate) fn launch(cx: &AreaCx) -> Git {
         parts: RefCell::default(),
         settling: Cell::new(false),
         downloads: Cell::new(false),
+        exit_told: RefCell::default(),
         _news: RefCell::default(),
     }));
     let (history, close_history) = vault_history::build(&git);
     let (diff, close_diff) = diff::build(&git);
     git.0.parts.replace(vec![
         (Slot::SidebarFooter, indicator::build(&git), HeaderItems::new()),
-        (Slot::Main(MainView::History), history, HeaderItems::new().end(&close_history)),
-        (Slot::Main(MainView::Diff), diff, HeaderItems::new().end(&close_diff)),
+        (Slot::Main(MainView::History), history, HeaderItems::new().start(&close_history)),
+        (Slot::Main(MainView::Diff), diff, HeaderItems::new().start(&close_diff)),
         (Slot::Panel(Panel::History), history_tab::build(&git), HeaderItems::new()),
     ]);
     exit::hook(&git);
@@ -190,7 +193,10 @@ impl Git {
                 self.refresh();
                 self.look_for_stopped_sync();
                 self.show_all_notices();
+                exit::follow(self);
+                exit::tell_last(self);
             }
+            News::State(Change::Git) => exit::follow(self),
             News::State(Change::Vaults) => self.show_all_notices(),
             News::State(Change::Lists) => self.refresh_soon(),
             News::State(Change::Unsaved) if !self.cx().state.read().unsaved => self.refresh_soon(),

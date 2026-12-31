@@ -75,14 +75,16 @@ fn each_place_is_decided_by_itself() {
         texts(app, "conflict-diff-same"),
         ["line 1", "line 3\nline 4\nline 5", "line 15\nline 16\nline 17", "line 19\nline 20"]
     );
+    assert_eq!(app.get("conflict-place-accept").text(), "Take _Theirs");
+    assert_eq!(app.get("conflict-place-reject").text(), "Take _Mine");
     app.screenshot("git-conflicts-two.png");
     app.click("conflict-place-accept");
-    app.get_text("Conflict 1 of 2 · Accepted: the remote’s text");
+    app.get_text("Conflict 1 of 2 · Theirs taken");
     assert_eq!(app.get("conflict-diff-progress").text(), "1 of 2 decided");
     assert!(!app.get("conflict-diff-use").enabled());
     app.wheel("conflict-title", 30);
     app.click("conflict-place-reject");
-    app.get_text("Conflict 2 of 2 · Rejected: this machine’s text kept");
+    app.get_text("Conflict 2 of 2 · Mine taken");
     app.click("conflict-diff-use");
     s.merged_and_pushed();
     let wanted = s.mine.replace("desktop 2\n", "laptop 2\n");
@@ -144,7 +146,7 @@ fn deciding_every_place_finishes_the_sync() {
     let s = stopped();
     let app = &s.app;
     app.click("conflict-place-accept");
-    app.wait("the state", || app.find("conflict-place-state")?.text().contains("Accepted").then_some(()));
+    app.wait("the state", || app.find("conflict-place-state")?.text().contains("Theirs taken").then_some(()));
     assert_eq!(app.get("conflict-diff-progress").text(), "1 of 1 decided");
     assert!(app.get("conflict-diff-use").enabled());
     // The list is read again meanwhile; what was decided stays.
@@ -328,6 +330,7 @@ fn the_agent_can_be_asked_to_merge() {
     app.get("conflicts-asked");
     // What the agent resolved leaves the list; the person ends the sync.
     eventually("the end of the list", || app.find("conflicts-finish"));
+    wait_notice(app, "Sync is not finished");
     app.screenshot("git-conflicts-resolved.png");
     app.click("conflicts-finish");
     s.merged_and_pushed();

@@ -1,7 +1,9 @@
 //! How write mode looks, in both themes and at both sizes.
 mod editor;
 
+use cerbo_gtk_e2e::App;
 use editor::*;
+use serde_json::json;
 
 pub const RICH: &str = "# Trip to the river
 
@@ -39,27 +41,42 @@ After the table.
 
 #[test]
 fn a_page_with_everything() {
-    let (app, _) = writing(RICH);
-    let ready = |app: &cerbo_gtk_e2e::App| {
+    // The whole program: the editor alone cannot change the theme.
+    let (app, _) = whole(RICH);
+    write(&app);
+    let ready = |app: &App| {
         app.get("editor-table");
         app.get("task-box");
         let code = RICH.find("fn main").unwrap();
         app.wait("the colours", || looks(app, code).contains("Color").then_some(()));
         app.settle();
     };
+    // A picture, once the ground of the text has the colour of the theme.
+    let shot_in = |theme: &str, name: &str| {
+        app.wait_state("theme", &json!(theme));
+        ready(&app);
+        app.wait(&format!("a {theme} page"), || {
+            let [x, y, ..] = app.get("page-editor-scroller").bounds();
+            let ground = pixel(&app.screenshot(&format!("{name}.png")), (x + 4.0, y + 4.0));
+            let right = |c: &u8| if theme == "dark" { *c < 80 } else { *c > 180 };
+            ground.iter().all(right).then_some(())
+        });
+        // The heading at the top can be read on it.
+        let [x, y, ..] = app.get("page-editor-scroller").bounds();
+        let top = pixels(&app.screenshot(&format!("{name}.png")), [x, y, 250.0, 80.0]);
+        let ink = |c: &u8| if theme == "dark" { *c > 200 } else { *c < 90 };
+        assert!(top.iter().filter(|p| p.iter().all(ink)).count() > 100, "the text of a {theme} page");
+    };
     ready(&app);
     shot(&app, "editor-wide-light");
     app.key("ctrl+t");
-    ready(&app);
-    shot(&app, "editor-wide-dark");
+    shot_in("dark", "editor-wide-dark");
     app.as_phone();
     app.expect_on_screen(PAGE);
     app.expect_on_screen("page-format-toolbar");
-    ready(&app);
-    shot(&app, "editor-phone-dark");
+    shot_in("dark", "editor-phone-dark");
     app.key("ctrl+t");
-    ready(&app);
-    shot(&app, "editor-phone-light");
+    shot_in("light", "editor-phone-light");
     app.wheel(PAGE, 10);
     app.settle();
     shot(&app, "editor-end");

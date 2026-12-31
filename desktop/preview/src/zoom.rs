@@ -4,7 +4,7 @@
 mod stage;
 
 use crate::image::MAX_SIDE;
-use crate::zoom_math::{STEP, View, centred, fit, percent, wheel_factor, zoom_at};
+use crate::zoom_math::{STEP, View, centred, fit, percent, pinched, wheel_factor, zoom_at};
 use adw::prelude::*;
 use cerbo_ui::widgets::icon_button;
 use cerbo_ui::{AreaCx, icons};
@@ -68,6 +68,8 @@ pub enum Msg {
     /// By this factor, at this point or in the middle.
     By(f64, Option<(f64, f64)>),
     Move(f64, f64),
+    /// By this factor, from the first point between two fingers to the second.
+    Pinch(f64, (f64, f64), (f64, f64)),
     Fit,
     ActualSize,
     /// In, at this point, or back to all of it.
@@ -100,8 +102,13 @@ impl Component for Zoom {
         let stage = Stage::new("zoom-stage", move || input.emit(Msg::Resized));
         let spinner = adw::Spinner::builder().width_request(32).height_request(32).build();
         spinner.set_halign(gtk::Align::Center);
-        let failed = gtk::Label::builder().name("zoom-problem").label("This picture cannot be shown.").build();
-        failed.set_accessible_role(gtk::AccessibleRole::Alert);
+        let failed = adw::StatusPage::builder()
+            .name("zoom-problem")
+            .icon_name(icons::PICTURE)
+            .title("Cannot Show This Picture")
+            .description("Its file is missing or is no picture that Cerbo can read.")
+            .build();
+        failed.upcast_ref::<gtk::Widget>().set_accessible_role(gtk::AccessibleRole::Alert);
         let pages = gtk::Stack::new();
         pages.add_named(&stage, Some("stage"));
         pages.add_named(&spinner, Some("loading"));
@@ -123,13 +130,18 @@ impl Component for Zoom {
         press(&larger, || Msg::By(STEP, None));
         let whole = icon_button("zoom-fit", icons::ZOOM_FIT, "Fit to Screen (0)");
         press(&whole, || Msg::Fit);
-        let actual = gtk::Button::builder().name("zoom-actual").label("100%").tooltip_text("Actual Size (1)").build();
-        actual.add_css_class("flat");
+        let actual = icon_button("zoom-actual", icons::ZOOM_RESET, "Actual Size (1)");
         press(&actual, || Msg::ActualSize);
         let close = icon_button("zoom-close", icons::CLOSE, "Close (Esc)");
         press(&close, || Msg::Close);
-        let widgets: [&gtk::Widget; 6] =
-            [out.upcast_ref(), percent.upcast_ref(), larger.upcast_ref(), whole.upcast_ref(), actual.upcast_ref(), close.upcast_ref()];
+        let widgets: [&gtk::Widget; 6] = [
+            out.upcast_ref(),
+            percent.upcast_ref(),
+            larger.upcast_ref(),
+            whole.upcast_ref(),
+            actual.upcast_ref(),
+            close.upcast_ref(),
+        ];
         widgets.iter().for_each(|w| bar.append(*w));
         root.add_overlay(&bar);
 
@@ -195,6 +207,7 @@ impl Component for Zoom {
                 let view = self.stage.view();
                 self.show(View { x: view.x + x, y: view.y + y, ..view }, &sender);
             }
+            Msg::Pinch(factor, from, to) => self.show(pinched(self.stage.view(), factor, from, to), &sender),
             Msg::Fit | Msg::Resized => self.fit(&sender),
             Msg::ActualSize => {
                 if let Some(content) = &self.content {
@@ -323,7 +336,8 @@ fn connect_keys(root: &gtk::Overlay, stage: &Stage, input: &relm4::Sender<Msg>) 
     let (input, stage) = (input.clone(), stage.downgrade());
     keys.connect_key_pressed(move |keys, key, _, state| {
         // Nothing behind may react to a key.
-        if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK)
+        if state
+            .intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK)
         {
             return glib::Propagation::Stop;
         }
@@ -412,8 +426,7 @@ fn connect_pointer(stage: &Stage, input: &relm4::Sender<Msg>) {
     pinch.connect_scale_changed(move |pinch, scale| {
         let (before, from) = state.replace_with(|s| (scale, pinch.bounding_box_center().unwrap_or(s.1)));
         let to = state.borrow().1;
-        send.emit(Msg::By(scale / before, Some(from)));
-        send.emit(Msg::Move(to.0 - from.0, to.1 - from.1));
+        send.emit(Msg::Pinch(scale / before, from, to));
     });
     pinch.connect_end(move |_, _| pinching.set(false));
     stage.add_controller(pinch);

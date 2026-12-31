@@ -1,7 +1,7 @@
 id	status	evidence	tests
 editor-01	done	desktop/tree/src/changes.rs:152	the_new_menu_makes_objects_at_once,a_new_page_takes_its_name_as_it_is_typed,new_objects_are_made_in_the_folder_of_the_menu,objects_join_a_view_from_the_menu_and_when_made_in_it
 editor-02	done	desktop/editor/src/text/format.rs:153	a_new_page_takes_its_name_as_it_is_typed,the_title_of_a_new_page
-editor-03	done	desktop/editor/src/page/mod.rs:417	the_vault_is_a_tree_and_a_click_opens,a_step_whose_page_is_gone_is_passed_over,collapsed_folders_stay_so_and_opening_a_note_shows_it,back_and_forward_walk_the_opened_objects
+editor-03	done	desktop/app/src/navigation.rs:338	the_vault_is_a_tree_and_a_click_opens,a_step_whose_page_is_gone_is_passed_over,collapsed_folders_stay_so_and_opening_a_note_shows_it,back_and_forward_walk_the_opened_objects,a_page_that_cannot_be_read_leaves_the_open_one
 editor-04	done	desktop/editor/src/page/mod.rs:374	the_mode_switch_and_its_hotkey_change_the_view,keys_change_the_mode_and_only_one_is_drawn
 editor-05	done	desktop/editor/src/page/mod.rs:374	the_mode_switch_and_its_hotkey_change_the_view,keys_change_the_mode_and_the_text_goes_along
 editor-06	done	desktop/editor/src/lib.rs:44	keys_change_the_mode_and_the_text_goes_along,the_toolbar_and_the_keys_format_the_selection,keys_of_the_page_are_not_for_text_fields
@@ -56,7 +56,7 @@ editor-54	done	desktop/editor/src/view/keys.rs:19	a_tip_names_the_type_and_the_a
 editor-56	done	desktop/editor/src/text/trigger.rs:55	a_bracket_offers_the_objects,other_ways_to_close_it,a_bracket_in_ordinary_text_opens
 editor-57	done	desktop/editor/src/text/trigger.rs:55	it_stays_closed_where_no_link_goes,pictures_escapes_and_task_boxes_do_not_open,the_label_of_a_complete_link_does_not_open,code_does_not_open
 editor-58	done	desktop/editor/src/text/trigger.rs:55	an_address_is_completed_and_keeps_its_label,an_address_opens_while_it_is_typed
-editor-59	done	desktop/editor/src/page/picker.rs:174	a_bracket_offers_the_objects
+editor-59	done	desktop/editor/src/page/picker.rs:86	a_bracket_offers_the_objects,a_place_tells_equal_titles_apart
 editor-60	done	desktop/editor/src/text/offer.rs:44	title_type_and_path_match_and_titles_that_begin_so_come_first,nothing_typed_lists_all_by_title,at_most_fifty
 editor-61	done	desktop/editor/src/page/picker.rs:87	links_and_pickers_follow_the_vault
 editor-62	done	desktop/editor/src/page/picker.rs:220	arrows_choose_and_the_mouse_too,escape_closes_the_picker_only_and_it_stays_closed,it_says_that_nothing_fits_and_leaves_enter_to_the_text
@@ -74,7 +74,7 @@ editor-73	done	desktop/editor/src/page/mod.rs:867	a_failed_save_keeps_the_text_u
 editor-75	done	desktop/editor/src/page/save.rs:26	links_into_the_own_vault_become_local
 editor-76	done	desktop/editor/src/page/mod.rs:871	another_page_at_once_keeps_the_edit,a_link_followed_at_once_keeps_the_edit,another_vault_at_once_keeps_the_edit
 editor-77	done	desktop/editor/src/page/mod.rs:871	quitting_at_once_keeps_the_edit,closing_the_window_at_once_keeps_the_edit
-editor-79	done	desktop/editor/src/page/save.rs:26	what_other_programs_change_appears_and_a_text_does_not_disturb
+editor-79	done	desktop/editor/src/page/save.rs:26	a_save_reads_no_lists_again
 editor-80	done	desktop/editor/src/text/restore.rs:40	a_page_comes_back_where_it_was_left,a_kept_place_comes_back
 editor-81	done	desktop/editor/src/text/restore.rs:23	a_page_comes_back_where_it_was_left,an_unknown_page_starts_below_its_title,a_page_that_got_shorter
 editor-82	done	desktop/editor/src/page/mod.rs:532	a_page_comes_back_where_it_was_left,the_place_is_there_after_a_restart
@@ -91,25 +91,25 @@ editor-95	done	desktop/editor/src/page/mod.rs:708	an_object_opens_where_it_belon
 editor-96	done	desktop/preview/src/page.rs:266	links_go_where_they_say
 editor-97	done	desktop/markdown/src/context.rs:111	links_go_where_they_say,links_by_what_they_open
 editor-98	done	desktop/markdown/src/context.rs:80	outside_links_open_in_the_system_and_say_where_they_lead,links_by_what_they_open
-editor-99	done	desktop/markdown/src/view/mod.rs:196	outside_links_open_in_the_system_and_say_where_they_lead,the_keyboard_reaches_everything
+editor-99	done	desktop/markdown/src/view/mod.rs:1303	outside_links_open_in_the_system_and_say_where_they_lead,the_keyboard_reaches_everything,links_in_tables_show_their_address,a_link_in_a_table_shows_its_address,a_link_has_a_tooltip_only_where_no_popover_shows_its_address
 editor-101	done	desktop/markdown/src/context.rs:19	annotations_name_their_type,annotations_say_what_they_mean,cerbo_syntax_in_code_or_escaped_is_text
 editor-102	done	desktop/markdown/src/widgets/picture.rs:49	a_page_is_drawn_with_all_its_blocks,pictures_and_what_stands_for_them,a_picture_comes_from_the_web
-editor-103	done	desktop/markdown/src/widgets/picture.rs:52	an_attachment_that_is_not_downloaded_says_so_until_it_is
+editor-103	done	desktop/preview/src/page.rs:131	an_attachment_that_is_not_downloaded_says_so_until_it_is,a_placeholder_turns_into_the_picture_on_the_open_page
 editor-105	done	desktop/editor/src/page/mod.rs:737	zooming_a_picture,zooming_a_diagram_keeps_it_sharp,a_broken_diagram_shows_its_source
-editor-106	done	desktop/markdown/src/widgets/table.rs:21	a_table_sorts_and_scrolls_alone,a_wide_table_scrolls_in_its_own_box
+editor-106	done	desktop/markdown/src/widgets/table.rs:184	a_table_sorts_and_scrolls_alone,a_wide_table_scrolls_in_its_own_box
 editor-107	done	desktop/markdown/src/widgets/table.rs:221	a_table_sorts_and_scrolls_alone,a_table_sorts_only_its_view,order_of_cells,numbers_as_people_write_them
-editor-108	done	desktop/markdown/src/highlight.rs:34	widgets_are_made_near_the_reader,both_styles_colour_code
+editor-108	done	desktop/markdown/src/widgets/code.rs:106	code_is_coloured_near_the_reader,both_styles_colour_code,dark_and_light
 editor-109	done	desktop/markdown/src/mermaid.rs:21	a_page_is_drawn_with_all_its_blocks,a_broken_diagram_shows_its_source,the_kinds_of_diagrams_people_write,dark_and_light
-editor-110	done	desktop/preview/src/page.rs:29	a_large_page_opens_soon_and_reading_writes_nothing,widgets_are_made_near_the_reader
+editor-110	partial	desktop/markdown/tests/view.rs:1011; the budgets are asserted only by `--measure` on a release build, which no log shows yet	a_large_page_opens_soon_and_reading_writes_nothing,widgets_are_made_near_the_reader
 editor-111	done	desktop/editor/src/page/mod.rs:612	a_picture_that_comes_later_takes_its_place
 editor-112	done	desktop/markdown/src/view/mod.rs:544	selected_text_is_copied_across_blocks,copied_text_and_markdown
 editor-113	done	desktop/editor/src/page/mod.rs:942	an_unedited_page_follows_its_file,a_change_on_disk_is_shown_and_the_place_stays
 editor-114	done	desktop/editor/src/page/mod.rs:942	a_change_without_news_asks_nothing,ignores_other_pages_and_a_text_the_editor_has
 editor-115	done	desktop/editor/src/page/mod.rs:894	a_draft_waits_for_the_answer_and_the_file_can_win
-editor-116	done	desktop/editor/src/page/conflict.rs:19	a_draft_waits_for_the_answer_and_the_file_can_win,the_question_fits_a_phone
+editor-116	done	desktop/editor/src/page/conflict.rs:21; one more button, Cancel	a_draft_waits_for_the_answer_and_the_file_can_win,the_question_fits_a_phone
 editor-117	done	desktop/editor/src/page/mod.rs:980	a_draft_waits_for_the_answer_and_the_file_can_win
-editor-118	done	desktop/editor/src/page/mod.rs:980	escape_and_overwrite_keep_the_draft
-editor-119	done	desktop/editor/src/page/conflict.rs:19	escape_and_overwrite_keep_the_draft
+editor-118	done	desktop/editor/src/page/mod.rs:1044	overwrite_keeps_the_draft
+editor-119	done	desktop/editor/src/page/conflict.rs:34; on purpose not as in the old app: Escape keeps both texts, the draft stays unsaved and a banner brings the question back	escape_keeps_both_texts_and_the_question,a_draft_taken_back_needs_no_answer
 editor-120	done	desktop/editor/src/page/conflict.rs:19	the_difference_is_shown_on_demand
 editor-121	done	desktop/editor/src/page/conflict.rs:60	the_difference_is_shown_on_demand,the_question_fits_a_phone
 editor-122	done	desktop/editor/src/page/mod.rs:567	links_and_pickers_follow_the_vault,what_other_programs_change_appears_and_a_text_does_not_disturb
@@ -131,4 +131,4 @@ editor-137	done	desktop/preview/src/attachments.rs:109	attachments_are_listed_co
 editor-138	done	desktop/preview/src/attachments.rs:209	attachments_are_counted_opened_and_linked,an_attachment_that_is_not_downloaded_says_so_until_it_is
 editor-139	done	desktop/preview/src/attachments.rs:161	attachments_are_listed_copied_and_deleted
 editor-140	done	desktop/app/src/navigation.rs:310	a_link_goes_to_the_running_app,a_link_into_another_vault_opens_only_that_one,a_link_nobody_can_follow_is_said_and_the_vault_opens
-editor-141	done	desktop/app/src/navigation.rs:398	a_link_nobody_can_follow_is_said_and_the_vault_opens
+editor-141	done	desktop/app/src/navigation.rs:398	a_link_nobody_can_follow_is_said_and_the_vault_opens,a_dead_link_says_what_is_wrong

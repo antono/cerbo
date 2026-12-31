@@ -2,7 +2,7 @@
 //! turns into an entry, and the viewer's own buttons.
 
 use adw::prelude::*;
-use cerbo_ui::{AreaCx, Change, News, WidthClass, widgets};
+use cerbo_ui::{AreaCx, Change, News, WidthClass, icons, widgets};
 use gtk::{glib, pango};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -14,7 +14,12 @@ struct Inner {
     root: gtk::Box,
     tools: gtk::Box,
     stack: gtk::Stack,
+    /// What kind of object it is.
+    icon: gtk::Image,
     title: gtk::Label,
+    /// In the place of the title where the window is narrow: the header bar of
+    /// the window has the title too.
+    pencil: gtk::Image,
     entry: gtk::Entry,
     /// The vault and the object whose title this is.
     object: RefCell<Option<(String, String)>>,
@@ -26,7 +31,11 @@ impl Header {
     pub fn new(cx: &AreaCx, icon: &str) -> Self {
         let title = gtk::Label::builder().ellipsize(pango::EllipsizeMode::End).xalign(0.0).build();
         title.add_css_class("heading");
-        let button = gtk::Button::builder().name("viewer-title").child(&title).tooltip_text("Rename").build();
+        let pencil = gtk::Image::from_icon_name(icons::EDIT);
+        let named = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        named.append(&title);
+        named.append(&pencil);
+        let button = gtk::Button::builder().name("viewer-title").child(&named).tooltip_text("Rename").build();
         button.add_css_class("flat");
         button.set_halign(gtk::Align::Start);
         let entry = gtk::Entry::builder().name("viewer-title-input").hexpand(true).max_width_chars(48).build();
@@ -34,13 +43,12 @@ impl Header {
         let stack = gtk::Stack::builder().hexpand(true).hhomogeneous(false).build();
         stack.add_named(&button, Some("title"));
         stack.add_named(&entry, Some("entry"));
-        let named = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        named.append(&gtk::Image::builder().icon_name(icon).margin_start(6).build());
-        named.append(&stack);
+        let icon = gtk::Image::builder().icon_name(icon).margin_start(6).build();
 
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         root.add_css_class("viewer-header");
-        root.append(&named);
+        root.append(&icon);
+        root.append(&stack);
         let tools = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         root.append(&tools);
 
@@ -49,7 +57,9 @@ impl Header {
             root,
             tools,
             stack,
+            icon,
             title,
+            pencil,
             entry,
             object: RefCell::default(),
             dropped: Cell::new(false),
@@ -132,10 +142,15 @@ impl Inner {
         }
     }
 
-    /// Below the title when there is no room beside it.
+    /// One row at every width: a narrow window says the title only once, and
+    /// an open entry gets the room of the buttons.
     fn fit_width(&self) {
         let narrow = self.cx.state.read().width == WidthClass::Narrow;
-        self.root.set_orientation(if narrow { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal });
+        let edited = self.stack.visible_child_name().as_deref() == Some("entry");
+        self.icon.set_visible(!narrow);
+        self.title.set_visible(!narrow);
+        self.pencil.set_visible(narrow);
+        self.tools.set_visible(!(narrow && edited));
     }
 
     fn edit(&self) {
@@ -144,6 +159,7 @@ impl Inner {
         self.stack.set_visible_child_name("entry");
         self.entry.grab_focus();
         self.entry.select_region(0, -1);
+        self.fit_width();
     }
 
     /// Save what was typed, unless it was dropped, is empty or says the same.
@@ -154,6 +170,7 @@ impl Inner {
         let (typed, before) = (self.entry.text().trim().to_owned(), self.title.label());
         // The entry loses the focus here, which comes back to this function.
         self.stack.set_visible_child_name("title");
+        self.fit_width();
         if self.dropped.replace(false) || typed.is_empty() || typed == before {
             return;
         }

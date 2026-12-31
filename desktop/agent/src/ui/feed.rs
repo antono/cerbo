@@ -2,7 +2,7 @@
 //! person scrolled up.
 
 use super::approval::ApprovalRow;
-use super::message::{AgentRow, ChangedRow, NoticeRow, ThoughtRow, UserRow, hint};
+use super::message::{AgentRow, ChangedRow, NoticeRow, UserRow, hint};
 use super::tools::ToolsRow;
 use super::{column, only_class};
 use crate::logic::agents;
@@ -10,7 +10,9 @@ use crate::logic::feed::{self, Body, Entry, SessionView, WINDOW};
 use crate::store::{Data, Store};
 use cerbo_ui::widgets::{Menu, MenuEntry, context_menu, icon_button};
 use cerbo_ui::{AppMsg, AreaCx, SelectionSource, TextSelection, TextSource, icons};
-use cerbo_ui_markdown::{Context, DiagramStyle, Enlarge, ImageSource, LinkTarget, MarkdownView, ViewEvent, diagram_svg};
+use cerbo_ui_markdown::{
+    Context, DiagramStyle, Enlarge, ImageSource, LinkTarget, MarkdownView, ViewEvent, diagram_svg,
+};
 use gtk::prelude::*;
 use gtk::{gdk, glib, graphene};
 use std::cell::{Cell, RefCell};
@@ -20,6 +22,10 @@ use std::time::Duration;
 
 /// How near to the end still counts as being there.
 const NEAR_END: f64 = 24.0;
+
+/// What an empty chat says. Naming a page is told here: the placeholder of the
+/// field must be short.
+const EMPTY: &str = "Ask the agent about this vault.\nType @ to name a page.";
 
 /// What the rows need to know and do.
 #[derive(Clone)]
@@ -58,10 +64,13 @@ impl Links {
             ViewEvent::Enlarge(Enlarge::Diagram(source)) => {
                 let style = DiagramStyle::current();
                 let cx = self.cx.clone();
-                self.cx.ask(move |_| diagram_svg(&source, &style), move |svg| match svg {
-                    Ok(svg) => cx.send(AppMsg::ZoomSvg { svg, title: "Diagram".into() }),
-                    Err(e) => cx.toast(format!("Could not draw the diagram: {e}")),
-                });
+                self.cx.ask(
+                    move |_| diagram_svg(&source, &style),
+                    move |svg| match svg {
+                        Ok(svg) => cx.send(AppMsg::ZoomSvg { svg, title: "Diagram".into() }),
+                        Err(e) => cx.toast(format!("Could not draw the diagram: {e}")),
+                    },
+                );
             }
             ViewEvent::SelectionChanged => (self.selected)(),
             // Pictures from the web are not loaded, so there is nothing to
@@ -76,9 +85,7 @@ impl Links {
 
     fn follow(&self, view: &MarkdownView, target: LinkTarget) {
         let msg = match target {
-            LinkTarget::Object { uuid, .. } => {
-                AppMsg::OpenHref(cerbo_core::uri::local(&uuid))
-            }
+            LinkTarget::Object { uuid, .. } => AppMsg::OpenHref(cerbo_core::uri::local(&uuid)),
             LinkTarget::Foreign { vault, uuid } => AppMsg::OpenHref(cerbo_core::uri::absolute(&vault, &uuid)),
             LinkTarget::Web(url) => return self.cx.send(AppMsg::OpenHref(url)),
             LinkTarget::Heading(slug) => {
@@ -113,11 +120,10 @@ fn make(entry: &Entry, links: &Links) -> Row {
         Entry::One(item) => match &item.body {
             Body::User { text, context, files } => Box::new(UserRow::new(links, text, context, files)),
             Body::Agent(_) => Box::new(AgentRow::new(links)),
-            Body::Thought(_) => Box::new(ThoughtRow::new()),
             Body::Approval { info, .. } => Box::new(ApprovalRow::new(info, links)),
             Body::Changed { .. } => Box::new(ChangedRow::new(links)),
             Body::Notice { failed, text, detail } => Box::new(NoticeRow::new(*failed, text, detail.as_deref())),
-            Body::Tool(_) => unreachable!("tool calls are grouped"),
+            Body::Tool(_) | Body::Thought(_) => unreachable!("tool calls and thoughts are grouped"),
         },
     };
     drawn.update(entry, links);
@@ -139,6 +145,8 @@ struct Inner {
     /// What is drawn: the session and its feed.
     session: RefCell<Option<String>>,
     view: RefCell<Rc<SessionView>>,
+    /// The agent is in a turn: a thought at the end goes on.
+    working: Cell<bool>,
     limit: Cell<usize>,
     stuck: Cell<bool>,
     /// The distance to the end that must stay while older entries appear.
@@ -227,6 +235,7 @@ impl FeedView {
                 rows: RefCell::default(),
                 session: RefCell::default(),
                 view: RefCell::default(),
+                working: Cell::new(false),
                 limit: Cell::new(WINDOW),
                 stuck: Cell::new(true),
                 hold: Cell::new(None),
@@ -261,7 +270,8 @@ impl FeedView {
             me.forget();
             me.set_stuck(true);
         }
-        if restale || !Rc::ptr_eq(&me.view.borrow(), &d.view) {
+        let turned = me.working.replace(d.working()) != d.working();
+        if restale || turned || !Rc::ptr_eq(&me.view.borrow(), &d.view) {
             me.view.replace(d.view.clone());
             me.draw(restale);
         }
@@ -273,7 +283,7 @@ impl FeedView {
             me.hint.set_label(&match starting {
                 Some(agent) => format!("Initializing {}…", agents::label(agent)),
                 None if d.is_loading() => "Loading the session…".into(),
-                None => "Ask the agent about this vault.".into(),
+                None => EMPTY.into(),
             });
         }
     }
@@ -423,7 +433,7 @@ impl Inner {
         let mut rows = VecDeque::with_capacity(old.len());
         let mut before: gtk::Widget = self.earlier.clone().upcast();
         // Both are sorted by key.
-        for entry in feed::group(items) {
+        for entry in feed::group(items, self.working.get()) {
             while let Some(gone) = old.pop_front_if(|r| r.entry.key() < entry.key()) {
                 self.list.remove(&gone.drawn.widget());
             }

@@ -2,69 +2,69 @@ id	status	evidence	tests
 vaults-git-118	done	desktop/vaults/src/git/indicator.rs:44	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, a_vault_without_git_has_no_indicator
 vaults-git-119	done	desktop/vaults/src/git/indicator.rs:52	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, new_commits_are_announced_once_and_synced_on_request, local_commits_are_pushed_from_the_indicator, objects_and_vault_files_count_and_other_files_do_not
 vaults-git-120	done	desktop/vaults/src/git/indicator.rs:58	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, without_a_remote_the_dialog_points_at_vault_info, local_commits_are_pushed_from_the_indicator, without_a_remote_or_before_the_first_push_the_words_say_so
-vaults-git-121	done	desktop/vaults/src/git/mod.rs:238	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, what_the_editor_has_not_saved_yet_is_committed_too, the_button_shows_the_commits_and_goes_back
+vaults-git-121	done	desktop/vaults/src/git/mod.rs:244	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, what_the_editor_has_not_saved_yet_is_committed_too, the_button_shows_the_commits_and_goes_back
 vaults-git-122	done	desktop/vaults/src/git/commit.rs:22	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, commit_and_sync_are_commands_too
 vaults-git-123	done	desktop/base/src/actions/table.rs:281	commit_and_sync_are_commands_too, a_vault_without_git_has_no_indicator
-vaults-git-124	done	desktop/vaults/src/git/commit.rs:414	what_the_editor_has_not_saved_yet_is_committed_too
-vaults-git-125	done	desktop/vaults/src/git/commit.rs:351	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, a_change_is_committed_with_the_persons_own_words, a_sync_with_uncommitted_changes_commits_them_first, without_a_remote_the_dialog_points_at_vault_info, the_dialog_does_what_there_is_to_do
+vaults-git-124	done	desktop/vaults/src/git/commit.rs:416	what_the_editor_has_not_saved_yet_is_committed_too
+vaults-git-125	done	desktop/vaults/src/git/commit.rs:353	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, a_change_is_committed_with_the_persons_own_words, a_sync_with_uncommitted_changes_commits_them_first, without_a_remote_the_dialog_points_at_vault_info, the_dialog_does_what_there_is_to_do
 vaults-git-126	done	desktop/vaults/src/git/status.rs:95	local_commits_are_pushed_from_the_indicator, the_status_line_says_where_the_branch_stands
 vaults-git-127	done	desktop/vaults/src/git/commit.rs:133	a_change_is_committed_with_the_persons_own_words, a_sync_with_uncommitted_changes_commits_them_first
-vaults-git-128	done	desktop/vaults/src/git/commit.rs:381	a_change_is_committed_with_the_persons_own_words
-vaults-git-129	done	desktop/vaults/src/git/commit.rs:458	an_agent_drafts_and_the_person_edits_the_draft, a_draft_never_replaces_what_was_typed
-vaults-git-130	done	desktop/vaults/src/git/commit.rs:401	a_draft_never_replaces_what_was_typed
-vaults-git-131	done	desktop/vaults/src/git/commit.rs:439	an_agent_that_does_not_answer_is_not_waited_for
+vaults-git-128	done	desktop/vaults/src/git/commit.rs:383	a_change_is_committed_with_the_persons_own_words
+vaults-git-129	done	desktop/vaults/src/git/commit.rs:460	an_agent_drafts_and_the_person_edits_the_draft, a_draft_never_replaces_what_was_typed
+vaults-git-130	done	desktop/vaults/src/git/commit.rs:403	a_draft_never_replaces_what_was_typed
+vaults-git-131	done	desktop/vaults/src/git/commit.rs:441	an_agent_that_does_not_answer_is_not_waited_for
 vaults-git-132	done	desktop/vaults/src/git/message.rs:19	a_change_is_committed_with_the_persons_own_words, each_draft_state_says_what_to_do
 vaults-git-133	done	desktop/vaults/src/git/message.rs:38	an_agent_drafts_and_the_person_edits_the_draft, a_change_is_committed_with_the_persons_own_words, a_fence_and_lines_only_cerbo_writes_are_dropped
-vaults-git-134	done	desktop/vaults/src/git/commit.rs:498	a_sync_with_uncommitted_changes_commits_them_first, on_a_phone_everything_in_the_dialog_is_in_reach
-vaults-git-135	done	desktop/vaults/src/git/commit.rs:526	a_vault_that_changed_meanwhile_is_not_committed_unseen
+vaults-git-134	done	desktop/vaults/src/git/commit.rs:500	a_sync_with_uncommitted_changes_commits_them_first, on_a_phone_everything_in_the_dialog_is_in_reach
+vaults-git-135	done	desktop/vaults/src/git/commit.rs:528	a_vault_that_changed_meanwhile_is_not_committed_unseen
 vaults-git-136	done	desktop/vaults/src/git/identity.rs:25	the_first_commit_asks_who_it_is_from
 vaults-git-137	done	desktop/vaults/src/git/commit.rs:111	the_indicator_counts_and_a_clean_vault_offers_only_a_sync, without_a_remote_the_dialog_points_at_vault_info
 vaults-git-138	done	desktop/vaults/src/git/commit.rs:284	a_change_is_committed_with_the_persons_own_words, the_indicator_counts_and_a_clean_vault_offers_only_a_sync
-vaults-git-139	done	desktop/vaults/src/git/exit.rs:28	quitting_commits_the_changes_and_ends_the_app, a_commit_nobody_confirms_at_quit_is_told
-vaults-git-140	done	desktop/vaults/src/git/exit.rs:43	a_commit_that_fails_at_quit_is_not_passed_over
-vaults-git-141	done	desktop/vaults/src/git/message.rs:86	a_commit_nobody_confirms_at_quit_is_told
-vaults-git-142	done	desktop/vaults/src/git/mod.rs:108	new_commits_are_announced_once_and_synced_on_request
-vaults-git-143	done	desktop/vaults/src/git/sync.rs:169	new_commits_are_announced_once_and_synced_on_request, a_long_list_of_commits_is_cut, another_vault_has_its_own_notice_with_its_name
-vaults-git-144	done	desktop/vaults/src/git/sync.rs:41	new_commits_are_announced_once_and_synced_on_request, a_remote_head_is_announced_once
-vaults-git-145	done	desktop/vaults/src/git/words.rs:38	only_a_window_without_the_focus_notifies_the_desktop
-vaults-git-146	done	desktop/vaults/src/git/sync.rs:74	only_a_window_without_the_focus_notifies_the_desktop
-vaults-git-147	done	desktop/vaults/src/git/sync.rs:142	only_a_window_without_the_focus_notifies_the_desktop
-vaults-git-148	done	desktop/vaults/src/git/sync.rs:233	new_commits_are_announced_once_and_synced_on_request, commit_and_sync_are_commands_too, the_indicator_counts_and_a_clean_vault_offers_only_a_sync, a_remote_head_is_announced_once, enables_git_and_sets_a_remote
-vaults-git-149	done	desktop/vaults/src/git/sync.rs:208	a_sync_with_uncommitted_changes_commits_them_first, another_vault_has_its_own_notice_with_its_name
-vaults-git-150	done	desktop/vaults/src/git/sync.rs:248	a_sync_asks_who_it_is_from
-vaults-git-151	done	desktop/vaults/src/git/words.rs:53	new_commits_are_announced_once_and_synced_on_request, local_commits_are_pushed_from_the_indicator, a_sync_with_uncommitted_changes_commits_them_first, a_finished_sync_says_what_it_did
-vaults-git-152	done	desktop/vaults/src/git/sync.rs:218	a_sync_that_fails_says_why_and_can_be_tried_again
-vaults-git-153	done	desktop/vaults/src/git/sync.rs:293	an_open_page_shows_what_a_sync_brought, new_commits_are_announced_once_and_synced_on_request
-vaults-git-154	done	desktop/vaults/src/git/words.rs:64	an_attachment_the_server_cannot_give_comes_with_the_next_sync
-vaults-git-155	done	desktop/vaults/src/git/mod.rs:226	an_attachment_the_server_cannot_give_comes_with_the_next_sync, an_attachment_that_is_not_downloaded_says_so_until_it_is
-vaults-git-156	done	desktop/vaults/src/git/sync.rs:109	a_stopped_sync_is_found_again_after_a_restart
-vaults-git-157	done	desktop/vaults/src/git/sync.rs:90	what_the_command_line_does_shows_at_once
+vaults-git-139	done	desktop/vaults/src/git/exit.rs:42 a failed commit asks nothing, the next start tells of it	quitting_commits_the_changes_and_ends_the_app, a_commit_nobody_confirms_at_quit_is_told_at_the_next_start
+vaults-git-140	done	desktop/vaults/src/git/exit.rs:58 nothing is lost, so quitting goes on; the reason is kept in gtk.toml and the next start shows it with Commit (decision: quitting asks only when something would be lost)	a_commit_that_fails_at_quit_is_told_at_the_next_start
+vaults-git-141	done	desktop/vaults/src/git/message.rs:86 no question; the next start says that the commit did not finish	a_commit_nobody_confirms_at_quit_is_told_at_the_next_start
+vaults-git-142	done	desktop/vaults/src/git/mod.rs:111	new_commits_are_announced_once_and_synced_on_request
+vaults-git-143	done	desktop/vaults/src/git/sync.rs:204	new_commits_are_announced_once_and_synced_on_request, a_long_list_of_commits_is_cut, another_vault_has_its_own_notice_with_its_name
+vaults-git-144	done	desktop/vaults/src/git/sync.rs:47	new_commits_are_announced_once_and_synced_on_request, a_remote_head_is_announced_once
+vaults-git-145	done	desktop/vaults/src/git/words.rs:39	only_a_window_without_the_focus_notifies_the_desktop
+vaults-git-146	done	desktop/vaults/src/git/sync.rs:80	only_a_window_without_the_focus_notifies_the_desktop
+vaults-git-147	done	desktop/vaults/src/git/sync.rs:177	only_a_window_without_the_focus_notifies_the_desktop
+vaults-git-148	done	desktop/vaults/src/git/sync.rs:269	new_commits_are_announced_once_and_synced_on_request, commit_and_sync_are_commands_too, the_indicator_counts_and_a_clean_vault_offers_only_a_sync, a_remote_head_is_announced_once, enables_git_and_sets_a_remote
+vaults-git-149	done	desktop/vaults/src/git/sync.rs:243	a_sync_with_uncommitted_changes_commits_them_first, another_vault_has_its_own_notice_with_its_name
+vaults-git-150	done	desktop/vaults/src/git/sync.rs:284	a_sync_asks_who_it_is_from
+vaults-git-151	done	desktop/vaults/src/git/words.rs:92	new_commits_are_announced_once_and_synced_on_request, local_commits_are_pushed_from_the_indicator, a_sync_with_uncommitted_changes_commits_them_first, a_finished_sync_says_what_it_did
+vaults-git-152	done	desktop/vaults/src/git/sync.rs:255	a_sync_that_fails_says_why_and_can_be_tried_again
+vaults-git-153	done	desktop/vaults/src/git/sync.rs:329	an_open_page_shows_what_a_sync_brought, new_commits_are_announced_once_and_synced_on_request
+vaults-git-154	done	desktop/vaults/src/git/words.rs:103	an_attachment_the_server_cannot_give_comes_with_the_next_sync
+vaults-git-155	done	desktop/vaults/src/git/mod.rs:232	an_attachment_the_server_cannot_give_comes_with_the_next_sync, an_attachment_that_is_not_downloaded_says_so_until_it_is
+vaults-git-156	done	desktop/vaults/src/git/sync.rs:144	a_stopped_sync_is_found_again_after_a_restart
+vaults-git-157	done	desktop/vaults/src/git/sync.rs:96	what_the_command_line_does_shows_at_once
 vaults-git-158	done	desktop/vaults/src/git/conflicts.rs:87	a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back
-vaults-git-159	done	desktop/vaults/src/git/conflicts.rs:262	a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back, a_page_deleted_there_and_edited_here_can_be_kept
-vaults-git-160	done	desktop/vaults/src/git/conflicts.rs:311	one_side_can_be_taken_as_it_is, a_stopped_sync_is_found_again_after_a_restart
-vaults-git-161	done	desktop/vaults/src/git/words.rs:92	a_page_deleted_there_and_edited_here_can_be_kept, a_conflict_is_named_by_its_kind_and_side
+vaults-git-159	done	desktop/vaults/src/git/conflicts.rs:265	a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back, a_page_deleted_there_and_edited_here_can_be_kept
+vaults-git-160	done	desktop/vaults/src/git/conflicts.rs:314	one_side_can_be_taken_as_it_is, a_stopped_sync_is_found_again_after_a_restart
+vaults-git-161	done	desktop/vaults/src/git/words.rs:131	a_page_deleted_there_and_edited_here_can_be_kept, a_conflict_is_named_by_its_kind_and_side
 vaults-git-162	done	desktop/vaults/src/git/conflict_diff.rs:39	each_place_is_decided_by_itself, a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back
 vaults-git-163	done	desktop/vaults/src/git/conflict_diff.rs:133	each_place_is_decided_by_itself, deciding_every_place_finishes_the_sync
 vaults-git-164	done	desktop/vaults/src/git/conflict_diff.rs:50	deciding_every_place_finishes_the_sync, each_place_is_decided_by_itself
-vaults-git-165	done	desktop/vaults/src/git/conflicts.rs:353	deciding_every_place_finishes_the_sync, one_side_can_be_taken_as_it_is
-vaults-git-166	done	desktop/vaults/src/git/conflicts.rs:438	the_agent_can_be_asked_to_merge
-vaults-git-167	done	desktop/vaults/src/git/conflicts.rs:378	a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back
-vaults-git-168	done	desktop/vaults/src/git/conflicts.rs:425	a_sync_that_broke_off_half_way_can_only_be_given_up
+vaults-git-165	done	desktop/vaults/src/git/conflicts.rs:356	deciding_every_place_finishes_the_sync, one_side_can_be_taken_as_it_is
+vaults-git-166	done	desktop/vaults/src/git/conflicts.rs:441	the_agent_can_be_asked_to_merge
+vaults-git-167	done	desktop/vaults/src/git/conflicts.rs:381	a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back
+vaults-git-168	done	desktop/vaults/src/git/conflicts.rs:428	a_sync_that_broke_off_half_way_can_only_be_given_up
 vaults-git-169	done	desktop/vaults/src/git/conflicts.rs:192	the_agent_can_be_asked_to_merge, deciding_every_place_finishes_the_sync, what_the_command_line_does_shows_at_once
-vaults-git-170	done	desktop/vaults/src/git/conflicts.rs:450	the_agent_can_be_asked_to_merge
-vaults-git-171	done	desktop/vaults/src/git/conflicts.rs:450	the_agent_can_be_asked_to_merge
+vaults-git-170	done	desktop/vaults/src/git/conflicts.rs:453	the_agent_can_be_asked_to_merge
+vaults-git-171	done	desktop/vaults/src/git/conflicts.rs:453	the_agent_can_be_asked_to_merge
 vaults-git-172	done	desktop/vaults/src/git/ask.rs:105	a_remote_that_wants_a_token_asks_until_it_is_right
-vaults-git-173	done	desktop/vaults/src/git/ask.rs:137	a_remote_that_wants_a_token_asks_until_it_is_right
+vaults-git-173	done	desktop/vaults/src/git/ask.rs:135	a_remote_that_wants_a_token_asks_until_it_is_right
 vaults-git-174	written	core/src/git/credentials.rs:570 (core; its own test shows the token in the store, the e2e test only the attempt after a success)	a_remote_that_wants_a_token_asks_until_it_is_right, push_asks_once_stores_after_success_and_lfs_gets_the_same_credentials
 vaults-git-175	done	desktop/vaults/src/git/ask.rs:101	a_remote_that_wants_a_token_asks_until_it_is_right
-vaults-git-176	done	desktop/vaults/src/git/ask.rs:61	a_new_ssh_host_and_a_locked_key_are_asked_about
-vaults-git-177	done	desktop/vaults/src/git/ask.rs:57	a_new_ssh_host_and_a_locked_key_are_asked_about
+vaults-git-176	done	desktop/vaults/src/git/ask.rs:62 the fingerprint breaks without a hyphen	a_new_ssh_host_and_a_locked_key_are_asked_about
+vaults-git-177	done	desktop/vaults/src/git/ask.rs:58	a_new_ssh_host_and_a_locked_key_are_asked_about
 vaults-git-178	done	core/src/git/ssh.rs:461	a_new_ssh_host_and_a_locked_key_are_asked_about
 vaults-git-179	done	desktop/vaults/src/git/credentials.rs:113	a_stored_token_is_forgotten, the_name_and_the_credentials_have_commands
 vaults-git-180	done	desktop/vaults/src/git/credentials.rs:69	a_stored_token_is_forgotten, the_name_and_the_credentials_have_commands
 vaults-git-181	done	desktop/vaults/src/git/credentials.rs:32	a_missing_store_is_explained, a_remote_that_wants_a_token_asks_until_it_is_right
-vaults-git-182	done	desktop/vaults/src/git/identity.rs:51	the_first_commit_asks_who_it_is_from, a_sync_asks_who_it_is_from, the_name_and_the_credentials_have_commands
-vaults-git-183	done	desktop/vaults/src/git/identity.rs:30	a_lookup_that_fails_asks_nothing
+vaults-git-182	done	desktop/vaults/src/git/identity.rs:52	the_first_commit_asks_who_it_is_from, a_sync_asks_who_it_is_from, the_name_and_the_credentials_have_commands
+vaults-git-183	done	desktop/vaults/src/git/identity.rs:31	a_lookup_that_fails_asks_nothing
 vaults-git-184	done	desktop/vaults/src/git/indicator.rs:21	the_button_shows_the_commits_and_goes_back, a_vault_without_git_has_no_indicator
 vaults-git-185	done	desktop/vaults/src/git/vault_history.rs:81	the_button_shows_the_commits_and_goes_back, an_open_commit_shows_its_objects
 vaults-git-186	done	desktop/vaults/src/git/vault_history.rs:200	an_uncommitted_change_is_shown_and_discarded, a_commit_tells_what_it_has, the_button_shows_the_commits_and_goes_back

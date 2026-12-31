@@ -43,9 +43,9 @@ impl ToolCall {
     /// agent's own.
     pub fn label(&self) -> String {
         let tool = self.title.trim().strip_prefix("mcp__").and_then(|t| t.rsplit_once("__"));
-        let words = tool.filter(|(server, _)| !server.is_empty()).map(|(_, tool)| {
-            tool.split(['_', '-', ' ']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
-        });
+        let words = tool
+            .filter(|(server, _)| !server.is_empty())
+            .map(|(_, tool)| tool.split(['_', '-', ' ']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
         match words.as_deref().map(|w| (w, w.chars().next())) {
             Some((words, Some(first))) => first.to_uppercase().chain(words.chars().skip(1)).collect(),
             _ => self.title.clone(),
@@ -146,26 +146,55 @@ pub fn pretty(text: &str) -> String {
     out
 }
 
-/// The line of a group of calls.
+/// One line of a group: a call, or what the agent thought in between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    Call(ToolCall),
+    Thought(String),
+}
+
+/// The first line of a thought, without the marks of bold text.
+pub fn thought_preview(text: &str) -> String {
+    first_line(text).replace("**", "")
+}
+
+/// The line of a group of steps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub status: Status,
+    /// Of its tool calls; its thoughts are not counted.
+    pub calls: usize,
     pub text: String,
 }
 
 /// "Read page · 3 calls" while one runs, "7 tool calls · 1 failed" after.
-pub fn summary(calls: &[ToolCall]) -> Summary {
+/// `thinking`: the newest step is a thought the agent is still in.
+pub fn summary(steps: &[Step], thinking: bool) -> Summary {
+    let calls: Vec<&ToolCall> = steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Call(call) => Some(call),
+            Step::Thought(_) => None,
+        })
+        .collect();
     let count = calls.len();
     if let Some(running) = calls.iter().rfind(|c| c.status() == Status::Running) {
         let label = running.label();
         let text = if count == 1 { label } else { format!("{label} · {count} calls") };
-        return Summary { status: Status::Running, text };
+        return Summary { status: Status::Running, calls: count, text };
+    }
+    let busy = if thinking { Status::Running } else { Status::Done };
+    match (count, thinking) {
+        (0, _) => return Summary { status: busy, calls: 0, text: "Thinking".into() },
+        (1, true) => return Summary { status: busy, calls: 1, text: "Thinking · 1 call".into() },
+        (_, true) => return Summary { status: busy, calls: count, text: format!("Thinking · {count} calls") },
+        _ => {}
     }
     let failed = calls.iter().filter(|c| c.status() == Status::Failed).count();
     let done = if count == 1 { "1 tool call".into() } else { format!("{count} tool calls") };
     match failed {
-        0 => Summary { status: Status::Done, text: done },
-        _ => Summary { status: Status::Failed, text: format!("{done} · {failed} failed") },
+        0 => Summary { status: Status::Done, calls: count, text: done },
+        _ => Summary { status: Status::Failed, calls: count, text: format!("{done} · {failed} failed") },
     }
 }
 
@@ -232,11 +261,30 @@ mod tests {
     #[test]
     fn a_group_names_the_running_call_then_counts() {
         let done = || call("mcp__cerbo__read_page", "completed");
-        let text = |calls: &[ToolCall]| summary(calls).text;
+        let steps = |calls: &[ToolCall]| calls.iter().cloned().map(Step::Call).collect::<Vec<_>>();
+        let text = |calls: &[ToolCall]| summary(&steps(calls), false).text;
         assert_eq!(text(&[done(), done(), call("mcp__cerbo__search_text", "in_progress")]), "Search text · 3 calls");
         assert_eq!(text(&[call("mcp__cerbo__read_page", "pending")]), "Read page");
         assert_eq!(text(&[done()]), "1 tool call");
-        let all = summary(&[done(), done(), call("x", "failed")]);
-        assert_eq!(all, Summary { status: Status::Failed, text: "3 tool calls · 1 failed".into() });
+        let all = summary(&steps(&[done(), done(), call("x", "failed")]), false);
+        assert_eq!(all, Summary { status: Status::Failed, calls: 3, text: "3 tool calls · 1 failed".into() });
+    }
+
+    #[test]
+    fn thoughts_are_told_but_not_counted() {
+        let thought = || Step::Thought("Hm".into());
+        let done = || Step::Call(call("mcp__cerbo__page_list", "completed"));
+        let of = |steps: &[Step], thinking| {
+            let s = summary(steps, thinking);
+            (s.status, s.calls, s.text)
+        };
+        assert_eq!(of(&[thought()], true), (Status::Running, 0, "Thinking".into()));
+        assert_eq!(of(&[thought()], false), (Status::Done, 0, "Thinking".into()));
+        assert_eq!(of(&[thought(), done(), thought()], true), (Status::Running, 1, "Thinking · 1 call".into()));
+        assert_eq!(of(&[done(), done(), thought()], true), (Status::Running, 2, "Thinking · 2 calls".into()));
+        assert_eq!(of(&[thought(), done(), thought(), done()], false), (Status::Done, 2, "2 tool calls".into()));
+        let running = Step::Call(call("mcp__cerbo__page_read", "in_progress"));
+        assert_eq!(of(&[thought(), done(), running], false), (Status::Running, 2, "Page read · 2 calls".into()));
+        assert_eq!(thought_preview("**First** of all\n\nLook at 137 pages."), "First of all");
     }
 }

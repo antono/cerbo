@@ -3,9 +3,32 @@
 use cerbo_core::rpc::{ApprovalInfo, Event, OpenRef, OpenState, SessionEventBody, SessionInfo, SessionState};
 use cerbo_ui::AppState;
 use gtk::glib;
+use std::time::Duration;
 
 pub fn is_live(state: SessionState) -> bool {
     matches!(state, SessionState::Starting | SessionState::Idle | SessionState::Working)
+}
+
+/// How long an agent may take to start.
+const START_LIMIT: Duration = Duration::from_secs(60);
+
+/// Whether a session that was just made takes a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Ready,
+    Waiting,
+    Problem(&'static str),
+}
+
+/// `waited`: since it was made.
+pub fn start(state: Option<SessionState>, waited: Duration) -> Start {
+    match state {
+        Some(SessionState::Starting) if waited > START_LIMIT => Start::Problem("the agent did not start in time"),
+        Some(SessionState::Starting) => Start::Waiting,
+        Some(SessionState::Failed) => Start::Problem("the agent failed to start"),
+        Some(SessionState::Ended) => Start::Problem("the session ended"),
+        _ => Start::Ready,
+    }
 }
 
 /// The session a vault opens with: the newest that lives. `sessions` is newest
@@ -124,6 +147,19 @@ mod tests {
     }
 
     #[test]
+    fn a_start_is_awaited_for_a_minute_and_each_end_has_its_words() {
+        use SessionState::*;
+        let of = |state, seconds| start(Some(state), Duration::from_secs(seconds));
+        assert_eq!(of(Starting, 60), Start::Waiting);
+        assert_eq!(of(Starting, 61), Start::Problem("the agent did not start in time"));
+        assert_eq!(of(Failed, 1), Start::Problem("the agent failed to start"));
+        assert_eq!(of(Ended, 1), Start::Problem("the session ended"));
+        assert_eq!(of(Idle, 137), Start::Ready);
+        assert_eq!(of(Working, 1), Start::Ready);
+        assert_eq!(start(None, Duration::ZERO), Start::Ready);
+    }
+
+    #[test]
     fn ages_are_short() {
         let now = glib::DateTime::from_iso8601("2026-11-18T12:00:00Z", None).unwrap().to_unix();
         let of = |t: &str| age(t, now);
@@ -136,11 +172,8 @@ mod tests {
 
     #[test]
     fn approvals_wait_once_until_they_are_answered() {
-        let in_feed = |body| Event::Session {
-            vault: "v1".into(),
-            session: "s".into(),
-            event: log(json!([body])).remove(0),
-        };
+        let in_feed =
+            |body| Event::Session { vault: "v1".into(), session: "s".into(), event: log(json!([body])).remove(0) };
         let mut pending = Vec::new();
         let asked = in_feed(json!({"type": "approval_requested", "approval": approval(137)}));
         track(&mut pending, &asked);
@@ -153,10 +186,7 @@ mod tests {
         track(&mut pending, &Event::ApprovalResolved { vault: "v1".into(), approval: 137, outcome });
         assert!(pending.is_empty());
         track(&mut pending, &asked);
-        track(
-            &mut pending,
-            &in_feed(json!({"type": "approval_resolved", "approval_id": 137, "outcome": "timed_out"})),
-        );
+        track(&mut pending, &in_feed(json!({"type": "approval_resolved", "approval_id": 137, "outcome": "timed_out"})));
         assert!(pending.is_empty());
     }
 

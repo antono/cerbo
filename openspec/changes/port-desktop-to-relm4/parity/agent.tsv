@@ -1,17 +1,17 @@
 id	status	evidence	tests
-agent-01	done	desktop/agent/src/store.rs:283	a_daemon_that_cannot_start_is_tried_again,a_lost_daemon_comes_back_with_the_session,backoff_doubles_up_to_the_maximum,a_replaced_daemon_is_noted_in_the_status
-agent-02	done	desktop/agent/src/panel.rs:118	a_daemon_that_cannot_start_is_tried_again,without_an_agent_the_panel_says_what_to_install
+agent-01	done	desktop/agent/src/panel.rs:325 the reason is told once, on the page	a_daemon_that_cannot_start_is_tried_again,a_lost_daemon_comes_back_with_the_session,backoff_doubles_up_to_the_maximum,a_replaced_daemon_is_noted_in_the_status
+agent-02	done	desktop/agent/src/panel.rs:135 Sessions has an icon of its own	a_daemon_that_cannot_start_is_tried_again,without_an_agent_the_panel_says_what_to_install
 agent-03	partial	desktop/agent/src/panel.rs:150 the line is drawn, but only the service that gives its text is tested	a_replaced_daemon_is_noted_in_the_status
 agent-04	done	desktop/agent/src/store.rs:217	the_tabs_have_names_keys_and_badges,a_waiting_approval_is_told_before_work,a_daemon_that_cannot_start_is_tried_again
 agent-05	done	desktop/agent/src/store.rs:824	the_agent_goes_on_while_the_panel_is_hidden,approvals_wait_once_until_they_are_answered
 agent-06	done	desktop/shell/src/tabs.rs:1	a_tab_is_chosen_by_click_key_and_hotkey
 agent-07	partial	desktop/agent/src/ui/empty.rs:134 which view shows is tested, the spinner itself passes too fast for a test	the_panel_shows_what_is_missing
-agent-08	done	desktop/agent/src/ui/empty.rs:72	a_daemon_that_cannot_start_is_tried_again
+agent-08	done	desktop/agent/src/panel.rs:330 the banner of the window shows only while the panel does not	a_daemon_that_cannot_start_is_tried_again
 agent-09	done	desktop/agent/src/ui/empty.rs:90	without_an_agent_the_panel_says_what_to_install
 agent-10	done	desktop/agent/src/ui/empty.rs:118	a_signed_out_agent_is_ready_after_signing_in
 agent-11	done	desktop/agent/src/ui/empty.rs:50	the_form_asks_for_what_is_missing_and_refuses_a_wrong_key
 agent-12	done	desktop/agent/src/panel.rs:268	looking_at_the_tab_again_finds_an_agent_that_signed_in
-agent-13	done	desktop/agent/src/panel.rs:152	an_unprotected_session_is_told
+agent-13	done	desktop/agent/src/logic/permission.rs:97 a banner; what it means and where it is set are in the settings	an_unprotected_session_is_told,the_first_message_starts_a_session_and_streams_the_reply,a_session_without_protection_is_told_in_short_and_whole
 agent-14	done	desktop/agent/src/store.rs:240	a_session_that_cannot_be_created_leaves_the_chat_as_it_was
 agent-15	done	desktop/agent/src/logic/agents.rs:11	it_is_ready_once_saved_and_answers_with_the_tools_of_the_vault,without_an_agent_the_panel_says_what_to_install,another_agent_starts_at_once_and_is_remembered
 agent-16	done	desktop/agent/src/panel.rs:135	host_access_is_told_while_it_is_on,more_freedom_is_asked_about_and_less_is_not,the_whole_panel_fits_a_phone
@@ -22,19 +22,19 @@ agent-20	done	desktop/agent/src/store.rs:449	a_new_session_shows_at_once_while_t
 agent-21	done	desktop/agent/src/store.rs:449	a_new_session_shows_at_once_while_the_agent_starts
 agent-22	done	desktop/agent/src/store.rs:449	a_session_that_cannot_be_created_leaves_the_chat_as_it_was
 agent-23	done	desktop/agent/src/logic/sessions.rs:13	a_reopened_app_shows_the_session_and_what_came_meanwhile,a_vault_opens_with_its_newest_live_session
-agent-24	done	desktop/agent/src/store.rs:361	a_link_into_another_vault_takes_the_panel_along
+agent-24	done	desktop/agent/src/store.rs:558 a message that waits for its agent while the vault changes is not sent and nothing of it shows; answers that take milliseconds are not raced	a_link_into_another_vault_takes_the_panel_along,what_an_earlier_vault_still_waits_for_does_not_reach_the_next
 agent-25	done	desktop/agent/src/ui/sessions.rs:62	an_old_session_can_be_opened_again_and_deleted,ages_are_short,a_link_into_another_vault_takes_the_panel_along
 agent-26	done	desktop/agent/src/store.rs:408	an_old_session_can_be_opened_again_and_deleted
 agent-27	done	desktop/agent/src/store.rs:538	an_old_session_can_be_opened_again_and_deleted
 agent-28	done	desktop/agent/src/store.rs:649	a_message_in_an_ended_session_goes_on_with_it
 agent-29	done	desktop/agent/src/store.rs:361	a_reopened_app_shows_the_session_and_what_came_meanwhile
 agent-30	done	desktop/agent/src/store.rs:283	a_lost_daemon_comes_back_with_the_session,events_are_merged_once_and_in_order
-agent-31	done	desktop/agent/src/logic/feed.rs:257	events_are_merged_once_and_in_order
-agent-32	done	desktop/agent/src/store.rs:518	a_message_that_cannot_be_sent_stays_in_the_field
+agent-31	partial	desktop/agent/src/store.rs:164 what a batch finds missing and from where to read is tested, the call to the daemon that follows is not	events_are_merged_once_and_in_order,a_gap_in_the_live_events_is_read_from_where_it_starts
+agent-32	done	desktop/agent/src/logic/sessions.rs:24 the failed start is seen in the app, the limit and the other end only in the unit test	a_message_that_cannot_be_sent_stays_in_the_field,a_start_is_awaited_for_a_minute_and_each_end_has_its_words
 agent-33	done	desktop/agent/src/store.rs:855	the_first_message_starts_a_session_and_streams_the_reply,a_tool_or_a_turn_end_starts_a_new_message
-agent-34	done	desktop/agent/src/ui/feed.rs:276	a_new_session_shows_at_once_while_the_agent_starts
+agent-34	done	desktop/agent/src/ui/feed.rs:28 also tells about @	a_new_session_shows_at_once_while_the_agent_starts
 agent-35	done	desktop/agent/src/ui/message.rs:79	an_at_sign_names_a_page_that_goes_as_a_link,a_passage_of_the_preview_is_quoted
-agent-36	done	desktop/agent/src/ui/message.rs:105	a_passage_of_the_preview_is_quoted,the_bubble_beside_a_selection_asks_for_a_comment,an_object_of_the_tree_goes_once_as_context
+agent-36	written	desktop/agent/src/ui/message.rs:105	a_passage_of_the_preview_is_quoted,the_bubble_beside_a_selection_asks_for_a_comment,an_object_of_the_tree_goes_once_as_context
 agent-37	done	desktop/agent/src/ui/message.rs:130	chosen_files_go_as_links_and_without_a_word
 agent-38	done	desktop/agent/src/ui/message.rs:196	a_reply_is_formatted_and_can_be_copied
 agent-39	done	desktop/agent/src/ui/message.rs:196	a_reply_is_formatted_and_can_be_copied,the_chat_is_readable_in_the_dark
@@ -42,7 +42,7 @@ agent-40	partial	desktop/agent/src/ui/message.rs:196 the chat uses the widgets o
 agent-41	done	desktop/agent/src/ui/feed.rs:77	a_link_in_a_reply_opens_the_page,a_link_into_another_vault_takes_the_panel_along
 agent-42	done	desktop/app/src/navigation.rs:363	a_dead_link_in_a_reply_says_what_is_wrong
 agent-43	done	desktop/agent/src/ui/message.rs:212	a_reply_is_formatted_and_can_be_copied
-agent-44	done	desktop/agent/src/ui/message.rs:249	the_first_message_starts_a_session_and_streams_the_reply
+agent-44	done	desktop/agent/src/ui/tools.rs:147 a step of the group, as in the change thinking-in-tool-group	the_first_message_starts_a_session_and_streams_the_reply,thoughts_between_calls_are_steps_of_the_same_line,thoughts_are_told_but_not_counted
 agent-45	done	desktop/agent/src/ui/feed.rs:377	the_chat_follows_its_end_until_the_person_scrolls_up
 agent-46	done	desktop/agent/src/logic/feed.rs:279	a_long_feed_starts_with_its_newest_entries,the_newest_entries_are_drawn
 agent-47	done	desktop/agent/src/logic/feed.rs:288	a_long_message_is_cut_until_it_is_opened,long_text_is_cut_between_characters
@@ -53,13 +53,13 @@ agent-51	done	desktop/agent/src/logic/feed.rs:56	every_end_of_a_turn_has_its_wor
 agent-52	done	desktop/agent/src/logic/feed.rs:195	a_crash_is_told_with_the_output_of_the_agent,ends_and_failures_are_told
 agent-53	done	desktop/agent/src/logic/feed.rs:210	a_message_in_an_ended_session_goes_on_with_it,ends_and_failures_are_told
 agent-54	done	desktop/agent/src/store.rs:904	an_approved_change_is_applied_and_the_open_page_follows,reloads_when_nothing_is_unsaved_and_asks_otherwise
-agent-55	done	desktop/agent/src/logic/tools.rs:157	calls_in_a_row_are_one_line_that_opens_to_a_list,a_group_names_the_running_call_then_counts,calls_in_a_row_are_one_entry
-agent-56	done	desktop/agent/src/ui/tools.rs:180	calls_in_a_row_are_one_line_that_opens_to_a_list
+agent-55	done	desktop/agent/src/logic/feed.rs:317 calls and thoughts, as in the change thinking-in-tool-group	calls_in_a_row_are_one_line_that_opens_to_a_list,a_group_names_the_running_call_then_counts,calls_and_thoughts_in_a_row_are_one_entry,thoughts_are_told_but_not_counted,thoughts_between_calls_are_steps_of_the_same_line
+agent-56	done	desktop/agent/src/ui/tools.rs:286	calls_in_a_row_are_one_line_that_opens_to_a_list,thoughts_between_calls_are_steps_of_the_same_line
 agent-57	done	desktop/agent/src/ui/tools.rs:180	every_call_of_a_long_group_can_be_reached
-agent-58	done	desktop/agent/src/ui/tools.rs:222	calls_in_a_row_are_one_line_that_opens_to_a_list
+agent-58	done	desktop/agent/src/ui/tools.rs:306	calls_in_a_row_are_one_line_that_opens_to_a_list,thoughts_between_calls_are_steps_of_the_same_line
 agent-59	done	desktop/agent/src/logic/tools.rs:44	a_tool_of_the_vault_names_the_page_by_its_title,an_mcp_tool_is_named_in_words,a_row_shows_the_field_that_says_most
 agent-60	done	desktop/agent/src/logic/tools.rs:57	a_tool_of_the_vault_names_the_page_by_its_title,objects_show_by_their_titles
-agent-61	done	desktop/agent/src/ui/tools.rs:137	the_first_message_starts_a_session_and_streams_the_reply,json_is_indented_in_its_own_order
+agent-61	done	desktop/agent/src/ui/tools.rs:215	the_first_message_starts_a_session_and_streams_the_reply,json_is_indented_in_its_own_order
 agent-62	done	desktop/agent/src/logic/tools.rs:33	a_finished_call_stays_finished
 agent-63	done	desktop/agent/src/logic/feed.rs:95	the_first_message_starts_a_session_and_streams_the_reply,an_update_fills_in_title_and_input
 agent-64	done	desktop/agent/src/ui/approval.rs:63	an_approved_change_is_applied_and_the_open_page_follows,a_tool_of_the_agent_is_asked_about_by_its_name,an_approval_says_what_it_is_about,a_request_can_be_answered_on_a_phone
@@ -71,7 +71,7 @@ agent-69	partial	desktop/agent/src/ui/approval.rs:85 the line is drawn, but no t
 agent-70	done	desktop/agent/src/ui/settings.rs:374	more_freedom_is_asked_about_and_less_is_not,a_link_into_another_vault_takes_the_panel_along
 agent-71	done	desktop/agent/src/ui/settings.rs:374	more_freedom_is_asked_about_and_less_is_not,only_more_freedom_is_asked_about
 agent-72	done	desktop/agent/src/logic/permission.rs:32	more_freedom_is_asked_about_and_less_is_not
-agent-73	done	desktop/agent/src/ui/field.rs:36	the_field_grows_and_only_enter_sends
+agent-73	done	desktop/agent/src/ui/field.rs:53 the placeholder is only "Ask the agent…", which fits; the empty chat tells about @	the_field_grows_and_only_enter_sends,a_new_session_shows_at_once_while_the_agent_starts
 agent-74	done	desktop/agent/src/ui/composer.rs:294	the_field_grows_and_only_enter_sends
 agent-75	done	desktop/agent/src/ui/composer.rs:417	the_field_grows_and_only_enter_sends,cancel_brings_back_what_waited_with_its_context
 agent-76	done	desktop/agent/src/store.rs:619	the_first_message_starts_a_session_and_streams_the_reply
@@ -91,7 +91,7 @@ agent-89	done	desktop/agent/src/ui/composer.rs:436	chosen_files_go_as_links_and_
 agent-90	done	desktop/agent/src/ui/composer.rs:444	a_pasted_picture_is_attached_and_goes_as_a_picture
 agent-91	done	desktop/agent/src/ui/composer.rs:444	copied_files_are_attached_and_text_is_pasted_as_it_is
 agent-92	partial	desktop/agent/src/panel.rs:395 files and text can be dropped, but the harness has no drag from another program to prove it	-
-agent-93	done	desktop/agent/src/ui/composer.rs:511	chosen_files_go_as_links_and_without_a_word,a_pasted_picture_is_attached_and_goes_as_a_picture,a_picture_has_a_small_copy,sizes_read_short
+agent-93	done	desktop/agent/src/logic/attachments.rs:58	chosen_files_go_as_links_and_without_a_word,a_pasted_picture_is_attached_and_goes_as_a_picture,a_picture_has_a_small_copy,sizes_read_short,a_drawing_and_an_avif_have_a_small_copy_too
 agent-94	done	desktop/agent/src/logic/attachments.rs:99	files_over_the_limits_are_refused_and_the_others_stay,files_that_fit_are_taken_and_the_first_problem_is_told
 agent-95	done	desktop/agent/src/logic/queue.rs:19	chosen_files_go_as_links_and_without_a_word
 agent-96	done	desktop/agent/src/ui/composer.rs:365	an_object_of_the_tree_goes_once_as_context
@@ -101,30 +101,30 @@ agent-99	done	desktop/agent/src/ui/text_menu.rs:57	a_passage_of_the_preview_is_q
 agent-100	done	desktop/editor/src/view/mod.rs the menu of the editor has the entries of cerbo_ui::chat_menu()	the_open_page_is_added_from_the_menu_of_its_text, a_passage_is_quoted_while_writing
 agent-101	done	desktop/agent/src/ui/feed.rs:154	a_passage_of_the_chat_is_quoted_and_without_one_there_is_no_menu
 agent-102	done	desktop/agent/src/logic/compose.rs:123	a_quote_is_cut_when_long_and_none_when_blank,an_object_and_a_passage_are_added_once
-agent-103	done	desktop/agent/src/ui/comment.rs:96	the_bubble_beside_a_selection_asks_for_a_comment
-agent-104	done	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,the_composer_and_the_comment_fit_a_phone
-agent-105	done	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,a_passage_is_quoted_while_writing
+agent-103	written	desktop/agent/src/ui/comment.rs:96	the_bubble_beside_a_selection_asks_for_a_comment
+agent-104	written	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,the_composer_and_the_comment_fit_a_phone
+agent-105	written	desktop/agent/src/ui/comment.rs:153	the_bubble_beside_a_selection_asks_for_a_comment,a_passage_is_quoted_while_writing
 agent-106	done	desktop/agent/src/logic/queue.rs:19	a_passage_of_the_preview_is_quoted
 agent-107	done	desktop/agent/src/ui/settings.rs:401	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden
 agent-108	done	desktop/agent/src/logic/permission.rs:57	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden,host_access_is_told_while_it_is_on
 agent-109	done	desktop/agent/src/ui/settings.rs:419	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden
-agent-110	done	desktop/agent/src/ui/settings.rs:419	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden
+agent-110	done	desktop/agent/src/ui/settings.rs:433 a mode that was not stored is not shown	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden,a_mode_that_cannot_be_stored_is_not_shown
 agent-111	done	desktop/agent/src/ui/settings.rs:469	a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden,a_very_wide_folder_is_warned_about_and_a_private_one_refused
 agent-112	done	desktop/agent/src/ui/settings.rs:469	a_very_wide_folder_is_warned_about_and_a_private_one_refused
-agent-113	done	desktop/agent/src/ui/settings.rs:517	an_mcp_server_is_switched_on_for_the_vault,mcp_servers_are_counted
-agent-114	done	desktop/agent/src/ui/settings.rs:554	an_mcp_server_is_switched_on_for_the_vault,a_broken_mcp_file_is_told
-agent-115	done	desktop/agent/src/ui/settings.rs:584	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next
+agent-113	done	desktop/agent/src/logic/permission.rs:86 without servers the description of the group says so, not the count	an_mcp_server_is_switched_on_for_the_vault,mcp_servers_are_counted
+agent-114	done	desktop/agent/src/ui/settings.rs:611	an_mcp_server_is_switched_on_for_the_vault,a_broken_mcp_file_is_told,an_mcp_switch_that_cannot_be_stored_goes_back
+agent-115	done	desktop/agent/src/ui/settings.rs:653	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next,a_default_that_cannot_be_stored_does_not_stay
 agent-116	done	desktop/agent/src/ui/settings.rs:564	before_the_first_session_only_the_agents_default_is_there,it_is_ready_once_saved_and_answers_with_the_tools_of_the_vault
-agent-117	done	desktop/agent/src/logic/choices.rs:44	a_default_the_agent_no_longer_offers_is_kept_and_told
-agent-118	done	desktop/agent/src/ui/options.rs:214	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next
+agent-117	done	desktop/agent/src/ui/options.rs:57 for the model and the effort	a_default_the_agent_no_longer_offers_is_kept_and_told,settings_start_with_the_agents_default
+agent-118	done	desktop/agent/src/ui/options.rs:267 the effort goes below the model where both do not fit	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next,the_choices_and_the_context_can_be_read_beside_a_page,the_choices_and_the_context_fit_a_phone
 agent-119	done	desktop/agent/src/store.rs:590	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next
 agent-120	done	desktop/agent/src/ui/options.rs:23	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next,the_picker_keeps_the_focus_in_its_entry
 agent-121	done	desktop/base/src/widgets/fuzzy.rs:1	the_model_and_the_effort_of_a_session_are_changed_and_kept_for_the_next,ignores_case_and_accents_in_every_script
-agent-122	done	desktop/agent/src/logic/usage.rs:43	the_pill_tells_how_full_the_context_is_and_with_what,the_pill_shows_the_share_or_the_tokens
+agent-122	done	desktop/agent/src/ui/options.rs:161	the_pill_tells_how_full_the_context_is_and_with_what,the_pill_shows_the_share_or_the_tokens,the_choices_and_the_context_can_be_read_beside_a_page
 agent-123	done	desktop/agent/src/ui/options.rs:111	the_pill_tells_how_full_the_context_is_and_with_what,the_window_is_parts_and_room,what_no_part_names_is_other,the_choices_and_the_context_fit_a_phone
 agent-124	done	desktop/agent/src/ui/options.rs:130	the_pill_tells_how_full_the_context_is_and_with_what
 agent-125	done	desktop/agent/src/ui/agilo_form.rs:223	the_form_asks_for_what_is_missing_and_refuses_a_wrong_key,the_form_opens_on_openrouter_unless_another_api_is_stored
-agent-126	done	desktop/agent/src/ui/agilo_form.rs:71	it_is_ready_once_saved_and_answers_with_the_tools_of_the_vault,another_api_needs_an_address_and_a_model,the_form_fits_a_phone
+agent-126	done	desktop/agent/src/ui/agilo_form.rs:237 the hints are in the description	it_is_ready_once_saved_and_answers_with_the_tools_of_the_vault,another_api_needs_an_address_and_a_model,the_form_fits_a_phone,the_form_asks_for_what_is_missing_and_refuses_a_wrong_key
 agent-127	done	desktop/agent/src/logic/agilo.rs:43	the_form_asks_for_what_is_missing_and_refuses_a_wrong_key
 agent-128	done	desktop/agent/src/ui/agilo_form.rs:290	the_form_asks_for_what_is_missing_and_refuses_a_wrong_key
 agent-129	partial	desktop/agent/src/ui/agilo_form.rs:246 the rule is tested; the save itself would need the network of OpenRouter	a_whole_openrouter_key_saves_itself

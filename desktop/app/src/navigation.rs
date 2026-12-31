@@ -334,6 +334,13 @@ impl Navigation {
             return self.open_outside(&vault, object).await;
         }
         let other = self.cx.state.read().open_uuid() != Some(&uuid);
+        if other && viewer.is_none() {
+            // A page that cannot be read does not take the place of the open one.
+            let (vault, uuid) = (vault.clone(), uuid.clone());
+            if let Err(e) = self.cx.wait(move |s| s.page_read(&vault, &uuid)).await {
+                return self.cx.failed("read the page", &e);
+            }
+        }
         if other && !self.leave(LeaveReason::OpenOther).await {
             return;
         }

@@ -69,6 +69,8 @@ struct Inner {
     work: RefCell<Option<Rc<dyn Fn() -> Work>>>,
     stop: RefCell<Option<Rc<dyn Fn()>>>,
     busy: Cell<bool>,
+    /// [`Inner::fit`] chose the height.
+    fitted: Cell<bool>,
 }
 
 impl Form {
@@ -126,7 +128,11 @@ impl Form {
         }
         let view = adw::ToolbarView::builder().content(&content).build();
         view.add_top_bar(&header);
-        let dialog = adw::Dialog::builder().title(title).content_width(460).child(&view).build();
+        // GTK tells no widget its width but a drawing area.
+        let ruler = gtk::DrawingArea::builder().valign(gtk::Align::Start).height_request(1).can_target(false).build();
+        let whole = gtk::Overlay::builder().child(&view).build();
+        whole.add_overlay(&ruler);
+        let dialog = adw::Dialog::builder().title(title).content_width(460).child(&whole).build();
         dialog.set_default_widget(Some(&submit));
 
         let me = Self(Rc::new(Inner {
@@ -143,7 +149,26 @@ impl Form {
             work: RefCell::default(),
             stop: RefCell::default(),
             busy: Cell::new(false),
+            fitted: Cell::new(false),
         }));
+        let (weak, width) = (Rc::downgrade(&me.0), Cell::new(0));
+        ruler.connect_resize(move |_, now, _| {
+            if width.replace(now) == now {
+                return;
+            }
+            // Not in the middle of a layout, and until the dialog has moved
+            // to the edge of a narrow window, or back.
+            let Some(dialog) = weak.upgrade().map(|me| me.dialog.clone()) else { return };
+            let (weak, left) = (weak.clone(), Cell::new(30));
+            dialog.add_tick_callback(move |_, _| {
+                left.set(left.get() - 1);
+                match weak.upgrade().filter(|_| left.get() > 0) {
+                    Some(me) => me.fit_width(),
+                    None => return glib::ControlFlow::Break,
+                }
+                glib::ControlFlow::Continue
+            });
+        });
         let weak = Rc::downgrade(&me.0);
         me.0.cancel.connect_clicked(move |_| {
             if let Some(me) = weak.upgrade() {
@@ -273,6 +298,17 @@ impl Form {
 
     /// Show it as `<name>-dialog`, with the focus in the first entry row.
     pub fn present(&self, cx: &AreaCx) {
+        cx.dialogs.present(&self.prepare(), &self.0.dialog);
+    }
+
+    /// [`Self::present`] for work that must be answered first: no hotkey of the
+    /// app works over it.
+    pub fn present_blocking(&self, cx: &AreaCx) {
+        cx.dialogs.present_blocking(&self.prepare(), &self.0.dialog);
+    }
+
+    /// Ready to be shown; answers the dialog's name.
+    fn prepare(&self) -> String {
         // The dialog owns the form from here to its end.
         let me = RefCell::new(Some(self.clone()));
         self.0.dialog.connect_closed(move |_| drop(me.take()));
@@ -290,7 +326,7 @@ impl Form {
                 });
             });
         }
-        cx.dialogs.present(&format!("{}-dialog", self.0.name), &self.0.dialog);
+        format!("{}-dialog", self.0.name)
     }
 }
 
@@ -325,6 +361,18 @@ impl Inner {
         let (_, needed, _, _) = content.measure(gtk::Orientation::Vertical, content.width());
         if needed > content.height().max(dialog.content_height()) {
             dialog.set_content_height(needed);
+            self.fitted.set(true);
+        }
+    }
+
+    /// The window became narrower or wider, and the texts wrap differently.
+    fn fit_width(&self) {
+        let Some(content) = self.dialog.child().filter(|c| c.is_mapped()) else { return };
+        let (_, needed, _, _) = content.measure(gtk::Orientation::Vertical, content.width());
+        if self.fitted.get() && needed < self.dialog.content_height() {
+            self.dialog.set_content_height(needed);
+        } else {
+            self.fit();
         }
     }
 

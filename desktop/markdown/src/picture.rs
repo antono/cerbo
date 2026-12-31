@@ -297,6 +297,15 @@ mod tests {
         }
     }
 
+    /// `image` can only read this one, so the picture is a file: 137 x 20, blue.
+    #[test]
+    fn an_avif_picture_is_read() {
+        let (pixels, width, height) = decode(include_bytes!("../data/blue.avif").to_vec(), 1000).unwrap();
+        assert_eq!((width, height, pixels.width, pixels.height), (137, 20, 137, 20));
+        let [r, g, b, a] = pixels.bytes[..4] else { panic!("no pixel") };
+        assert!(r < 80 && g < 130 && b > 180 && a == 255, "{r} {g} {b} {a}");
+    }
+
     #[test]
     fn a_moving_picture_gives_all_its_frames() {
         let folder = tempfile::tempdir().unwrap();

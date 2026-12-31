@@ -51,6 +51,8 @@ enum Msg {
     App(AppMsg),
     /// The state changed.
     State(Change),
+    /// The window became light or dark, also when the system did.
+    Dark,
     /// A breakpoint set in or ended.
     Width(WidthClass),
     /// The window has this width in pixels now.
@@ -102,7 +104,7 @@ impl Component for Shell {
         let input = sender.input_sender().clone();
         adw::StyleManager::default().connect_dark_notify(move |_| {
             // Fails only while the app is ending.
-            let _ = input.send(Msg::State(Change::Theme));
+            let _ = input.send(Msg::Dark);
         });
         let c = cx.clone();
         cx.window.connect_close_request(move |_| {
@@ -145,6 +147,8 @@ impl Component for Shell {
             // The limits are in the unit of the text.
             Msg::State(Change::Zoom) => self.place(),
             Msg::State(_) => {}
+            // Labels name the style to switch to.
+            Msg::Dark => self.cx.state.update(Change::Theme, |_| ()),
             Msg::Width(width) => {
                 self.placement.panes.resize(width);
                 self.cx.state.update(Change::Layout, |s| s.width = width);

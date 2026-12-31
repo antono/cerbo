@@ -3,19 +3,13 @@
 use super::sentence;
 use cerbo_core::rpc::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_MESSAGE_ATTACHMENT_BYTES, MessageFile};
 use cerbo_services::Services;
+use cerbo_ui_markdown::Drawing;
+use gtk::{gdk, glib};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const MIB: u64 = 1024 * 1024;
-
-/// A small picture of a file: width, height and RGBA rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Thumb {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
-}
 
 /// A file as the composer holds it. Clones share the bytes.
 #[derive(Debug, Clone)]
@@ -26,7 +20,8 @@ struct Inner {
     id: u64,
     size: u64,
     file: MessageFile,
-    thumb: Option<Thumb>,
+    /// A small picture of it.
+    thumb: Option<gdk::Texture>,
 }
 
 impl PartialEq for Attachment {
@@ -40,7 +35,7 @@ impl Attachment {
     pub fn new(file: MessageFile) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let bytes = file.bytes().unwrap_or_default();
-        let thumb = is_picture(&file.name).then(|| thumb(&bytes)).flatten();
+        let thumb = thumb(&kind_of(&file.name), &bytes);
         Self(Arc::new(Inner { id: NEXT.fetch_add(1, Ordering::Relaxed), size: bytes.len() as u64, file, thumb }))
     }
 
@@ -60,22 +55,38 @@ impl Attachment {
         &self.0.file
     }
 
-    pub fn thumb(&self) -> Option<&Thumb> {
+    pub fn thumb(&self) -> Option<&gdk::Texture> {
         self.0.thumb.as_ref()
     }
 }
 
-fn is_picture(name: &str) -> bool {
-    let kind = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    matches!(kind.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+fn kind_of(name: &str) -> String {
+    Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
 }
 
 /// Larger than it is drawn, for screens with a scale.
 const THUMB: u32 = 96;
 
-fn thumb(bytes: &[u8]) -> Option<Thumb> {
-    let small = image::load_from_memory(bytes).ok()?.thumbnail(THUMB, THUMB).into_rgba8();
-    Some(Thumb { width: small.width(), height: small.height(), pixels: small.into_raw() })
+/// `None` for a file that is no picture, or a broken one.
+fn thumb(kind: &str, bytes: &[u8]) -> Option<gdk::Texture> {
+    match kind {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "avif" => {
+            let small = image::load_from_memory(bytes).ok()?.thumbnail(THUMB, THUMB).into_rgba8();
+            let (width, height) = small.dimensions();
+            let pixels = glib::Bytes::from_owned(small.into_raw());
+            let format = gdk::MemoryFormat::R8g8b8a8;
+            let stride = width as usize * 4;
+            Some(gdk::MemoryTexture::new(width as i32, height as i32, format, &pixels, stride).into())
+        }
+        "svg" => {
+            let drawing = Drawing::parse(bytes).ok()?;
+            let (width, height) = drawing.size();
+            let scale = f64::from(THUMB) / width.max(height);
+            let side = |of: f64| ((of * scale).round() as u32).clamp(1, THUMB);
+            drawing.draw_part(scale, (0.0, 0.0), side(width), side(height)).ok()
+        }
+        _ => None,
+    }
 }
 
 /// `1 B`, `1.4 KB`, `2.5 MB`.
@@ -153,6 +164,7 @@ pub fn read_picture(held: &[u64], png: &[u8]) -> Read {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtk::prelude::*;
 
     fn names(held: &[u64], new: &[(&str, u64)]) -> (Vec<String>, Option<String>) {
         let (taken, problem) = admit(held, new, |(n, s)| (n, *s));
@@ -187,9 +199,31 @@ mod tests {
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbImage::new(274, 137).write_to(&mut png, image::ImageFormat::Png).unwrap();
         let file = |name: &str| Attachment::new(MessageFile::from_bytes(name, "", png.get_ref()));
-        let thumb = file("Shot.PNG").thumb().cloned().unwrap();
-        assert_eq!((thumb.width, thumb.height, thumb.pixels.len()), (96, 48, 96 * 48 * 4));
-        assert_eq!(file("shot.txt").thumb(), None);
-        assert_eq!(Attachment::new(MessageFile::from_bytes("broken.png", "", b"137")).thumb(), None);
+        let size = |a: Attachment| a.thumb().map(|t| (t.width(), t.height()));
+        assert_eq!(size(file("Shot.PNG")), Some((96, 48)));
+        assert_eq!(size(file("shot.txt")), None);
+        for broken in ["broken.png", "broken.svg", "broken.avif"] {
+            assert_eq!(size(Attachment::new(MessageFile::from_bytes(broken, "", b"137"))), None, "{broken}");
+        }
+    }
+
+    /// 274 x 137 pixels of one blue.
+    const AVIF: &str = "\
+        AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAA\
+        AAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAARAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEA\
+        AGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAABEgAAAIkAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBIAAA\
+        AAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAATG1kYXQSAAoJOCHiMQ0gIaDSMjUTEJi5OmmmmFgA\
+        AM/KKceUSCV5EZpoJf31BJa0asW0KTyxc2H4smZnpLn15CH6h0CVV0g0Ug==";
+
+    #[test]
+    fn a_drawing_and_an_avif_have_a_small_copy_too() {
+        let svg =
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="274" height="137"><path d="M0 0h274v137z"/></svg>"#;
+        let avif = MessageFile { name: "shot.avif".into(), data: AVIF.into(), ..Default::default() };
+        for file in [MessageFile::from_bytes("plan.svg", "", svg), avif] {
+            let name = file.name.clone();
+            let thumb = Attachment::new(file).thumb().cloned();
+            assert_eq!(thumb.map(|t| (t.width(), t.height())), Some((96, 48)), "{name}");
+        }
     }
 }

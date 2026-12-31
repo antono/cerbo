@@ -3,7 +3,7 @@
 
 use super::agilo_form::AgiloForm;
 use super::options::{ModelButton, Select};
-use super::{line, say, text};
+use super::{say, text, whole};
 use crate::logic::agents::{self, View};
 use crate::logic::{choices, permission, sentence};
 use crate::store::{Data, Store};
@@ -31,6 +31,9 @@ struct Asked {
 
 struct Inner {
     page: adw::PreferencesPage,
+    /// Shown for a session without its full protection.
+    sandbox_group: adw::PreferencesGroup,
+    sandbox_about: gtk::Label,
     cx: AreaCx,
     store: Store,
 
@@ -47,6 +50,10 @@ struct Inner {
     host_switch: adw::SwitchRow,
     host_list: gtk::ListBox,
     host_drawn: RefCell<HostSettings>,
+    /// The switches of the paths, each with what is stored for it.
+    host_writes: RefCell<Vec<(gtk::Switch, bool)>>,
+    /// [`Data::refused`] as it was drawn.
+    refused: Cell<u64>,
     host_add: gtk::ListBox,
     host_path: adw::EntryRow,
     host_write: adw::SwitchRow,
@@ -55,6 +62,8 @@ struct Inner {
     mcp_group: adw::PreferencesGroup,
     mcp_summary: gtk::Label,
     mcp_list: gtk::ListBox,
+    /// The servers as they are stored, each with its row.
+    mcp_rows: RefCell<Vec<(McpServerInfo, adw::SwitchRow)>>,
     mcp_error: gtk::Label,
 
     defaults_group: adw::PreferencesGroup,
@@ -111,6 +120,10 @@ impl Settings {
             page.add(&group);
             group
         };
+        let sandbox_group = group("agent-sandbox", "Sandbox");
+        let sandbox_about = text("agent-sandbox-about", "", &["warning"]);
+        sandbox_about.set_selectable(true);
+        sandbox_group.add(&sandbox_about);
         let agents_group = group("agent-picker", "Agent");
 
         let permission_group = group("agent-permission", "The Agent May");
@@ -160,7 +173,7 @@ impl Settings {
         host_group.add(&host_warning);
 
         let mcp_group = group("agent-mcp", "MCP Servers");
-        let mcp_summary = line("agent-mcp-summary", "", &["dimmed"]);
+        let mcp_summary = whole("agent-mcp-summary", "", &["dimmed", "numeric"]);
         mcp_group.set_header_suffix(Some(&mcp_summary));
         let mcp_list = boxed("agent-mcp-list");
         let mcp_error = error_label("agent-mcp-error");
@@ -181,6 +194,8 @@ impl Settings {
             let effort = Select::new("default-effort", "Effort", keep(AgentChoiceKind::Effort));
             Inner {
                 page,
+                sandbox_group,
+                sandbox_about,
                 cx: cx.clone(),
                 store: store.clone(),
                 agents_group,
@@ -193,6 +208,8 @@ impl Settings {
                 host_switch,
                 host_list,
                 host_drawn: RefCell::new(HostSettings { enabled: true, paths: vec![] }),
+                host_writes: RefCell::default(),
+                refused: Cell::new(0),
                 host_add,
                 host_path,
                 host_write,
@@ -200,6 +217,7 @@ impl Settings {
                 mcp_group,
                 mcp_summary,
                 mcp_list,
+                mcp_rows: RefCell::default(),
                 mcp_error,
                 defaults_group,
                 model,
@@ -228,10 +246,18 @@ impl Settings {
         self.0.page.upcast_ref()
     }
 
+    /// Show the first group: what the sandbox does not protect.
+    pub fn to_top(&self) {
+        self.0.page.scroll_to_top();
+    }
+
     /// `shown`: the lists are read only for someone who looks at them.
     pub fn refresh(&self, d: &Data, shown: bool) {
         let me = &self.0;
         me.setting.set(true);
+        let exposure = d.session().and_then(permission::exposure);
+        me.sandbox_group.set_visible(exposure.is_some());
+        me.sandbox_about.set_label(exposure.unwrap_or(""));
         me.draw_agents(d);
         let ready = d.panel() == View::Ready;
         for (level, check) in &me.levels {
@@ -362,9 +388,9 @@ impl Inner {
             Some(old) => old.groups().iter().for_each(|g| self.page.remove(g)),
             None => {
                 let form = AgiloForm::new(&self.cx, &self.store, true);
-                // Below the agent it belongs to.
+                // Below the agent it belongs to, which is the second group.
                 for (at, group) in form.groups().iter().enumerate() {
-                    self.page.insert(group, at as i32 + 1);
+                    self.page.insert(group, at as i32 + 2);
                 }
                 self.agilo.replace(Some(form));
             }
@@ -404,6 +430,11 @@ impl Inner {
         say(&self.host_warning, d.host_warning.as_deref());
         // Also after a refusal: the switch shows what is stored.
         self.host_switch.set_active(d.host.enabled);
+        if self.refused.replace(d.refused) != d.refused {
+            for (switch, write) in &*self.host_writes.borrow() {
+                switch.set_active(*write);
+            }
+        }
         if *self.host_drawn.borrow() == d.host {
             return;
         }
@@ -412,6 +443,7 @@ impl Inner {
         self.host_list.set_visible(d.host.enabled);
         self.host_add.set_visible(d.host.enabled);
         super::clear_rows(&self.host_list);
+        self.host_writes.take();
         for path in &d.host.paths {
             self.host_list.append(&self.path_row(path));
         }
@@ -459,6 +491,7 @@ impl Inner {
         remove.connect_clicked(move |_| store.forbid_path(of.clone()));
         row.add_suffix(&switch);
         row.add_suffix(&remove);
+        self.host_writes.borrow_mut().push((switch, path.write));
         row
     }
 
@@ -490,6 +523,11 @@ impl Inner {
         self.mcp_group.set_description(Some("Loading…"));
         self.mcp_summary.set_label("");
         self.mcp_list.remove_all();
+        self.mcp_rows.take();
+        // Those of another agent cannot be chosen meanwhile.
+        self.defaults.take();
+        self.model.set(vec![], None);
+        self.effort.set(vec![], None);
         self.defaults_group.set_description(Some("Loading…"));
         say(&self.mcp_error, None);
         say(&self.defaults_error, None);
@@ -520,6 +558,8 @@ impl Inner {
         let servers = match answer {
             Ok(servers) => servers,
             Err(e) => {
+                // A switch that was pressed goes back to what is stored.
+                self.draw_mcp();
                 self.mcp_group.set_description(None);
                 return say(&self.mcp_error, Some(&sentence(&e.message)));
             }
@@ -534,7 +574,20 @@ impl Inner {
             false => (if saved { MCP_SAVED } else { MCP_NOTE }).to_owned(),
         }));
         self.mcp_list.set_visible(!servers.is_empty());
+        let same = |a: &McpServerInfo, b: &McpServerInfo| {
+            a.name == b.name && a.source == b.source && a.transport == b.transport
+        };
+        let known = self.mcp_rows.borrow().len() == servers.len()
+            && self.mcp_rows.borrow().iter().zip(&servers).all(|((old, _), new)| same(old, new));
+        if known {
+            // The rows stay, and with them the focus.
+            for ((old, _), new) in self.mcp_rows.borrow_mut().iter_mut().zip(servers) {
+                *old = new;
+            }
+            return self.draw_mcp();
+        }
         self.mcp_list.remove_all();
+        self.mcp_rows.take();
         for server in servers {
             let row = adw::SwitchRow::builder()
                 .name(format!("agent-mcp-server-{}", server.name))
@@ -543,44 +596,66 @@ impl Inner {
                 .use_markup(false)
                 .active(server.enabled)
                 .build();
-            let me = Rc::downgrade(self);
+            let (me, name) = (Rc::downgrade(self), server.name.clone());
             row.connect_active_notify(move |row| {
-                if let Some(me) = me.upgrade() {
-                    me.set_mcp(agent, server.name.clone(), row.is_active());
+                if let Some(me) = me.upgrade().filter(|me| !me.setting.get()) {
+                    me.set_mcp(agent, name.clone(), row.is_active());
                 }
             });
             self.mcp_list.append(&row);
+            self.mcp_rows.borrow_mut().push((server, row));
         }
+    }
+
+    /// Set the switches to what is stored.
+    fn draw_mcp(&self) {
+        self.setting.set(true);
+        for (server, row) in &*self.mcp_rows.borrow() {
+            row.set_active(server.enabled);
+        }
+        self.setting.set(false);
     }
 
     fn set_mcp(self: &Rc<Self>, agent: AgentKind, name: String, on: bool) {
         let Some(vault) = self.asked.borrow().as_ref().and_then(|a| a.vault.clone()) else { return };
         let (me, asked) = (self.clone(), self.asked.borrow().clone());
-        self.cx.write(move |s| s.mcp_server_set(&vault, agent, &name, on), move |answer| {
-            if *me.asked.borrow() == asked {
-                me.show_mcp(agent, answer, true);
-            }
-        });
+        self.cx.write(
+            move |s| s.mcp_server_set(&vault, agent, &name, on),
+            move |answer| {
+                if *me.asked.borrow() == asked {
+                    me.show_mcp(agent, answer, true);
+                }
+            },
+        );
     }
 
     fn show_defaults(&self, answer: ServiceResult<AgentOptionsInfo>, saved: bool) {
         let info = match answer {
             Ok(info) => info,
             Err(e) => {
+                // A choice that was not stored does not stay.
+                self.draw_defaults();
                 self.defaults_group.set_description(None);
                 return say(&self.defaults_error, Some(&sentence(&e.message)));
             }
         };
         say(&self.defaults_error, None);
-        let current = |kind| choices::stored(&info, kind).map_or(choices::AGENT_DEFAULT, String::as_str);
-        self.model.set(choices::of_settings(&info, AgentChoiceKind::Model), Some(current(AgentChoiceKind::Model)));
-        self.effort.set(choices::of_settings(&info, AgentChoiceKind::Effort), Some(current(AgentChoiceKind::Effort)));
         self.defaults_group.set_description(match (saved, info.known) {
             (true, _) => Some("Saved. New sessions start with these."),
             (_, false) => Some("The agent’s models and effort levels are listed after its first session."),
             _ => None,
         });
         self.defaults.replace(Some(info));
+        self.draw_defaults();
+    }
+
+    /// Set both controls to what is stored.
+    fn draw_defaults(&self) {
+        let defaults = self.defaults.borrow();
+        let Some(info) = &*defaults else { return };
+        let current = |kind| choices::stored(info, kind).map_or(choices::AGENT_DEFAULT, String::as_str);
+        self.model.set(choices::of_settings(info, AgentChoiceKind::Model), Some(current(AgentChoiceKind::Model)));
+        self.effort.set(choices::of_settings(info, AgentChoiceKind::Effort), Some(current(AgentChoiceKind::Effort)));
     }
 
     fn keep_default(self: &Rc<Self>, kind: AgentChoiceKind, value: Option<String>) {

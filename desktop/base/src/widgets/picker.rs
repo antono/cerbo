@@ -55,6 +55,8 @@ struct ListInner {
     field: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     /// Whether a row is marked before an arrow was pressed.
     eager: Cell<bool>,
+    /// How many are shown at once.
+    most: Cell<usize>,
     picked: RefCell<Option<Handler>>,
 }
 
@@ -103,6 +105,9 @@ impl ChoiceList {
             .can_focus(false)
             .build();
         list.add_css_class("choices");
+        // The room and the round mark of a list; the class `menu` of a popover
+        // around it wins.
+        list.add_css_class("navigation-sidebar");
         list.set_tab_behavior(gtk::ListTabBehavior::Item);
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -128,6 +133,7 @@ impl ChoiceList {
             index: RefCell::default(),
             field: RefCell::default(),
             eager: Cell::new(true),
+            most: Cell::new(usize::MAX),
             picked: RefCell::default(),
         }));
         factory.connect_setup(|_, item| {
@@ -178,13 +184,18 @@ impl ChoiceList {
         self.0.eager.set(false);
     }
 
+    /// Show at most this many, the best ones.
+    pub fn show_at_most(&self, most: usize) {
+        self.0.most.set(most);
+    }
+
     /// What can be chosen, all of it shown.
     pub fn set_choices(&self, choices: Vec<Choice>) {
         let index = FuzzyIndex::new(
             choices.iter().map(|c| [c.label.clone(), c.id.clone(), c.detail.clone().unwrap_or_default()]),
         );
         self.0.index.replace(index);
-        self.0.show(choices.iter());
+        self.0.show(choices.iter().take(self.0.most.get()));
         self.0.all.replace(choices);
     }
 
@@ -192,7 +203,7 @@ impl ChoiceList {
     pub fn search(&self, query: &str) {
         let found = self.0.index.borrow().rank(query);
         let all = self.0.all.borrow();
-        self.0.show(found.into_iter().filter_map(|i| all.get(i)));
+        self.0.show(found.into_iter().filter_map(|i| all.get(i)).take(self.0.most.get()));
     }
 
     pub fn on_pick(&self, f: impl Fn(&Choice) + 'static) {
@@ -210,6 +221,11 @@ impl ChoiceList {
 
     pub fn marked(&self) -> Option<u32> {
         Some(self.0.marks.selected()).filter(|p| *p != gtk::INVALID_LIST_POSITION)
+    }
+
+    /// The id of the marked entry.
+    pub fn marked_id(&self) -> Option<String> {
+        self.0.at(self.marked()?).map(|c| c.id)
     }
 
     /// Mark the entry with this id, if it is shown, and scroll to it.

@@ -347,6 +347,25 @@ fn attachments_are_counted_opened_and_linked() {
 }
 
 #[test]
+fn undo_brings_an_attachment_back() {
+    let setup = Setup::new().vault();
+    attach(&setup.vault_path(), PICTURE, "dot.png", "image/png", &png(137, 137));
+    let it = whole_with(setup, "Files", &format!("# Files\n\n[dot](cerbo:///{PICTURE})\n"));
+    let app = &it.app;
+    app.as_desktop();
+    app.wait_state("attachments", &json!(1));
+    app.key("ctrl+alt+1");
+    app.click("attachment-delete");
+    app.wait_state("attachments", &json!(0));
+    let file = app.vault().join("vault").join(PICTURE).join("dot.png");
+    assert!(!file.exists());
+    app.click_text("Undo");
+    app.wait_state("attachments", &json!(1));
+    assert!(file.exists());
+    app.get("attachment-item");
+}
+
+#[test]
 fn the_page_reads_well_in_the_dark() {
     let text = "# Dark\n\nSome [link](https://example.com/137) and `code`.\n\n| City | People |\n|---|--:|\n| Oslo | 137 |\n\n\
         ```rust\nfn main() { println!(\"137\"); }\n```\n\n```mermaid\nflowchart LR\n  A[Write] --> B[Read]\n```\n\n- [x] done\n";
@@ -355,11 +374,11 @@ fn the_page_reads_well_in_the_dark() {
     app.get("mermaid-diagram");
     app.key("ctrl+t");
     app.wait_state("theme", &json!("dark"));
-    let corner = |app: &App| {
+    let corner = |app: &App, name: &str| {
         let [x, y, ..] = app.get("page-preview").bounds();
-        pixel(&app.screenshot("preview-dark.png"), (x + 4.0, y + 4.0))
+        pixel(&app.screenshot(name), (x + 4.0, y + 4.0))
     };
-    app.wait("a dark page", || corner(app).iter().all(|c| *c < 80).then_some(()));
+    app.wait("a dark page", || corner(app, "preview-dark.png").iter().all(|c| *c < 80).then_some(()));
     app.get("mermaid-diagram");
     app.resize(SMALLEST);
     text_at(app, "Dark");
@@ -367,7 +386,7 @@ fn the_page_reads_well_in_the_dark() {
     app.as_desktop();
     app.key("ctrl+t");
     app.wait_state("theme", &json!("light"));
-    app.wait("a light page", || corner(app).iter().all(|c| *c > 180).then_some(()));
+    app.wait("a light page", || corner(app, "preview-light-again.png").iter().all(|c| *c > 180).then_some(()));
 }
 
 #[test]

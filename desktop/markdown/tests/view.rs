@@ -520,6 +520,32 @@ fn widgets_are_made_near_the_reader() {
     }
 }
 
+fn code_is_coloured_near_the_reader() {
+    let text = large_page();
+    let page = Page::new(&text);
+    let code = |page: &Page| {
+        let all = page.find(|w| w.has_css_class("markdown-code-text"));
+        all.into_iter().filter_map(|w| w.downcast::<gtk::Label>().ok()).collect::<Vec<_>>()
+    };
+    let coloured = |page: &Page| code(page).into_iter().filter(|l| l.attributes().is_some()).count();
+    wait("the first colours", || coloured(&page) > 0);
+    turn(Duration::from_millis(300));
+    let blocks = text.matches("```ts\n").count();
+    assert!(blocks > 100 && coloured(&page) < 30, "{} of {blocks}", coloured(&page));
+    // The last one that is not cut off by the end of the page.
+    let last = format!("const answer{} = ", blocks - 1);
+    let find = |page: &Page| code(page).into_iter().find(|l| l.text().starts_with(&last));
+    assert!(find(&page).is_none(), "nobody is near it");
+    let start = Instant::now();
+    let v = page.scroll();
+    wait("the last colours", || {
+        v.set_value(v.upper());
+        find(&page).is_some_and(|l| l.attributes().is_some())
+    });
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+    assert!(coloured(&page) < 60, "what was passed over stays plain: {}", coloured(&page));
+}
+
 fn a_table_sorts_only_its_view() {
     let text = "| name | n |\n|---|--:|\n| b | 9 |\n| a | 137 |\n| c | |\n";
     let page = Page::new(text);
@@ -581,6 +607,10 @@ fn a_broken_diagram_shows_its_source() {
     let error = page.named("mermaid-error")[0].clone().downcast::<gtk::Label>().unwrap();
     assert!(error.text().starts_with("Mermaid: "), "{}", error.text());
     assert_eq!(page.named("markdown-code").len(), 1);
+    // One without a source has nothing wrong with it.
+    let page = Page::new("```mermaid\n```\n\n```mermaid\n\n```\n");
+    assert!(page.named("mermaid-error").is_empty());
+    assert_eq!(page.named("markdown-code").len(), 2);
 }
 
 fn the_keyboard_reaches_everything() {
@@ -618,6 +648,51 @@ fn the_keyboard_reaches_everything() {
     assert_eq!(focus(), "task-box");
     step(true);
     assert_eq!((focus().as_str(), address.is_visible()), ("page-preview", true));
+}
+
+fn links_in_tables_show_their_address() {
+    let page = Page::new(
+        "| h |\n|---|\n| [c](https://x.test/c) |\n| [d](#) |\n| [f](https://x.test/f) or [g](https://x.test/g) |\n| see [e](https://x.test/e \"Title\") |\n\nend\n",
+    );
+    let address = page.named("link-href-popover")[0].clone();
+    let shown = || {
+        let label = address.first_child().and_then(|c| c.first_child()).and_downcast::<gtk::Label>();
+        label.filter(|_| address.is_visible()).map(|l| l.text().to_string())
+    };
+    let root = page.window.clone().upcast::<gtk::Widget>();
+    let step = |back| {
+        root.child_focus(if back { gtk::DirectionType::TabBackward } else { gtk::DirectionType::TabForward });
+        // A few frames, in which the table scrolls to the link.
+        turn(Duration::from_millis(150));
+    };
+    let focus = || gtk::prelude::GtkWindowExt::focus(&page.window).and_downcast::<gtk::Label>().map(|l| l.text());
+    page.view.text_view().grab_focus();
+    step(false);
+    assert_eq!((focus(), shown()), (None, None), "the head comes first");
+    let stops = [
+        ("c", Some("https://x.test/c")),
+        ("d", None),
+        ("f or g", Some("https://x.test/f")),
+        ("f or g", Some("https://x.test/g")),
+        ("see e", Some("https://x.test/e\nTitle")),
+    ];
+    for (text, wanted) in stops {
+        step(false);
+        assert_eq!((focus().as_deref(), shown().as_deref()), (Some(text), wanted));
+    }
+    // Below its link, inside the cell.
+    let popover = address.downcast_ref::<gtk::Popover>().unwrap();
+    let place = popover.pointing_to().1;
+    let label = gtk::prelude::GtkWindowExt::focus(&page.window).unwrap();
+    let cell = label.compute_bounds(page.view.text_view()).unwrap();
+    assert!(place.x() as f32 > cell.x() + 10.0 && place.width() < 40, "{place:?} in {cell:?}");
+    assert!((place.y() as f32) >= cell.y() && (place.y() as f32) < cell.y() + cell.height());
+    for wanted in [Some("https://x.test/g"), Some("https://x.test/f"), None, Some("https://x.test/c")] {
+        step(true);
+        assert_eq!(shown().as_deref(), wanted);
+    }
+    step(true);
+    assert_eq!((focus(), shown()), (None, None));
 }
 
 fn lists_that_change_look_different_at_once() {
@@ -772,11 +847,13 @@ fn main() {
         a_jump_right_after_opening
         the_place_stays_when_text_changes
         widgets_are_made_near_the_reader
+        code_is_coloured_near_the_reader
         a_table_sorts_only_its_view
         a_wide_table_scrolls_in_its_own_box
         pictures_and_what_stands_for_them
         a_broken_diagram_shows_its_source
         the_keyboard_reaches_everything
+        links_in_tables_show_their_address
         lists_that_change_look_different_at_once
         overlays_for_the_editor
         zoom_scales_everything
@@ -938,11 +1015,17 @@ fn measure() {
         page.view.open("another page");
         leave.push(frame() - t);
     }
+    // What the page of 137 KB may take, on a release build.
+    let budgets = [("the first frame", &first, 300), ("a stall", &stalls, 200), ("leaving", &leave, 100)]
+        .map(|(what, all, most)| (what, all.iter().max().copied().unwrap_or_default(), Duration::from_millis(most)));
     println!("open, call returns: {}", numbers(set));
     println!("open, first frame painted: {}", numbers(first));
     println!("open, whole page in the view: {}", numbers(full));
     println!("open, longest stall of the main loop: {}", numbers(stalls));
     println!("leave for another page: {}", numbers(leave));
+    for (what, worst, most) in budgets {
+        assert!(worst < most, "{what} took {worst:?}, not less than {most:?}");
+    }
 
     page.view.open(&text);
     page.settle();

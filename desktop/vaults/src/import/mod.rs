@@ -46,6 +46,7 @@ struct Import {
     as_new: gtk::CheckButton,
     name: adw::EntryRow,
     place: adw::EntryRow,
+    place_group: adw::PreferencesGroup,
     new_group: adw::PreferencesGroup,
     existing: adw::ComboRow,
     preview: gtk::Box,
@@ -170,8 +171,10 @@ impl Import {
         place.set_activates_default(true);
         let new_group = adw::PreferencesGroup::new();
         new_group.add(&name);
-        new_group.add(&place);
         content.append(&new_group);
+        let place_group = adw::PreferencesGroup::new();
+        place_group.add(&place);
+        content.append(&place_group);
         let names: Vec<&str> = targets.iter().map(|v| v.name.as_str()).collect();
         let existing = adw::ComboRow::builder()
             .name("import-existing-vault")
@@ -233,6 +236,7 @@ impl Import {
             as_new,
             name,
             place,
+            place_group,
             new_group,
             existing,
             preview,
@@ -287,9 +291,10 @@ impl Import {
             });
         }
         let (run, old_group) = (on(self, Self::refresh), old_group.clone());
-        let new_group = self.new_group.clone();
+        let (new_group, place_group) = (self.new_group.clone(), self.place_group.clone());
         self.as_new.connect_toggled(move |as_new| {
             new_group.set_visible(as_new.is_active());
+            place_group.set_visible(as_new.is_active());
             old_group.set_visible(!as_new.is_active());
             run();
         });
@@ -357,7 +362,7 @@ impl Import {
         let hint = self.place.text().trim().is_empty().then(|| {
             glib::markup_escape_text(&storage_hint(self.storage.as_deref(), folder_of(&self.name.text()).as_deref()))
         });
-        self.new_group.set_description(hint.as_deref());
+        self.place_group.set_description(hint.as_deref());
         if let Some(vault) = self.targets.get(self.existing.selected() as usize) {
             self.existing.set_subtitle(&glib::markup_escape_text(&vault.path.display().to_string()));
         }

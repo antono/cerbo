@@ -137,7 +137,7 @@ impl Vaults {
         cx.send(AppMsg::Busy(None));
         match added {
             Ok(vault) => self.open_new(vault),
-            Err(e) => cx.failed("add the vault", &e),
+            Err(e) => cx.failed("add the vault", &ServiceError::new(&e.code, add_problem(&e.message))),
         }
     }
 
@@ -240,6 +240,14 @@ impl Vaults {
     }
 }
 
+/// Why a folder was not added, without the command that a terminal needs.
+fn add_problem(message: &str) -> String {
+    match message.split_once("; rename it with") {
+        Some((why, _)) => format!("{why}. Rename the folder, then add it again."),
+        None => message.into(),
+    }
+}
+
 /// What will happen to these vaults; `missing` holds the ids whose folder is
 /// gone.
 fn removal_text(vaults: &[Vault], missing: &HashSet<String>) -> String {
@@ -269,6 +277,14 @@ mod tests {
 
     fn vault(n: usize) -> Vault {
         Vault { id: format!("id-{n}"), name: format!("Vault {n}"), path: format!("/vaults/{n}").into(), is_auto: false }
+    }
+
+    #[test]
+    fn a_folder_with_a_wrong_name_points_at_no_command() {
+        let core = "the vault folder /v/137 must end in .cerbo; rename it with `cerbo vault move /v/137 /v/137.cerbo`";
+        let said = add_problem(core);
+        assert_eq!(said, "the vault folder /v/137 must end in .cerbo. Rename the folder, then add it again.");
+        assert_eq!(add_problem("no vault there"), "no vault there");
     }
 
     #[test]

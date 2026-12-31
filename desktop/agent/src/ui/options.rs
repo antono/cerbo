@@ -1,7 +1,7 @@
 //! The row above the feed: the model and the effort of the session, and how
 //! full the agent's context window is.
 
-use super::{clear, column, line, only_class, row, text};
+use super::{clear, column, line, only_class, row, text, whole};
 use crate::logic::choices;
 use crate::logic::usage::{self, Level};
 use crate::store::{Data, Store};
@@ -24,6 +24,7 @@ impl Select {
         let widget = gtk::DropDown::builder().name(name).tooltip_text(label).build();
         widget.update_property(&[gtk::accessible::Property::Label(label)]);
         let choices = Rc::<RefCell<Vec<Choice>>>::default();
+        widget.set_list_factory(Some(&rows(&widget, &choices)));
         let setting = Rc::new(Cell::new(false));
         let (all, quiet) = (choices.clone(), setting.clone());
         widget.connect_selected_notify(move |w| {
@@ -39,13 +40,65 @@ impl Select {
         self.setting.set(true);
         if *self.choices.borrow() != choices {
             let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
-            self.widget.set_model(Some(&gtk::StringList::new(&labels)));
+            let model = gtk::StringList::new(&labels);
+            // Before the model: its rows read them.
             self.choices.replace(choices);
+            self.widget.set_model(Some(&model));
         }
         let at = self.choices.borrow().iter().position(|c| Some(c.id.as_str()) == current);
         self.widget.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
         self.setting.set(false);
     }
+}
+
+/// The rows of the open list: the label, below it what there is to say about
+/// the choice, and a tick at the chosen one. The closed button shows only the
+/// label.
+fn rows(select: &gtk::DropDown, choices: &Rc<RefCell<Vec<Choice>>>) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    let tick = |select: &gtk::DropDown, item: &gtk::ListItem| {
+        let Some(tick) = item.child().and_then(|c| c.last_child()) else { return };
+        // Not hidden: the row must not change its width.
+        tick.set_opacity(if select.selected() == item.position() { 1.0 } else { 0.0 });
+    };
+    let of = select.downgrade();
+    factory.connect_setup(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        let words = column("choice-words", 0);
+        words.set_hexpand(true);
+        words.append(&line("choice-label", "", &[]));
+        words.append(&line("choice-detail", "", &["caption", "dimmed"]));
+        let all = row("choice", 12);
+        all.append(&words);
+        all.append(&gtk::Image::from_icon_name(icons::CHECK));
+        item.set_child(Some(&all));
+        let Some(select) = of.upgrade() else { return };
+        let item = item.downgrade();
+        select.connect_selected_notify(move |select| {
+            if let Some(item) = item.upgrade() {
+                tick(select, &item);
+            }
+        });
+    });
+    let (of, all) = (select.downgrade(), choices.clone());
+    factory.connect_bind(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
+        let all = all.borrow();
+        let (Some(choice), Some(select)) = (all.get(item.position() as usize), of.upgrade()) else { return };
+        let Some(label) = item.child().and_then(|c| c.first_child()).and_then(|w| w.first_child()) else { return };
+        let Some(below) = label.next_sibling().and_downcast::<gtk::Label>() else { return };
+        // An id like its label says nothing more.
+        let detail = choice.detail.as_deref().filter(|d| *d != choice.id);
+        if let Some(label) = label.downcast_ref::<gtk::Label>() {
+            label.set_label(&choice.label);
+        }
+        below.set_label(detail.unwrap_or(""));
+        below.set_visible(detail.is_some());
+        item.set_accessible_label(&choice.label);
+        item.set_accessible_description(detail.unwrap_or(""));
+        tick(&select, item);
+    });
+    factory
 }
 
 /// A button with the model's name, which opens the searchable list.
@@ -105,7 +158,7 @@ impl Usage {
     fn new() -> Self {
         let content = row("context-pill-content", 6);
         content.append(&gtk::Image::from_icon_name(icons::CONTEXT));
-        let pill_text = line("context-pill-text", "", &["numeric"]);
+        let pill_text = whole("context-pill-text", "", &["numeric"]);
         content.append(&pill_text);
 
         let body = column("context-summary", 12);
@@ -209,10 +262,14 @@ impl Options {
         let usage = Usage::new();
         let root = row("agent-options", 6);
         root.add_css_class("toolbar");
-        root.append(&model.widget);
-        root.append(&effort.widget);
-        let gap = gtk::Box::builder().hexpand(true).build();
-        root.append(&gap);
+        // In a narrow panel the effort goes below the model: side by side
+        // neither could be read.
+        let choices = adw::WrapBox::builder().name("agent-choices").child_spacing(6).line_spacing(6).build();
+        choices.set_hexpand(true);
+        choices.append(&model.widget);
+        choices.append(&effort.widget);
+        root.append(&choices);
+        usage.pill.set_valign(gtk::Align::Start);
         root.append(&usage.pill);
         Self { root, model, effort, usage, ids }
     }

@@ -83,9 +83,15 @@ impl CardView {
         self.scroll.vadjustment().set_value(0.0);
         let Some(card) = card else {
             self.kind.set_label("");
-            let hint = text("ontology-card-none", "Select a class or property to see it here.");
-            hint.add_css_class("dimmed");
-            return self.body.append(&hint);
+            let nothing = adw::StatusPage::builder()
+                .name("ontology-card-none")
+                .icon_name(icons::ONTOLOGY)
+                .title("Nothing Selected")
+                .description("Select a class or property to see it here.")
+                .vexpand(true)
+                .build();
+            nothing.add_css_class("compact");
+            return self.body.append(&nothing);
         };
         self.kind.set_label(match card.kind {
             Kind::Class => "Class",
@@ -165,6 +171,7 @@ impl CardView {
         let group = self.section("properties", "Properties");
         for (property, range) in properties {
             let line = adw::WrapBox::builder().child_spacing(6).line_spacing(6).build();
+            line.add_css_class("ontology-property");
             line.append(&self.link(property));
             if !range.is_empty() {
                 line.append(&gtk::Label::new(Some("→")));

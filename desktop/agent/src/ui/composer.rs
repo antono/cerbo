@@ -76,13 +76,9 @@ fn short_line(name: &str, content: &str, full: &str, classes: &[&str]) -> gtk::L
 }
 
 fn thumb_of(file: &Attachment) -> Option<gtk::Picture> {
-    let thumb = file.thumb()?;
-    let bytes = glib::Bytes::from(&thumb.pixels);
-    let (width, height) = (thumb.width as i32, thumb.height as i32);
-    let texture = gdk::MemoryTexture::new(width, height, gdk::MemoryFormat::R8g8b8a8, &bytes, thumb.width as usize * 4);
     let picture = gtk::Picture::builder()
         .name("agent-attachment-thumb")
-        .paintable(&texture)
+        .paintable(file.thumb()?)
         .content_fit(gtk::ContentFit::Cover)
         .width_request(32)
         .height_request(32)
@@ -160,10 +156,8 @@ impl Composer {
             let buttons = row("agent-field-buttons", 6);
             buttons.set_valign(gtk::Align::End);
             for button in [&attach, &cancel, &send] {
-                button.set_margin_bottom(3);
                 buttons.append(button);
             }
-            buttons.set_margin_end(3);
             frame.append(&buttons);
             Inner {
                 root,

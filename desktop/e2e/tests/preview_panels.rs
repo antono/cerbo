@@ -2,7 +2,6 @@
 
 mod preview_files;
 
-use cerbo_gtk_e2e::*;
 use preview_files::*;
 use serde_json::json;
 
@@ -72,26 +71,18 @@ fn attachments_are_listed_copied_and_deleted() {
     app.wait_state("attachments", &json!(2));
     app.click_text("Attachments");
     app.click_text("dot.png");
-    app.get_text("Link Copied");
+    app.get_text("Link copied");
     app.screenshot("preview-attachments.png");
     app.as_phone();
     app.expect_on_screen("attachment-open");
     app.expect_on_screen("attachment-delete");
 
-    app.click("attachment-delete");
-    app.get_text("Delete Attachment?");
-    for button in ["Cancel", "Delete"] {
-        let [x, y, w, h] = at_rest(app, button);
-        assert!(x >= 0.0 && y >= 0.0 && x + w <= f64::from(PHONE.0) && y + h <= f64::from(PHONE.1), "{button}");
-    }
-    app.screenshot("preview-delete-phone.png");
-    app.click_text("Cancel");
-    app.gone("delete-attachment");
-    app.wait_state("attachments", &json!(2));
+    // At once: the trash gives it back, so there is nothing to ask.
     let first = app.get("attachment-item").text().to_owned();
     app.click("attachment-delete");
-    app.click_text("Delete");
     app.wait_state("attachments", &json!(1));
+    app.get_text(&format!("Moved “{first}” to the trash"));
+    app.get_text("Undo");
     let uuid = if first == "dot.png" { PICTURE } else { PDF };
     assert!(!it.vault().join("vault").join(uuid).exists());
     let trash = std::fs::read_dir(it.vault().join("trash")).unwrap();

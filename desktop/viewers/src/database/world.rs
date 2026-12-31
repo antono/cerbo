@@ -8,11 +8,11 @@ use cerbo_ui::AreaCx;
 use cerbo_ui::pick::{Pick, What};
 use gtk::glib;
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 /// How often a class is asked for again while the index is busy.
-const TRIES: usize = 5;
+pub const TRIES: usize = 5;
 
 pub struct World {
     pub cx: AreaCx,
@@ -22,6 +22,8 @@ pub struct World {
     around: RefCell<Rc<Around>>,
     /// The pages or their classes are known better now.
     changed: Box<dyn Fn()>,
+    /// The lists of values that are open now: they follow as well.
+    lists: RefCell<Vec<Weak<dyn Fn()>>>,
 }
 
 /// Change something in order with all other changes, and wait for it.
@@ -45,6 +47,7 @@ impl World {
             database: database.into(),
             around: RefCell::default(),
             changed: Box::new(changed),
+            lists: RefCell::default(),
         });
         me.read_lists();
         me
@@ -59,6 +62,19 @@ impl World {
         change(&mut around);
         self.around.replace(Rc::new(around));
         (self.changed)();
+        self.tell_lists();
+    }
+
+    /// Call `renew` when the pages or their classes change, as long as the
+    /// caller keeps it.
+    pub fn follow(&self, renew: &Rc<dyn Fn()>) {
+        self.lists.borrow_mut().push(Rc::downgrade(renew));
+    }
+
+    fn tell_lists(&self) {
+        self.lists.borrow_mut().retain(|list| list.strong_count() > 0);
+        let open: Vec<Rc<dyn Fn()>> = self.lists.borrow().iter().filter_map(|list| list.upgrade()).collect();
+        open.iter().for_each(|renew| renew());
     }
 
     /// Titles of pages and attachments from the app's lists.
@@ -70,7 +86,9 @@ impl World {
         let mut around = (*self.around()).clone();
         around.pages = named(&|o| o.has_page);
         around.files = named(&|o| o.object_type == ObjectType::Attachment);
+        drop(state);
         self.around.replace(Rc::new(around));
+        self.tell_lists();
     }
 
     /// Ask which pages are of the classes that columns are narrowed to.
@@ -93,7 +111,10 @@ impl World {
                     Err(e) => ClassPages { note: Some(e.to_string()), ..ClassPages::default() },
                 };
                 let known = pages.filtered;
-                if me.around().classes.get(&class) != Some(&pages) {
+                let before = me.around().classes.get(&class).cloned();
+                // A busy index takes back what is known only at the last try.
+                let counts = known || left == 0 || !before.as_ref().is_some_and(|b| b.filtered);
+                if counts && before.as_ref() != Some(&pages) {
                     me.change(|around| drop(around.classes.insert(class.clone(), pages)));
                 }
                 // Another vault may be open by now; then nobody waits for it.

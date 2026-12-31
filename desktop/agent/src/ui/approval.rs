@@ -127,11 +127,15 @@ impl Rows for ApprovalRow {
         only_class(&self.root, &OUTCOMES, class);
         self.result.set_visible(outcome.is_some());
         self.result.set_label(words);
-        only_class(&self.result, &["success", "error"], match outcome {
-            Some(ApprovalOutcome::Approved) => "success",
-            Some(ApprovalOutcome::Rejected) => "error",
-            _ => "",
-        });
+        only_class(
+            &self.result,
+            &["success", "error"],
+            match outcome {
+                Some(ApprovalOutcome::Approved) => "success",
+                Some(ApprovalOutcome::Rejected) => "error",
+                _ => "",
+            },
+        );
         let live = links.is_pending(info.id);
         self.buttons.set_visible(outcome.is_none() && live);
         self.stale.set_visible(outcome.is_none() && !live);

@@ -130,7 +130,7 @@ impl Commit {
         for label in [&changed, &error, &why] {
             notices.append(label);
         }
-        let subject = paragraph("commit-subject", "heading");
+        let subject = paragraph("commit-subject", "body");
         subject.set_visible(true);
         subject.set_selectable(true);
         let body = gtk::TextView::builder()
@@ -341,6 +341,8 @@ impl Commit {
         let busy = self.committing.get();
         let syncing = self.git.is_syncing();
         self.title.set_title(match mode {
+            // The button says the rest.
+            Mode::CommitSync if self.narrow.get() => "Commit",
             Mode::CommitSync => "Commit & Sync",
             Mode::Sync => "Sync",
             Mode::Commit | Mode::Nothing => "Commit",
@@ -501,7 +503,7 @@ impl Commit {
     async fn commit(&self, then_sync: bool) {
         let cx = self.git.cx();
         let Some(expected) = self.request.borrow().as_ref().map(|r| r.fingerprint.clone()) else { return };
-        if !identity::ensure(cx, "commit").await {
+        if !identity::ensure(cx, "commit", "Commit").await {
             return;
         }
         if let Err(e) = cx.leave.run(LeaveReason::OpenOther).await {

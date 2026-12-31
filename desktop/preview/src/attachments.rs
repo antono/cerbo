@@ -6,7 +6,7 @@ use adw::prelude::*;
 use cerbo_core::object::AttachmentInfo;
 use cerbo_services::{AppEvent, ServiceResult};
 use cerbo_ui::widgets::icon_button;
-use cerbo_ui::{AppMsg, AreaCx, Change, News, Question, Subscription, Viewer, icons, markdown_link};
+use cerbo_ui::{AppMsg, AreaCx, Change, News, Subscription, Toast, Viewer, icons, markdown_link};
 use relm4::{Component, ComponentParts, ComponentSender};
 
 const NOT_DOWNLOADED: &str = "Its bytes are still on the LFS server; the next sync downloads it";
@@ -33,7 +33,7 @@ pub enum Msg {
     Open(String),
     /// Uuid and title.
     Delete(String, String),
-    Deleted(String, ServiceResult<()>),
+    Deleted(String, String, ServiceResult<()>),
 }
 
 impl Component for Attachments {
@@ -106,7 +106,7 @@ impl Component for Attachments {
                 let picture = Viewer::of_file(&file.title) == Some(Viewer::Image)
                     || file.mime_type.as_ref().is_some_and(|m| m.starts_with("image/"));
                 self.cx.window.clipboard().set_text(&markdown_link(&file.title, &file.uuid, picture));
-                self.cx.toast("Link Copied");
+                self.cx.toast("Link copied");
             }
             Msg::Open(uuid) => {
                 let Some(vault) = self.cx.state.read().vault.clone() else { return };
@@ -120,13 +120,17 @@ impl Component for Attachments {
                     },
                 );
             }
-            Msg::Delete(uuid, title) => self.delete(uuid, title, sender),
-            Msg::Deleted(uuid, result) => {
-                match result {
-                    Ok(()) => self.cx.send(AppMsg::ReloadLists),
-                    Err(e) => self.cx.failed("delete the attachment", &e),
-                }
+            Msg::Delete(uuid, title) => self.delete(uuid, title, &sender),
+            Msg::Deleted(uuid, title, result) => {
                 self.set_busy(&uuid, false);
+                match result {
+                    Ok(()) => {
+                        self.cx.send(AppMsg::ReloadLists);
+                        let undo = AppMsg::RestoreObject { uuid };
+                        self.cx.toast(Toast::new(format!("Moved “{title}” to the trash")).undo(undo));
+                    }
+                    Err(e) => self.cx.failed("move it to the trash", &e),
+                }
                 self.load(&sender);
             }
         }
@@ -156,26 +160,13 @@ impl Attachments {
         }
     }
 
-    fn delete(&self, uuid: String, title: String, sender: ComponentSender<Self>) {
+    /// To the vault's trash. Links to it in pages stay, and work again after
+    /// Undo.
+    fn delete(&self, uuid: String, title: String, sender: &ComponentSender<Self>) {
         let Some(vault) = self.cx.state.read().vault.clone() else { return };
-        let question = Question::new("delete-attachment", "Delete Attachment?", "_Delete")
-            .destructive()
-            .body(format!("“{title}” will be moved to the vault trash. Links to it in pages stay and stop working."));
-        let (cx, row) = (self.cx.clone(), self.row(&uuid));
-        relm4::spawn_local(async move {
-            if !cx.dialogs.ask(question).await {
-                return;
-            }
-            if let Some(row) = row {
-                row.set_sensitive(false);
-                row.set_subtitle("Deleting…");
-            }
-            let id = uuid.clone();
-            cx.write(
-                move |s| s.attachment_delete(&vault, &id),
-                move |r| sender.input_sender().emit(Msg::Deleted(uuid, r)),
-            );
-        });
+        self.set_busy(&uuid, true);
+        let (id, input) = (uuid.clone(), sender.input_sender().clone());
+        self.cx.write(move |s| s.attachment_delete(&vault, &id), move |r| input.emit(Msg::Deleted(uuid, title, r)));
     }
 
     fn row(&self, uuid: &str) -> Option<adw::ActionRow> {
@@ -186,7 +177,7 @@ impl Attachments {
     fn set_busy(&self, uuid: &str, busy: bool) {
         if let Some(row) = self.row(uuid) {
             row.set_sensitive(!busy);
-            row.set_subtitle("");
+            row.set_subtitle(if busy { "Moving to the trash…" } else { "" });
         }
     }
 }
@@ -207,7 +198,7 @@ fn file_row(file: &AttachmentInfo, sender: &ComponentSender<Attachments>) -> adw
         .build();
     row.add_prefix(&gtk::Image::from_icon_name(icon));
     let open = icon_button("attachment-open", icons::OPEN_OUTSIDE, "Open With System Default App");
-    let delete = icon_button("attachment-delete", icons::DELETE, "Delete Attachment");
+    let delete = icon_button("attachment-delete", icons::DELETE, "Move to Trash");
     if file.not_downloaded {
         let tag =
             gtk::Label::builder().name("attachment-tag").label("not downloaded").tooltip_text(NOT_DOWNLOADED).build();

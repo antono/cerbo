@@ -22,7 +22,7 @@ pub async fn ask(cx: &AreaCx, vault: &str, name: &str, found: NotFetched) -> Opt
     form.row(&forms::text_row("not-fetched-project", "Project", &found.project.display().to_string()));
     forms::start_on_submit(&form);
     let (app, id) = (cx.clone(), vault.to_owned());
-    let fetched = forms::run(cx, &form, move || {
+    let fetched = forms::run_blocking(cx, &form, move || {
         let (cx, id) = (app.clone(), id.clone());
         async move {
             let fetch = async |answer| {

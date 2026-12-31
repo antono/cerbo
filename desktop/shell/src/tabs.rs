@@ -102,10 +102,16 @@ impl Tab {
             .visible(false)
             .build();
         let agent = agent_signs();
-        match panel {
-            Panel::Attachments => content.append(&badge),
-            Panel::Agent => content.append(&agent),
-            _ => {}
+        let sign: Option<&gtk::Widget> = match panel {
+            Panel::Attachments => Some(badge.upcast_ref()),
+            Panel::Agent => Some(agent.upcast_ref()),
+            _ => None,
+        };
+        if let Some(sign) = sign {
+            content.append(sign);
+            // A toggle with a child of its own has no room at its sides.
+            content.set_margin_start(6);
+            content.set_margin_end(6);
         }
         let key = cx.actions.get(&format!("panel.right.{}", panel.id())).and_then(|a| a.hotkey);
         let tooltip = key.map_or(String::new(), |k| format!(" ({})", k.text()));

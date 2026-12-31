@@ -19,6 +19,28 @@ where
     T: 'static,
     F: Future<Output = Result<T, String>> + 'static,
 {
+    run_with(cx, form, work, Form::present).await
+}
+
+/// [`run`] for a form that must be answered first: no hotkey works over it.
+pub async fn run_blocking<T, F>(cx: &AreaCx, form: &Form, work: impl Fn() -> F + 'static) -> Option<T>
+where
+    T: 'static,
+    F: Future<Output = Result<T, String>> + 'static,
+{
+    run_with(cx, form, work, Form::present_blocking).await
+}
+
+async fn run_with<T, F>(
+    cx: &AreaCx,
+    form: &Form,
+    work: impl Fn() -> F + 'static,
+    present: fn(&Form, &AreaCx),
+) -> Option<T>
+where
+    T: 'static,
+    F: Future<Output = Result<T, String>> + 'static,
+{
     let answer: Rc<RefCell<Option<T>>> = Rc::default();
     let kept = answer.clone();
     form.on_submit(move || {
@@ -35,7 +57,7 @@ where
             let _ = tx.send(());
         }
     });
-    form.present(cx);
+    present(form, cx);
     let _ = rx.await;
     answer.take()
 }
@@ -49,7 +71,7 @@ pub fn focus_lost(cx: &AreaCx, name: &str) -> bool {
 }
 
 /// The services' errors begin in lower case.
-fn sentence(error: &str) -> String {
+pub fn sentence(error: &str) -> String {
     let mut letters = error.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
@@ -89,7 +111,22 @@ pub fn text_row(name: &str, title: &str, text: &str) -> adw::ActionRow {
 
 /// A paragraph in a dialog.
 pub fn paragraph(name: &str, text: &str) -> gtk::Label {
-    gtk::Label::builder().name(name).label(text).wrap(true).wrap_mode(pango::WrapMode::WordChar).xalign(0.0).build()
+    gtk::Label::builder()
+        .name(name)
+        .label(text)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .attributes(&no_hyphens())
+        .xalign(0.0)
+        .build()
+}
+
+/// For a text that is compared or copied character by character: Pango puts a
+/// hyphen where it breaks a word, and nobody can tell that it is not part of it.
+pub fn no_hyphens() -> pango::AttrList {
+    let list = pango::AttrList::new();
+    list.insert(pango::AttrInt::new_insert_hyphens(false));
+    list
 }
 
 /// A field for a folder that need not exist yet. Its button lets the person
@@ -172,4 +209,17 @@ fn name_of(kind: RemoteKind) -> &'static str {
 
 fn example(kind: RemoteKind) -> String {
     format!("Such as {}", kind.example())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_broken_word_gets_no_hyphen() {
+        let attributes = no_hyphens().attributes();
+        let [only] = attributes.as_slice() else { panic!("{} attributes", attributes.len()) };
+        assert_eq!(only.type_(), pango::AttrType::InsertHyphens);
+        assert_eq!(only.downcast_ref::<pango::AttrInt>().map(|a| a.value()), Some(0));
+    }
 }

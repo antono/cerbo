@@ -33,7 +33,8 @@ pub struct Panel {
     sessions_toggle: gtk::ToggleButton,
     settings_toggle: gtk::ToggleButton,
     notice: gtk::Label,
-    warning: gtk::Label,
+    /// That the agent is not kept in a sandbox.
+    exposed: adw::Banner,
     error: gtk::Label,
     /// `chat`, `empty`, `sessions` or `settings`.
     stack: gtk::Stack,
@@ -131,7 +132,7 @@ impl Component for Panel {
             toggle.update_property(&[gtk::accessible::Property::Label(tooltip)]);
             toggle
         };
-        let sessions_toggle = toggle("agent-sessions-toggle", icons::PANEL_HISTORY, "Sessions");
+        let sessions_toggle = toggle("agent-sessions-toggle", icons::SESSIONS, "Sessions");
         let settings_toggle = toggle("agent-settings-toggle", icons::PREFERENCES, "Agent Settings");
         for (this, that) in [(&sessions_toggle, &settings_toggle), (&settings_toggle, &sessions_toggle)] {
             let (that, tell) = (that.clone(), emit(|| Msg::Toggled));
@@ -149,23 +150,33 @@ impl Component for Panel {
 
         let notice = text("agent-connection-notice", "", &["caption", "dimmed", "agent-line"]);
         notice.set_accessible_role(gtk::AccessibleRole::Status);
-        let warning = text("agent-sandbox-warning", "", &["warning", "agent-line"]);
+        let exposed = adw::Banner::builder()
+            .name("agent-sandbox-warning")
+            .use_markup(false)
+            .button_label("Details")
+            .revealed(true)
+            .visible(false)
+            .accessible_role(gtk::AccessibleRole::Alert)
+            .build();
         let error = text("agent-error", "", &["error", "agent-line"]);
-        for alert in [&warning, &error] {
-            alert.set_accessible_role(gtk::AccessibleRole::Alert);
-            alert.set_selectable(true);
-        }
+        error.set_accessible_role(gtk::AccessibleRole::Alert);
+        error.set_selectable(true);
 
         let feed = FeedView::new(&cx, &store);
         let options = Options::new(&store);
         let composer = Composer::new(&feed.links());
         let chat = column("agent-chat", 0);
+        chat.append(&exposed);
         chat.append(options.widget());
-        chat.append(&warning);
         chat.append(feed.widget());
         let empty = Empty::new(&cx, &store);
         let sessions = SessionList::new(&store, emit(|| Msg::ShowChat));
         let settings = Settings::new(&cx, &store);
+        let (page, toggle) = (settings.clone(), settings_toggle.clone());
+        exposed.connect_button_clicked(move |_| {
+            toggle.set_active(true);
+            page.to_top();
+        });
         let stack = gtk::Stack::builder().name("agent-stack").vexpand(true).vhomogeneous(false).build();
         stack.add_named(&chat, Some("chat"));
         stack.add_named(empty.widget(), Some("empty"));
@@ -203,7 +214,7 @@ impl Component for Panel {
             sessions_toggle,
             settings_toggle,
             notice,
-            warning,
+            exposed,
             error,
             stack,
             options,
@@ -272,7 +283,10 @@ impl Panel {
         };
         // An agent may have been installed or signed in meanwhile.
         let look = seen && !self.seen && self.store.read().connection.state == ConnectionState::Connected;
-        self.seen = seen;
+        if seen != self.seen {
+            self.seen = seen;
+            self.draw();
+        }
         if look {
             self.store.reload_agents();
         }
@@ -308,11 +322,13 @@ impl Panel {
         // Why there is no daemon, or that an older one was replaced.
         let more = d.connection.message.as_deref().or(d.connection.notice.as_deref());
         self.connection.set_tooltip_text(more);
-        say(&self.notice, more);
+        // Without a daemon the page below tells why.
+        say(&self.notice, more.filter(|_| view != View::NoDaemon));
         self.settings_toggle.set_tooltip_text(Some(&permission::settings_hint(d.permission, &d.host)));
         let ready = view == View::Ready;
         self.new_session.set_sensitive(ready);
-        self.banner.set_revealed(view == View::NoDaemon && d.vault().is_some());
+        // Not beside the page that says the same.
+        self.banner.set_revealed(view == View::NoDaemon && d.vault().is_some() && !self.seen);
 
         let settings = self.settings_toggle.is_active();
         let page = match (self.sessions_toggle.is_active(), settings, ready) {
@@ -323,9 +339,9 @@ impl Panel {
         };
         self.stack.set_visible_child_name(page);
         self.composer.widget().set_visible(page == "chat");
-        let session = d.session().filter(|s| !s.sandboxed || s.warning.is_some());
-        let warning = session.map(|s| s.warning.as_deref().unwrap_or("The agent runs without a sandbox."));
-        say(&self.warning, warning);
+        let exposed = d.session().and_then(permission::exposed);
+        self.exposed.set_visible(exposed.is_some());
+        self.exposed.set_title(exposed.unwrap_or(""));
         say(&self.error, d.error.as_deref().filter(|_| view != View::NoDaemon));
 
         self.feed.refresh(&d);

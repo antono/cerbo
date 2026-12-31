@@ -84,7 +84,11 @@ impl Frame {
         let outside = icon_button("viewer-open-externally", icons::OPEN_OUTSIDE, "Open in the Default Application");
         bar.append(&outside);
 
-        let problem = adw::StatusPage::builder().name(format!("{name}-problem")).icon_name(icon).build();
+        let problem = adw::StatusPage::builder()
+            .name(format!("{name}-problem"))
+            .icon_name(icon)
+            .title("Cannot Show This File")
+            .build();
         let spinner = adw::Spinner::builder().width_request(32).height_request(32).halign(gtk::Align::Center).build();
         spinner.set_tooltip_text(Some("Loading…"));
         let pages = gtk::Stack::builder().vexpand(true).build();

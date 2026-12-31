@@ -11,12 +11,14 @@ use cerbo_core::object::ObjectType;
 pub const PAGE_MENU: &[&[&str]] = &[&["page.rename", "page.move"], &["page.copyLink", "page.reveal"], &["page.delete"]];
 
 /// The primary menu (`open-menu-symbolic`, F10). The HIG wants the last
-/// section like this; Quit is not in it.
+/// section like this; Quit is not in it, and what makes something is in
+/// [`NEW_MENU`].
 pub const PRIMARY_MENU: &[&[&str]] = &[
     &["search.commands", "sparql.console"],
     &["vault.info", "vault.history", "vault.trash"],
     &["git.credentials", "git.identity"],
     &["view.zoomIn", "view.zoomOut", "view.zoomReset"],
+    &["theme.toggle"],
     &["app.preferences", "help.shortcuts", "app.about"],
 ];
 
@@ -123,12 +125,14 @@ pub(super) fn standard() -> Vec<Action> {
         // ── Panels and mode ────────────────────────────────────────────────
         Action::new("panel.left", "", icons::SIDEBAR, AppMsg::ToggleTree)
             .label_from(|e| if e.state.tree_shown { "Hide Sidebar" } else { "Show Sidebar" }.into())
+            .pressed(|s| s.tree_shown)
             .hotkey(Hotkey::physical(Physical::Backslash).ctrl())
             .synonyms(&["page tree", "sidebar", "left panel", "toggle"])
             .also(key(&["f9"]))
             .help("Show or hide the sidebar"),
         Action::new("panel.right", "", icons::RIGHT_PANEL, AppMsg::ToggleRightPanel)
             .label_from(|e| if e.state.right_shown { "Hide Right Panel" } else { "Show Right Panel" }.into())
+            .pressed(|s| s.right_shown)
             .hotkey(Hotkey::physical(Physical::Backslash).ctrl().shift())
             .synonyms(&["right panel", "backlinks", "similar", "attachments", "files", "toggle"])
             .help("Show or hide the right panel"),

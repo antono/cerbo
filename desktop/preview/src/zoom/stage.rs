@@ -118,7 +118,8 @@ mod imp {
                     checkerboard(&*widget, snapshot, &seen);
                 }
                 // Large pixels are what a person zooms in to see.
-                let filter = if view.scale >= 2.0 { gsk::ScalingFilter::Nearest } else { gsk::ScalingFilter::Trilinear };
+                let filter =
+                    if view.scale >= 2.0 { gsk::ScalingFilter::Nearest } else { gsk::ScalingFilter::Trilinear };
                 snapshot.append_scaled_texture(texture, filter, &area);
             }
             let (whole, sharp) = (self.whole.borrow(), self.sharp.borrow());

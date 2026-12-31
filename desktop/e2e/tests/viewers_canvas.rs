@@ -277,6 +277,74 @@ fn a_newer_canvas_wins_over_a_late_change() {
     assert_eq!(saved(&app).nodes.len(), 4);
 }
 
+/// The canvas in the whole program, with a deletion that comes too late.
+fn stale() -> App {
+    let app = whole(fill, CANVAS);
+    app.get("canvas-card-t1");
+    write_mode(&app);
+    let vault = ctx(&app);
+    app.click("canvas-card-f2");
+    app.key("Delete");
+    canvas_edit(&vault, CANVAS, vec![text_op("By the agent")], None).unwrap();
+    app.wait("the message", || app.get("canvas-message").text().contains("changed elsewhere").then_some(()));
+    app.get("canvas-card-f2");
+    app.wait_state("unsaved", &json!(false));
+    app
+}
+
+#[test]
+fn a_refused_change_does_not_hold_the_canvas() {
+    let app = stale();
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait_state("open", &json!(TEST_PAGE));
+    assert!(!said(&app, "Not everything is saved"));
+}
+
+#[test]
+fn a_refused_change_does_not_hold_the_program() {
+    let mut app = stale();
+    app.key("ctrl+q");
+    assert!(app.wait_exit());
+}
+
+fn said(app: &App, words: &str) -> bool {
+    app.tree().iter().any(|n| n.visible() && n.text().contains(words))
+}
+
+#[test]
+fn a_canvas_that_is_out_of_reach_warns_before_it_is_left() {
+    let app = whole(fill, CANVAS);
+    app.get("canvas-card-t1");
+    write_mode(&app);
+    let dir = app.vault().join("vault").join(CANVAS);
+    let allow = |path: &Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    allow(&dir.join("canvas.json"), 0o000);
+    allow(&dir, 0o555);
+    app.click("canvas-card-f2");
+    app.key("Delete");
+    app.wait("the message", || app.find("canvas-message").filter(|m| m.text().starts_with("Not saved: ")));
+    app.settle();
+    // It can neither be saved nor read again: the change is still only here.
+    app.wait_state("unsaved", &json!(true));
+    assert!(app.find("canvas-card-f2").is_none());
+
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait("the warning", || said(&app, "Try once more to leave without the last changes.").then_some(()));
+    assert_eq!(app.state("open"), json!(CANVAS));
+    app.key("ctrl+q");
+    app.get_text("Quit Without Saving?");
+    app.click_text("Cancel");
+    app.wait("the canvas again", || (!said(&app, "Quit Without Saving?")).then_some(()));
+    app.settle();
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait_state("open", &json!(TEST_PAGE));
+    app.wait_state("unsaved", &json!(false));
+
+    allow(&dir, 0o755);
+    allow(&dir.join("canvas.json"), 0o644);
+    assert_eq!(saved(&app).nodes.len(), 4);
+}
+
 #[test]
 fn a_group_moves_with_its_cards() {
     let app = writing();
@@ -336,6 +404,56 @@ fn leaving_at_once_saves() {
     app.key("Delete");
     app.key("alt+Left");
     saves(&app, "the deletion", |c| c.nodes.len() == 3);
+}
+
+#[test]
+fn quitting_at_once_saves() {
+    let mut app = whole(fill, CANVAS);
+    app.get("canvas-card-t1");
+    write_mode(&app);
+    // The program tells the vault's place only while it runs.
+    let vault = ctx(&app);
+    app.click("canvas-card-f2");
+    app.key("Delete");
+    app.key("ctrl+q");
+    assert!(app.wait_exit());
+    assert_eq!(canvas_read(&vault, CANVAS).unwrap().canvas.nodes.len(), 3);
+}
+
+#[test]
+fn another_vault_at_once_saves() {
+    const OTHER: &str = "00000000-0000-4000-8000-000000000138";
+    let setup = Setup::new().vault();
+    setup.other_vault(OTHER, "Other");
+    let app = whole_with(setup, fill, CANVAS);
+    app.get("canvas-card-t1");
+    write_mode(&app);
+    let vault = ctx(&app);
+    app.click("canvas-card-f2");
+    app.key("Delete");
+    app.key("ctrl+o");
+    app.click_text("Other");
+    app.wait_state("vault", &json!(OTHER));
+    assert_eq!(canvas_read(&vault, CANVAS).unwrap().canvas.nodes.len(), 3);
+}
+
+#[test]
+fn an_object_is_found_by_its_type() {
+    const SHELF: &str = "ca000137-0000-4000-8000-000000000004";
+    fn shelf(vault: &Path) {
+        fill(vault);
+        object(vault, SHELF, "a schema:Dataset ;\n\tschema:name \"Shelf\"", &[("schema.toml", "")]);
+    }
+    let app = alone(shelf, CANVAS);
+    app.get("canvas-card-t1");
+    write_mode(&app);
+    app.click("canvas-add-object");
+    focused(&app, "canvas-object-search");
+    app.type_text("database");
+    app.gone(&format!("canvas-object-row-{ANN}"));
+    shows(&app, &format!("canvas-object-row-{SHELF}"), "Database");
+    app.key("Return");
+    saves(&app, "the card", |c| c.nodes.iter().any(|n| n.object_uuid().as_deref() == Some(SHELF)));
 }
 
 #[test]
@@ -402,9 +520,10 @@ fn an_empty_canvas_says_what_to_do() {
         object(vault, CANVAS, "a cerbo:Canvas ;\n\tschema:name \"Board\"", &[]);
     }
     let app = alone(empty, CANVAS);
-    assert_eq!(app.get("canvas-empty").text(), "An empty canvas.");
+    assert_eq!(app.get("canvas-empty").text(), "Empty Canvas");
+    assert!(!said(&app, "toolbar"), "nothing can be added to read");
     write_mode(&app);
-    app.wait("the hint", || app.get("canvas-empty").text().contains("toolbar").then_some(()));
+    app.get_text("Add a text, an object or a link card from the toolbar.");
     app.screenshot("canvas-empty.png");
 }
 

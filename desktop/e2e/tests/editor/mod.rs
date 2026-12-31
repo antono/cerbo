@@ -182,6 +182,22 @@ pub fn replace_file(path: &Path, text: &str) {
     std::fs::rename(new, path).unwrap();
 }
 
+/// The colour of a pixel of a screenshot.
+pub fn pixel(shot: &Path, (x, y): (f64, f64)) -> [u8; 3] {
+    pixels(shot, [x, y, 1.0, 1.0])[0]
+}
+
+/// The colours of a part of a picture.
+pub fn pixels(shot: &Path, [x, y, w, h]: [f64; 4]) -> Vec<[u8; 3]> {
+    let file = std::io::BufReader::new(std::fs::File::open(shot).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut data = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut data).unwrap();
+    let line = |y: usize| (x as usize..(x + w) as usize).map(move |x| (y * info.width as usize + x) * 3);
+    let points = (y as usize..(y + h) as usize).flat_map(line);
+    points.map(|at| [data[at], data[at + 1], data[at + 2]]).collect()
+}
+
 /// A picture, its left half blue.
 pub fn png(width: u32, height: u32) -> Vec<u8> {
     let mut out = Vec::new();

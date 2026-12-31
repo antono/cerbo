@@ -119,6 +119,11 @@ fn a_provider_key_in_the_configuration_is_a_login() {
     wait_reply(&app, "echo:");
 }
 
+/// How many buttons to try again are on the screen.
+fn retries(app: &App) -> usize {
+    app.tree().iter().filter(|n| n.0["type"] == "GtkButton" && n.visible() && n.text() == "Retry").count()
+}
+
 #[test]
 fn a_daemon_that_cannot_start_is_tried_again() {
     let setup = setup(&json!({}));
@@ -127,6 +132,15 @@ fn a_daemon_that_cannot_start_is_tried_again() {
     assert_eq!(app.get("agent-empty-daemon").text(), "The Cerbo Daemon Is Not Reachable");
     assert_eq!(app.get("agent-connection").text(), "Not connected");
     app.get("agent-empty-reason");
+    // Told once: not in a line above the page, nor over the window.
+    assert!(app.find("agent-connection-notice").is_none() && app.find("agent-error").is_none());
+    app.wait("no banner beside the page", || (retries(&app) == 1).then_some(()));
+    // Without the panel the banner of the window says it.
+    app.click("header-right-panel");
+    app.gone("area-agent-agent");
+    app.wait("the banner", || (retries(&app) == 1).then_some(()));
+    show(&app);
+    app.wait("the banner to go", || (retries(&app) == 1 && app.find("agent-retry").is_some()).then_some(()));
     app.wait_state("agentBadge", &json!("Disconnected"));
     app.screenshot("agent-no-daemon.png");
     std::os::unix::fs::symlink(app.root().join("cerboid"), &later).unwrap();
@@ -173,7 +187,17 @@ fn an_unprotected_session_is_told() {
     assert!(app.find("agent-sandbox-warning").is_none());
     say(&app, "Hi");
     wait_reply(&app, "Hello");
-    assert!(app.get("agent-sandbox-warning").text().to_lowercase().contains("sandbox"));
+    let banner = app.get("agent-sandbox-warning");
+    assert_eq!(banner.text(), "The agent runs without a sandbox", "short, without the file and its keys");
+    app.screenshot("agent-sandbox.png");
+    app.click_text("Details");
+    app.get("agent-settings");
+    let about = app.get("agent-sandbox-about");
+    for words in ["agents.toml", "sandbox", "every file"] {
+        assert!(about.text().contains(words), "{words} in {}", about.text());
+    }
+    reach(&app, "agent-settings", "agent-sandbox-about");
+    app.screenshot("agent-sandbox-settings.png");
 }
 
 // ── Sessions ───────────────────────────────────────────────────────────────
@@ -181,7 +205,8 @@ fn an_unprotected_session_is_told() {
 #[test]
 fn a_new_session_shows_at_once_while_the_agent_starts() {
     let app = start(json!({ "turns": [text("An answer")] }));
-    wait_text(&app, "agent-feed-hint", "Ask the agent about this vault.");
+    wait_text(&app, "agent-feed-hint", "Ask the agent about this vault.\nType @ to name a page.");
+    assert_eq!(app.get("agent-input-placeholder").text(), "Ask the agent…");
     say(&app, "About vendors");
     wait_reply(&app, "An answer");
     wait_idle(&app);
@@ -234,6 +259,28 @@ fn a_link_into_another_vault_takes_the_panel_along() {
     // Nothing of the first vault is left: not its chat, not what was allowed.
     app.wait("an empty chat", || all(&app, "agent-message").is_empty().then_some(()));
     wait_tooltip(&app, "agent-settings-toggle", "Agent Settings · Read Only");
+    app.click("agent-sessions-toggle");
+    app.get("agent-sessions-empty");
+}
+
+#[test]
+fn what_an_earlier_vault_still_waits_for_does_not_reach_the_next() {
+    let setup = setup(&json!({ "init_delay_ms": 8000, "turns": [text("Too late 137")] }));
+    let page = setup.other_vault(OTHER, "Other");
+    let mut app = open(setup);
+    let begun = std::time::Instant::now();
+    say(&app, "Keep me");
+    wait_text(&app, "agent-feed-hint", "Initializing OpenCode…");
+    // The message waits for its agent while the vault changes.
+    let second = app.start_again(&[&format!("cerbo://{OTHER}/{page}")]);
+    assert!(app.wait_exit_of(second).success());
+    app.wait_state("vault", &json!(OTHER));
+    wait_text(&app, "agent-feed-hint", "Ask the agent about this vault.\nType @ to name a page.");
+    // Longer than the agent takes to start.
+    std::thread::sleep(std::time::Duration::from_secs(11).saturating_sub(begun.elapsed()));
+    assert_eq!(app.get("agent-input").text(), "Keep me", "it was not sent, so it is still there");
+    assert!(all(&app, "agent-message").is_empty() && app.find("agent-error").is_none());
+    assert!(app.find("agent-sandbox-warning").is_none(), "no session of the first vault shows");
     app.click("agent-sessions-toggle");
     app.get("agent-sessions-empty");
 }

@@ -123,15 +123,16 @@ columnview.database > listview > row > cell {
   outline: none;
 }
 
+/* The text of a link starts where the text of the other cells does. */
 .database-link {
   min-height: 0;
-  padding: 3px 6px;
+  padding: 3px 0;
   font-weight: normal;
   color: var(--accent-color);
 }
 
 .database-chip {
-  margin: 3px;
+  margin: 3px 6px 3px 0;
   padding: 0 6px;
   border-radius: 6px;
   background-color: color-mix(in srgb, currentColor 10%, transparent);
@@ -141,7 +142,9 @@ columnview.database > listview > row > cell {
   padding: 6px;
 }
 
-#database-tables toggle {
+/* A toggle with a child of its own has no padding. */
+#database-tables toggle,
+#ontology-views toggle {
   padding: 0 12px;
 }
 
@@ -150,6 +153,21 @@ columnview.database > listview > row > cell {
 }
 
 /* ── Ontology ───────────────────────────────────────────────────────────── */
+
+/* The arrow of the heading stands under those of the classes. */
+#ontology-properties {
+  padding-left: 0;
+}
+
+/* The names start where the titles of the other rows do. */
+.ontology-property {
+  padding: 6px;
+}
+
+.ontology-property button {
+  padding: 3px 6px;
+  font-weight: normal;
+}
 
 .ontology-about {
   padding: 0 12px 6px;

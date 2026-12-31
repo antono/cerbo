@@ -48,7 +48,9 @@ impl Field {
             .accepts_tab(false)
             .build();
         view.add_css_class("agent-input");
-        const PLACEHOLDER: &str = "Ask the agent… (@ names a page)";
+        // Short: beside the buttons there is room for no more. The empty chat
+        // tells about `@`.
+        const PLACEHOLDER: &str = "Ask the agent…";
         view.update_property(&[
             gtk::accessible::Property::Label("Message to the agent"),
             gtk::accessible::Property::Placeholder(PLACEHOLDER),

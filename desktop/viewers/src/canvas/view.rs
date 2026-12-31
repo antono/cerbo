@@ -11,7 +11,7 @@ use cerbo_core::canvas::{CanvasObject, Node, NodeType};
 use cerbo_core::canvas_edit::CanvasOp;
 use cerbo_services::ServiceError;
 use cerbo_ui::widgets::icon_button;
-use cerbo_ui::{AreaCx, Change, MainView, Mode, News, Subscription, Viewer, WidthClass, icons};
+use cerbo_ui::{AreaCx, Change, LeaveReason, MainView, Mode, News, Subscription, Viewer, WidthClass, icons};
 use cerbo_ui_markdown::Context;
 use gtk::glib;
 use std::cell::{Cell, RefCell};
@@ -35,7 +35,7 @@ pub struct CanvasView {
     stack: gtk::Stack,
     failure: adw::StatusPage,
     board: Board,
-    empty: gtk::Label,
+    empty: adw::StatusPage,
     tools: Tools,
     /// The vault and the canvas on screen.
     open: RefCell<Option<(String, String)>>,
@@ -43,11 +43,16 @@ pub struct CanvasView {
     base: RefCell<Option<CanvasObject>>,
     timer: RefCell<Option<glib::SourceId>>,
     saving: Cell<bool>,
+    /// A save was refused and the saved canvas is being read again.
+    rereading: Cell<bool>,
     /// The version and the operations of the last good save: sent again they
     /// would change nothing.
     sent: RefCell<Option<(String, Vec<CanvasOp>)>>,
     /// Why the last save failed.
     failed: RefCell<Option<String>>,
+    /// The changes that could be neither saved nor taken back, once the person
+    /// was told on the way out: the next try leaves without them.
+    told: RefCell<Vec<CanvasOp>>,
     news: RefCell<Option<Subscription>>,
 }
 
@@ -93,15 +98,16 @@ impl CanvasView {
                 adw::Banner::builder().name("canvas-message").button_label("_Close").use_markup(false).build();
             message.connect_button_clicked(|banner| banner.set_revealed(false));
 
-            let empty = gtk::Label::builder()
+            // Not in the way of the board under it.
+            let empty = adw::StatusPage::builder()
                 .name("canvas-empty")
-                .wrap(true)
-                .justify(gtk::Justification::Center)
+                .icon_name(icons::CANVAS)
+                .title("Empty Canvas")
                 .can_target(false)
                 .halign(gtk::Align::Center)
                 .valign(gtk::Align::Center)
                 .build();
-            empty.add_css_class("dimmed");
+            empty.add_css_class("compact");
             let over = gtk::Overlay::builder().child(&board).build();
             over.add_overlay(&empty);
             over.add_overlay(&Self::zoom_buttons(&board));
@@ -132,8 +138,10 @@ impl CanvasView {
                 base: RefCell::default(),
                 timer: RefCell::default(),
                 saving: Cell::new(false),
+                rereading: Cell::new(false),
                 sent: RefCell::default(),
                 failed: RefCell::default(),
+                told: RefCell::default(),
                 news: RefCell::default(),
             }
         });
@@ -209,11 +217,11 @@ impl CanvasView {
         self.show_mode();
         self.show_width();
         let me = self.me.clone();
-        self.cx.leave.add("save the canvas", move |_| {
+        self.cx.leave.add("save the canvas", move |reason| {
             let me = me.upgrade();
             async move {
                 match me {
-                    Some(me) => me.flush().await,
+                    Some(me) => me.flush(reason).await,
                     None => Ok(()),
                 }
             }
@@ -243,7 +251,12 @@ impl CanvasView {
         self.base.replace(None);
         self.sent.replace(None);
         self.failed.replace(None);
-        self.open.replace(now.clone());
+        self.told.replace(Vec::new());
+        self.rereading.set(false);
+        if self.open.replace(now.clone()).is_some() {
+            // What was left behind is no change of the next object.
+            self.set_unsaved(false);
+        }
         let (Some((vault, uuid)), Some(shown)) = (now, shown) else { return };
         let title = self.cx.state.read().title(&uuid).unwrap_or_default().to_owned();
         self.header.show(&vault, &uuid, &title, shown.edit_title);
@@ -319,11 +332,7 @@ impl CanvasView {
     fn show_hint(&self) {
         let write = self.board.is_editable();
         self.empty.set_visible(self.board.is_empty());
-        self.empty.set_label(if write {
-            "An empty canvas. Add a text, an object or a link card from the toolbar."
-        } else {
-            "An empty canvas."
-        });
+        self.empty.set_description(write.then_some("Add a text, an object or a link card from the toolbar."));
     }
 
     fn show_selection(&self) {
@@ -426,9 +435,14 @@ impl CanvasView {
         let timer = glib::timeout_add_local_once(SAVE_AFTER, move || {
             let Some(me) = me.upgrade() else { return };
             me.timer.replace(None);
-            if me.saving.get() || me.board.is_dragging() { me.save_soon() } else { me.save() }
+            if me.is_saving() || me.board.is_dragging() { me.save_soon() } else { me.save() }
         });
         self.timer.replace(Some(timer));
+    }
+
+    /// A save is on its way, or its refusal is being cleaned up.
+    fn is_saving(&self) -> bool {
+        self.saving.get() || self.rereading.get()
     }
 
     fn set_unsaved(&self, unsaved: bool) {
@@ -464,6 +478,7 @@ impl CanvasView {
                     Ok(saved) => {
                         me.sent.replace(Some(sending));
                         me.failed.replace(None);
+                        me.told.replace(Vec::new());
                         me.base.replace(Some(saved.canvas));
                         me.message.set_revealed(false);
                         if me.timer.borrow().is_none() {
@@ -485,16 +500,23 @@ impl CanvasView {
         self.message.set_revealed(true);
         self.failed.replace(Some(text));
         let Some(asked) = self.open.borrow().clone() else { return };
+        self.rereading.set(true);
         let (me, (vault, uuid)) = (self.me.clone(), asked.clone());
         self.cx.ask(
             move |s| s.canvas_read(&vault, &uuid),
             move |answer| {
                 let Some(me) = me.upgrade().filter(|me| me.is_open(&asked)) else { return };
+                me.rereading.set(false);
                 match answer {
                     Ok(canvas) => me.replace(canvas),
-                    Err(e) => me.message.set_title(&format!("Not saved: {e}")),
+                    // The change stays on the board; the next one saves both.
+                    Err(e) => {
+                        let text = format!("Not saved: {e}");
+                        me.message.set_title(&text);
+                        me.failed.replace(Some(text));
+                    }
                 }
-                me.set_unsaved(false);
+                me.set_unsaved(!me.waiting().is_empty());
             },
         );
     }
@@ -507,33 +529,51 @@ impl CanvasView {
         self.show_hint();
     }
 
+    async fn saves_end(&self) {
+        while self.is_saving() {
+            glib::timeout_future(Duration::from_millis(10)).await;
+        }
+    }
+
     /// Save what waits before the canvas goes away. An error keeps it open.
-    async fn flush(&self) -> Result<(), String> {
+    async fn flush(&self, reason: LeaveReason) -> Result<(), String> {
+        if !self.is_saving() {
+            // An older refusal was shown when it came.
+            self.failed.replace(None);
+        }
         for _ in 0..3 {
-            while self.saving.get() {
-                glib::timeout_future(Duration::from_millis(10)).await;
-            }
-            if let Some(failed) = self.failed.take() {
-                return Err(failed);
-            }
-            if self.waiting().is_empty() {
+            self.saves_end().await;
+            if self.failed.borrow().is_some() || self.waiting().is_empty() {
                 break;
             }
             self.stop_timer();
             self.save();
         }
-        while self.saving.get() {
-            glib::timeout_future(Duration::from_millis(10)).await;
-        }
+        self.saves_end().await;
         self.stop_timer();
-        self.failed.take().map_or(Ok(()), Err)
+        self.failed.take().map_or(Ok(()), |why| self.not_saved(why, reason))
+    }
+
+    /// Whether the canvas stays open after a refused save. A canvas that can
+    /// no longer be read or written must not hold the person for good.
+    fn not_saved(&self, why: String, reason: LeaveReason) -> Result<(), String> {
+        let lost = self.waiting();
+        // The saved canvas is on screen again, or the end asks each time.
+        if lost.is_empty() || reason == LeaveReason::Quit {
+            return Err(why);
+        }
+        if *self.told.borrow() == lost {
+            return Ok(());
+        }
+        self.told.replace(lost);
+        Err(format!("{}. Try once more to leave without the last changes.", why.trim_end_matches('.')))
     }
 
     /// Show what somebody else changed, unless the person is at work.
     fn look_again(&self) {
         let idle = || {
             self.timer.borrow().is_none()
-                && !self.saving.get()
+                && !self.is_saving()
                 && !self.board.is_dragging()
                 && !self.cx.dialogs.is_open()
                 && self.cx.state.read().main_view() == MainView::Canvas
@@ -550,7 +590,7 @@ impl CanvasView {
                 let same =
                     me.base.borrow().as_ref().is_none_or(|b| b.version != version || b.version == canvas.version);
                 let busy =
-                    me.timer.borrow().is_some() || me.saving.get() || me.board.is_dragging() || me.cx.dialogs.is_open();
+                    me.timer.borrow().is_some() || me.is_saving() || me.board.is_dragging() || me.cx.dialogs.is_open();
                 if !same && !busy && me.waiting().is_empty() {
                     me.replace(canvas);
                 }

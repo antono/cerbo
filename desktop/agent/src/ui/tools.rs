@@ -1,11 +1,11 @@
-//! A run of tool calls: one line, which opens to a list of the calls. One call
-//! at a time shows what went in and came out.
+//! A run of tool calls and thoughts: one line, which opens to a list of the
+//! steps. One at a time shows what went in and came out, or the whole thought.
 
 use super::feed::{Links, Rows};
-use super::message::copy;
+use super::message::{More, copy};
 use super::{clear, column, line, only_class, row, selectable};
 use crate::logic::feed::Entry;
-use crate::logic::tools::{Status, ToolCall, pretty, summary};
+use crate::logic::tools::{Status, Step, ToolCall, pretty, summary, thought_preview};
 use cerbo_ui::icons;
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -77,7 +77,7 @@ fn part(name: &str, heading: &str, tooltip: &'static str, content: &str) -> gtk:
     part
 }
 
-struct CallRow {
+struct StepRow {
     root: gtk::Box,
     button: gtk::Button,
     icon: gtk::Image,
@@ -86,11 +86,15 @@ struct CallRow {
     state: gtk::Box,
     chevron: gtk::Image,
     body: gtk::Revealer,
-    call: RefCell<ToolCall>,
-    drawn: RefCell<Option<ToolCall>>,
+    /// The key of its item in the feed.
+    key: Cell<u64>,
+    drawn: RefCell<Option<Step>>,
+    /// The text of an open thought. It stays while the thought grows, and with
+    /// it what is selected there.
+    thought: RefCell<Option<Rc<More>>>,
 }
 
-impl CallRow {
+impl StepRow {
     fn new() -> Self {
         let root = column("agent-tool-row", 0);
         let head = row("agent-tool-head", 6);
@@ -109,56 +113,118 @@ impl CallRow {
         let body = gtk::Revealer::builder().name("agent-tool-reveal").build();
         root.append(&button);
         root.append(&body);
-        Self { root, button, icon, name, preview, state, chevron, body, call: RefCell::default(), drawn: RefCell::default() }
+        Self {
+            root,
+            button,
+            icon,
+            name,
+            preview,
+            state,
+            chevron,
+            body,
+            key: Cell::new(0),
+            drawn: RefCell::default(),
+            thought: RefCell::default(),
+        }
     }
 
     /// Whether opening it would show more than the line does.
-    fn has_more(call: &ToolCall) -> bool {
-        call.input.is_some() || call.output.is_some() || call.label() != call.title
+    fn has_more(step: &Step) -> bool {
+        match step {
+            Step::Call(call) => call.input.is_some() || call.output.is_some() || call.label() != call.title,
+            Step::Thought(text) => !text.trim().is_empty(),
+        }
     }
 
-    fn update(&self, call: &ToolCall, links: &Links) {
-        self.icon.set_icon_name(Some(icon_of(&call.kind)));
-        self.name.set_label(&call.label());
-        self.preview.set_label(&call.preview(|uuid| links.title(uuid)));
-        if self.drawn.borrow().as_ref() == Some(call) {
+    fn update(&self, key: u64, step: &Step, links: &Links) {
+        self.key.set(key);
+        match step {
+            Step::Call(call) => {
+                self.icon.set_icon_name(Some(icon_of(&call.kind)));
+                self.name.set_label(&call.label());
+                self.preview.set_label(&call.preview(|uuid| links.title(uuid)));
+            }
+            Step::Thought(text) => {
+                self.icon.set_icon_name(Some(icons::THINKING));
+                self.name.set_label("Thinking");
+                self.preview.set_label(&thought_preview(text));
+            }
+        }
+        if self.drawn.borrow().as_ref() == Some(step) {
             return;
         }
-        only_class(&self.root, &STATES, class(call.status()));
-        mark(&self.state, call.status());
-        self.chevron.set_visible(Self::has_more(call));
-        self.call.replace(call.clone());
-        self.drawn.replace(Some(call.clone()));
+        match step {
+            Step::Call(call) => {
+                only_class(&self.root, &STATES, class(call.status()));
+                mark(&self.state, call.status());
+            }
+            Step::Thought(_) => {
+                only_class(&self.root, &STATES, "");
+                clear(&self.state);
+                self.state.set_tooltip_text(None);
+            }
+        }
+        self.chevron.set_visible(Self::has_more(step));
+        self.drawn.replace(Some(step.clone()));
         if self.body.reveals_child() {
             self.fill();
         }
     }
 
     fn fill(&self) {
-        let call = self.call.borrow();
-        let body = column("agent-tool-body", 6);
-        body.add_css_class("agent-indent");
-        let meta = format!("Tool {}\nCall {}", call.title, call.id);
-        body.append(&selectable("agent-tool-meta", &meta, &["caption", "dimmed"]));
-        if let Some(input) = &call.input {
-            body.append(&part("agent-tool-input", "Input", "Copy Input", input));
+        match &*self.drawn.borrow() {
+            Some(Step::Call(call)) => {
+                self.thought.replace(None);
+                self.body.set_child(Some(&call_body(call)));
+            }
+            Some(Step::Thought(text)) => {
+                let known = self.thought.borrow().clone();
+                let more = known.unwrap_or_else(|| {
+                    let body = column("agent-thought", 6);
+                    body.add_css_class("agent-indent");
+                    let label = selectable("agent-thought-text", "", &["dimmed"]);
+                    body.append(&label);
+                    let more = More::new(move |text| label.set_label(text));
+                    body.append(&more.button);
+                    self.body.set_child(Some(&body));
+                    self.thought.replace(Some(more.clone()));
+                    more
+                });
+                more.set(text);
+            }
+            None => {}
         }
-        if let Some(output) = &call.output {
-            let heading = if call.status() == Status::Failed { "Error" } else { "Output" };
-            body.append(&part("agent-tool-output", heading, "Copy Output", output));
-        }
-        self.body.set_child(Some(&body));
     }
 
     fn open(&self, open: bool) {
-        let open = open && Self::has_more(&self.call.borrow());
+        let open = open && self.drawn.borrow().as_ref().is_some_and(Self::has_more);
         if open {
             self.fill();
         }
         self.body.set_reveal_child(open);
-        if open { self.root.add_css_class("open") } else { self.root.remove_css_class("open") }
+        if open {
+            self.root.add_css_class("open")
+        } else {
+            self.root.remove_css_class("open")
+        }
         expand(&self.button, &self.chevron, open);
     }
+}
+
+/// What went into a call and came out.
+fn call_body(call: &ToolCall) -> gtk::Box {
+    let body = column("agent-tool-body", 6);
+    body.add_css_class("agent-indent");
+    let meta = format!("Tool {}\nCall {}", call.title, call.id);
+    body.append(&selectable("agent-tool-meta", &meta, &["caption", "dimmed"]));
+    if let Some(input) = &call.input {
+        body.append(&part("agent-tool-input", "Input", "Copy Input", input));
+    }
+    if let Some(output) = &call.output {
+        let heading = if call.status() == Status::Failed { "Error" } else { "Output" };
+        body.append(&part("agent-tool-output", heading, "Copy Output", output));
+    }
+    body
 }
 
 struct Inner {
@@ -168,10 +234,11 @@ struct Inner {
     chevron: gtk::Image,
     text: gtk::Label,
     list: gtk::Box,
-    rows: RefCell<Vec<Rc<CallRow>>>,
-    /// The call that is open.
-    current: RefCell<Option<String>>,
-    status: Cell<Option<Status>>,
+    rows: RefCell<Vec<Rc<StepRow>>>,
+    /// The key of the step that is open.
+    current: Cell<Option<u64>>,
+    /// The state its mark shows, and whether it is of thoughts alone.
+    status: Cell<Option<(Status, bool)>>,
 }
 
 pub struct ToolsRow(Rc<Inner>);
@@ -186,8 +253,7 @@ impl ToolsRow {
         head.append(&state);
         head.append(&text);
         head.append(&chevron);
-        let button =
-            gtk::Button::builder().name("agent-tools-toggle").child(&head).halign(gtk::Align::Start).build();
+        let button = gtk::Button::builder().name("agent-tools-toggle").child(&head).halign(gtk::Align::Start).build();
         button.add_css_class("flat");
         let list = column("agent-tools-list", 0);
         list.add_css_class("agent-indent");
@@ -203,28 +269,45 @@ impl ToolsRow {
             text,
             list,
             rows: RefCell::default(),
-            current: RefCell::default(),
+            current: Cell::new(None),
             status: Cell::new(None),
         });
         let weak = Rc::downgrade(&inner);
         inner.button.connect_clicked(move |_| {
-            let Some(me) = weak.upgrade() else { return };
-            let open = !me.list.is_visible();
-            me.list.set_visible(open);
-            if open { me.root.add_css_class("open") } else { me.root.remove_css_class("open") }
-            expand(&me.button, &me.chevron, open);
+            if let Some(me) = weak.upgrade() {
+                me.toggle();
+            }
         });
         Self(inner)
     }
 }
 
 impl Inner {
-    fn toggle(&self, id: &str) {
-        let next = Some(id.to_owned()).filter(|id| self.current.borrow().as_ref() != Some(id));
-        for call in self.rows.borrow().iter() {
-            call.open(next.as_ref() == Some(&call.call.borrow().id));
+    fn toggle(&self) {
+        let open = !self.list.is_visible();
+        self.list.set_visible(open);
+        if open {
+            self.root.add_css_class("open")
+        } else {
+            self.root.remove_css_class("open")
         }
-        self.current.replace(next);
+        expand(&self.button, &self.chevron, open);
+        // The row of a thought alone would only repeat the line.
+        let alone = match &self.rows.borrow()[..] {
+            [one] if matches!(&*one.drawn.borrow(), Some(Step::Thought(_))) => Some(one.key.get()),
+            _ => None,
+        };
+        if open && alone.is_some() {
+            self.show(alone);
+        }
+    }
+
+    /// Open this step and close every other one.
+    fn show(&self, key: Option<u64>) {
+        for step in self.rows.borrow().iter() {
+            step.open(key == Some(step.key.get()));
+        }
+        self.current.set(key);
     }
 }
 
@@ -234,30 +317,37 @@ impl Rows for ToolsRow {
     }
 
     fn update(&self, entry: &Entry, links: &Links) -> bool {
-        let Entry::Tools { calls, .. } = entry else { return false };
+        let Entry::Tools { steps, thinking, .. } = entry else { return false };
         let me = &self.0;
-        let sum = summary(calls);
+        let all: Vec<Step> = steps.iter().map(|(_, step)| step.clone()).collect();
+        let sum = summary(&all, *thinking);
         me.text.set_label(&sum.text);
-        if me.status.replace(Some(sum.status)) != Some(sum.status) {
+        let now = Some((sum.status, sum.calls == 0));
+        if me.status.replace(now) != now {
             only_class(&me.root, &STATES, class(sum.status));
-            mark(&me.state, sum.status);
+            if now == Some((Status::Done, true)) {
+                clear(&me.state);
+                me.state.set_tooltip_text(None);
+                me.state.append(&gtk::Image::from_icon_name(icons::THINKING));
+            } else {
+                mark(&me.state, sum.status);
+            }
         }
         let mut rows = me.rows.borrow_mut();
-        for (at, call) in calls.iter().enumerate() {
+        for (at, (key, step)) in steps.iter().enumerate() {
             if at == rows.len() {
-                let new = Rc::new(CallRow::new());
+                let new = Rc::new(StepRow::new());
                 let (weak, row) = (Rc::downgrade(me), Rc::downgrade(&new));
                 new.button.connect_clicked(move |_| {
                     let (Some(me), Some(row)) = (weak.upgrade(), row.upgrade()) else { return };
-                    let id = row.call.borrow().id.clone();
-                    me.toggle(&id);
+                    me.show(Some(row.key.get()).filter(|key| me.current.get() != Some(*key)));
                 });
                 me.list.append(&new.root);
                 rows.push(new);
             }
-            rows[at].update(call, links);
+            rows[at].update(*key, step, links);
         }
-        for gone in rows.drain(calls.len()..) {
+        for gone in rows.drain(steps.len()..) {
             me.list.remove(&gone.root);
         }
         true

@@ -1,5 +1,6 @@
 //! The words of remote changes, sync results and conflicts.
 
+use crate::forms::sentence;
 use cerbo_core::git::ConflictKind;
 use cerbo_services::daemon::{Conflict, ConflictSide, MergeOutcome, SyncReport};
 
@@ -46,7 +47,45 @@ impl RemoteAhead {
 
 /// "Sync stopped on 2 conflicts".
 pub fn stopped(count: usize) -> String {
-    if count == 1 { "Sync stopped on 1 conflict".into() } else { format!("Sync stopped on {count} conflicts") }
+    match count {
+        0 => "Sync is not finished".into(),
+        1 => "Sync stopped on 1 conflict".into(),
+        n => format!("Sync stopped on {n} conflicts"),
+    }
+}
+
+/// Why a sync failed, as a sentence and without what only a terminal needs.
+pub fn failure(message: &str) -> String {
+    let message = message.trim();
+    let message = message.strip_prefix("authentication failed: ").unwrap_or(message);
+    if message.contains("cerbo git resolve") {
+        return "An earlier sync stopped on conflicts. Resolve them, or abort that sync.".into();
+    }
+    let mut text = sentence(message.trim_end_matches([':', ' ']));
+    if let Some(at) = text.find(" (the cerbo command line")
+        && let Some(end) = text[at..].find(')')
+    {
+        text.replace_range(at..=at + end, "");
+    }
+    if !text.is_empty() && !text.ends_with(['.', '!', '?', '…']) {
+        text.push('.');
+    }
+    text
+}
+
+/// What the sign-in question says first: whether the server refused what is
+/// stored, and which rights the token needs.
+pub fn sign_in_reason(message: &str) -> String {
+    let first = if message.contains("refused the user name and token") {
+        "The server refused the stored user name and token."
+    } else {
+        "The server needs a user name and a personal access token."
+    };
+    let rights = ["Pushing needs", "The personal access token needs"].iter().find_map(|start| message.find(*start));
+    match rights {
+        Some(at) => format!("{first} {}.", message[at..].trim_end_matches('.')),
+        None => first.into(),
+    }
 }
 
 /// What a sync did; `None` for one that stopped on conflicts.
@@ -240,6 +279,7 @@ mod tests {
         assert_eq!(sides(&deleted(Some(ConflictSide::Remote))), ("Keep the Edited Page", "Trash It"));
         assert_eq!(sides(&deleted(Some(ConflictSide::Local))), ("Trash It", "Keep the Edited Page"));
         assert_eq!(sides(&property), ("Take Mine", "Take Theirs"));
+        assert_eq!(stopped(0), "Sync is not finished");
         assert_eq!(stopped(1), "Sync stopped on 1 conflict");
         assert_eq!(stopped(2), "Sync stopped on 2 conflicts");
     }
@@ -258,5 +298,31 @@ mod tests {
         assert!(prompt.contains("stopped on 1 conflict.") && !prompt.contains("My instructions"));
         assert_eq!(prompt.matches(path).count(), 1);
         assert!(prompt.contains(&format!("the object \"{path}\"")));
+    }
+
+    #[test]
+    fn an_error_is_a_sentence_without_commands() {
+        assert_eq!(failure("the remote refused the push: too old"), "The remote refused the push: too old.");
+        assert_eq!(failure("cannot open the file for writing: "), "Cannot open the file for writing.");
+        let stopped = "a sync stopped on conflicts: resolve them (cerbo git resolve) and sync again";
+        assert!(!failure(stopped).contains("cerbo git"));
+        let locked = "the SSH key /k/id is protected by a passphrase; give it to connect (the cerbo command line \
+                      reads it from CERBO_SSH_PASSPHRASE when it cannot ask), or load the key into ssh-agent";
+        assert_eq!(
+            failure(locked),
+            "The SSH key /k/id is protected by a passphrase; give it to connect, or load the key into ssh-agent."
+        );
+        assert_eq!(failure(""), "");
+    }
+
+    #[test]
+    fn a_sign_in_says_what_was_refused_and_which_rights_it_needs() {
+        let none = "authentication failed: the server at https://forge.example needs a user name and a personal \
+                    access token, and none were given. Pushing needs a personal access token with write access";
+        let said = sign_in_reason(none);
+        assert!(said.starts_with("The server needs a user name"), "{said}");
+        assert!(said.ends_with("Pushing needs a personal access token with write access."), "{said}");
+        let refused = "authentication failed: the server at https://forge.example refused the user name and token";
+        assert_eq!(sign_in_reason(refused), "The server refused the stored user name and token.");
     }
 }

@@ -44,6 +44,8 @@ fn named(button: &gtk::MenuButton, text: &str) {
 fn types_popover(types: &[(ObjectType, bool)], input: &relm4::Sender<Msg>) -> gtk::Popover {
     let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let heading = gtk::Label::builder().label("Show Types").xalign(0.0).css_classes(["heading"]).build();
+    // The marks of the checks begin there.
+    heading.set_margin_start(4);
     list.append(&heading);
     for &(object_type, on) in types {
         let check = gtk::CheckButton::builder()

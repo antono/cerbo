@@ -8,6 +8,18 @@ use cerbo_ui::{AreaCx, icons};
 use gtk::{gdk, glib};
 use std::cell::RefCell;
 
+/// How many objects the list for a card shows at once.
+const MOST_OBJECTS: usize = 50;
+
+/// The second line of an object to choose, which the search reads too: what it
+/// is and where.
+fn object_detail(object_type: ObjectType, folder: Option<&str>) -> String {
+    match folder.map(str::trim).filter(|folder| !folder.is_empty()) {
+        Some(folder) => format!("{} · {folder}", object_type.label()),
+        None => object_type.label().into(),
+    }
+}
+
 /// The text of a card; `None` for a new one, which must not be empty.
 pub fn ask_text(cx: &AreaCx, text: Option<&str>, done: impl Fn(String) + 'static) {
     let is_new = text.is_none();
@@ -99,6 +111,7 @@ pub fn ask_label(cx: &AreaCx, label: &str, done: impl Fn(String) + 'static) {
 /// An object of the vault for a card; `canvas` itself is not offered.
 pub fn ask_object(cx: &AreaCx, canvas: &str, done: impl Fn(String) + 'static) {
     let list = ChoiceList::new("canvas-object");
+    list.show_at_most(MOST_OBJECTS);
     let entry = gtk::SearchEntry::builder()
         .name("canvas-object-search")
         .placeholder_text("Search Objects")
@@ -109,11 +122,9 @@ pub fn ask_object(cx: &AreaCx, canvas: &str, done: impl Fn(String) + 'static) {
     let state = cx.state.read();
     let choices = state.objects.iter().filter(|o| o.uuid != canvas && o.object_type != ObjectType::View).map(|o| {
         let title = if o.title.trim().is_empty() { "Untitled" } else { &o.title };
-        let choice = Choice::new(&o.uuid, title).icon(icons::of_object(o.object_type, o.file.as_deref()));
-        match &o.virtual_path {
-            Some(folder) => choice.detail(folder),
-            None => choice,
-        }
+        Choice::new(&o.uuid, title)
+            .icon(icons::of_object(o.object_type, o.file.as_deref()))
+            .detail(object_detail(o.object_type, o.virtual_path.as_deref()))
     });
     list.set_choices(choices.collect());
     drop(state);
@@ -153,4 +164,16 @@ pub fn ask_object(cx: &AreaCx, canvas: &str, done: impl Fn(String) + 'static) {
         }
     });
     cx.dialogs.present("canvas-object-dialog", &dialog);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_object_says_its_type_and_folder() {
+        assert_eq!(object_detail(ObjectType::Database, Some("Trips/2026")), "Database · Trips/2026");
+        assert_eq!(object_detail(ObjectType::Canvas, None), "Canvas");
+        assert_eq!(object_detail(ObjectType::Note, Some(" ")), "Note");
+    }
 }

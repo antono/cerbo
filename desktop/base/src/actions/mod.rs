@@ -49,6 +49,8 @@ pub struct Action {
     /// More words the palette finds it by.
     pub synonyms: &'static [&'static str],
     when: When,
+    /// Whether what it shows and hides is on screen: its button looks pressed.
+    pressed: Option<When>,
     msg: Rc<dyn Fn(&ActionEnv) -> AppMsg>,
     /// Shown in red; the palette sorts it like any other.
     pub destructive: bool,
@@ -70,6 +72,7 @@ impl Action {
             dialog: None,
             synonyms: &[],
             when: Rc::new(|_| true),
+            pressed: None,
             msg: Rc::new(move |_| msg.clone()),
             destructive: false,
             hidden: false,
@@ -118,6 +121,12 @@ impl Action {
         self
     }
 
+    /// Its button is a toggle, pressed while this is true.
+    pub fn pressed(mut self, pressed: impl Fn(&AppState) -> bool + 'static) -> Self {
+        self.pressed = Some(Rc::new(move |env: &ActionEnv| pressed(env.state)));
+        self
+    }
+
     pub fn destructive(mut self) -> Self {
         self.destructive = true;
         self
@@ -147,6 +156,11 @@ impl Action {
 
     pub fn available(&self, env: &ActionEnv) -> bool {
         (self.when)(env)
+    }
+
+    /// `None` for an action that is not a toggle.
+    pub fn is_pressed(&self, env: &ActionEnv) -> Option<bool> {
+        self.pressed.as_ref().map(|pressed| pressed(env))
     }
 
     /// The label with the hotkey, for a button's tooltip: `Search pages (Ctrl+P)`.
@@ -288,6 +302,28 @@ mod tests {
             for word in label.split_whitespace().filter(|w| !SMALL.contains(w)) {
                 assert!(!word.starts_with(char::is_lowercase), "{label}");
             }
+        }
+    }
+
+    #[test]
+    fn the_menus_have_the_style_and_new_folder_and_quit_has_its_keys() {
+        assert!(PRIMARY_MENU.iter().any(|s| s.contains(&"theme.toggle")));
+        assert!(NEW_MENU.iter().any(|s| s.contains(&"folder.new")));
+        let last = ["app.preferences", "help.shortcuts", "app.about"];
+        assert_eq!(PRIMARY_MENU.last(), Some(&last.as_slice()));
+        assert!(ActionRegistry::standard().get("app.quit").is_some_and(|a| a.hotkey.is_some()));
+    }
+
+    #[test]
+    fn the_toggles_of_the_panes_are_pressed_while_they_are_shown() {
+        let reg = ActionRegistry::standard();
+        for (tree_shown, right_shown) in [(true, false), (false, true)] {
+            let state = AppState { tree_shown, right_shown, ..Default::default() };
+            let env = ActionEnv { state: &state, zoom: 1.0, dark: false };
+            let pressed = |id: &str| reg.get(id).unwrap().is_pressed(&env);
+            assert_eq!(pressed("panel.left"), Some(tree_shown));
+            assert_eq!(pressed("panel.right"), Some(right_shown));
+            assert_eq!(pressed("nav.back"), None);
         }
     }
 

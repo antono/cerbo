@@ -35,6 +35,13 @@ fn refuses_a_folder_that_is_no_vault() {
     app.key("ctrl+shift+o");
     wait_words(&app, "Could not add the vault");
     shot(&app, "vaults-add-refused.png");
+    app.click_text("Details");
+    wait_dialog(&app, "message-dialog");
+    wait_words(&app, "must end in .cerbo. Rename the folder, then add it again.");
+    assert!(!has_words(&app, "cerbo vault move"), "a command of the terminal");
+    shot(&app, "vaults-add-refused-details.png");
+    app.key("Escape");
+    wait_no_dialog(&app);
     assert_eq!(registry(&app).matches("[[vaults]]").count(), 1);
     assert_eq!(app.state("vault"), json!(VAULT_ID));
 }

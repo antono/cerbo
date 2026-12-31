@@ -5,6 +5,7 @@ use crate::text;
 use adw::prelude::*;
 use cerbo_services::local::TrashEntry;
 use cerbo_services::{ServiceError, ServiceResult};
+use cerbo_ui::widgets::icon_button;
 use cerbo_ui::{AppMsg, AreaCx, Change, GitState, MainView, News, Overlay, Question, Subscription, icons};
 use gtk::glib;
 use relm4::{Component, ComponentParts, ComponentSender};
@@ -37,6 +38,8 @@ pub struct Trash {
     cx: AreaCx,
     input: relm4::Sender<Msg>,
     button: gtk::Button,
+    /// In the header bar, which also has the title.
+    close: gtk::Button,
     count: gtk::Label,
     list: gtk::ListBox,
     pages: gtk::Stack,
@@ -86,26 +89,23 @@ impl Component for Trash {
             c.send(AppMsg::CloseDrawers);
         });
 
-        let title = gtk::Label::builder()
-            .label("Trash")
+        let note = gtk::Label::builder()
+            .label("Deleted objects stay here until you empty the trash.")
             .xalign(0.0)
             .hexpand(true)
-            .css_classes(["title-2"])
-            .accessible_role(gtk::AccessibleRole::Heading)
+            .wrap(true)
+            .css_classes(["dimmed"])
             .build();
         let empty = gtk::Button::builder().name("trash-empty").label("_Empty Trash…").use_underline(true).build();
         empty.add_css_class("destructive-action");
         let i = input.clone();
         empty.connect_clicked(move |_| i.emit(Msg::AskEmpty));
-        let close = gtk::Button::builder().name("trash-close").label("_Close").use_underline(true).build();
+        let close = icon_button("trash-close", icons::CLOSE, "Close Trash");
         let c = cx.clone();
         close.connect_clicked(move |_| c.send(AppMsg::CloseOverlay));
-        let buttons = gtk::Box::builder().spacing(6).build();
-        buttons.append(&empty);
-        buttons.append(&close);
         let head = adw::WrapBox::builder().child_spacing(12).line_spacing(6).justify(adw::JustifyMode::Spread).build();
-        head.append(&title);
-        head.append(&buttons);
+        head.append(&note);
+        head.append(&empty);
 
         let list = gtk::ListBox::builder()
             .name("trash-list")
@@ -142,12 +142,6 @@ impl Component for Trash {
             .description("Deleted objects come here and can be restored.")
             .vexpand(true)
             .build();
-        let back = gtk::Button::builder().name("trash-close-empty").label("_Close").use_underline(true).build();
-        back.set_halign(gtk::Align::Center);
-        back.add_css_class("pill");
-        let c = cx.clone();
-        back.connect_clicked(move |_| c.send(AppMsg::CloseOverlay));
-        nothing.set_child(Some(&back));
         let pages = gtk::Stack::builder().vhomogeneous(false).build();
         pages.add_named(&nothing, Some("nothing"));
         pages.add_named(&scrolled, Some("list"));
@@ -174,6 +168,7 @@ impl Component for Trash {
             cx,
             input,
             button,
+            close,
             count,
             list,
             pages,
@@ -219,14 +214,16 @@ impl Component for Trash {
             }
             Msg::Restore(uuid) => self.restore(uuid),
             Msg::Restored(result) => {
-                self.restoring = None;
-                self.answered(result.map(drop));
+                let uuid = self.restoring.take().unwrap_or_default();
+                let title = self.entries.iter().find(|e| e.uuid == uuid).map_or("", |e| e.title.as_str());
+                let result = result.map(drop).map_err(|e| text::not_restored(&e.to_string(), &uuid, title));
+                self.answered(result);
             }
             Msg::AskEmpty => self.ask_empty(),
             Msg::Empty => self.empty_now(),
             Msg::Emptied(result) => {
                 self.emptying = false;
-                self.answered(result.map(drop));
+                self.answered(result.map(drop).map_err(|e| format!("Could not empty the trash: {e}")));
             }
             Msg::More => {
                 self.shown += PAGE;
@@ -239,6 +236,10 @@ impl Component for Trash {
 impl Trash {
     pub fn button(&self) -> &gtk::Button {
         &self.button
+    }
+
+    pub fn close(&self) -> &gtk::Button {
+        &self.close
     }
 
     fn state_changed(&mut self, change: Change) {
@@ -308,7 +309,7 @@ impl Trash {
         );
     }
 
-    fn answered(&mut self, result: ServiceResult<()>) {
+    fn answered(&mut self, result: Result<(), String>) {
         match result {
             Ok(()) => {
                 self.error.set_revealed(false);
@@ -316,7 +317,7 @@ impl Trash {
                 self.cx.send(AppMsg::RefreshGitStatus);
             }
             Err(e) => {
-                self.error.set_title(&e.to_string());
+                self.error.set_title(&e);
                 self.error.set_revealed(true);
             }
         }

@@ -20,11 +20,12 @@ fn check_email(text: &str) -> Check {
 
 /// Make sure commits have an author before `action` ("commit", "sync",
 /// "migration", "first commit"): ask when neither git nor Cerbo has one.
-/// `false` when the person cancelled. When the question cannot be answered,
-/// `action` goes on and gives its own error.
-pub(crate) async fn ensure(cx: &AreaCx, action: &str) -> bool {
+/// `verb` is what goes on then: "Commit". `false` when the person cancelled.
+/// When the question cannot be answered, `action` goes on and gives its own
+/// error.
+pub(crate) async fn ensure(cx: &AreaCx, action: &str, verb: &str) -> bool {
     let known = cx.wait(|s| s.git_identity()).await;
-    !must_ask(&known) || edit(cx, Some(action), "", "").await
+    !must_ask(&known) || edit(cx, Some((action, verb)), "", "").await
 }
 
 fn must_ask(known: &ServiceResult<Option<GitIdentity>>) -> bool {
@@ -48,17 +49,11 @@ pub(super) fn toggle(cx: &AreaCx) {
     });
 }
 
-async fn edit(cx: &AreaCx, action: Option<&str>, name: &str, email: &str) -> bool {
-    let verb = match action {
-        Some(action) => {
-            let last = action.rsplit(' ').next().unwrap_or(action);
-            format!("_Save and {}{}", last[..1].to_uppercase(), &last[1..])
-        }
-        None => "_Save".into(),
-    };
-    let form = Form::new("git-identity", "Git Name and Email", &verb);
-    form.describe(&match action {
-        Some(action) => format!(
+async fn edit(cx: &AreaCx, before: Option<(&str, &str)>, name: &str, email: &str) -> bool {
+    let submit = before.map_or_else(|| "_Save".into(), |(_, verb)| format!("_Save and {verb}"));
+    let form = Form::new("git-identity", "Git Identity", &submit);
+    form.describe(&match before {
+        Some((action, _)) => format!(
             "Before the {action}, give the name and email Cerbo puts on commits. Anyone who can see the repository \
              sees them."
         ),
@@ -88,7 +83,12 @@ async fn edit(cx: &AreaCx, action: Option<&str>, name: &str, email: &str) -> boo
         }
     });
     form.dialog().connect_closed(move |_| drop(tx.take()));
-    form.present(cx);
+    // The command closes it again; before a commit it must be answered.
+    if before.is_some() {
+        form.present_blocking(cx);
+    } else {
+        form.present(cx);
+    }
     rx.await.is_ok()
 }
 

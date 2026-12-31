@@ -1,18 +1,24 @@
 //! Sync, and the notice each vault gets about its remote.
 
 use super::ask::{Purpose, with_answers};
-use super::words::{RemoteAhead, is_uncommitted, stopped, sync_done};
+use super::words::{RemoteAhead, failure, is_uncommitted, stopped, sync_done};
 use super::{Git, identity};
 use cerbo_services::ServiceResult;
 use cerbo_services::daemon::SyncReport;
 use cerbo_ui::widgets::{Notice, NoticeKind};
 use cerbo_ui::{AppMsg, LeaveReason, Notification, Toast};
+use gtk::glib;
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 /// How many subjects a notice lists.
 const SUBJECTS: usize = 5;
+
+/// How long "Already up to date." stays. What has more to say stays until the
+/// person closes it.
+const SUCCESS: Duration = Duration::from_secs(20);
 
 /// What the last step did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +27,7 @@ pub(super) enum Outcome {
     /// Stopped on so many conflicts.
     Conflicts(usize),
     /// Refused: another vault has changes nobody committed.
-    Uncommitted(String),
+    Uncommitted,
     Failed(String),
 }
 
@@ -102,6 +108,35 @@ impl Git {
             self.files_changed(vault);
             self.refresh();
         }
+    }
+
+    /// The list of conflicts was read again; the notice names how many are left.
+    pub(super) fn conflicts_left(&self, vault: &str, count: usize) {
+        let told = match self.0.sync.outcome.borrow().get(vault) {
+            Some(Outcome::Conflicts(told)) => Some(*told),
+            _ => None,
+        };
+        if told.is_some_and(|told| told != count) {
+            self.set_outcome(vault, Some(Outcome::Conflicts(count)));
+        }
+    }
+
+    /// Say that a sync worked; a plain success goes by itself.
+    fn tell_done(&self, vault: &str, lines: Vec<String>) {
+        let plain = matches!(&lines[..], [only] if only.chars().count() <= 60);
+        let done = Outcome::Done(lines);
+        self.set_outcome(vault, Some(done.clone()));
+        if !plain {
+            return;
+        }
+        let (weak, vault) = (self.downgrade(), vault.to_owned());
+        glib::timeout_add_local_once(SUCCESS, move || {
+            let Some(me) = weak.upgrade() else { return };
+            let still = me.0.sync.outcome.borrow().get(&vault) == Some(&done);
+            if still {
+                me.set_outcome(&vault, None);
+            }
+        });
     }
 
     /// A sync may have stopped before the vault was opened, or before the app
@@ -202,23 +237,24 @@ impl Git {
             }
             (Some(Outcome::Conflicts(count)), _) => titled(stopped(*count)).kind(NoticeKind::Warning).button(
                 "sync-resolve",
-                "Resolve Conflicts",
+                if *count == 0 { "Finish Sync" } else { "Resolve Conflicts" },
                 run(Git::show_conflicts),
             ),
-            (Some(Outcome::Uncommitted(why)), _) => {
-                let notice = titled("Sync needs a commit first".into()).kind(NoticeKind::Warning).line(why);
+            (Some(Outcome::Uncommitted), _) => {
+                let notice = titled("Sync needs a commit first".into())
+                    .kind(NoticeKind::Warning)
+                    .line("The vault has changes that are not committed. Nothing was fetched or merged.");
                 // The dialog is about the open vault.
                 if open {
                     notice.button("sync-commit-first", "Commit First…", run(|me, v| me.commit_and_sync(&v)))
                 } else {
-                    notice
+                    notice.line("Open the vault to commit them.")
                 }
             }
-            (Some(Outcome::Failed(why)), _) => titled("Sync failed".into()).kind(NoticeKind::Error).line(why).button(
-                "sync-again",
-                "Try Again",
-                run(Git::sync),
-            ),
+            (Some(Outcome::Failed(why)), _) => titled("Sync failed".into())
+                .kind(NoticeKind::Error)
+                .line(failure(why))
+                .button("sync-again", "Try Again", run(Git::sync)),
         };
         Some(notice.on_dismiss(run(|me, v| me.dismiss_notice(&v))))
     }
@@ -245,7 +281,7 @@ impl Git {
             return self.commit_and_sync(&vault);
         }
         // A merge commit needs an author.
-        if !identity::ensure(self.cx(), "sync").await {
+        if !identity::ensure(self.cx(), "sync", "Sync").await {
             return;
         }
         match self.call_sync(&vault).await {
@@ -256,7 +292,7 @@ impl Git {
                     self.refreshed().await;
                     self.commit_and_sync(&vault);
                 } else {
-                    self.set_outcome(&vault, Some(Outcome::Uncommitted(e.message)));
+                    self.set_outcome(&vault, Some(Outcome::Uncommitted));
                 }
             }
             Some(Err(e)) => self.set_outcome(&vault, Some(Outcome::Failed(e.message))),
@@ -302,7 +338,7 @@ impl Git {
         if let SyncReport::Merged { notes, .. } = report {
             lines.extend(notes);
         }
-        self.set_outcome(vault, Some(Outcome::Done(lines)));
+        self.tell_done(vault, lines);
     }
 }
 

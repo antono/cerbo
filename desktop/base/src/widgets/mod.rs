@@ -52,7 +52,13 @@ use gtk::prelude::*;
 /// A flat button with only an icon. The tooltip is also its accessible label,
 /// so it is not optional.
 pub fn icon_button(name: &str, icon: &str, tooltip: &str) -> gtk::Button {
-    let button = gtk::Button::builder().name(name).icon_name(icon).tooltip_text(tooltip).build();
+    with_icon(gtk::Button::new(), name, icon, tooltip)
+}
+
+fn with_icon(button: gtk::Button, name: &str, icon: &str, tooltip: &str) -> gtk::Button {
+    button.set_widget_name(name);
+    button.set_icon_name(icon);
+    button.set_tooltip_text(Some(tooltip));
     button.add_css_class("flat");
     button.update_property(&[gtk::accessible::Property::Label(tooltip)]);
     button
@@ -66,15 +72,23 @@ fn focus_of(field: &impl IsA<gtk::Editable>) -> gtk::Widget {
 }
 
 /// The button of an action: icon, tooltip with the hotkey, and whether it can
-/// be pressed follow the state. The widget name is `name`.
+/// be pressed follow the state, and so does whether it looks pressed when the
+/// action is a toggle ([`actions::Action::pressed`]). The widget name is `name`.
 pub fn action_button(cx: &AreaCx, name: &str, id: &'static str) -> gtk::Button {
-    let button = icon_button(name, "", "");
+    let toggle = cx.actions.get(id).is_some_and(|a| cx.with_env(|e| a.is_pressed(e)).is_some());
+    let plain = if toggle { gtk::ToggleButton::new().upcast::<gtk::Button>() } else { gtk::Button::new() };
+    let button = with_icon(plain, name, "", "");
+    // With an action a toggle button does not change by itself.
     button.set_action_name(Some(&actions::action_name(id)));
     let refresh = {
         let (cx, button) = (cx.clone(), button.downgrade());
         move || {
             let (Some(button), Some(action)) = (button.upgrade(), cx.actions.get(id)) else { return };
-            let (icon, label, tooltip) = cx.with_env(|e| (action.icon(e), action.label(e), action.tooltip(e)));
+            let (icon, label, tooltip, pressed) =
+                cx.with_env(|e| (action.icon(e), action.label(e), action.tooltip(e), action.is_pressed(e)));
+            if let (Some(toggle), Some(pressed)) = (button.downcast_ref::<gtk::ToggleButton>(), pressed) {
+                toggle.set_active(pressed);
+            }
             button.set_icon_name(icon);
             button.set_tooltip_text(Some(&tooltip));
             button.update_property(&[gtk::accessible::Property::Label(&label)]);

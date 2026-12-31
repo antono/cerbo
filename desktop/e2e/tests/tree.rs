@@ -296,7 +296,12 @@ fn a_filter_that_hides_all_says_so() {
     app.key("Escape");
     app.gone("tree-filter-menu");
     app.get_text("Everything Is Hidden");
+    app.wait("the setting", || saved(&app).contains("\"Note\"").then_some(()));
     app.screenshot("tree-all-hidden.png");
+    app.click("tree-show-all");
+    expect_rows(&app, &["notes/", "Own", "Alpha", "Beta", "Index"]);
+    app.wait("the filter to be off", || (!app.get("tree-filter").has_class("accent")).then_some(()));
+    app.wait("the setting", || (!saved(&app).contains("\"Note\"")).then_some(()));
 }
 
 /// The list's own widget around the row of this name, which has its role.

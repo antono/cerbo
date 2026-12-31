@@ -5,7 +5,7 @@ use super::cell_picker::pick;
 use super::draft::{Draft, rename_steps, renames_to_make, warnings_for};
 use super::forms::{self, Saving};
 use super::grid::{Grid, GridEvent, Sheet, Then};
-use super::keys::{cell_edit, form_edit, needs_ids, row_is_gone, toggled};
+use super::keys::{cell_edit, form_edit, needs_ids, row_is_gone, sentence, toggled};
 use super::order::{Order, shown};
 use super::values::{refusal, stored_value};
 use super::world::{World, write};
@@ -27,15 +27,16 @@ pub struct DatabaseView {
     stack: gtk::Stack,
     failure: adw::StatusPage,
     tabs: adw::ToggleGroup,
-    table_menu: gtk::MenuButton,
-    add_column: gtk::Button,
     filter: gtk::ToggleButton,
     filter_bar: gtk::Revealer,
     filter_text: gtk::SearchEntry,
     filter_column: gtk::DropDown,
     grid: Rc<Grid>,
-    hint: gtk::Label,
-    add_row: gtk::Button,
+    /// Why the grid shows no row.
+    hint: adw::StatusPage,
+    /// In the place of all that belongs to a table, while there is none.
+    none: adw::StatusPage,
+    of_table: Vec<gtk::Widget>,
     message: gtk::Label,
     warnings: gtk::Label,
     /// The vault and the database on screen.
@@ -100,7 +101,8 @@ impl DatabaseView {
                 .build();
             filter.add_css_class("flat");
             filter.update_property(&[gtk::accessible::Property::Label("Filter Rows")]);
-            let add_column = icon_button("database-add-column", icons::TABLE, "Add a Column");
+            let add_column = icon_button("database-add-column", icons::ADD, "Add a Column");
+            add_column.set_child(Some(&adw::ButtonContent::builder().icon_name(icons::ADD).label("Column").build()));
             on(&add_column, |me| me.column_form(None));
             header.tools().append(&filter);
             header.tools().append(&add_column);
@@ -123,10 +125,31 @@ impl DatabaseView {
                 move |r| row.upgrade().map(|me| me.row_menu(r)).unwrap_or_default(),
                 move |c| column.upgrade().map(|me| me.column_menu(c)).unwrap_or_default(),
             );
-            let hint = gtk::Label::builder().name("database-hint").can_target(false).build();
-            hint.add_css_class("dimmed");
+            // The headers of the grid under it stay in reach.
+            let hint = adw::StatusPage::builder()
+                .name("database-hint")
+                .can_target(false)
+                .halign(gtk::Align::Center)
+                .valign(gtk::Align::Center)
+                .visible(false)
+                .build();
+            hint.add_css_class("compact");
             let over = gtk::Overlay::builder().child(grid.widget()).build();
             over.add_overlay(&hint);
+            let first = gtk::Button::builder().name("database-add-first-table").label("Add Table").build();
+            first.set_halign(gtk::Align::Center);
+            first.add_css_class("pill");
+            first.add_css_class("suggested-action");
+            on(&first, |me| me.add_table());
+            let none = adw::StatusPage::builder()
+                .name("database-none")
+                .icon_name(icons::DATABASE)
+                .title("No Tables")
+                .description("A database keeps its rows in tables.")
+                .child(&first)
+                .vexpand(true)
+                .visible(false)
+                .build();
             let add_row = gtk::Button::builder().name("database-add-row").halign(gtk::Align::Start).build();
             add_row.set_child(Some(&adw::ButtonContent::builder().icon_name(icons::ADD).label("Add Row").build()));
             add_row.add_css_class("flat");
@@ -142,6 +165,7 @@ impl DatabaseView {
             page.append(&bar);
             page.append(&filter_bar);
             page.append(&over);
+            page.append(&none);
             page.append(&message);
             page.append(&warnings);
             page.append(&foot);
@@ -155,6 +179,14 @@ impl DatabaseView {
             root.set_widget_name("database-viewer");
             root.append(header.widget());
             root.append(&stack);
+            let of_table: Vec<gtk::Widget> = vec![
+                bar.upcast(),
+                filter_bar.clone().upcast(),
+                over.upcast(),
+                foot.upcast(),
+                filter.clone().upcast(),
+                add_column.upcast(),
+            ];
             Self {
                 me: me.clone(),
                 cx: cx.clone(),
@@ -163,15 +195,14 @@ impl DatabaseView {
                 stack,
                 failure,
                 tabs,
-                table_menu,
-                add_column,
                 filter,
                 filter_bar,
                 filter_text,
                 filter_column,
                 grid,
                 hint,
-                add_row,
+                none,
+                of_table,
                 message,
                 warnings,
                 open: RefCell::default(),
@@ -283,7 +314,11 @@ impl DatabaseView {
     fn read_again(&self) {
         let Some(world) = self.world.borrow().clone() else { return };
         world.read_lists();
-        if self.data.borrow().is_some() && !self.grid.is_editing() {
+        let data = self.data.borrow().clone();
+        let Some(data) = data else { return };
+        // A page may be of another class now.
+        world.read_classes(&data);
+        if !self.grid.is_editing() {
             self.read();
         }
     }
@@ -331,29 +366,29 @@ impl DatabaseView {
         let Some(data) = self.data.borrow().clone() else { return };
         self.show_tabs(&data);
         let any = !data.tables.is_empty();
-        for part in [self.table_menu.upcast_ref::<gtk::Widget>(), self.grid.widget().upcast_ref()] {
-            part.set_visible(any);
-        }
-        for part in [self.add_column.upcast_ref::<gtk::Widget>(), self.filter.upcast_ref(), self.add_row.upcast_ref()] {
-            part.set_sensitive(any);
-        }
+        self.of_table.iter().for_each(|part| part.set_visible(any));
+        self.none.set_visible(!any);
         say(&self.warnings, Some(&data.warnings.join("\n")));
-        let hint = match self.sheet() {
-            None => "This database has no tables.",
-            Some(sheet) => {
-                let (columns, rows) = (sheet.table().columns.len(), sheet.table().rows.len());
-                let none_left = sheet.shown.is_empty();
-                self.show_filter_columns(&sheet);
-                self.grid.show(sheet);
-                match (columns, rows) {
-                    (0, _) => "This table has no columns.",
-                    (_, 0) => "No rows.",
-                    _ if none_left => "No row contains this.",
-                    _ => "",
-                }
+        let Some(sheet) = self.sheet() else { return };
+        let (columns, rows) = (sheet.table().columns.len(), sheet.table().rows.len());
+        let none_left = sheet.shown.is_empty();
+        self.show_filter_columns(&sheet);
+        self.grid.show(sheet);
+        let hint = match (columns, rows) {
+            (0, _) => Some((icons::TABLE, "No Columns", "Add a column to say what a row has.".to_owned())),
+            (_, 0) => Some((icons::TABLE, "No Rows", "Add a row to start this table.".to_owned())),
+            _ if none_left => {
+                let text = self.order.borrow().text.trim().to_owned();
+                Some((icons::SEARCH, "No Results Found", format!("No row contains “{text}”.")))
             }
+            _ => None,
         };
-        say(&self.hint, Some(hint));
+        self.hint.set_visible(hint.is_some());
+        if let Some((icon, title, text)) = hint {
+            self.hint.set_icon_name(Some(icon));
+            self.hint.set_title(title);
+            self.hint.set_description(Some(&glib::markup_escape_text(&text)));
+        }
     }
 
     fn show_tabs(&self, data: &Database) {
@@ -379,7 +414,6 @@ impl DatabaseView {
         if !data.tables.is_empty() {
             self.tabs.set_active(self.table.get() as u32);
         }
-        self.tabs.set_visible(!data.tables.is_empty());
         self.making.set(false);
     }
 
@@ -443,7 +477,7 @@ impl DatabaseView {
                 self.take(done.database.clone());
             }
             Err(e) => {
-                say(&self.message, Some(e));
+                say(&self.message, Some(&sentence(e)));
                 if row_is_gone(e) {
                     self.grid.end_editing();
                     self.read();
@@ -457,7 +491,7 @@ impl DatabaseView {
     async fn apply_quietly(&self, edit: DatabaseEdit) -> Result<EditResult, String> {
         let result = self.apply(edit).await;
         say(&self.message, None);
-        result
+        result.map_err(|e| sentence(&e))
     }
 
     /// The open table; one written by hand gets its row ids first.
@@ -576,9 +610,6 @@ impl DatabaseView {
             return;
         };
         let column = &sheet.table().columns[at.1];
-        if let Some(class) = column.class.clone().filter(|_| column.column_type == "page") {
-            world.read_class(class, 0);
-        }
         let value = sheet.table().rows[at.0][at.1].clone();
         let me = self.me.clone();
         let parent = self.grid.widget().upcast_ref::<gtk::Widget>();
@@ -635,7 +666,7 @@ impl DatabaseView {
             let (me, seen) = (save.upgrade(), seen.clone());
             Box::pin(async move {
                 let Some(me) = me else { return Ok(()) };
-                let sheet = if needs_ids(seen.table()) { me.with_ids().await? } else { seen };
+                let sheet = if needs_ids(seen.table()) { me.with_ids().await.map_err(|e| sentence(&e))? } else { seen };
                 if row.is_some_and(|row| row >= sheet.table().rows.len()) {
                     return Err("The row no longer exists.".into());
                 }
@@ -678,6 +709,10 @@ impl DatabaseView {
     fn add_table(&self) {
         self.spawn(async move |me| {
             let Ok(done) = me.apply(DatabaseEdit::AddTable).await else { return };
+            if done.database.tables.len() == 1 {
+                // The button that was pressed is gone.
+                me.grid.focus();
+            }
             let place = done.database.tables.iter().position(|t| Some(&t.name) == done.table.as_ref());
             if let Some(place) = place {
                 me.open_table(place);

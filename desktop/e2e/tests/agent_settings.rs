@@ -104,6 +104,51 @@ fn a_folder_outside_the_vault_is_allowed_raised_lowered_and_forbidden() {
     app.gone("agent-host-input");
 }
 
+/// Allow a folder with writing, then take it off the disk: nothing about it can
+/// be stored any more.
+#[test]
+fn a_mode_that_cannot_be_stored_is_not_shown() {
+    let setup = setup(&json!({}));
+    let docs = setup.root().join("home/docs");
+    fs::create_dir_all(&docs).unwrap();
+    let docs = fs::canonicalize(docs).unwrap();
+    let app = open(setup.picks(&[docs.display().to_string().as_str()]));
+    settings(&app);
+    let agree = || {
+        wait_dialog(&app, Some("agent-host-confirm-dialog"));
+        app.click_text("Allow");
+        wait_dialog(&app, None);
+    };
+    let refused = |write: bool| {
+        app.wait("the refusal", || app.find("agent-error")?.text().contains("docs").then_some(()));
+        app.wait("the switch to go back", || (active(&app, "agent-host-path-write") == write).then_some(()));
+        app.get_text(if write { "read and write" } else { "read only" });
+    };
+    press(&app, PAGE, "agent-host-switch");
+    agree();
+    press(&app, PAGE, "agent-host-browse");
+    wait_text(&app, "agent-host-input", &docs.display().to_string());
+    press(&app, PAGE, "agent-host-add");
+    app.get_text("read only");
+
+    fs::remove_dir(&docs).unwrap();
+    press(&app, PAGE, "agent-host-path-write");
+    agree();
+    refused(false);
+
+    fs::create_dir(&docs).unwrap();
+    press(&app, PAGE, "agent-host-path-write");
+    agree();
+    app.get_text("read and write");
+    app.gone("agent-error");
+    fs::remove_dir(&docs).unwrap();
+    // It still may write there, so the switch must not say otherwise.
+    press(&app, PAGE, "agent-host-path-write");
+    refused(true);
+    press(&app, PAGE, "agent-host-path-write");
+    refused(true);
+}
+
 #[test]
 fn a_very_wide_folder_is_warned_about_and_a_private_one_refused() {
     let app = start(json!({}));
@@ -154,6 +199,9 @@ fn an_mcp_server_is_switched_on_for_the_vault() {
     press(&app, PAGE, "agent-mcp-server-browse");
     wait_text(&app, "agent-mcp-summary", "1 of 2 on");
     app.get_text("Saved in the vault. New sessions get these.");
+    // It has the room of its text, inside the page.
+    let ([x, _, w, _], [px, _, pw, _]) = (app.get("agent-mcp-summary").bounds(), app.get(PAGE).bounds());
+    assert!(w > 45.0 && x + w <= px + pw, "{w} wide at {x}");
     let written = || fs::read_to_string(&file).unwrap_or_default();
     assert!(written().contains("[servers.browse]") && written().contains("enabled = true"), "{}", written());
     app.screenshot("agent-mcp.png");
@@ -169,6 +217,27 @@ fn a_broken_mcp_file_is_told() {
     let app = open(setup);
     settings(&app);
     app.wait("the error", || app.find("agent-mcp-error")?.text().contains("mcp.toml").then_some(()));
+}
+
+#[test]
+fn an_mcp_switch_that_cannot_be_stored_goes_back() {
+    let app = open(with_servers());
+    let file = app.vault().join("mcp.toml");
+    settings(&app);
+    wait_text(&app, "agent-mcp-summary", "All 2 off");
+    let broken = "servers = [137";
+    fs::write(&file, broken).unwrap();
+    press(&app, PAGE, "agent-mcp-server-browse");
+    app.wait("the error", || app.find("agent-mcp-error")?.text().contains("mcp.toml").then_some(()));
+    wait_on(&app, "agent-mcp-server-browse", false);
+    assert_eq!(app.get("agent-mcp-summary").text(), "All 2 off");
+    assert_eq!(fs::read_to_string(&file).unwrap(), broken, "the file is left as it is");
+    // Once the file is good again, so is the switch.
+    fs::remove_file(&file).unwrap();
+    press(&app, PAGE, "agent-mcp-server-browse");
+    wait_text(&app, "agent-mcp-summary", "1 of 2 on");
+    wait_on(&app, "agent-mcp-server-browse", true);
+    app.gone("agent-mcp-error");
 }
 
 /// OpenCode, Codex and Antigravity, each the scripted agent and signed in.

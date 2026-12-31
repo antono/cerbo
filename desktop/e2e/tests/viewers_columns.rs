@@ -193,6 +193,65 @@ fn a_yes_no_cell_toggles() {
 }
 
 #[test]
+fn a_click_beside_an_edited_cell_only_ends_the_edit() {
+    let app = hardware();
+    app.double_click("cell-c1-name");
+    app.get("database-cell-input");
+    app.key("ctrl+a");
+    app.type_text("Tower");
+    app.click("cell-c2-ready");
+    saves(&app, 0, "name", "Tower");
+    app.gone("database-cell-input");
+    app.settle();
+    assert_eq!(cell(&app, 1, "ready"), "");
+
+    app.double_click("cell-c1-price");
+    app.get("database-cell-input");
+    app.key("ctrl+a");
+    app.type_text("many");
+    app.click("cell-c2-ready");
+    app.get("database-message");
+    app.settle();
+    app.get("database-message");
+    assert_eq!((cell(&app, 0, "price").as_str(), cell(&app, 1, "ready").as_str()), ("1200", ""));
+}
+
+/// A note with a class, or the same one with another class.
+fn typed_note(vault: &Path, uuid: &str, class: &str, title: &str) {
+    let slug = title.to_lowercase().replace(' ', "-");
+    let types = format!(
+        "a schema:NoteDigitalDocument, <cerbo:///{VOCABULARY}#{class}> ;\n\tschema:name \"{title}\" ;\n\tcerbo:slug \"{slug}\""
+    );
+    object(vault, uuid, &types, &[("page.md", &format!("# {title}\n"))]);
+}
+
+#[test]
+fn an_open_list_follows_the_vault() {
+    const NEWER: &str = "b7000137-0000-4000-8000-000000000006";
+    let app = whole(fill, HARDWARE);
+    app.resize((1900, 760));
+    app.wait("the class to be known", || app.get("cell-c2-gpu").has_class("not-of-class").then_some(()));
+    // Beside the link, which would open its page.
+    let [x, y, w, h] = app.get("cell-c2-gpu").bounds();
+    app.press_at(1, (x + w - 4.0, y + h / 2.0));
+    app.key("F2");
+    app.get(&format!("ref-picker-row-cerbo:///{GPU}"));
+    typed_note(&app.vault(), NEWER, "GPU", "RTX 137");
+    app.get(&format!("ref-picker-row-cerbo:///{NEWER}"));
+    app.get(&format!("multi-chip-cerbo:///{CPU}"));
+}
+
+#[test]
+fn a_page_that_changes_its_class_is_marked_anew() {
+    let app = whole(fill, HARDWARE);
+    app.resize((1900, 760));
+    app.wait("the class to be known", || app.get("cell-c2-gpu").has_class("not-of-class").then_some(()));
+    typed_note(&app.vault(), CPU, "GPU", "Ryzen graphics");
+    shows(&app, "cell-c2-gpu", "Ryzen graphics");
+    app.wait("the page to be of the class", || (!app.get("cell-c2-gpu").has_class("not-of-class")).then_some(()));
+}
+
+#[test]
 fn several_values_are_taken_out_and_added() {
     let app = hardware();
     app.double_click("cell-c1-tags");
@@ -288,6 +347,21 @@ fn text_becomes_a_choice_of_its_values() {
 }
 
 #[test]
+fn a_type_that_the_cells_do_not_fit_is_refused() {
+    let app = hardware();
+    column_menu(&app, "name", "Edit Column…");
+    app.get("retype-column-dialog");
+    choose_type(&app, "retype-column", "Number");
+    app.click("retype-column-submit");
+    let refusal =
+        app.wait("the refusal", || app.find("retype-column-message").filter(|m| m.visible() && !m.text().is_empty()));
+    assert!(refusal.text().starts_with("Column “name” keeps its type: 2 cells do not fit"), "{}", refusal.text());
+    assert!(refusal.text().ends_with('.'), "{}", refusal.text());
+    assert_eq!(column(&app, "name").unwrap().column_type, "string");
+    assert_eq!((cell(&app, 0, "name").as_str(), cell(&app, 1, "name").as_str()), ("Workstation", "Laptop"));
+}
+
+#[test]
 fn an_option_is_renamed_in_its_cells_and_a_used_one_stays() {
     let app = hardware();
     column_menu(&app, "status", "Edit Column…");
@@ -307,7 +381,9 @@ fn an_option_is_renamed_in_its_cells_and_a_used_one_stays() {
     app.get("retype-column-dialog");
     app.click("retype-column-option-remove");
     app.click("retype-column-submit");
-    app.wait("the refusal", || app.find("retype-column-message").filter(|m| m.visible() && !m.text().is_empty()));
+    let refusal =
+        app.wait("the refusal", || app.find("retype-column-message").filter(|m| m.visible() && !m.text().is_empty()));
+    assert_eq!(refusal.text(), "Option “wanted” cannot be deleted: 1 cell uses it.");
     app.screenshot("columns-refused.png");
     assert_eq!(options(&app, "status"), ["wanted", "built"]);
 }

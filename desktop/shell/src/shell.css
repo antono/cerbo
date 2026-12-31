@@ -3,6 +3,11 @@
   background-color: var(--window-bg-color);
 }
 
+/* The bar at the bottom of a narrow window stays free. */
+.has-bottom-bar toast {
+  margin-bottom: 4.75rem;
+}
+
 /* Text of the open object that is not saved yet. */
 .unsaved-dot {
   min-width: 0.5rem;

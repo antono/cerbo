@@ -103,6 +103,40 @@ pub fn row_is_gone(error: &str) -> bool {
     error.contains("no longer exists")
 }
 
+/// What core refused, as a sentence: it answers programs as well, with lower
+/// case, straight quotes and `1 cells`.
+pub fn sentence(refusal: &str) -> String {
+    let text = refusal
+        .replace(": 1 cells use it", ": 1 cell uses it")
+        .replace(": 1 cells do not fit", ": 1 cell does not fit");
+    let mut out = String::new();
+    let (mut open, mut chars) = (false, text.chars().peekable());
+    while let Some(c) = chars.next() {
+        match c {
+            // Inside of quotes these two have a backslash before them.
+            '\\' if open && matches!(chars.peek(), Some('"' | '\\')) => out.extend(chars.next()),
+            '"' => {
+                out.push(if open { '”' } else { '“' });
+                open = !open;
+            }
+            c => out.push(c),
+        }
+    }
+    if open {
+        // These quotes were no pairs.
+        out = text;
+    }
+    // A path stays as it is.
+    let is_word = out.split_whitespace().next().is_some_and(|w| w.chars().all(char::is_alphabetic));
+    if let Some(first) = out.chars().next().filter(|_| is_word) {
+        out.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+    }
+    if out.ends_with(|c: char| c.is_alphanumeric() || c == '”') {
+        out.push('.');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +209,26 @@ mod tests {
         let cells = [("title".to_owned(), "Solaris".to_owned())].into();
         let added = form_edit(&books(), None, &values(["Solaris", "", ""]));
         assert_eq!(added, Some(DatabaseEdit::AddRow { table: "books".into(), cells }));
+    }
+
+    #[test]
+    fn a_refusal_of_core_becomes_a_sentence() {
+        for (core, said) in [
+            (
+                r#"option "wanted" cannot be deleted: 1 cells use it"#,
+                "Option “wanted” cannot be deleted: 1 cell uses it.",
+            ),
+            (r#"option "a" cannot be deleted: 21 cells use it"#, "Option “a” cannot be deleted: 21 cells use it."),
+            (
+                r#"column "title" keeps its type: 1 cells do not fit a number, starting with "5\" disk""#,
+                "Column “title” keeps its type: 1 cell does not fit a number, starting with “5\" disk”.",
+            ),
+            (r#"tables/books.csv: a stray " here"#, r#"tables/books.csv: a stray " here."#),
+            ("Already a sentence.", "Already a sentence."),
+            ("", ""),
+        ] {
+            assert_eq!(sentence(core), said);
+        }
     }
 
     #[test]

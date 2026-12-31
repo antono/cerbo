@@ -104,6 +104,19 @@ set `CERBO_DESKTOP_BIN`. It needs the daemon and the fake agent too: see
 | Version script | `python3 -m unittest discover -s scripts -p 'test_version.py'` | also a flake check |
 | Desktop end-to-end | `bun run test:e2e` | see below; `bun run test:e2e:parallel` is the faster way to run all of it |
 
+### The native desktop
+
+`desktop/test.sh` builds `cerbo-gtk` and runs its unit and e2e tests on
+displays of their own (Xvfb), so nothing appears on yours and no vault of
+yours is touched. More in [desktop/README.md](../desktop/README.md).
+
+```bash
+desktop/test.sh                    # everything
+desktop/test.sh tree               # one area
+desktop/test.sh --e2e window       # some e2e tests
+nix build .#cerbo-gtk              # the package
+```
+
 ### End-to-end
 
 The e2e suite drives the built desktop app through `tauri-driver` and
@@ -240,6 +253,7 @@ core/        cerbo-core: vault store, RDF metadata, semantic index, search
 cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
 cerboid/     the daemon: vault owner, MCP server (`cerbo mcp`), agent sessions
 src-tauri/   cerbo-desktop: Tauri commands, window, icons
+desktop/     cerbo-gtk: the native desktop (GTK 4, libadwaita, relm4), its crates and e2e tests
 src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite
 test-vault.cerbo/  fixture vault (flat layout) copied by the e2e suite

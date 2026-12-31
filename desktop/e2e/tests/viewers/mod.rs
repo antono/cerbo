@@ -45,7 +45,10 @@ pub fn alone_with(setup: Setup, fill: fn(&Path), uuid: &str) -> App {
 
 /// The whole program with `uuid` open.
 pub fn whole(fill: fn(&Path), uuid: &str) -> App {
-    let setup = Setup::new().vault();
+    whole_with(Setup::new().vault(), fill, uuid)
+}
+
+pub fn whole_with(setup: Setup, fill: fn(&Path), uuid: &str) -> App {
     fill(&setup.vault_path());
     let app = setup.arg(format!("cerbo:///{uuid}")).start();
     app.wait_state("open", &json!(uuid));

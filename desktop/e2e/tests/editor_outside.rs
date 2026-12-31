@@ -61,7 +61,7 @@ fn a_draft_waits_for_the_answer_and_the_file_can_win() {
     let outside = "# Trip\n\nfrom outside\n";
     clash(&app, &uuid, "my draft", outside);
     app.get_text("External Changes Detected");
-    for button in ["Preview Diff", "Load Changes", "Overwrite"] {
+    for button in ["Cancel", "Preview Diff", "Load Changes", "Overwrite"] {
         app.get_text(button);
     }
     // Longer than an edit waits: the save must not come before the answer.
@@ -81,14 +81,89 @@ fn a_draft_waits_for_the_answer_and_the_file_can_win() {
     assert_eq!(file(&app, &uuid), later);
 }
 
+/// Close the question without an answer.
+fn put_off(app: &App) {
+    app.key("Escape");
+    app.wait("no question", || dialog(app).is_null().then_some(()));
+    app.wait("the banner", || app.find("external-change-banner").filter(|n| n.bounds()[3] > 20.0));
+    app.settle();
+    app.wait("the focus", || (app.get(PAGE).0["focus"] == true).then_some(()));
+}
+
+fn no_banner(app: &App) {
+    app.wait("the banner to go", || {
+        let shown = app.tree().into_iter().any(|n| n.name() == "external-change-banner" && n.bounds()[3] > 1.0);
+        (!shown).then_some(())
+    });
+}
+
 #[test]
-fn escape_and_overwrite_keep_the_draft() {
+fn escape_keeps_both_texts_and_the_question() {
+    let (app, uuid) = whole(START);
+    write(&app);
+    let outside = "# Trip\n\nfrom outside\n";
+    clash(&app, &uuid, "one", outside);
+    put_off(&app);
+    app.screenshot("editor-conflict-later.png");
+    // Typing goes on, and no later save takes the text on disk away.
+    app.type_text("two");
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(file(&app, &uuid), outside);
+    assert_eq!(text(&app), "# Trip\n\nbody\nonetwo");
+    assert_eq!(app.state("unsaved"), true);
+    // Another change is no reason to ask again by itself.
+    let later = "# Trip\n\nfrom outside, later\n";
+    replace_file(&path(&app, &uuid), later);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(dialog(&app).is_null());
+    // The page is not left before there is an answer.
+    app.key("ctrl+w");
+    wait_question(&app);
+    assert_eq!(app.state("open"), json!(uuid));
+    assert_eq!(file(&app, &uuid), later);
+    put_off(&app);
+    assert_eq!(app.state("open"), json!(uuid));
+    app.click_text("Choose…");
+    wait_question(&app);
+    app.click_text("Load Changes");
+    wait_text(&app, later);
+    no_banner(&app);
+    assert_eq!(app.state("unsaved"), false);
+    // Saving goes on as before.
+    app.key("ctrl+End");
+    app.type_text("137");
+    wait_file(&app, &uuid, "# Trip\n\nfrom outside, later\n137");
+}
+
+#[test]
+fn a_draft_taken_back_needs_no_answer() {
+    let (app, uuid) = whole(START);
+    write(&app);
+    let outside = "# Trip\n\nfrom outside\n";
+    clash(&app, &uuid, "x", outside);
+    put_off(&app);
+    app.key("BackSpace");
+    wait_text(&app, outside);
+    no_banner(&app);
+    assert_eq!(app.state("unsaved"), false);
+    assert!(dialog(&app).is_null());
+    assert_eq!(file(&app, &uuid), outside);
+}
+
+#[test]
+fn overwrite_keeps_the_draft() {
     let (app, uuid) = whole(START);
     write(&app);
     clash(&app, &uuid, "one", "# Trip\n\nfrom outside\n");
-    app.key("Escape");
+    put_off(&app);
+    app.click_text("Choose…");
+    wait_question(&app);
+    app.click_text("Overwrite");
     wait_file(&app, &uuid, "# Trip\n\nbody\none");
     app.wait_state("unsaved", &json!(false));
+    no_banner(&app);
+    app.wait("the text again", || dialog(&app).is_null().then_some(()));
+    app.wait("the focus", || (app.get(PAGE).0["focus"] == true).then_some(()));
     clash(&app, &uuid, "two", "# Trip\n\nfrom outside\n");
     app.click_text("Overwrite");
     wait_file(&app, &uuid, "# Trip\n\nbody\nonetwo");
@@ -144,12 +219,12 @@ fn the_question_fits_a_phone() {
             });
         }
     };
-    reach(&["Preview Diff", "Load Changes", "Overwrite"]);
+    reach(&["Cancel", "Preview Diff", "Load Changes", "Overwrite"]);
     app.screenshot("editor-conflict-phone.png");
     app.click_text("Preview Diff");
     app.get("external-change-diff");
     wait_said(&app, "from outside");
-    reach(&["Load Changes", "Overwrite"]);
+    reach(&["Cancel", "Load Changes", "Overwrite"]);
     app.screenshot("editor-conflict-diff-phone.png");
     app.click_text("Overwrite");
     wait_file(&app, &uuid, "# Trip\n\nbody\nmy draft");

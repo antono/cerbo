@@ -8,6 +8,7 @@
 use crate::logic::agents::{self, View};
 use crate::logic::feed::{self, SessionView};
 use crate::logic::queue::{self, Draft, Queues, Waiting};
+use crate::logic::sessions::Start;
 use crate::logic::{choices, permission, sentence, sessions};
 use cerbo_core::agent::AgentPermission;
 use cerbo_core::host_access::HostSettings;
@@ -31,7 +32,6 @@ const PAGE: usize = 500;
 const UNNAMED: &str = "New session";
 /// A fast stream is drawn once per batch.
 const BATCH: Duration = Duration::from_millis(40);
-const START_LIMIT: Duration = Duration::from_secs(60);
 /// Where the chosen agent is kept in the settings of this computer.
 const SETTINGS: (&str, &str) = ("agent", "selected");
 
@@ -56,6 +56,9 @@ pub struct Data {
     pub host: HostSettings,
     /// About the path that was allowed last.
     pub host_warning: Option<String>,
+    /// Grows when a setting of the vault could not be stored: its control has
+    /// moved already and must go back.
+    pub refused: u64,
     /// The last thing that failed, until the next action.
     pub error: Option<String>,
     /// The agent of a session the daemon is still making.
@@ -157,10 +160,56 @@ impl Data {
         gap
     }
 
+    /// Take in the events of the batch.
+    fn take_batch(&mut self) -> Taken {
+        let mut fresh: Vec<(String, Vec<SessionEvent>)> = Vec::new();
+        let mut taken = Taken::default();
+        for (id, event) in std::mem::take(&mut self.batch) {
+            match self.sessions.iter_mut().find(|s| s.id == id) {
+                None => taken.unknown = true,
+                Some(session) => {
+                    session.updated_at.clone_from(&event.at);
+                    match &event.body {
+                        SessionEventBody::State { state, .. } => session.state = *state,
+                        // The daemon names a session after its first message.
+                        SessionEventBody::UserMessage { .. } if session.title == UNNAMED => taken.unknown = true,
+                        _ => {}
+                    }
+                }
+            }
+            match &event.body {
+                SessionEventBody::State { .. } => drop(self.awaiting.remove(&id)),
+                SessionEventBody::PageChanged { path, .. } if !taken.changed.contains(path) => {
+                    taken.changed.push(path.clone());
+                }
+                _ => {}
+            }
+            if self.events.contains_key(&id) || self.active.as_ref() == Some(&id) {
+                match fresh.iter_mut().find(|(session, _)| *session == id) {
+                    Some((_, events)) => events.push(event),
+                    None => fresh.push((id, vec![event])),
+                }
+            }
+        }
+        taken.gaps = fresh.into_iter().filter_map(|(id, events)| self.merge(&id, events).then_some(id)).collect();
+        taken
+    }
+
     /// Where to go on reading a session.
     fn held_to(&self, session: &str) -> u64 {
         self.events.get(session).map_or(0, |e| feed::last_contiguous(e))
     }
+}
+
+/// What a batch of events asks for.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Taken {
+    /// Sessions that miss events: read them.
+    gaps: Vec<String>,
+    /// The list lacks a session or its name.
+    unknown: bool,
+    /// The objects the agent wrote.
+    changed: Vec<String>,
 }
 
 struct Inner {
@@ -514,9 +563,9 @@ impl Store {
                 return false;
             }
             let state = self.read().state_of(id);
-            let problem = match state {
-                Some(SessionState::Starting) if begun.elapsed() > START_LIMIT => "the agent did not start in time",
-                Some(SessionState::Starting) => {
+            let problem = match sessions::start(state, begun.elapsed()) {
+                Start::Ready => return true,
+                Start::Waiting => {
                     if read.elapsed() > Duration::from_secs(2) {
                         read = Instant::now();
                         self.read_sessions().await;
@@ -524,9 +573,7 @@ impl Store {
                     glib::timeout_future(Duration::from_millis(50)).await;
                     continue;
                 }
-                Some(SessionState::Failed) => "the agent failed to start",
-                Some(SessionState::Ended) => "the session ended",
-                _ => return true,
+                Start::Problem(problem) => problem,
             };
             if self.read().error.is_none() {
                 self.fail_with(problem);
@@ -789,7 +836,12 @@ impl Store {
         let me = self.clone();
         let work: Work<T> = Box::new(move |s| work(s, &vault));
         self.0.cx.write(work, move |answer| match answer {
-            Err(e) => me.fail(&e),
+            Err(e) => {
+                if me.is_current(epoch) {
+                    me.edit(|d| d.refused += 1);
+                }
+                me.fail(&e);
+            }
             Ok(answer) if me.is_current(epoch) => me.edit(|d| keep(d, answer)),
             Ok(_) => {}
         });
@@ -854,38 +906,7 @@ impl Store {
 
     fn flush(&self) {
         self.0.flushing.set(false);
-        let (gaps, unknown, changed) = self.edit(|d| {
-            let mut fresh: Vec<(String, Vec<SessionEvent>)> = Vec::new();
-            let (mut unknown, mut changed) = (false, Vec::new());
-            for (id, event) in std::mem::take(&mut d.batch) {
-                match d.sessions.iter_mut().find(|s| s.id == id) {
-                    None => unknown = true,
-                    Some(session) => {
-                        session.updated_at.clone_from(&event.at);
-                        match &event.body {
-                            SessionEventBody::State { state, .. } => session.state = *state,
-                            // The daemon names a session after its first message.
-                            SessionEventBody::UserMessage { .. } if session.title == UNNAMED => unknown = true,
-                            _ => {}
-                        }
-                    }
-                }
-                match &event.body {
-                    SessionEventBody::State { .. } => drop(d.awaiting.remove(&id)),
-                    SessionEventBody::PageChanged { path, .. } if !changed.contains(path) => changed.push(path.clone()),
-                    _ => {}
-                }
-                if d.events.contains_key(&id) || d.active.as_ref() == Some(&id) {
-                    match fresh.iter_mut().find(|(session, _)| *session == id) {
-                        Some((_, events)) => events.push(event),
-                        None => fresh.push((id, vec![event])),
-                    }
-                }
-            }
-            let gaps: Vec<String> =
-                fresh.into_iter().filter_map(|(id, events)| d.merge(&id, events).then_some(id)).collect();
-            (gaps, unknown, changed)
-        });
+        let Taken { gaps, unknown, changed } = self.edit(Data::take_batch);
         let me = self.clone();
         self.spawn(async move {
             if unknown {
@@ -913,5 +934,49 @@ impl Store {
         if reload {
             cx.send(AppMsg::ReloadPage { uuid: uuid.into() });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::logic::feed::Body;
+    use crate::logic::feed::tests::log;
+    use serde_json::json;
+
+    /// The events 1 to 5 of a session, each a message of one word.
+    fn events() -> Vec<SessionEvent> {
+        let words = ["one", "two", "three", "four", "five"];
+        log(words.iter().map(|w| json!({"type": "error", "message": w})).collect())
+    }
+
+    fn shown(d: &Data) -> Vec<&str> {
+        let items = d.view.items.iter();
+        items
+            .map(|i| match &i.body {
+                Body::Notice { text, .. } => text.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_gap_in_the_live_events_is_read_from_where_it_starts() {
+        let all = events();
+        let mut d = Data { active: Some("s137".into()), ..Default::default() };
+        d.merge("s137", all[..2].to_vec());
+        let live = |d: &mut Data, at: usize| {
+            d.batch.push(("s137".into(), all[at].clone()));
+            d.take_batch().gaps
+        };
+        // The third is missing: ask for all after the second.
+        assert_eq!(live(&mut d, 3), ["s137"]);
+        assert_eq!(d.held_to("s137"), 2);
+        assert_eq!(shown(&d), ["one", "two", "four"]);
+        // What is read then may have more than was missing.
+        assert!(!d.merge("s137", all[2..4].to_vec()));
+        assert_eq!(live(&mut d, 4), Vec::<String>::new(), "nothing is missing any more");
+        assert_eq!(live(&mut d, 1), Vec::<String>::new(), "one that is known");
+        assert_eq!(shown(&d), ["one", "two", "three", "four", "five"]);
     }
 }

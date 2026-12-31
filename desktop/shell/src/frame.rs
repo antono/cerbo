@@ -172,6 +172,10 @@ impl Frame {
             .build();
         root.set_child(Some(&outer));
         root.add_overlay(cx.notices.widget());
+        keep_bars_free(cx.notices.widget(), &outer, &left, &content);
+        // The buttons of the window are larger than the others when zoomed.
+        let bars = gtk::SizeGroup::new(gtk::SizeGroupMode::Vertical);
+        [&left_header, &header, &right_header].into_iter().for_each(|bar| bars.add_widget(bar));
         // GTK tells no widget its width but a drawing area.
         let ruler = gtk::DrawingArea::builder().valign(gtk::Align::Start).height_request(1).can_target(false).build();
         let input = sender.input_sender().clone();
@@ -360,7 +364,13 @@ impl Frame {
         }));
 
         self.movable.iter().for_each(|m| m.place(narrow));
-        self.bottom.set_visible(narrow && object.is_some());
+        let bottom = narrow && object.is_some();
+        self.bottom.set_visible(bottom);
+        if bottom {
+            cx.window.add_css_class("has-bottom-bar");
+        } else {
+            cx.window.remove_css_class("has-bottom-bar");
+        }
         self.page_menu.set_visible(is_page && matches!(view, MainView::Editor | MainView::Preview));
         self.unsaved.set_visible(unsaved);
         let menu = if unsaved { "Page Menu (unsaved changes)" } else { "Page Menu" };
@@ -394,6 +404,37 @@ impl Placement {
     pub fn unit() -> f64 {
         adw::LengthUnit::Sp.to_px(1.0, gtk::Settings::default().as_ref())
     }
+}
+
+/// Keep the notices above the bars at the bottom: those of the content, and
+/// those of the sidebar while it covers the content.
+fn keep_bars_free(
+    notices: &gtk::Widget,
+    outer: &adw::OverlaySplitView,
+    left: &adw::ToolbarView,
+    content: &adw::ToolbarView,
+) {
+    let parts = (notices.downgrade(), outer.downgrade(), left.downgrade(), content.downgrade());
+    let lift = move || {
+        let parts = (parts.0.upgrade(), parts.1.upgrade(), parts.2.upgrade(), parts.3.upgrade());
+        let (Some(notices), Some(outer), Some(left), Some(content)) = parts else { return };
+        let covered = outer.is_collapsed() && outer.shows_sidebar();
+        let bar = content.bottom_bar_height().max(if covered { left.bottom_bar_height() } else { 0 });
+        if notices.margin_bottom() != bar + 12 {
+            notices.set_margin_bottom(bar + 12);
+        }
+    };
+    // Not in the middle of a layout, where the heights are told.
+    let soon = Rc::new(move || {
+        glib::idle_add_local_once(lift.clone());
+    });
+    for bars in [left, content] {
+        let soon = Rc::clone(&soon);
+        bars.connect_bottom_bar_height_notify(move |_| soon());
+    }
+    let s = Rc::clone(&soon);
+    outer.connect_show_sidebar_notify(move |_| s());
+    outer.connect_collapsed_notify(move |_| soon());
 }
 
 /// When a side pane folds away, GTK moves the focus to the header bar and the

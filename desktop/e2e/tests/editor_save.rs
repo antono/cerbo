@@ -365,3 +365,48 @@ fn the_end_of_a_large_page_is_in_sight_on_a_phone() {
         (y > top && y < top + height).then_some(())
     });
 }
+
+#[test]
+fn a_page_that_cannot_be_read_leaves_the_open_one() {
+    let (app, uuid) = whole("# Trip\n\nbody 137\n");
+    let steps = app.state("steps");
+    let other = path(&app, TEST_PAGE);
+    let allow = |mode| std::fs::set_permissions(&other, std::fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o000);
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    wait_said(&app, "Could not read the page: ");
+    assert_eq!(app.state("open"), json!(uuid));
+    assert_eq!(app.state("text"), "# Trip\n\nbody 137\n");
+    assert_eq!(app.state("steps"), steps);
+    allow(0o644);
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait_state("open", &json!(TEST_PAGE));
+}
+
+#[test]
+fn a_save_reads_no_lists_again() {
+    let (app, uuid) = whole("# Trip\n\nbody\n");
+    write(&app);
+    app.wait_state("daemon", &json!("Connected"));
+    // What comes with the start is over when nothing came for a while.
+    let lists = || ed(&app)["lists"].as_u64().unwrap();
+    app.wait("the start to end", || {
+        let before = lists();
+        std::thread::sleep(Duration::from_millis(1000));
+        (lists() == before).then_some(())
+    });
+    let before = lists();
+    end(&app);
+    app.type_text("one");
+    wait_file(&app, &uuid, "# Trip\n\nbody\none");
+    app.type_text(" two");
+    wait_file(&app, &uuid, "# Trip\n\nbody\none two");
+    // Longer than the watcher gathers changes before it tells of them.
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(lists(), before);
+    // Another title is news for the lists.
+    app.key("ctrl+Home");
+    app.key("End");
+    app.type_text(" 137");
+    app.wait("the lists", || (lists() > before).then_some(()));
+}

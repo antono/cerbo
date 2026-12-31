@@ -38,6 +38,13 @@ pub fn zoom_at(view: View, factor: f64, at: (f64, f64)) -> View {
     View { scale, x: at.0 - (at.0 - view.x) * k, y: at.1 - (at.1 - view.y) * k }
 }
 
+/// Two fingers: `factor` times larger around `from`, the point between them,
+/// which then moves with them to `to`.
+pub fn pinched(view: View, factor: f64, from: (f64, f64), to: (f64, f64)) -> View {
+    let view = zoom_at(view, factor, from);
+    View { x: view.x + to.0 - from.0, y: view.y + to.1 - from.1, ..view }
+}
+
 /// The wheel's factor for a way in pixels; down makes it smaller.
 pub fn wheel_factor(pixels: f64) -> f64 {
     (-pixels * 0.002).exp()
@@ -74,6 +81,17 @@ mod tests {
             let (a, b) = (content(view), content(zoom_at(view, factor, at)));
             assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn two_fingers_keep_what_is_between_them() {
+        let view = View { scale: 1.0, x: 100.0, y: 50.0 };
+        let (from, to) = ((300.0, 200.0), (337.0, 180.0));
+        let pinched = pinched(view, 1.37, from, to);
+        assert_eq!(pinched.scale, 1.37);
+        let content = |v: View, at: (f64, f64)| ((at.0 - v.x) / v.scale, (at.1 - v.y) / v.scale);
+        let (a, b) = (content(view, from), content(pinched, to));
+        assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{a:?} {b:?}");
     }
 
     #[test]

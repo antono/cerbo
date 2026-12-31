@@ -212,6 +212,8 @@ fn the_schema_shows_the_same_selection() {
     is_selected(&app, "my:Food");
     let top = |name: &str| app.get(&format!("ontology-node-{name}")).bounds()[1];
     assert!(top("my:Soup") > top("my:Dish"), "a subclass stands below its parent");
+    let wide = |name: &str| app.get(name).bounds()[2];
+    assert!(wide("ontology-graph") > wide("ontology-card"), "the graph has most of the room");
     app.screenshot("ontology-schema.png");
     app.click("ontology-node-my:Soup");
     is_selected(&app, "my:Soup");

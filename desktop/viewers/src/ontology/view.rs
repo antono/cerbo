@@ -86,6 +86,9 @@ fn count(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
+/// Of the card beside the graph.
+const CARD_WIDTH: i32 = 300;
+
 impl Tools {
     fn new(header: &Header) -> Self {
         let views = adw::ToggleGroup::builder().name("ontology-views").valign(gtk::Align::Center).build();
@@ -127,6 +130,9 @@ impl About {
         let (prefix, meta, description) =
             (line("ontology-prefix"), line("ontology-meta"), line("ontology-description"));
         prefix.add_css_class("monospace");
+        // An address is one line, whole in its tooltip.
+        prefix.set_wrap(false);
+        prefix.set_ellipsize(pango::EllipsizeMode::Middle);
         // A long description must not push the vocabulary off the screen.
         description.set_lines(2);
         description.set_ellipsize(pango::EllipsizeMode::End);
@@ -150,7 +156,9 @@ impl About {
         meta.extend(data.source.as_deref().filter(|s| !s.is_empty()).map(|source| format!("from {source}")));
         say(&self.meta, Some(&meta.join(" · ")));
         let namespace = data.namespace.as_deref().unwrap_or("");
-        say(&self.prefix, data.prefix.as_deref().map(|p| format!("{p}: {namespace}")).as_deref());
+        let prefix = data.prefix.as_deref().map(|p| format!("{p}: {namespace}"));
+        say(&self.prefix, prefix.as_deref());
+        self.prefix.set_tooltip_text(prefix.as_deref());
         say(&self.description, v.description.as_deref());
         self.description.set_tooltip_text(v.description.as_deref());
         if let Some(warning) = &data.warning {
@@ -227,21 +235,31 @@ impl OntologyView {
             let scope = gtk::Button::builder()
                 .name("ontology-schema-scope")
                 .halign(gtk::Align::Start)
-                .valign(gtk::Align::Start)
                 .margin_start(12)
-                .margin_top(12)
+                .margin_top(6)
+                .margin_bottom(6)
                 .visible(false)
                 .build();
-            scope.add_css_class("osd");
             let over = gtk::Overlay::builder().name("ontology-schema").child(&graph).hexpand(true).build();
-            over.add_overlay(&scope);
             over.add_overlay(&zoom_buttons(&graph));
             let side = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             side.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-            places.beside_graph.set_width_request(300);
-            side.append(&places.beside_graph);
+            places.beside_graph.set_width_request(CARD_WIDTH);
+            // Long names wrap in the card instead of taking the graph's room.
+            let held = adw::Clamp::builder()
+                .maximum_size(CARD_WIDTH)
+                .tightening_threshold(CARD_WIDTH)
+                .child(&places.beside_graph)
+                .build();
+            held.set_hexpand(false);
+            side.append(&held);
+            side.set_hexpand(false);
+            // The button has a row of its own: over the graph it covers classes.
+            let schema = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            schema.append(&scope);
+            schema.append(&over);
             let beside = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            beside.append(&over);
+            beside.append(&schema);
             beside.append(&side);
             let sheet = adw::BottomSheet::builder()
                 .content(&beside)

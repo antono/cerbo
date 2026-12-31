@@ -3,7 +3,7 @@
 
 use super::around::moved;
 use super::values::one;
-use super::world::World;
+use super::world::{TRIES, World};
 use adw::prelude::*;
 use cerbo_core::database::{Column, Database};
 use cerbo_ui::icons;
@@ -29,6 +29,10 @@ struct Picking {
     clear: gtk::Button,
     error: gtk::Label,
     values: RefCell<Vec<String>>,
+    /// What the list has now.
+    offered: RefCell<Vec<Choice>>,
+    /// Kept for [`World::follow`].
+    renew: RefCell<Option<Rc<dyn Fn()>>>,
     /// Escape was pressed: nothing is kept.
     dropped: Cell<bool>,
     done: RefCell<Option<Done>>,
@@ -77,6 +81,8 @@ pub fn pick(
         create: button("ref-picker-create", ""),
         clear: button("ref-picker-none", "None"),
         error: label("ref-picker-error", "error"),
+        offered: RefCell::default(),
+        renew: RefCell::default(),
         values: RefCell::new(column.values(value).into_iter().map(Into::into).collect()),
         dropped: Cell::new(false),
         done: RefCell::new(Some(Box::new(done) as Done)),
@@ -105,6 +111,14 @@ pub fn pick(
     me.offer();
     if !column.multiple {
         me.list.mark_id(value);
+    }
+    // The list opens with what is known and follows what the index says.
+    let weak = Rc::downgrade(&me);
+    let renew: Rc<dyn Fn()> = Rc::new(move || weak.upgrade().iter().for_each(|me| me.renew()));
+    world.follow(&renew);
+    me.renew.replace(Some(renew));
+    if let Some(class) = column.class.clone().filter(|c| column.column_type == "page" && !c.is_empty()) {
+        world.read_class(class, TRIES);
     }
 
     me.popover.set_parent(parent);
@@ -170,16 +184,46 @@ impl Picking {
         self.world.around().options(&self.column, &self.data)
     }
 
-    /// The list, the chosen values and why the list is not narrowed.
-    fn offer(&self) {
-        let values = self.values.borrow().clone();
-        let around = self.world.around();
+    /// What can be chosen and is not yet.
+    fn free(&self) -> Vec<Choice> {
+        let values = self.values.borrow();
         let free = self.options().into_iter().filter(|(value, _)| !self.column.multiple || !values.contains(value));
-        self.list.set_choices(free.map(|(value, label)| Choice::new(value, label)).collect());
-        self.clear.set_visible(!self.column.multiple && !values.is_empty());
+        free.map(|(value, label)| Choice::new(value, label)).collect()
+    }
+
+    /// Why the list is not narrowed to the class.
+    fn explain(&self) {
+        let around = self.world.around();
         let note = around.class_of(&self.column).filter(|c| !c.filtered).and_then(|c| c.note.clone());
         self.note.set_label(note.as_deref().unwrap_or(""));
         self.note.set_visible(note.is_some());
+    }
+
+    /// The vault changed under the open list. What is typed, chosen and marked
+    /// stays.
+    fn renew(&self) {
+        self.explain();
+        let free = self.free();
+        if *self.offered.borrow() == free {
+            return;
+        }
+        let marked = self.list.marked_id();
+        self.offered.replace(free.clone());
+        self.list.set_choices(free);
+        self.search();
+        if let Some(marked) = marked {
+            self.list.mark_id(&marked);
+        }
+    }
+
+    /// The list, the chosen values and why the list is not narrowed.
+    fn offer(&self) {
+        let values = self.values.borrow().clone();
+        let free = self.free();
+        self.offered.replace(free.clone());
+        self.list.set_choices(free);
+        self.clear.set_visible(!self.column.multiple && !values.is_empty());
+        self.explain();
 
         self.chips.remove_all();
         self.chips.set_visible(self.column.multiple && !values.is_empty());

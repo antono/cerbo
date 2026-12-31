@@ -242,7 +242,9 @@ fn rows_sort_and_filter_only_on_screen() {
     app.screenshot("database-filter.png");
     app.key("ctrl+a");
     app.type_text("nothing like it");
-    app.wait("the hint", || app.find("database-hint").filter(|h| h.text() == "No row contains this."));
+    app.get_text("No Results Found");
+    app.get_text("No row contains “nothing like it”.");
+    app.screenshot("database-filter-none.png");
     app.key("Escape");
     app.get("cell-b1-title");
     assert_eq!(table(&app, "books").unwrap().ids, ["b1", "b2"]);
@@ -380,6 +382,17 @@ fn on_a_phone_a_row_is_a_form() {
     app.expect_on_screen("add-column-submit");
     app.expect_on_screen("add-column-cancel");
     app.screenshot("database-phone-column.png");
+    app.key("Escape");
+    app.gone("add-column-dialog");
+
+    // The title is in one row with the buttons, and gets their room.
+    let row = |name: &str| app.get(name).center().1;
+    assert!(near(row("viewer-title"), row("database-add-column"), 1.0));
+    app.click("viewer-title");
+    focused(&app, "viewer-title-input");
+    assert!(app.find("database-add-column").is_none());
+    app.key("Escape");
+    app.get("database-add-column");
 }
 
 #[test]
