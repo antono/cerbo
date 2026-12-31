@@ -1517,11 +1517,9 @@ impl Manager {
         if session.lock().meta.state != SessionState::Working {
             return Ok(());
         }
-        // The cards of the turn end first; then the agent is told to stop.
-        let waiting: Vec<u64> = live.tool_approvals.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
-        for id in waiting {
-            self.approvals.cancel(id);
-        }
+        // The cards of the turn end first, of its tools and of its writes to
+        // the vault (the agent waits for those too); then it is told to stop.
+        self.cancel_approvals_of(&session, &live, ApprovalOutcome::Cancelled);
         live.client.cancel(&live.acp_session);
         Ok(())
     }
