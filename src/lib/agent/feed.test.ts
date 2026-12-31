@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipText, TEXT_LIMIT, diffLines, groupFeed, mergeEvents, buildSessionView, prettyToolText, toolGroupSummary, toolLabel, toolPreview, toolStatusKind, windowItems, type FeedItem, type ToolGroupEntry, type ToolItem } from './feed';
+import { clipText, TEXT_LIMIT, diffLines, groupFeed, mergeEvents, buildSessionView, prettyToolText, thoughtPreview, toolGroupSummary, toolLabel, toolPreview, toolStatusKind, windowItems, type FeedItem, type ThoughtItem, type ToolGroupEntry, type ToolItem } from './feed';
 import { EDIT_APPROVAL, EDIT_TURN, TOOL_APPROVAL, log } from './fixtures';
 
 describe('buildSessionView', () => {
@@ -380,12 +380,23 @@ describe('groupFeed', () => {
     expect(entries.map((e) => e.kind)).toEqual(['user', 'tools', 'agent']);
     const group = entries[1] as ToolGroupEntry;
     expect(group.key).toBe(2);
-    expect(group.tools.map((t) => t.key)).toEqual([2, 3, 4]);
+    expect(group.steps.map((t) => t.key)).toEqual([2, 3, 4]);
   });
 
-  it('starts a new group after any other item', () => {
-    const items: FeedItem[] = [tool(1), { kind: 'thought', key: 2, text: 'hm' }, tool(3), { kind: 'notice', key: 4, level: 'info', text: 'x' }, tool(5)];
-    expect(groupFeed(items).map((e) => (e.kind === 'tools' ? `tools:${e.key}` : e.kind))).toEqual(['tools:1', 'thought', 'tools:3', 'notice', 'tools:5']);
+  it('keeps thoughts in the group, before, between and after the calls', () => {
+    const thought = (key: number): ThoughtItem => ({ kind: 'thought', key, text: 'hm' });
+    const entries = groupFeed([thought(1), tool(2), thought(3), tool(4), thought(5), { kind: 'agent', key: 6, text: 'done' }, thought(7)]);
+    expect(entries.map((e) => (e.kind === 'tools' ? e.steps.map((s) => `${s.kind}:${s.key}`) : e.kind))).toEqual([
+      ['thought:1', 'tool:2', 'thought:3', 'tool:4', 'thought:5'],
+      'agent',
+      ['thought:7'],
+    ]);
+    expect(entries[0].key).toBe(1);
+  });
+
+  it('starts a new group after a message or a notice', () => {
+    const items: FeedItem[] = [tool(1), { kind: 'agent', key: 2, text: 'hm' }, tool(3), { kind: 'notice', key: 4, level: 'info', text: 'x' }, tool(5)];
+    expect(groupFeed(items).map((e) => (e.kind === 'tools' ? `tools:${e.key}` : e.kind))).toEqual(['tools:1', 'agent', 'tools:3', 'notice', 'tools:5']);
   });
 
   it('keeps the group key while calls join it', () => {
@@ -406,13 +417,29 @@ describe('toolGroupSummary', () => {
 
   it('names the running call and the count', () => {
     const s = toolGroupSummary([tool(1, 'completed'), tool(2, 'completed'), tool(3, 'in_progress', 'mcp__cerbo__search_text')]);
-    expect(s).toEqual({ running: true, failed: 0, text: 'Search text · 3 calls' });
+    expect(s).toEqual({ running: true, calls: 3, failed: 0, text: 'Search text · 3 calls' });
     expect(toolGroupSummary([tool(1, 'pending')]).text).toBe('Read page');
   });
 
   it('counts the calls and the failures once all are done', () => {
     const tools = [1, 2, 3, 4, 5, 6].map((k) => tool(k, 'completed')).concat(tool(7, 'failed'));
-    expect(toolGroupSummary(tools)).toEqual({ running: false, failed: 1, text: '7 tool calls · 1 failed' });
+    expect(toolGroupSummary(tools)).toEqual({ running: false, calls: 7, failed: 1, text: '7 tool calls · 1 failed' });
     expect(toolGroupSummary([tool(1, 'completed')]).text).toBe('1 tool call');
+  });
+
+  it('counts calls only, and says when the agent thinks', () => {
+    const thought: ThoughtItem = { kind: 'thought', key: 9, text: 'hm' };
+    const steps = [tool(1, 'completed'), thought];
+    expect(toolGroupSummary(steps)).toEqual({ running: false, calls: 1, failed: 0, text: '1 tool call' });
+    expect(toolGroupSummary(steps, true)).toEqual({ running: true, calls: 1, failed: 0, text: 'Thinking · 1 call' });
+    expect(toolGroupSummary([tool(1, 'pending'), thought], true).text).toBe('Read page');
+    expect(toolGroupSummary([thought])).toEqual({ running: false, calls: 0, failed: 0, text: 'Thinking' });
+    expect(toolGroupSummary([thought], true)).toEqual({ running: true, calls: 0, failed: 0, text: 'Thinking' });
+  });
+});
+
+describe('thoughtPreview', () => {
+  it('is the first line without bold marks', () => {
+    expect(thoughtPreview('\n**Checking the page**\n\nIt has 137 lines.')).toBe('Checking the page');
   });
 });

@@ -1,34 +1,52 @@
 <script lang="ts">
   /**
-   * Tool calls that follow each other, as one line (change
-   * `group-tool-calls`): a brain spinner and the running call while one
-   * runs, else a check or a cross with the count. A tap opens the dense list
-   * of calls; one call is open at a time.
+   * Tool calls and thoughts that follow each other, as one line (changes
+   * `group-tool-calls`, `thinking-in-tool-group`): a brain spinner and what
+   * runs now, else a check or a cross with the count of calls. A tap opens
+   * the dense list of steps; one step is open at a time.
    */
-  import { Check, ChevronRight, X } from 'lucide-svelte';
+  import { Brain, Check, ChevronRight, X } from 'lucide-svelte';
   import BrainSpinner from './BrainSpinner.svelte';
+  import ThoughtRow from './ThoughtRow.svelte';
   import ToolRow from './ToolRow.svelte';
-  import { toolGroupSummary, type TitleOf, type ToolItem } from './feed';
+  import { toolGroupSummary, type StepItem, type TitleOf } from './feed';
 
-  let { tools, titleOf }: { tools: ToolItem[]; titleOf?: TitleOf } = $props();
+  let {
+    steps,
+    thinking = false,
+    titleOf,
+  }: {
+    steps: StepItem[];
+    /** The newest step is a thought the agent is still in. */
+    thinking?: boolean;
+    titleOf?: TitleOf;
+  } = $props();
 
   let expanded = $state(false);
-  /** The call whose details are open: at most one. */
-  let openId = $state<string | null>(null);
-  let summary = $derived(toolGroupSummary(tools));
+  /** The feed key of the step whose details are open: at most one. */
+  let openKey = $state<number | null>(null);
+  let summary = $derived(toolGroupSummary(steps, thinking));
 
-  function toggleCall(id: string) {
-    openId = openId === id ? null : id;
+  function toggleGroup() {
+    expanded = !expanded;
+    // A thought alone: its row would only repeat the line, so show the text.
+    if (expanded && steps.length === 1 && steps[0].kind === 'thought') openKey = steps[0].key;
+  }
+
+  function toggleStep(key: number) {
+    openKey = openKey === key ? null : key;
   }
 </script>
 
-<div class="group" data-testid="agent-tools" data-running={summary.running} data-failed={summary.failed} data-count={tools.length} data-open={expanded}>
-  <button class="line" data-testid="agent-tools-toggle" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+<div class="group" data-testid="agent-tools" data-running={summary.running} data-failed={summary.failed} data-count={summary.calls} data-open={expanded}>
+  <button class="line" data-testid="agent-tools-toggle" aria-expanded={expanded} onclick={toggleGroup}>
     <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
     {#if summary.running}
       <BrainSpinner size={14} label="Running" />
     {:else if summary.failed > 0}
       <span class="state failed" role="img" aria-label="Some failed"><X size={13} /></span>
+    {:else if summary.calls === 0}
+      <span class="state" aria-hidden="true"><Brain size={13} /></span>
     {:else}
       <span class="state done" role="img" aria-label="Done"><Check size={13} /></span>
     {/if}
@@ -36,8 +54,12 @@
   </button>
   {#if expanded}
     <div class="list" data-testid="agent-tools-list">
-      {#each tools as tool (tool.id)}
-        <ToolRow item={tool} {titleOf} open={openId === tool.id} onToggle={() => toggleCall(tool.id)} />
+      {#each steps as step (step.key)}
+        {#if step.kind === 'tool'}
+          <ToolRow item={step} {titleOf} open={openKey === step.key} onToggle={() => toggleStep(step.key)} />
+        {:else}
+          <ThoughtRow item={step} open={openKey === step.key} onToggle={() => toggleStep(step.key)} />
+        {/if}
       {/each}
     </div>
   {/if}
@@ -103,7 +125,7 @@
     white-space: nowrap;
   }
 
-  /* Dense: the calls follow each other without gaps, split by a hairline. */
+  /* Dense: the steps follow each other without gaps, split by a hairline. */
   .list {
     display: flex;
     flex-direction: column;

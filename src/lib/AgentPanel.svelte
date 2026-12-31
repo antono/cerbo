@@ -115,6 +115,7 @@
     {/if}
     <AgentFeed
       items={store.view.items}
+      working={store.working}
       pendingIds={store.connection.state === 'connected' ? store.pendingIds : null}
       loading={store.loadingEvents || store.busy}
       starting={store.initializing}

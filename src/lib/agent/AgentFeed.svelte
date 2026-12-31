@@ -21,6 +21,7 @@
 
   let {
     items,
+    working = false,
     loading = false,
     starting = false,
     startingAgent = null,
@@ -28,6 +29,8 @@
     pendingIds = null,
   }: {
     items: FeedItem[];
+    /** A turn is running: a thought at the end of the feed is still going on. */
+    working?: boolean;
     loading?: boolean;
     /** A new session is being created or its agent is still starting. */
     starting?: boolean;
@@ -43,6 +46,12 @@
   /** How many items the cap allows; "Show earlier" raises it. */
   let limit = $state(FEED_WINDOW);
   let windowed = $derived(windowItems(items, limit));
+
+  /** The thought the agent is in now: the newest item of a running turn. */
+  let thinkingKey = $derived.by(() => {
+    const last = items[items.length - 1];
+    return working && last?.kind === 'thought' ? last.key : null;
+  });
 
   let scroller = $state<HTMLDivElement | null>(null);
   /** At the bottom (within a few pixels): new content keeps the view there. */
@@ -162,14 +171,8 @@
           {@render more(item.key, item.text)}
           <div class="actions"><CopyButton text={item.text} label="Copy message" /></div>
         </div>
-      {:else if item.kind === 'thought'}
-        <details class="thought" data-testid="agent-thought">
-          <summary>Thinking</summary>
-          <p class="text">{shown(item.key, item.text)}</p>
-          {@render more(item.key, item.text)}
-        </details>
       {:else if item.kind === 'tools'}
-        <ToolGroup tools={item.tools} {titleOf} />
+        <ToolGroup steps={item.steps} thinking={item.steps[item.steps.length - 1].key === thinkingKey} {titleOf} />
       {:else if item.kind === 'approval'}
         <ApprovalCard {item} {onAnswer} live={pendingIds === null || pendingIds.has(item.approval.id)} />
       {:else if item.kind === 'page'}
@@ -352,20 +355,6 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     opacity: 1;
-  }
-
-  .thought {
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
-
-  .thought summary {
-    cursor: pointer;
-  }
-
-  .thought .text {
-    margin-top: 0.25rem;
-    font-style: italic;
   }
 
   .page-link {

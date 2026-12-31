@@ -8,7 +8,6 @@
   import {
     Brain,
     Check,
-    ChevronRight,
     FilePen,
     FileText,
     Globe,
@@ -22,6 +21,7 @@
   } from 'lucide-svelte';
   import { prettyToolText, toolLabel, toolPreview, toolStatusKind, type FeedItem, type TitleOf } from './feed';
   import CopyButton from './CopyButton.svelte';
+  import StepRow from './StepRow.svelte';
 
   let {
     item,
@@ -56,19 +56,20 @@
   let KindIcon = $derived(KIND_ICONS[item.toolKind as keyof typeof KIND_ICONS] ?? Wrench);
 </script>
 
-<div class="tool" data-testid="agent-tool-row" data-status={status} data-tool-kind={item.toolKind} data-open={open}>
-  <button
-    class="head"
-    data-testid="agent-tool-toggle"
-    aria-expanded={expandable ? open : undefined}
-    disabled={!expandable}
-    onclick={() => onToggle?.()}
-  >
-    <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
-    <span class="kind" aria-hidden="true"><KindIcon size={12} /></span>
-    <span class="name" data-testid="agent-tool-name">{label}</span>
-    {#if preview && preview !== label}<span class="args">{preview}</span>{/if}
-    <span class="state" aria-label={STATE_LABEL[status]} role="img">
+<StepRow
+  data-testid="agent-tool-row"
+  data-status={status}
+  data-tool-kind={item.toolKind}
+  part="agent-tool"
+  Icon={KindIcon}
+  {label}
+  preview={preview === label ? '' : preview}
+  {open}
+  {expandable}
+  {onToggle}
+>
+  {#snippet state()}
+    <span class="state" data-status={status} aria-label={STATE_LABEL[status]} role="img">
       {#if status === 'running'}
         <LoaderCircle size={12} class="spin" />
       {:else if status === 'done'}
@@ -77,125 +78,36 @@
         <X size={12} />
       {/if}
     </span>
-  </button>
-
-  {#if open && expandable}
-    <div class="body" data-testid="agent-tool-body">
-      <dl class="meta" data-testid="agent-tool-meta">
-        <dt>Tool</dt><dd>{item.title}</dd>
-        <dt>Call</dt><dd>{item.id}</dd>
-      </dl>
-      {#if input}
-        <section>
-          <header><span>Input</span><CopyButton text={input} label="Copy input" /></header>
-          <pre data-testid="agent-tool-input">{input}</pre>
-        </section>
-      {/if}
-      {#if output}
-        <section>
-          <header><span>{status === 'failed' ? 'Error' : 'Output'}</span><CopyButton text={output} label="Copy output" /></header>
-          <pre data-testid="agent-tool-output">{output}</pre>
-        </section>
-      {/if}
-    </div>
+  {/snippet}
+  <dl class="meta" data-testid="agent-tool-meta">
+    <dt>Tool</dt><dd>{item.title}</dd>
+    <dt>Call</dt><dd>{item.id}</dd>
+  </dl>
+  {#if input}
+    <section>
+      <header><span>Input</span><CopyButton text={input} label="Copy input" /></header>
+      <pre data-testid="agent-tool-input">{input}</pre>
+    </section>
   {/if}
-</div>
+  {#if output}
+    <section>
+      <header><span>{status === 'failed' ? 'Error' : 'Output'}</span><CopyButton text={output} label="Copy output" /></header>
+      <pre class:failed={status === 'failed'} data-testid="agent-tool-output">{output}</pre>
+    </section>
+  {/if}
+</StepRow>
 
 <style>
-  /* One line in its group's dense list: no frame of its own. */
-  .tool {
-    min-width: 0;
-    background: var(--bg);
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-  }
-
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    width: 100%;
-    min-width: 0;
-    padding: 0.2rem 0.5rem;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .head:disabled {
-    cursor: default;
-  }
-
-  .head:not(:disabled):hover,
-  .head:focus-visible {
-    background: var(--accent-hover);
-    outline: none;
-  }
-
-  .chevron,
-  .kind,
   .state {
     display: flex;
-    flex-shrink: 0;
   }
 
-  .chevron {
-    transition: transform 0.12s ease;
-  }
-
-  .head:disabled .chevron {
-    visibility: hidden;
-  }
-
-  .tool[data-open='true'] .chevron {
-    transform: rotate(90deg);
-  }
-
-  .name {
-    flex-shrink: 0;
-    max-width: 60%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
-    color: var(--fg);
-  }
-
-  .args {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.7rem;
-  }
-
-  .state {
-    margin-left: auto;
-  }
-
-  .tool[data-status='done'] .state {
+  .state[data-status='done'] {
     color: #16a34a;
   }
 
-  .tool[data-status='failed'] {
-    border-color: rgb(239 68 68 / 0.5);
-  }
-
-  .tool[data-status='failed'] .state {
+  .state[data-status='failed'] {
     color: #ef4444;
-  }
-
-  .body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0 0.5rem 0.5rem;
   }
 
   .meta {
@@ -241,7 +153,7 @@
     overflow-wrap: anywhere;
   }
 
-  .tool[data-status='failed'] section:last-child pre {
+  pre.failed {
     color: #ef4444;
   }
 
@@ -258,9 +170,6 @@
   @media (prefers-reduced-motion: reduce) {
     :global(.spin) {
       animation: none;
-    }
-    .chevron {
-      transition: none;
     }
   }
 </style>
