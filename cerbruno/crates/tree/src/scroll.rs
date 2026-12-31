@@ -1,0 +1,98 @@
+//! How far the tree is scrolled. It outlives the tree, which leaves the screen
+//! with a hidden sidebar and in a narrow window.
+
+use std::cell::Cell;
+
+use cerbruno_shell::{Shell, Side, Width};
+use rune::{ScrollPos, Tx};
+
+use crate::reveal;
+use crate::rows::HEIGHT;
+use crate::state::{ROWS, Tree};
+
+/// Where the window has the tree. In each place it is another scroll area,
+/// which starts at the top.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Stand {
+    /// Beside the page.
+    Docked,
+    /// Over the page of a narrow window.
+    Drawer,
+    /// Out at the left edge, while the pointer is over it.
+    Out,
+}
+
+pub fn stand(s: &Shell) -> Option<Stand> {
+    if s.panel_shown(Side::Tree) {
+        let narrow = s.width() == Width::Narrow;
+        Some(if narrow { Stand::Drawer } else { Stand::Docked })
+    } else {
+        reveal::is_out(s).then_some(Stand::Out)
+    }
+}
+
+#[derive(Default)]
+pub struct Scroll {
+    /// The place whose rows are laid out and scrolled to `y`.
+    at: Cell<Option<Stand>>,
+    y: f32,
+}
+
+/// Whether there are rows to scroll now.
+pub fn is_ready(s: &Shell) -> bool {
+    let now = stand(s);
+    now.is_some() && s.get::<Scroll>().at.get() == now
+}
+
+/// Each frame is drawn: a tree that is not in it has to come back later.
+pub fn drawn(s: &Shell) {
+    if stand(s).is_none() {
+        s.get::<Scroll>().at.set(None);
+    }
+}
+
+/// Another vault: its tree starts at the top.
+pub fn reset(s: &mut Shell) {
+    if !is_ready(s) {
+        s.get_mut::<Scroll>().y = 0.0;
+    }
+}
+
+/// The rows moved, or came on screen: then they go to where they were, and on
+/// to the row that was asked for meanwhile.
+pub fn moved(s: &mut Shell, pos: ScrollPos, tx: &mut Tx) {
+    tx.live_only();
+    let now = stand(s);
+    if now.is_none() {
+        return;
+    }
+    let scroll = s.get_mut::<Scroll>();
+    if scroll.at.replace(now) == now {
+        scroll.y = pos.offset[1];
+        return;
+    }
+    let mut y = scroll.y;
+    if let Some(row) = s.get_mut::<Tree>().take_reveal() {
+        y = with_row(y, pos.viewport[1], row);
+    }
+    tx.scroll_to_instant(ROWS, 0.0, y);
+}
+
+/// The smallest move from `y` that shows the whole row in `height`.
+fn with_row(y: f32, height: f32, row: usize) -> f32 {
+    let top = row as f32 * HEIGHT;
+    y.max(top + HEIGHT - height).min(top)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_is_shown_by_the_smallest_move() {
+        assert_eq!(with_row(0.0, 280.0, 9), 0.0);
+        assert_eq!(with_row(0.0, 280.0, 10), 28.0);
+        assert_eq!(with_row(280.0, 280.0, 5), 140.0);
+        assert_eq!(with_row(280.0, 280.0, 137), 3584.0);
+    }
+}

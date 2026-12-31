@@ -1,72 +1,77 @@
-//! A vault in a temporary folder.
-#![allow(dead_code, clippy::disallowed_methods)]
+//! What the whole-app tests share.
+#![allow(dead_code)] // Each test program uses a part of it.
 
-use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::Duration;
 
-use cerbo_core::{CerboContext, VaultContext, page};
+use cerbo_core::ui_settings::{UiSettings, save_ui_settings};
+use cerbruno_shell::{DocState, Mode, Shell};
+use cerbruno_testkit::{TestHome, Ui};
+use rune::{Ime, Mods, PhysicalInput};
 
-pub struct TestVault {
-    dir: tempfile::TempDir,
-    ctx: CerboContext,
+/// The text of the page in Write mode.
+pub const FIELD: &str = "write-field";
+
+pub fn text(s: &Shell) -> Option<&str> {
+    s.doc().map(|d| d.text())
 }
 
-impl TestVault {
-    pub fn new() -> TestVault {
-        own_xdg_dirs();
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("test.cerbo");
-        cerbo_core::vault::vault_init(&dir.path().join("cache"), &root, false).unwrap();
-        let ctx = VaultContext::from_path(root).unwrap().page_ctx();
-        TestVault { dir, ctx }
-    }
+pub fn is(s: &Shell, state: DocState) -> bool {
+    s.doc().is_some_and(|d| *d.state() == state)
+}
 
-    pub fn path(&self) -> PathBuf {
-        self.dir.path().join("test.cerbo")
-    }
+/// A page opens for reading. Go on to write in it.
+pub fn write_mode(ui: &mut Ui) {
+    assert_eq!(ui.shell().mode(), Mode::Read);
+    ui.keys("ctrl+e");
+    assert_eq!(ui.shell().mode(), Mode::Write);
+    ui.frame(0.0);
+    assert!(ui.shows(FIELD));
+}
 
-    pub fn page(&self, title: &str, text: &str) -> String {
-        let uuid = page::page_create(&self.ctx, title.into()).unwrap();
-        self.write(&uuid, text);
-        uuid
-    }
+/// Type into what has the focus.
+pub fn type_on(ui: &mut Ui, text: &str) {
+    ui.rt.ime(Ime::Commit(text.to_owned()));
+    ui.frame(0.0);
+}
 
-    fn file(&self, uuid: &str) -> PathBuf {
-        self.path().join("vault").join(uuid).join("page.md")
-    }
+/// Click the second letter of `word` in the text of the page with Ctrl held.
+pub fn ctrl_click(ui: &mut Ui, word: &str) {
+    let at = text(ui.shell()).unwrap().find(word).unwrap() + 1;
+    let rects = ui.rt.text_range_rects(FIELD, at..at + 1);
+    let [x, y, w, h] = rects.first().copied().expect("a letter that is shown");
+    let hold = |ui: &mut Ui, mods| ui.rt.physical_input(PhysicalInput::Modifiers(mods));
+    hold(ui, Mods::CMD);
+    ui.click_at(x + w / 2.0, y + h / 2.0);
+    hold(ui, Mods::NONE);
+    ui.frame(0.0);
+}
 
-    pub fn write(&self, uuid: &str, text: &str) {
-        std::fs::write(self.file(uuid), text).unwrap();
-    }
-
-    pub fn read(&self, uuid: &str) -> String {
-        std::fs::read_to_string(self.file(uuid)).unwrap()
-    }
-
-    pub fn modified(&self, uuid: &str) -> SystemTime {
-        std::fs::metadata(self.file(uuid))
-            .unwrap()
-            .modified()
-            .unwrap()
-    }
-
-    /// Store the order of the root's children.
-    pub fn store_order(&self, order: &[&str]) {
-        let order: Vec<String> = order.iter().map(|s| s.to_string()).collect();
-        cerbo_core::tree::folder_set_order(&self.ctx, "", order).unwrap();
+/// Let what opens or closes come to its end: until then it takes the clicks.
+pub fn settle(ui: &mut Ui) {
+    for _ in 0..5 {
+        ui.frame(0.2);
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-/// Keep the tests out of the user's own Cerbo settings and index.
-fn own_xdg_dirs() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("cerbruno-tests-{}", std::process::id()));
-        // SAFETY: every test makes its vault first, and the others wait here
-        // before they start a thread or read the environment.
-        unsafe {
-            std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
-            std::env::set_var("XDG_CACHE_HOME", dir.join("cache"));
+/// Wait until the app closed its window.
+pub fn until_closed(ui: &mut Ui) {
+    for _ in 0..2000 {
+        if ui.rt.take_shell_request() == Some(rune::Shell::Close) {
+            return;
         }
-    });
+        std::thread::sleep(Duration::from_millis(10));
+        ui.frame(0.02);
+    }
+    panic!("the window stays open");
+}
+
+/// The next window of this home has the Agent tab open.
+pub fn show_agent_tab(home: &TestHome) {
+    let settings = UiSettings {
+        right_sidebar_visible: Some(true),
+        right_panel_tab: Some("agent".into()),
+        ..UiSettings::default()
+    };
+    save_ui_settings(home.dirs(), &settings).expect("saved");
 }

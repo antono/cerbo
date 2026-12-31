@@ -1,0 +1,23 @@
+[[table]]
+name = "books"
+[[table.column]]
+name = "id"
+[[table.column]]
+name = "title"
+[[table.column]]
+name = "author"
+type = "ref"
+ref = "authors"
+[[table.column]]
+name = "pages"
+type = "number"
+[[table.column]]
+name = "notes"
+type = "page"
+
+[[table]]
+name = "authors"
+[[table.column]]
+name = "id"
+[[table.column]]
+name = "name"

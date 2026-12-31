@@ -1,0 +1,23 @@
+[package]
+name = "cerbruno-agent"
+description = "The Agent tab of cerbruno"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cerbo-core.workspace = true
+cerbruno-backend.workspace = true
+cerbruno-shell.workspace = true
+chrono.workspace = true
+regex.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+cerbruno-testkit.workspace = true
+tempfile.workspace = true

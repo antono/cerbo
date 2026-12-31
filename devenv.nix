@@ -41,6 +41,10 @@ in
     ++ [ fpkgs.git fpkgs.git-lfs ]
     # SSH remote tests (change `add-ssh-remotes`) start a throwaway sshd.
     ++ [ fpkgs.openssh ]
+    # cerbruno's tests: every test in a process of its own, because the folders
+    # of Cerbo are chosen by environment variables.
+    # Its smoke tests ask the virtual display about the window with xprop.
+    ++ [ fpkgs.cargo-nextest fpkgs.xprop ]
     # scripts/dev-ports.sh takes its port slot under `flock`.
     ++ [ fpkgs.util-linux ]
     # oxigraph links this RocksDB (core/Cargo.toml) and makes its bindings with
@@ -64,6 +68,9 @@ in
       fpkgs.libx11
       fpkgs.libxcb
     ];
+    # Vulkan on the processor, for cerbruno's smoke tests and snapshots where
+    # there is no graphics card: set VK_DRIVER_FILES to it for that program.
+    CERBRUNO_SOFTWARE_VULKAN = "${fpkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json";
   };
 
   enterShell = ''

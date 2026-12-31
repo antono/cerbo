@@ -1,0 +1,2311 @@
+# What a person can do in cerbo-desktop, and the package that does it here.
+# `covers!` in a test names these ids; `cargo run -p cerbruno-testkit --bin parity`
+# counts them. Details per id are in the change port-desktop-features-to-cerbruno,
+# folder parity/.
+
+[[behaviour]]
+id = "tree-01"
+title = "Sidebar renders pages as a tree"
+package = "tree"
+
+[[behaviour]]
+id = "tree-02"
+title = "Tree lists every object but views"
+package = "tree"
+
+[[behaviour]]
+id = "tree-03"
+title = "Object rows"
+package = "tree"
+
+[[behaviour]]
+id = "tree-04"
+title = "Folders expand and collapse"
+package = "tree"
+
+[[behaviour]]
+id = "tree-05"
+title = "Tree refreshes after every change"
+package = "tree"
+
+[[behaviour]]
+id = "tree-06"
+title = "Standardized Icon Components"
+package = "foundation"
+
+[[behaviour]]
+id = "tree-07"
+title = "Theme-Aware Icon Colors"
+package = "foundation"
+
+[[behaviour]]
+id = "tree-08"
+title = "Sidebar Arrow Navigation"
+package = "tree"
+
+[[behaviour]]
+id = "tree-09"
+title = "Vim-style Sidebar Navigation"
+package = "tree"
+
+[[behaviour]]
+id = "tree-10"
+title = "Folder rows respond to Enter, Space and arrows"
+package = "tree"
+
+[[behaviour]]
+id = "tree-11"
+title = "Move shortcut in the sidebar"
+package = "tree"
+
+[[behaviour]]
+id = "tree-12"
+title = "Sidebar Tab Cycle"
+package = "tree"
+
+[[behaviour]]
+id = "tree-13"
+title = "Move a row with the keyboard"
+package = "tree"
+
+[[behaviour]]
+id = "tree-14"
+title = "Keyboard behaviour"
+package = "tree"
+
+[[behaviour]]
+id = "tree-15"
+title = "Drag places a row before, after or inside"
+package = "tree"
+
+[[behaviour]]
+id = "tree-16"
+title = "Editing inside a view"
+package = "tree"
+
+[[behaviour]]
+id = "tree-17"
+title = "Object row actions"
+package = "tree"
+
+[[behaviour]]
+id = "tree-18"
+title = "Object actions inside a view"
+package = "tree"
+
+[[behaviour]]
+id = "tree-19"
+title = "Row menu order and folder entries"
+package = "tree"
+
+[[behaviour]]
+id = "tree-20"
+title = "Folder actions"
+package = "tree"
+
+[[behaviour]]
+id = "tree-21"
+title = "Move page dialog"
+package = "tree"
+
+[[behaviour]]
+id = "tree-22"
+title = "New folder dialog"
+package = "tree"
+
+[[behaviour]]
+id = "tree-23"
+title = "Rename page"
+package = "tree"
+
+[[behaviour]]
+id = "tree-24"
+title = "Delete page"
+package = "tree"
+
+[[behaviour]]
+id = "tree-25"
+title = "Folders under the filter"
+package = "tree"
+
+[[behaviour]]
+id = "tree-26"
+title = "Created without a dialog"
+package = "tree"
+
+[[behaviour]]
+id = "tree-27"
+title = "Create page"
+package = "tree"
+
+[[behaviour]]
+id = "tree-28"
+title = "New menu"
+package = "tree"
+
+[[behaviour]]
+id = "tree-29"
+title = "Add menu on empty sidebar space"
+package = "tree"
+
+[[behaviour]]
+id = "tree-30"
+title = "Object kinds"
+package = "tree"
+
+[[behaviour]]
+id = "tree-31"
+title = "Commands for every kind"
+package = "tree"
+
+[[behaviour]]
+id = "tree-32"
+title = "Bidirectional Title Sync"
+package = "write"
+
+[[behaviour]]
+id = "tree-33"
+title = "Mandatory Title in Markdown"
+package = "tree"
+left_out = "no client adds a missing heading; it belongs in core"
+
+[[behaviour]]
+id = "tree-34"
+title = "View selector above the tree"
+package = "tree"
+
+[[behaviour]]
+id = "tree-35"
+title = "Remembered choice"
+package = "tree"
+
+[[behaviour]]
+id = "tree-36"
+title = "Special rows"
+package = "tree"
+
+[[behaviour]]
+id = "tree-37"
+title = "Query nodes"
+package = "tree"
+
+[[behaviour]]
+id = "tree-38"
+title = "Rename and delete a view"
+package = "tree"
+
+[[behaviour]]
+id = "tree-39"
+title = "Type filter"
+package = "tree"
+
+[[behaviour]]
+id = "tree-40"
+title = "The hidden sidebar comes back at the left edge"
+package = "tree"
+
+[[behaviour]]
+id = "tree-41"
+title = "The toolbar shows the trash and its count"
+package = "tree"
+
+[[behaviour]]
+id = "tree-42"
+title = "The trash view lists deleted objects"
+package = "tree"
+
+[[behaviour]]
+id = "tree-43"
+title = "Restore puts an object back"
+package = "tree"
+
+[[behaviour]]
+id = "tree-44"
+title = "Empty trash removes everything for good"
+package = "tree"
+
+[[behaviour]]
+id = "tree-45"
+title = "Opens in the main area"
+package = "tree"
+
+[[behaviour]]
+id = "tree-46"
+title = "Marked as temporary"
+package = "tree"
+
+[[behaviour]]
+id = "tree-47"
+title = "Temporary section in the sidebar"
+package = "tree"
+
+[[behaviour]]
+id = "tree-48"
+title = "Save to Vault"
+package = "tree"
+
+[[behaviour]]
+id = "tree-49"
+title = "Discard"
+package = "tree"
+
+[[behaviour]]
+id = "tree-50"
+title = "Quit lists unsaved temporary objects"
+package = "tree"
+
+[[behaviour]]
+id = "tree-51"
+title = "Gone when Cerbo closes"
+package = "tree"
+
+[[behaviour]]
+id = "tree-52"
+title = "A link to a temporary object that is gone"
+package = "tree"
+
+[[behaviour]]
+id = "tree-53"
+title = "A window is needed"
+package = "tree"
+
+[[behaviour]]
+id = "tree-54"
+title = "The agent knows the open object is temporary"
+package = "tree"
+
+[[behaviour]]
+id = "tree-55"
+title = "Unified Editor Interface"
+package = "write"
+
+[[behaviour]]
+id = "tree-56"
+title = "Read page"
+package = "read"
+
+[[behaviour]]
+id = "tree-57"
+title = "External link schemes open outside the app"
+package = "read"
+
+[[behaviour]]
+id = "tree-58"
+title = "Link address popover"
+package = "read"
+
+[[behaviour]]
+id = "tree-59"
+title = "View mode by default"
+package = "data"
+
+[[behaviour]]
+id = "tree-60"
+title = "Canvas zoom controls work"
+package = "data"
+
+[[behaviour]]
+id = "tree-109"
+title = "First page of a vault, and an index page for an empty one"
+package = "foundation"
+
+[[behaviour]]
+id = "tree-110"
+title = "Reveal in tree"
+package = "tree"
+
+[[behaviour]]
+id = "tree-111"
+title = "The panels are resized at their edge"
+package = "foundation"
+
+[[behaviour]]
+id = "tree-112"
+title = "Warnings about the guide files are shown"
+package = "foundation"
+
+[[behaviour]]
+id = "tree-113"
+title = "The filter button shows that something is hidden"
+package = "tree"
+
+[[behaviour]]
+id = "editor-01"
+title = "Markdown is the edited text"
+package = "write"
+
+[[behaviour]]
+id = "editor-02"
+title = "Syntax hidden away from the caret"
+package = "write"
+
+[[behaviour]]
+id = "editor-03"
+title = "Caret moves over hidden marks"
+package = "write"
+
+[[behaviour]]
+id = "editor-04"
+title = "Unified Editor Interface: two modes"
+package = "write"
+
+[[behaviour]]
+id = "editor-05"
+title = "Task boxes toggle from the editor"
+package = "write"
+
+[[behaviour]]
+id = "editor-06"
+title = "Code blocks highlighted in place"
+package = "write"
+
+[[behaviour]]
+id = "editor-07"
+title = "Cerbo links shown by their target"
+package = "write"
+
+[[behaviour]]
+id = "editor-08"
+title = "Images shown inline"
+package = "write"
+
+[[behaviour]]
+id = "editor-09"
+title = "Tables readable while editing"
+package = "write"
+
+[[behaviour]]
+id = "editor-10"
+title = "Same editor for every page size"
+package = "write"
+
+[[behaviour]]
+id = "editor-11"
+title = "Remember the last position per page"
+package = "write"
+
+[[behaviour]]
+id = "editor-12"
+title = "Restore the position on entering the editor"
+package = "write"
+
+[[behaviour]]
+id = "editor-13"
+title = "Fallback when the stored position is unusable"
+package = "write"
+
+[[behaviour]]
+id = "editor-14"
+title = "Single bracket opens the link picker"
+package = "write"
+
+[[behaviour]]
+id = "editor-15"
+title = "Instant search in the link picker"
+package = "write"
+
+[[behaviour]]
+id = "editor-16"
+title = "Picker selection and dismissal"
+package = "write"
+
+[[behaviour]]
+id = "editor-17"
+title = "Autocomplete displays path information"
+package = "write"
+
+[[behaviour]]
+id = "editor-18"
+title = "Integration with the cerbo:// format"
+package = "write"
+
+[[behaviour]]
+id = "editor-19"
+title = "Autocomplete produces cerbo:// link format"
+package = "write"
+
+[[behaviour]]
+id = "editor-20"
+title = "Wikilink autocomplete shows no uuids"
+package = "write"
+
+[[behaviour]]
+id = "editor-21"
+title = "Cerbo URL scheme autocomplete"
+package = "write"
+
+[[behaviour]]
+id = "editor-22"
+title = "Cerbo URL format correctness"
+package = "write"
+
+[[behaviour]]
+id = "editor-23"
+title = "Link autocomplete"
+package = "write"
+
+[[behaviour]]
+id = "editor-24"
+title = "Editor inserts the vault-relative form"
+package = "write"
+
+[[behaviour]]
+id = "editor-25"
+title = "Link navigation"
+package = "read"
+
+[[behaviour]]
+id = "editor-26"
+title = "Cerbo URL rendering and click handling"
+package = "read"
+
+[[behaviour]]
+id = "editor-27"
+title = "Click handler attachment"
+package = "read"
+
+[[behaviour]]
+id = "editor-28"
+title = "Link text preservation"
+package = "read"
+
+[[behaviour]]
+id = "editor-29"
+title = "Links to an agent memory open the memory"
+package = "read"
+
+[[behaviour]]
+id = "editor-30"
+title = "Link resolution"
+package = "read"
+
+[[behaviour]]
+id = "editor-31"
+title = "Link syntax highlighting"
+package = "read"
+
+[[behaviour]]
+id = "editor-33"
+title = "Resolve wikilink to page"
+package = "read"
+left_out = "only cerbo:/// links are valid"
+
+[[behaviour]]
+id = "editor-34"
+title = "Title-to-UUID resolution"
+package = "read"
+left_out = "only cerbo:/// links are valid"
+
+[[behaviour]]
+id = "editor-35"
+title = "Human-readable display"
+package = "read"
+
+[[behaviour]]
+id = "editor-36"
+title = "Markdown features rendered"
+package = "read"
+
+[[behaviour]]
+id = "editor-37"
+title = "Cerbo extensions rendered"
+package = "read"
+
+[[behaviour]]
+id = "editor-38"
+title = "Toggle task list checkbox state in preview"
+package = "read"
+
+[[behaviour]]
+id = "editor-39"
+title = "Persist task list checkbox state to markdown source"
+package = "read"
+
+[[behaviour]]
+id = "editor-40"
+title = "Render task list items without bullets in preview"
+package = "read"
+
+[[behaviour]]
+id = "editor-41"
+title = "Render larger task list checkboxes in preview"
+package = "read"
+
+[[behaviour]]
+id = "editor-42"
+title = "Annotation Rendering"
+package = "read"
+
+[[behaviour]]
+id = "editor-43"
+title = "Code highlighted near the viewport"
+package = "read"
+
+[[behaviour]]
+id = "editor-44"
+title = "Preview Scroll Down"
+package = "read"
+
+[[behaviour]]
+id = "editor-45"
+title = "Preview Scroll Up"
+package = "read"
+
+[[behaviour]]
+id = "editor-46"
+title = "Sidebar Next Page"
+package = "tree"
+
+[[behaviour]]
+id = "editor-83"
+title = "Sidebar Previous Page"
+package = "tree"
+
+[[behaviour]]
+id = "editor-47"
+title = "Dropped file becomes an Attachment object"
+package = "write"
+
+[[behaviour]]
+id = "editor-48"
+title = "Dropped fragment becomes an Attachment object"
+package = "write"
+
+[[behaviour]]
+id = "editor-49"
+title = "Reference inserted at the drop point"
+package = "write"
+
+[[behaviour]]
+id = "editor-50"
+title = "Pasted file becomes an Attachment object"
+package = "write"
+
+[[behaviour]]
+id = "editor-51"
+title = "Drop feedback and failure"
+package = "write"
+
+[[behaviour]]
+id = "editor-52"
+title = "Render attachment in page"
+package = "read"
+
+[[behaviour]]
+id = "editor-53"
+title = "List page attachments"
+package = "read"
+
+[[behaviour]]
+id = "editor-54"
+title = "Delete page attachment"
+package = "read"
+
+[[behaviour]]
+id = "editor-57"
+title = "Active page refresh on filesystem change"
+package = "read"
+
+[[behaviour]]
+id = "editor-58"
+title = "Preview mode reloads from disk"
+package = "read"
+
+[[behaviour]]
+id = "editor-59"
+title = "Edit mode conflict choice"
+package = "read"
+
+[[behaviour]]
+id = "editor-60"
+title = "Lists follow objects changed outside the app"
+package = "tree"
+
+[[behaviour]]
+id = "editor-61"
+title = "Ignore unchanged file events"
+package = "read"
+
+[[behaviour]]
+id = "editor-62"
+title = "On-demand filesystem conflict diff preview"
+package = "read"
+
+[[behaviour]]
+id = "editor-63"
+title = "Approve conflict from diff preview"
+package = "read"
+
+[[behaviour]]
+id = "editor-64"
+title = "Diff preview uses live disk content"
+package = "read"
+
+[[behaviour]]
+id = "editor-65"
+title = "Open a picture or diagram fullscreen"
+package = "read"
+
+[[behaviour]]
+id = "editor-66"
+title = "Zoom and pan"
+package = "read"
+
+[[behaviour]]
+id = "editor-67"
+title = "Close the fullscreen viewer"
+package = "read"
+
+[[behaviour]]
+id = "editor-68"
+title = "Keystroke-to-paint budget"
+package = "write"
+
+[[behaviour]]
+id = "editor-69"
+title = "Deferred work does not block input"
+package = "write"
+
+[[behaviour]]
+id = "editor-70"
+title = "Text visible soon after opening"
+package = "write"
+
+[[behaviour]]
+id = "editor-71"
+title = "No long freeze while a page opens"
+package = "write"
+
+[[behaviour]]
+id = "editor-72"
+title = "Leaving a page is immediate"
+package = "write"
+
+[[behaviour]]
+id = "editor-73"
+title = "Hidden modes do no work"
+package = "write"
+
+[[behaviour]]
+id = "editor-74"
+title = "Budgets checked by an automated test"
+package = "write"
+
+[[behaviour]]
+id = "editor-75"
+title = "Rendered once per change"
+package = "write"
+
+[[behaviour]]
+id = "editor-79"
+title = "Vault path shown in the selector"
+package = "vaults"
+
+[[behaviour]]
+id = "editor-80"
+title = "Agent messages sanitized"
+package = "agent"
+
+[[behaviour]]
+id = "editor-81"
+title = "Wide tables"
+package = "read"
+
+[[behaviour]]
+id = "editor-84"
+title = "Emoji picker"
+package = "write"
+
+[[behaviour]]
+id = "editor-85"
+title = "Prefix picker of a mention"
+package = "write"
+
+[[behaviour]]
+id = "shell-01"
+title = "Every action is listed"
+package = "find"
+
+[[behaviour]]
+id = "shell-02"
+title = "Non-confirmation shortcuts preserved"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-03"
+title = "Confirmation modal hotkey suppression"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-04"
+title = "Confirmation modal active-state gating"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-05"
+title = "Escape to Close"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-06"
+title = "Mutual Exclusivity of Actions"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-07"
+title = "Global Page Search Shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-08"
+title = "Command mode shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-09"
+title = "Create Page Shortcut"
+package = "tree"
+
+[[behaviour]]
+id = "shell-10"
+title = "Vault Selector Shortcut"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-11"
+title = "Vault Selector Shortcut Registration"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-12"
+title = "Add Vault Shortcut"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-13"
+title = "Add Vault Shortcut Registration"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-14"
+title = "Page tree toggle shortcut"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-15"
+title = "Right panel toggle shortcut"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-16"
+title = "Edit and preview shortcut"
+package = "write"
+
+[[behaviour]]
+id = "shell-17"
+title = "Interface Zoom Shortcuts"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-18"
+title = "Theme Toggle Shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-19"
+title = "SPARQL Console Shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-20"
+title = "Shortcuts Help Shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-21"
+title = "Go Back Shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-22"
+title = "Go Forward Shortcut"
+package = "find"
+
+[[behaviour]]
+id = "shell-23"
+title = "Preview Mode Page Operations"
+package = "tree"
+
+[[behaviour]]
+id = "shell-24"
+title = "Sidebar Next Page"
+package = "tree"
+
+[[behaviour]]
+id = "shell-25"
+title = "Sidebar Previous Page"
+package = "tree"
+
+[[behaviour]]
+id = "shell-26"
+title = "Preview Scroll Down"
+package = "read"
+
+[[behaviour]]
+id = "shell-27"
+title = "Preview Scroll Up"
+package = "read"
+
+[[behaviour]]
+id = "shell-28"
+title = "Sidebar Navigation Shortcuts"
+package = "tree"
+
+[[behaviour]]
+id = "shell-29"
+title = "Existing Shortcuts Preserved"
+package = "find"
+
+[[behaviour]]
+id = "shell-31"
+title = "Toolbar control order"
+package = "find"
+
+[[behaviour]]
+id = "shell-32"
+title = "One toolbar at the top of the window"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-33"
+title = "App-drawn title bar"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-34"
+title = "Toolbar drags the window"
+package = "foundation"
+left_out = "moving and resizing a window without a system frame needs a real compositor"
+
+[[behaviour]]
+id = "shell-35"
+title = "Window opens without a native frame"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-36"
+title = "Close button inside the app"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-37"
+title = "Window stays resizable without a frame"
+package = "foundation"
+left_out = "moving and resizing a window without a system frame needs a real compositor"
+
+[[behaviour]]
+id = "shell-38"
+title = "Window corners and shadow"
+package = "foundation"
+left_out = "moving and resizing a window without a system frame needs a real compositor"
+
+[[behaviour]]
+id = "shell-39"
+title = "Overflow menu"
+package = "find"
+
+[[behaviour]]
+id = "shell-40"
+title = "Page path and page menu"
+package = "find"
+
+[[behaviour]]
+id = "shell-41"
+title = "Save state in the toolbar"
+package = "write"
+
+[[behaviour]]
+id = "shell-42"
+title = "Search field"
+package = "find"
+
+[[behaviour]]
+id = "shell-43"
+title = "Panel toggles"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-44"
+title = "Vault menu"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-45"
+title = "Replace old switcher"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-46"
+title = "Edit and preview toggle"
+package = "write"
+
+[[behaviour]]
+id = "shell-47"
+title = "Toolbar menus work from the keyboard"
+package = "find"
+
+[[behaviour]]
+id = "shell-48"
+title = "Wide layout"
+package = "find"
+
+[[behaviour]]
+id = "shell-49"
+title = "Editor keeps its width"
+package = "find"
+
+[[behaviour]]
+id = "shell-50"
+title = "Width classes"
+package = "find"
+
+[[behaviour]]
+id = "shell-51"
+title = "Medium layout"
+package = "find"
+
+[[behaviour]]
+id = "shell-52"
+title = "Narrow layout"
+package = "find"
+
+[[behaviour]]
+id = "shell-53"
+title = "Narrow toolbar"
+package = "find"
+
+[[behaviour]]
+id = "shell-54"
+title = "Overlays close predictably"
+package = "find"
+
+[[behaviour]]
+id = "shell-55"
+title = "Docked panel state is kept per width class"
+package = "find"
+
+[[behaviour]]
+id = "shell-56"
+title = "Minimum window size"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-57"
+title = "Search finds every object type"
+package = "find"
+
+[[behaviour]]
+id = "shell-58"
+title = "Opening a hit"
+package = "find"
+
+[[behaviour]]
+id = "shell-59"
+title = "Order of title hits"
+package = "find"
+
+[[behaviour]]
+id = "shell-60"
+title = "Empty search box lists the search history first"
+package = "find"
+
+[[behaviour]]
+id = "shell-61"
+title = "Text mode searches the pages' text"
+package = "find"
+
+[[behaviour]]
+id = "shell-62"
+title = "Text mode keeps up with typing"
+package = "find"
+
+[[behaviour]]
+id = "shell-63"
+title = "Search shows the icon of every object type"
+package = "find"
+
+[[behaviour]]
+id = "shell-64"
+title = "Command mode in page search"
+package = "find"
+
+[[behaviour]]
+id = "shell-65"
+title = "Open straight in command mode"
+package = "find"
+
+[[behaviour]]
+id = "shell-66"
+title = "Action matching"
+package = "find"
+
+[[behaviour]]
+id = "shell-67"
+title = "Running an action"
+package = "find"
+
+[[behaviour]]
+id = "shell-68"
+title = "Command mode without a keyboard"
+package = "find"
+
+[[behaviour]]
+id = "shell-69"
+title = "Record objects opened from search"
+package = "find"
+
+[[behaviour]]
+id = "shell-70"
+title = "Clear search history"
+package = "find"
+
+[[behaviour]]
+id = "shell-73"
+title = "Every object opened in the main area is a history step"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-74"
+title = "Back and Forward reopen a step as its kind opens"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-75"
+title = "Vault open restores last page by uuid"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-76"
+title = "App state tracks current page by uuid"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-81"
+title = "Open a link given at launch"
+package = "find"
+
+[[behaviour]]
+id = "shell-82"
+title = "Hand a link to the running app"
+package = "find"
+left_out = "cerbo-desktop stays the program that opens cerbo: links"
+
+[[behaviour]]
+id = "shell-88"
+title = "Icon tab strip"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-89"
+title = "Tab hotkeys and commands"
+package = "find"
+
+[[behaviour]]
+id = "shell-90"
+title = "Selected tab is remembered"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-91"
+title = "Tab badges"
+package = "find"
+
+[[behaviour]]
+id = "shell-92"
+title = "Same tabs in every layout"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-93"
+title = "Sub-panels scroll on their own"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-94"
+title = "Display backlinks panel"
+package = "find"
+
+[[behaviour]]
+id = "shell-95"
+title = "backlinks_get queries the semantic index"
+package = "find"
+
+[[behaviour]]
+id = "shell-96"
+title = "Backlinks panel navigates by uuid"
+package = "find"
+
+[[behaviour]]
+id = "shell-97"
+title = "Backlink entries show their type's icon"
+package = "find"
+
+[[behaviour]]
+id = "shell-102"
+title = "Similar notes section in the right sidebar"
+package = "find"
+
+[[behaviour]]
+id = "shell-103"
+title = "Embeddings not enabled"
+package = "find"
+
+[[behaviour]]
+id = "shell-104"
+title = "The panel never blocks editing"
+package = "find"
+
+[[behaviour]]
+id = "shell-105"
+title = "Empty result"
+package = "find"
+
+[[behaviour]]
+id = "shell-106"
+title = "Outline lists headings"
+package = "read"
+
+[[behaviour]]
+id = "shell-107"
+title = "Outline follows edits"
+package = "read"
+
+[[behaviour]]
+id = "shell-108"
+title = "Jump to heading"
+package = "read"
+
+[[behaviour]]
+id = "shell-109"
+title = "Current heading is marked"
+package = "read"
+
+[[behaviour]]
+id = "shell-110"
+title = "Shared confirmation dialog pattern"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-111"
+title = "Confirmation dialog keyboard behavior"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-112"
+title = "Keyboard Navigable Dialogs"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-113"
+title = "Confirmation dialog modal isolation"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-114"
+title = "Delete confirmation parity"
+package = "tree"
+
+[[behaviour]]
+id = "shell-115"
+title = "Hotkeys help content"
+package = "find"
+
+[[behaviour]]
+id = "shell-116"
+title = "Hotkeys help entry point"
+package = "find"
+
+[[behaviour]]
+id = "shell-117"
+title = "Hotkeys help dismissal"
+package = "find"
+
+[[behaviour]]
+id = "shell-118"
+title = "Shortcuts Help Modal"
+package = "find"
+
+[[behaviour]]
+id = "shell-119"
+title = "Modal Dismissal"
+package = "find"
+
+[[behaviour]]
+id = "shell-120"
+title = "Secure Application Exit"
+package = "find"
+
+[[behaviour]]
+id = "shell-121"
+title = "Window size is saved on every close"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-122"
+title = "Open and close the console"
+package = "find"
+
+[[behaviour]]
+id = "shell-123"
+title = "Run read-only queries"
+package = "find"
+
+[[behaviour]]
+id = "shell-124"
+title = "Results by query form"
+package = "find"
+
+[[behaviour]]
+id = "shell-125"
+title = "Object IRIs open pages"
+package = "find"
+
+[[behaviour]]
+id = "shell-133"
+title = "Theme state persistence"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-134"
+title = "Theme toggle action"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-135"
+title = "Editor theme consistency"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-136"
+title = "System theme synchronization"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-137"
+title = "Theme toggle visual feedback"
+package = "find"
+
+[[behaviour]]
+id = "shell-138"
+title = "Modal-like button behavior"
+package = "find"
+
+[[behaviour]]
+id = "shell-139"
+title = "Modal confirmation surface tokens"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-140"
+title = "Modal confirmation action tokens"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-141"
+title = "Modal confirmation focus state tokens"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-142"
+title = "Highlighted item tokens"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-143"
+title = "Compact control density"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-144"
+title = "Quiet focus ring"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-145"
+title = "Compact dialog frame"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-146"
+title = "One primary action per dialog"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-147"
+title = "Quiet hover and active states"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-178"
+title = "Outgoing links"
+package = "find"
+
+[[behaviour]]
+id = "shell-179"
+title = "Empty states"
+package = "vaults"
+
+[[behaviour]]
+id = "shell-180"
+title = "Error message"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-181"
+title = "About Cerbo"
+package = "find"
+
+[[behaviour]]
+id = "shell-182"
+title = "Opening a vault brings its files up to date"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-183"
+title = "Steps of starting the app"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-184"
+title = "Arguments --info and --debug"
+package = "foundation"
+left_out = "`cerbo vault list` lists the vaults, About Cerbo names the folders, and --debug only turned on backtraces"
+
+[[behaviour]]
+id = "shell-185"
+title = "Version, help and wrong arguments"
+package = "foundation"
+
+[[behaviour]]
+id = "shell-186"
+title = "Window title names the open object"
+package = "foundation"
+
+[[behaviour]]
+id = "viewers-01"
+title = "Opening through a viewer"
+package = "foundation"
+
+[[behaviour]]
+id = "viewers-02"
+title = "Choosing a viewer"
+package = "read"
+
+[[behaviour]]
+id = "viewers-03"
+title = "Right panel per object kind"
+package = "foundation"
+
+[[behaviour]]
+id = "viewers-05"
+title = "Object kinds"
+package = "tree"
+
+[[behaviour]]
+id = "viewers-06"
+title = "Editing in the grid"
+package = "data"
+
+[[behaviour]]
+id = "viewers-07"
+title = "Strict cell edits"
+package = "data"
+
+[[behaviour]]
+id = "viewers-08"
+title = "Rows"
+package = "data"
+
+[[behaviour]]
+id = "viewers-09"
+title = "Ref and page cells"
+package = "data"
+
+[[behaviour]]
+id = "viewers-10"
+title = "Columns"
+package = "data"
+
+[[behaviour]]
+id = "viewers-11"
+title = "Tables"
+package = "data"
+
+[[behaviour]]
+id = "viewers-12"
+title = "New database"
+package = "data"
+
+[[behaviour]]
+id = "viewers-13"
+title = "Enum cells and options"
+package = "data"
+
+[[behaviour]]
+id = "viewers-14"
+title = "Multiple values"
+package = "data"
+
+[[behaviour]]
+id = "viewers-15"
+title = "URL, email, date-time and duration cells"
+package = "data"
+
+[[behaviour]]
+id = "viewers-16"
+title = "Number units"
+package = "data"
+
+[[behaviour]]
+id = "viewers-17"
+title = "Changing a column type"
+package = "data"
+
+[[behaviour]]
+id = "viewers-18"
+title = "Invalid stored cells"
+package = "data"
+
+[[behaviour]]
+id = "viewers-19"
+title = "Ids for a table without them"
+package = "data"
+
+[[behaviour]]
+id = "viewers-20"
+title = "Column meaning in the column dialog"
+package = "data"
+
+[[behaviour]]
+id = "viewers-21"
+title = "Unresolvable semantic names are kept and reported"
+package = "data"
+
+[[behaviour]]
+id = "viewers-36"
+title = "Opening a canvas"
+package = "data"
+
+[[behaviour]]
+id = "viewers-37"
+title = "Card content"
+package = "data"
+
+[[behaviour]]
+id = "viewers-38"
+title = "Saving"
+package = "data"
+
+[[behaviour]]
+id = "viewers-39"
+title = "Changing cards"
+package = "data"
+
+[[behaviour]]
+id = "viewers-40"
+title = "Adding cards"
+package = "data"
+
+[[behaviour]]
+id = "viewers-41"
+title = "Edges"
+package = "data"
+
+[[behaviour]]
+id = "viewers-42"
+title = "Moving around the board"
+package = "data"
+
+[[behaviour]]
+id = "viewers-43"
+title = "Pinch zooms the board, not the interface"
+package = "data"
+
+[[behaviour]]
+id = "viewers-44"
+title = "Groups and colours are kept"
+package = "data"
+
+[[behaviour]]
+id = "viewers-45"
+title = "New canvas"
+package = "data"
+
+[[behaviour]]
+id = "viewers-57"
+title = "Ontologies open in the ontology viewer"
+package = "git"
+
+[[behaviour]]
+id = "viewers-58"
+title = "Tree view"
+package = "git"
+
+[[behaviour]]
+id = "viewers-59"
+title = "Card of a class or property"
+package = "git"
+
+[[behaviour]]
+id = "viewers-60"
+title = "Searching the tree"
+package = "git"
+
+[[behaviour]]
+id = "viewers-61"
+title = "Adding a type to a vault-owned vocabulary"
+package = "git"
+
+[[behaviour]]
+id = "viewers-62"
+title = "Two views, Tree and Schema"
+package = "git"
+left_out = "Rune has no layered graph layout"
+
+[[behaviour]]
+id = "viewers-63"
+title = "Schema view"
+package = "git"
+left_out = "Rune has no layered graph layout"
+
+[[behaviour]]
+id = "viewers-64"
+title = "Schema of a large vocabulary"
+package = "git"
+left_out = "Rune has no layered graph layout"
+
+[[behaviour]]
+id = "viewers-65"
+title = "Ontologies of the old shape are moved on open"
+package = "vaults"
+
+[[behaviour]]
+id = "viewers-74"
+title = "Open a picture or diagram fullscreen"
+package = "read"
+
+[[behaviour]]
+id = "viewers-75"
+title = "Zoom and pan"
+package = "read"
+
+[[behaviour]]
+id = "viewers-76"
+title = "Close the fullscreen viewer"
+package = "read"
+
+[[behaviour]]
+id = "viewers-77"
+title = "A compact comment box"
+package = "agent"
+
+[[behaviour]]
+id = "viewers-78"
+title = "Enter sends the comment"
+package = "agent"
+
+[[behaviour]]
+id = "viewers-96"
+title = "Form for a row"
+package = "data"
+
+[[behaviour]]
+id = "viewers-97"
+title = "Reload after an outside change"
+package = "data"
+
+[[behaviour]]
+id = "viewers-98"
+title = "Image viewer"
+package = "read"
+
+[[behaviour]]
+id = "viewers-99"
+title = "PDF viewer"
+package = "read"
+left_out = "Rune draws PDF only on macOS; a PDF opens in its own program"
+
+[[behaviour]]
+id = "vault-01"
+title = "Vault switching"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-02"
+title = "Replace old switcher"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-03"
+title = "Keyboard-triggered vault selector"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-04"
+title = "Vault selector behavior"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-05"
+title = "Add vault from selector"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-06"
+title = "Vault entries show the Cerbo icon"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-07"
+title = "Native folder picker"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-08"
+title = "Create a vault in storage"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-09"
+title = "Clone into storage"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-10"
+title = "Clone path must end in .cerbo"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-11"
+title = "Warning for a repository without the suffix"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-98"
+title = "Add a vault by cloning"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-99"
+title = "Clone progress"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-100"
+title = "Asking for credentials"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-12"
+title = "Vault info layout"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-13"
+title = "Size breakdown"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-14"
+title = "Rename a vault with its folder"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-102"
+title = "Git setup in Vault info"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-15"
+title = "Show a vault's folder"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-16"
+title = "Remove a vault from the desktop"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-21"
+title = "Required rename in the desktop app"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-22"
+title = "Migration offered in the desktop app"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-23"
+title = "Safety commit before migration"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-24"
+title = "Migration inside another repository"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-25"
+title = "Vaults from before the URI change are refused"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-101"
+title = "Uninitialised submodule"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-17"
+title = "Move a vault"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-94"
+title = "Import dialog offers Obsidian first"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-95"
+title = "Format mismatch is surfaced"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-96"
+title = "Preview before writing"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-97"
+title = "Repeat import needs confirmation"
+package = "vaults"
+
+[[behaviour]]
+id = "vault-18"
+title = "Replace an older daemon"
+package = "foundation"
+
+[[behaviour]]
+id = "vault-19"
+title = "Older client never replaces a newer daemon"
+package = "foundation"
+
+[[behaviour]]
+id = "vault-103"
+title = "Window size is saved on every close"
+package = "foundation"
+
+[[behaviour]]
+id = "vault-104"
+title = "Sign that a vault is opening"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-01"
+title = "Empty and error states"
+package = "agent"
+
+[[behaviour]]
+id = "agent-02"
+title = "App connects or starts the daemon"
+package = "foundation"
+
+[[behaviour]]
+id = "agent-03"
+title = "Daemon unavailable"
+package = "agent"
+
+[[behaviour]]
+id = "agent-04"
+title = "Live updates from agents"
+package = "agent"
+
+[[behaviour]]
+id = "agent-05"
+title = "App leaves a started daemon running"
+package = "foundation"
+
+[[behaviour]]
+id = "agent-06"
+title = "Daemon connection at startup"
+package = "foundation"
+
+[[behaviour]]
+id = "agent-07"
+title = "Version match"
+package = "foundation"
+
+[[behaviour]]
+id = "agent-08"
+title = "Header controls"
+package = "agent"
+
+[[behaviour]]
+id = "agent-09"
+title = "Supported agents"
+package = "agent"
+
+[[behaviour]]
+id = "agent-10"
+title = "Composer"
+package = "agent"
+
+[[behaviour]]
+id = "agent-11"
+title = "Starting a session"
+package = "agent"
+
+[[behaviour]]
+id = "agent-12"
+title = "New session shows immediately"
+package = "agent"
+
+[[behaviour]]
+id = "agent-13"
+title = "Stop and cancel"
+package = "agent"
+
+[[behaviour]]
+id = "agent-14"
+title = "Attach files to a message"
+package = "agent"
+
+[[behaviour]]
+id = "agent-15"
+title = "Paste from the system clipboard"
+package = "agent"
+
+[[behaviour]]
+id = "agent-18"
+title = "Context of a message"
+package = "agent"
+
+[[behaviour]]
+id = "agent-19"
+title = "Add a selection to the chat context"
+package = "agent"
+
+[[behaviour]]
+id = "agent-20"
+title = "Comment on a selection"
+package = "agent"
+
+[[behaviour]]
+id = "agent-21"
+title = "Add the open page from its text"
+package = "agent"
+
+[[behaviour]]
+id = "agent-22"
+title = "Add an object to the chat context"
+package = "agent"
+
+[[behaviour]]
+id = "agent-23"
+title = "The agent knows what is open"
+package = "agent"
+
+[[behaviour]]
+id = "agent-24"
+title = "Chat feed"
+package = "agent"
+
+[[behaviour]]
+id = "agent-25"
+title = "Vault objects in replies are links"
+package = "agent"
+
+[[behaviour]]
+id = "agent-26"
+title = "Changed pages are visible"
+package = "agent"
+
+[[behaviour]]
+id = "agent-28"
+title = "Agent failures are reported"
+package = "agent"
+
+[[behaviour]]
+id = "agent-29"
+title = "A client that falls behind catches up"
+package = "agent"
+
+[[behaviour]]
+id = "agent-30"
+title = "Sessions survive the window"
+package = "agent"
+
+[[behaviour]]
+id = "agent-31"
+title = "Session history"
+package = "agent"
+
+[[behaviour]]
+id = "agent-35"
+title = "Tool calls in a row are one line"
+package = "agent"
+
+[[behaviour]]
+id = "agent-36"
+title = "The group opens to a dense list"
+package = "agent"
+
+[[behaviour]]
+id = "agent-37"
+title = "One call open at a time"
+package = "agent"
+
+[[behaviour]]
+id = "agent-38"
+title = "A finished call stays finished"
+package = "agent"
+
+[[behaviour]]
+id = "agent-39"
+title = "An opened group is shown in full"
+package = "agent"
+
+[[behaviour]]
+id = "agent-40"
+title = "Approval cards"
+package = "agent"
+
+[[behaviour]]
+id = "agent-41"
+title = "Permission control"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-54"
+title = "Change model or effort of a session"
+package = "agent"
+
+[[behaviour]]
+id = "agent-55"
+title = "A searchable model list"
+package = "agent"
+
+[[behaviour]]
+id = "agent-56"
+title = "Flexible model search"
+package = "agent"
+
+[[behaviour]]
+id = "agent-57"
+title = "Default model and effort per agent"
+package = "agent"
+
+[[behaviour]]
+id = "agent-58"
+title = "Remembered choices for the settings"
+package = "agent"
+
+[[behaviour]]
+id = "agent-59"
+title = "A chosen model or effort becomes the default"
+package = "agent"
+
+[[behaviour]]
+id = "agent-61"
+title = "Context use pill"
+package = "agent"
+
+[[behaviour]]
+id = "agent-62"
+title = "Usage summary"
+package = "agent"
+
+[[behaviour]]
+id = "agent-63"
+title = "Context window summary look"
+package = "agent"
+
+[[behaviour]]
+id = "agent-64"
+title = "Host access is a separate setting"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-65"
+title = "Allowed paths"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-66"
+title = "Allowed paths are a list with a mode switch"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-67"
+title = "Host access is visible"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-77"
+title = "Switching in the agent settings"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-80"
+title = "Choosing an agent that is not set up"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-81"
+title = "Quick OpenRouter set-up"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-82"
+title = "The provider choice is clear"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-83"
+title = "A stored key is shown masked"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-84"
+title = "A new key is checked without spending tokens"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-85"
+title = "An OpenRouter key is set up on paste"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-86"
+title = "Agilo settings"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-87"
+title = "Agilo in the agent panel"
+package = "agent"
+
+[[behaviour]]
+id = "agent-90"
+title = "Memory icon in lists and links"
+package = "tree"
+
+[[behaviour]]
+id = "agent-153"
+title = "Copy a message, code and what a tool said"
+package = "agent"
+
+[[behaviour]]
+id = "agent-154"
+title = "Long messages and long sessions"
+package = "agent"
+
+[[behaviour]]
+id = "agent-155"
+title = "A card that the daemon forgot"
+package = "agent"
+
+[[behaviour]]
+id = "agent-156"
+title = "Warning about a missing sandbox"
+package = "agent"
+
+[[behaviour]]
+id = "agent-157"
+title = "A default that the agent does not offer now"
+package = "agent"
+
+[[behaviour]]
+id = "agent-158"
+title = "Tool rows name objects by their title"
+package = "agent"
+
+[[behaviour]]
+id = "agent-159"
+title = "The chosen agent is remembered"
+package = "agent"
+
+[[behaviour]]
+id = "agent-160"
+title = "Warning about a very wide host path"
+package = "vaults"
+
+[[behaviour]]
+id = "agent-161"
+title = "Zoom of diagrams and pictures in the chat"
+package = "agent"
+
+[[behaviour]]
+id = "git-01"
+title = "Git indicator opens Commit & sync"
+package = "git"
+
+[[behaviour]]
+id = "git-02"
+title = "Commit & sync dialog"
+package = "git"
+
+[[behaviour]]
+id = "git-03"
+title = "Agent drafts the commit message"
+package = "git"
+
+[[behaviour]]
+id = "git-04"
+title = "Commit on request"
+package = "git"
+
+[[behaviour]]
+id = "git-05"
+title = "Commit author"
+package = "git"
+
+[[behaviour]]
+id = "git-06"
+title = "Manual sync"
+package = "git"
+
+[[behaviour]]
+id = "git-07"
+title = "Notify about remote changes"
+package = "git"
+
+[[behaviour]]
+id = "git-08"
+title = "One OS notification of remote changes per vault"
+package = "git"
+
+[[behaviour]]
+id = "git-09"
+title = "Conflicts stop sync"
+package = "git"
+
+[[behaviour]]
+id = "git-10"
+title = "History entries offer Preview and Restore"
+package = "git"
+
+[[behaviour]]
+id = "git-11"
+title = "Preview shows the commit's change in the main area"
+package = "read"
+
+[[behaviour]]
+id = "git-12"
+title = "Restore brings a version back as a new commit"
+package = "git"
+
+[[behaviour]]
+id = "git-13"
+title = "The toolbar opens the vault history"
+package = "git"
+
+[[behaviour]]
+id = "git-14"
+title = "Uncommitted changes head the vault history"
+package = "git"
+
+[[behaviour]]
+id = "git-15"
+title = "View diff shows an object's uncommitted change"
+package = "git"
+
+[[behaviour]]
+id = "git-16"
+title = "Discard changes puts an object back as committed"
+package = "git"
+
+[[behaviour]]
+id = "git-17"
+title = "Commits are listed newest first"
+package = "git"
+
+[[behaviour]]
+id = "git-18"
+title = "An opened commit shows its objects"
+package = "git"
+
+[[behaviour]]
+id = "git-19"
+title = "Secure Application Exit"
+package = "git"
+
+[[behaviour]]
+id = "git-20"
+title = "Git setup in Vault info"
+package = "vaults"
+
+[[behaviour]]
+id = "git-21"
+title = "Set the remote"
+package = "vaults"
+
+[[behaviour]]
+id = "git-22"
+title = "Enable git on an existing vault"
+package = "vaults"
+
+[[behaviour]]
+id = "git-23"
+title = "Add a vault by cloning"
+package = "vaults"
+
+[[behaviour]]
+id = "git-24"
+title = "Clone progress"
+package = "vaults"
+
+[[behaviour]]
+id = "git-25"
+title = "Cloning a repository that is not a vault"
+package = "vaults"
+
+[[behaviour]]
+id = "git-26"
+title = "Cloning an old-layout vault"
+package = "vaults"
+
+[[behaviour]]
+id = "git-27"
+title = "Cloning a vault that is already registered"
+package = "vaults"
+
+[[behaviour]]
+id = "git-28"
+title = "Uninitialised submodule"
+package = "vaults"
+
+[[behaviour]]
+id = "git-29"
+title = "Asking for credentials"
+package = "git"
+
+[[behaviour]]
+id = "git-30"
+title = "Key passphrase"
+package = "git"
+
+[[behaviour]]
+id = "git-31"
+title = "SSH host key check"
+package = "git"
+
+[[behaviour]]
+id = "git-32"
+title = "Forget credentials"
+package = "git"
+
+[[behaviour]]
+id = "git-33"
+title = "Missing attachment content"
+package = "read"

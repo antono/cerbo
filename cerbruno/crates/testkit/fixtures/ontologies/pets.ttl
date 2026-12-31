@@ -1,0 +1,7 @@
+@prefix pet: <https://example.org/pets#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+<https://example.org/pets> a owl:Ontology ; rdfs:comment "Animals people keep" .
+pet:Animal a owl:Class ; rdfs:label "Animal" .
+pet:Cat a owl:Class ; rdfs:subClassOf pet:Animal .
+pet:Dog a owl:Class ; rdfs:subClassOf pet:Animal .

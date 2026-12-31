@@ -1,0 +1,25 @@
+[package]
+name = "cerbruno-write"
+description = "Write mode of cerbruno: Markdown with live preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Log every frame by stage (`RUNE_FRAME_LOG`), to find what a keystroke costs.
+profile = ["rune/frame-profile"]
+
+[dependencies]
+cerbo-core.workspace = true
+cerbruno-backend.workspace = true
+cerbruno-shell.workspace = true
+pulldown-cmark.workspace = true
+regex.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+cerbruno-testkit.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
