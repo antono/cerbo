@@ -733,6 +733,11 @@ describe('the Agent tab with a scripted agent', () => {
       await byTestId('object-diff-close').click();
       await byTestId('object-diff').waitForExist({ reverse: true, timeout: 5_000 });
     } finally {
+      // The next test finds the panel by its buttons: leave no sheet beside it.
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
       await asDesktop();
     }
   });
