@@ -51,14 +51,16 @@ jobs:
       # Only the workspace crates' own versions change: `generate-lockfile`
       # would resolve every dependency again and pull in untested upgrades.
       - name: Refresh Cargo lockfile
-        run: cargo update --workspace
+        run: |
+          cargo update --workspace
+          cargo update --workspace --manifest-path cerbruno/Cargo.toml
       - name: Commit and push version bump
         env:
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
           BRANCH: ${{ steps.version.outputs.branch }}
         run: |
-          git add Cargo.lock core/Cargo.toml cli/Cargo.toml cerboid/Cargo.toml src-tauri/Cargo.toml desktop/*/Cargo.toml src-tauri/tauri.conf.json package.json
+          git add Cargo.lock core/Cargo.toml cli/Cargo.toml cerboid/Cargo.toml src-tauri/Cargo.toml desktop/*/Cargo.toml cerbruno/Cargo.toml cerbruno/Cargo.lock src-tauri/tauri.conf.json package.json
           git commit -m "chore(release): bump version to ${VERSION}"
           git push origin "HEAD:${BRANCH}"
           git tag -a "${TAG}" -m "Release ${TAG}"

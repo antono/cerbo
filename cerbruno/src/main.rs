@@ -9,17 +9,17 @@ use args::{Asked, USAGE, parse};
 fn main() {
     let (start, link) = match parse(std::env::args_os().skip(1)) {
         Ok(Asked::Help) => return println!("{USAGE}"),
-        Ok(Asked::Version) => return println!("cerbruno {}", env!("CARGO_PKG_VERSION")),
+        Ok(Asked::Version) => return println!("cerbo-rune {}", env!("CARGO_PKG_VERSION")),
         Ok(Asked::Window { start, link }) => (start, link),
         Err(e) => {
-            eprintln!("cerbruno: {e}\n\n{USAGE}");
+            eprintln!("cerbo-rune: {e}\n\n{USAGE}");
             std::process::exit(2);
         }
     };
     let dirs = match CoreContext::new() {
         Ok(dirs) => dirs.into(),
         Err(e) => {
-            eprintln!("cerbruno: {e}");
+            eprintln!("cerbo-rune: {e}");
             std::process::exit(1);
         }
     };

@@ -26,7 +26,7 @@ pub fn app(shell: Shell) -> App<Shell> {
     spec.with_state(shell)
         .titlebar(titlebar)
         .color_scheme(scheme)
-        .app_id("cerbruno")
+        .app_id("cerbo-rune")
         .window_options(WindowOptions::default().min_size(MIN_SIZE))
         .on_key_capture(keys::run_action)
         .on_ime(Shell::keep_ime)

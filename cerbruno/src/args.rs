@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use cerbruno_shell::{Start, VaultChoice};
 use rune::tooling::{FlagValue, flags};
 
-pub const USAGE: &str = "cerbruno: a native desktop UI for Cerbo vaults (experimental)
+pub const USAGE: &str = "cerbo-rune: a native desktop UI for Cerbo vaults (experimental)
 
-Usage: cerbruno [--vault <folder>] [--page <uuid>] [--snap <file>.png] [<link>]
+Usage: cerbo-rune [--vault <folder>] [--page <uuid>] [--snap <file>.png] [<link>]
 
   <link>              a cerbo: link whose object to open, in its own vault
   --vault <folder>    the vault to open (default: the one last open in Cerbo)

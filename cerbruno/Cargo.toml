@@ -7,7 +7,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.21"
+version = "0.2.23"
 edition = "2024"
 license = "LGPL-3.0-or-later"
 
@@ -47,6 +47,11 @@ description = "Native GPU-rendered desktop UI for Cerbo (experimental)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+# The program as it is installed, beside `cerbo-desktop` and `cerbo-gtk`.
+[[bin]]
+name = "cerbo-rune"
+path = "src/main.rs"
 
 [features]
 # The inspect socket and `--snap` in a release build, for the smoke tests. Never

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cerbo Rune
+Comment=An experimental native desktop for Cerbo vaults
+Exec=cerbo-rune
+Icon=cerbo-rune
+Terminal=false
+Categories=Office;Utility;
+StartupNotify=true
+StartupWMClass=cerbo-rune

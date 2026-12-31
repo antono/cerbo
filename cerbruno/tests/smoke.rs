@@ -17,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// The program. nextest says where it is now; what Cargo compiles into the test
 /// is wrong in a copied build folder.
 fn program() -> PathBuf {
-    let path = std::env::var_os("NEXTEST_BIN_EXE_cerbruno").expect("run the tests with nextest");
+    let path = std::env::var_os("NEXTEST_BIN_EXE_cerbo-rune").expect("run the tests with nextest");
     path.into()
 }
 
@@ -188,7 +188,7 @@ fn the_window_has_no_frame_and_a_smallest_size() {
     let window = Window::open(&home, "app", &[]);
     let about = window.x_properties();
     assert!(
-        about.contains(r#"WM_CLASS(STRING) = "cerbruno""#),
+        about.contains(r#"WM_CLASS(STRING) = "cerbo-rune""#),
         "{about}"
     );
     assert!(about.contains("minimum size: 360 by 480"), "{about}");
@@ -306,11 +306,11 @@ fn a_wrong_argument_opens_no_window_and_says_why() {
     };
     let (code, said, errors) = run("--valt");
     assert_eq!((code, said.as_str()), (Some(2), ""));
-    assert!(errors.starts_with("cerbruno: unknown argument: --valt\n"));
-    assert!(errors.contains("Usage: cerbruno"), "{errors}");
+    assert!(errors.starts_with("cerbo-rune: unknown argument: --valt\n"));
+    assert!(errors.contains("Usage: cerbo-rune"), "{errors}");
 
     let (code, said, _) = run("--version");
-    let version = format!("cerbruno {}\n", env!("CARGO_PKG_VERSION"));
+    let version = format!("cerbo-rune {}\n", env!("CARGO_PKG_VERSION"));
     assert_eq!((code, said), (Some(0), version));
     let (code, said, _) = run("--help");
     assert!(code == Some(0) && said.contains("--version"));

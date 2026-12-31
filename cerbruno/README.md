@@ -5,6 +5,9 @@ An experimental native desktop app for Cerbo vaults, drawn on the GPU with
 `cerbo-desktop`, which stays the main app. Both use the same `core` library, the
 same vaults and the same daemon, `cerboid`, and can run at the same time.
 
+The program and its Nix package are called `cerbo-rune`; `cerbruno` is the name of the
+source.
+
 ## Features
 
 - **Pages** open for reading. `Ctrl+E`, `i` or the round button starts writing, with
@@ -63,7 +66,7 @@ dark|light`, `--size 1100x760`, `--scale 2`, `--settle`).
 
 Rune loads Wayland, X11, Vulkan and font libraries at run time. `run.sh` gives
 their path to the program, and Cargo uses it for everything it starts. To start the
-built binary by hand: `./run.sh target/release/cerbruno`.
+built binary by hand: `./run.sh target/release/cerbo-rune`.
 
 On a machine without a GPU, set `VK_DRIVER_FILES=$CERBRUNO_SOFTWARE_VULKAN` (from
 the dev shell) to draw with software Vulkan.
@@ -171,13 +174,14 @@ vault with one page that both apps opened, a headless Wayland compositor at 1100
 
 These are ten starts of each app with warm file caches. The memory leaves out the first
 start of each series, which took up to 209 and 380 MiB. `cerbo-desktop` starts either in
-about 0.5 s or in about 0.9 s; why was not looked into. `cerbruno` has no Nix package, so
-its size with all libraries is not known.
+about 0.5 s or in about 0.9 s; why was not looked into. With all its
+libraries the Nix package takes 481 MiB.
 
 ## Limits
 
 - It is experimental. Keep a backup or a git remote of a vault you open with it.
-- Linux only, with no Nix package and no CI job.
+- Linux only. The Nix package (`nix build .#cerbo-rune`) runs no tests, and there is no CI
+  job.
 - Moving, resizing and maximizing the window have not been checked by hand on Wayland
   and X11.
 - `--snap` draws no emoji, because it does not wait for the system fonts. The
