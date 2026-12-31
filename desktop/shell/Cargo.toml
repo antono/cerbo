@@ -1,0 +1,20 @@
+[package]
+name = "cerbo-ui-shell"
+version = "0.2.21"
+description = "Window, toolbar, layout, shortcuts and palette of the native desktop"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-ui.workspace = true
+cerbo-services.workspace = true
+cerbo-core.workspace = true
+gtk.workspace = true
+adw.workspace = true
+relm4.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+cerbo-test-driver.workspace = true
+tempfile.workspace = true

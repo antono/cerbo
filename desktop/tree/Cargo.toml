@@ -1,0 +1,21 @@
+[package]
+name = "cerbo-ui-tree"
+version = "0.2.21"
+description = "Sidebar tree, views, object creation, trash and temporary objects of the native desktop"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-ui.workspace = true
+cerbo-services.workspace = true
+cerbo-core.workspace = true
+gtk.workspace = true
+adw.workspace = true
+relm4.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+cerbo-test-driver.workspace = true
+tempfile.workspace = true

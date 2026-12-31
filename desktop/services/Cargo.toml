@@ -1,0 +1,25 @@
+[package]
+name = "cerbo-services"
+version = "0.2.21"
+description = "The native desktop's backend: vaults, index, daemon, git. No GTK"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+build = "build.rs"
+
+[dependencies]
+cerbo-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+notify.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+
+[features]
+# The mock embedder and core's other test hooks; never in a shipped binary.
+test-utils = ["cerbo-core/test-utils"]
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "cerbo-gtk-e2e"
+version = "0.2.21"
+description = "Starts and drives the native desktop in tests"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-core.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+x11rb.workspace = true
+xkeysym.workspace = true
+png.workspace = true
+libc.workspace = true

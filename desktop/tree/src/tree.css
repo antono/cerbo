@@ -1,0 +1,74 @@
+.tree-head {
+  padding: 6px;
+}
+
+.tree-list {
+  padding-top: 0;
+}
+
+.tree-missing {
+  font-style: italic;
+}
+
+.tree-row-buttons button {
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+  padding: 0;
+}
+
+.tree-dragged {
+  opacity: 0.5;
+}
+
+/* Where the dragged row would go. */
+.tree-drop-line {
+  min-height: 2px;
+  border-radius: 1px;
+  background-color: var(--accent-bg-color);
+}
+
+.tree-drop-inside {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 15%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent-bg-color);
+}
+
+/* Follows the pointer. */
+.tree-ghost {
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--popover-fg-color);
+  background-color: var(--popover-bg-color);
+  box-shadow: 0 0 0 1px var(--border-color), 0 2px 6px var(--popover-shade-color);
+}
+
+.tree-root-drop {
+  margin: 6px;
+  padding: 6px;
+  border-radius: 6px;
+}
+
+.tree-temporary {
+  padding-top: 6px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.tree-temporary > .heading {
+  padding: 0 12px;
+}
+
+.tree-temporary-bar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.tree-trash {
+  margin: 6px;
+}
+
+.tree-trash-open {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.tree-trash label {
+  font-weight: normal;
+}

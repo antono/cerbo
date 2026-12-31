@@ -1,0 +1,32 @@
+[package]
+name = "cerbo-gtk"
+version = "0.2.21"
+description = "Cerbo's native desktop"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+cerbo-core.workspace = true
+cerbo-services.workspace = true
+cerbo-ui.workspace = true
+cerbo-ui-shell.workspace = true
+cerbo-ui-tree.workspace = true
+cerbo-ui-editor.workspace = true
+cerbo-ui-preview.workspace = true
+cerbo-ui-viewers.workspace = true
+cerbo-ui-knowledge.workspace = true
+cerbo-ui-vaults.workspace = true
+cerbo-ui-agent.workspace = true
+gtk.workspace = true
+adw.workspace = true
+relm4.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+cerbo-test-driver = { workspace = true, optional = true }
+
+[features]
+default = ["pdf"]
+pdf = ["cerbo-ui-preview/pdf"]
+# The test socket and the mock embedder; never in a shipped binary.
+test-driver = ["dep:cerbo-test-driver", "cerbo-services/test-utils"]

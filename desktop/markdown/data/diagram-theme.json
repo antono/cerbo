@@ -1,0 +1,114 @@
+{
+  "schema_version": 2,
+  "id": "cerbo",
+  "name": "Cerbo",
+  "default_appearance": "light",
+  "typography": {
+    "sans": [
+      "Adwaita Sans",
+      "Cantarell",
+      "sans-serif"
+    ],
+    "mono": [
+      "Adwaita Mono",
+      "monospace"
+    ],
+    "serif": [
+      "Noto Serif",
+      "serif"
+    ],
+    "body_family": "sans",
+    "title_family": "sans",
+    "code_family": "mono",
+    "base_size_px": 14,
+    "title_weight": 700,
+    "label_weight": 400
+  },
+  "form": {
+    "density": "balanced",
+    "radius": 9,
+    "container_radius": 12,
+    "stroke_width": 1,
+    "connector_width": 1.5,
+    "edge_style": "curved",
+    "marker_style": "classic",
+    "edge_label_bg": "canvas",
+    "elevation": "flat"
+  },
+  "appearances": {
+    "light": {
+      "seed": {
+        "accent": "@ACCENT@",
+        "canvas": "#FFFFFF",
+        "surface": "#FFFFFF",
+        "ink": "#333338",
+        "callout": "#EBEBED"
+      },
+      "roles": {
+        "surface.container": "#FAFAFB",
+        "surface.emphasis": "#EBEBED",
+        "stroke.border": "#B4B4B9",
+        "stroke.connector": "#77777B",
+        "stroke.guide": "#DEDEE1",
+        "text.muted": "#6A6A6F"
+      },
+      "data": {
+        "ink": [
+          "#0461BE",
+          "#007184",
+          "#15772E",
+          "#905300",
+          "#B62200",
+          "#8939A4"
+        ],
+        "fill": [
+          "#CCE0F8",
+          "#C8E3E8",
+          "#CEE4D2",
+          "#F1E1BF",
+          "#FAD6BF",
+          "#E4D0EA"
+        ],
+        "fill_ink": "#333338",
+        "pattern_encoding": false
+      }
+    },
+    "dark": {
+      "seed": {
+        "accent": "@ACCENT@",
+        "canvas": "#1D1D20",
+        "surface": "#36363A",
+        "ink": "#FFFFFF",
+        "callout": "#2E2E32"
+      },
+      "roles": {
+        "surface.container": "#28282C",
+        "surface.emphasis": "#46464B",
+        "stroke.border": "#77777B",
+        "stroke.connector": "#B4B4B9",
+        "stroke.guide": "#46464B",
+        "text.muted": "#B4B4B9"
+      },
+      "data": {
+        "ink": [
+          "#81D0FF",
+          "#7BDFF4",
+          "#8DE698",
+          "#FFC057",
+          "#FF9C5B",
+          "#FBA7FF"
+        ],
+        "fill": [
+          "#284B78",
+          "#1F515B",
+          "#2A5333",
+          "#6A4D12",
+          "#7B3912",
+          "#512D5F"
+        ],
+        "fill_ink": "#FFFFFF",
+        "pattern_encoding": false
+      }
+    }
+  }
+}

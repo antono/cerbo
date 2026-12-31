@@ -1,0 +1,49 @@
+//! What the main area shows with nothing open.
+
+use adw::prelude::*;
+use cerbo_ui::{AreaCx, Change, News, actions, icons, widgets};
+
+pub fn empty_view(cx: &AreaCx) -> adw::StatusPage {
+    let page = adw::StatusPage::builder().name("area-shell-empty").build();
+    let buttons = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .halign(gtk::Align::Center)
+        .build();
+    for (name, label, action) in [
+        ("empty-new-vault", "New Vault…", "vault.new"),
+        ("empty-add-vault", "Add Vault…", "vault.add"),
+        ("empty-clone-vault", "Add Vault From Git…", "vault.clone"),
+    ] {
+        let button = gtk::Button::builder().name(name).label(label).css_classes(["pill"]).build();
+        button.set_action_name(Some(&actions::action_name(action)));
+        buttons.append(&button);
+    }
+    if let Some(first) = buttons.first_child() {
+        first.add_css_class("suggested-action");
+    }
+    page.set_child(Some(&buttons));
+
+    let (weak, state) = (page.downgrade(), cx.state.clone());
+    let refresh = move || {
+        let Some(page) = weak.upgrade() else { return };
+        let vault = state.read().vault().is_some();
+        let (title, text, icon) = if vault {
+            ("Nothing Open", "Choose something in the sidebar, or create a new note.", icons::NOTE)
+        } else {
+            ("Welcome to Cerbo", "A vault is a folder with your notes. Add one to begin.", cerbo_ui::APP_ID)
+        };
+        page.set_title(title);
+        page.set_description(Some(text));
+        page.set_icon_name(Some(icon));
+        buttons.set_visible(!vault);
+    };
+    refresh();
+    let news = cx.events.subscribe(move |news| {
+        if let News::State(Change::Vault | Change::Vaults) = news {
+            refresh();
+        }
+    });
+    widgets::keep_with(&page, news);
+    page
+}

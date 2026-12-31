@@ -1,0 +1,64 @@
+textview.markdown-text,
+textview.markdown-text > text {
+  background: none;
+}
+
+.markdown-code {
+  border-radius: 12px;
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.markdown-code-bar {
+  padding: 3px 3px 0 12px;
+}
+
+.markdown-code-text {
+  padding: 3px 12px 12px;
+}
+
+.markdown-table {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+
+.markdown-head {
+  padding: 6px 12px;
+  border-radius: 0;
+  font-weight: bold;
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.markdown-cell {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.markdown-sort {
+  min-width: 1rem;
+}
+
+.markdown-picture {
+  padding: 0;
+  border-radius: 6px;
+}
+
+/* Squares behind a clear picture, so that its edges are seen. */
+#page-image > * {
+  background-image: conic-gradient(
+    color-mix(in srgb, currentColor 10%, transparent) 25%,
+    transparent 0 50%,
+    color-mix(in srgb, currentColor 10%, transparent) 0 75%,
+    transparent 0
+  );
+  background-size: 16px 16px;
+}
+
+.markdown-missing {
+  padding: 6px 12px;
+  border: 1px dashed currentColor;
+  border-radius: 6px;
+}
+
+.markdown-task {
+  padding: 0;
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/cerbo/gtk">
+    <file>icons/scalable/actions/ai-symbolic.svg</file>
+    <file>icons/scalable/actions/arrows-circle-symbolic.svg</file>
+    <file>icons/scalable/actions/brain-symbolic.svg</file>
+    <file>icons/scalable/actions/branch-compare-symbolic.svg</file>
+    <file>icons/scalable/actions/branch-symbolic.svg</file>
+    <file>icons/scalable/actions/chain-link-symbolic.svg</file>
+    <file>icons/scalable/actions/chat-new-symbolic.svg</file>
+    <file>icons/scalable/actions/circle-check-symbolic.svg</file>
+    <file>icons/scalable/actions/clock-symbolic.svg</file>
+    <file>icons/scalable/actions/cloud-exclamation-symbolic.svg</file>
+    <file>icons/scalable/actions/code-symbolic.svg</file>
+    <file>icons/scalable/actions/cogged-wheel-symbolic.svg</file>
+    <file>icons/scalable/actions/comment-symbolic.svg</file>
+    <file>icons/scalable/actions/commit-symbolic.svg</file>
+    <file>icons/scalable/actions/dictionary-symbolic.svg</file>
+    <file>icons/scalable/actions/external-link-symbolic.svg</file>
+    <file>icons/scalable/actions/eye-symbolic.svg</file>
+    <file>icons/scalable/actions/graph-symbolic.svg</file>
+    <file>icons/scalable/actions/headings-symbolic.svg</file>
+    <file>icons/scalable/actions/key-symbolic.svg</file>
+    <file>icons/scalable/actions/layers-and-objects-symbolic.svg</file>
+    <file>icons/scalable/actions/merge-symbolic.svg</file>
+    <file>icons/scalable/actions/moon-symbolic.svg</file>
+    <file>icons/scalable/actions/paper-sheet-plus-symbolic.svg</file>
+    <file>icons/scalable/actions/pencil-symbolic.svg</file>
+    <file>icons/scalable/actions/quotation-symbolic.svg</file>
+    <file>icons/scalable/actions/shield-check-symbolic.svg</file>
+    <file>icons/scalable/actions/sun-symbolic.svg</file>
+    <file>icons/scalable/actions/tag-symbolic.svg</file>
+    <file>icons/scalable/actions/word-search-symbolic.svg</file>
+    <file>icons/scalable/apps/io.cerbo.gtk.svg</file>
+  </gresource>
+</gresources>
