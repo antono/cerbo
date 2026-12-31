@@ -122,6 +122,48 @@ The backend is split into four crates:
   agent sessions.
 - `src-tauri`: Desktop GUI (`cerbo-desktop`).
 
+### Builds: queue them, cap the linkers, reuse targets
+
+**One compiling build per machine at a time.** This box has 124 GiB RAM and no
+swap. Each Rust link (`rustc`/`ld`) can take ~2 GiB, and `cargo` defaults to
+one job per core (24 here). A single default build can already use ~48 GiB;
+two or more agents/subagents compiling together have taken the box to 100+
+GiB and been OOM-killed — which also kills Claude Desktop, the sessions and the
+builds. Treat this as a hard rule, not a suggestion.
+
+- Every command that compiles Rust — `cargo build/test/run`, `devenv shell` with
+  `cargo`, `nix build`, the e2e build scripts — takes the same machine-wide
+  lock so builds queue instead of overlapping:
+
+  ```bash
+  flock /tmp/cerbo-build.lock -c 'CARGO_BUILD_JOBS=4 cargo test --locked -p <crate> --test <name>'
+  ```
+
+  From outside the dev shell:
+
+  ```bash
+  devenv shell -- bash -c 'flock /tmp/cerbo-build.lock -c "CARGO_BUILD_JOBS=4 cargo check --locked -p <crate>"'
+  ```
+
+- Always cap parallel jobs: `CARGO_BUILD_JOBS=4` (or 2 while someone else is
+  using the machine). Never set higher; never pass `-j` above 4.
+- Subagents are for reading/editing, not compiling. Do not let several agents
+  run cargo at once and do not start a new build while another is running:
+  one agent (the parent) runs one queued build after the edits are in.
+- Running the dev server / e2e driver is fine in parallel; it is the
+  compiling/linking steps that need the lock. Do not hold the lock while
+  waiting on a long-running interactive process.
+- Prefer `cargo check` first (no linkers). Build/test only the crate/test you
+  changed instead of `--all-targets` or the whole workspace.
+- Reuse the worktree's existing target directory (`CARGO_TARGET_DIR=$PWD/target`,
+  or the area's existing `target/<area>`; in `ui-toolkit-research` the
+  `cerbruno` project keeps its own `cerbruno/target`). Do not create a fresh
+  `target/<something>` per agent/subagent and never `rm -rf target`: every new
+  target dir recompiles and relinks all dependencies.
+- Before a heavy build check `free -g` and `pgrep -a 'ld|rustc|cargo'`; if
+  memory is low or many linkers are already running, wait (the lock queues
+  you) rather than starting another one.
+
 ### CLI usage (cerbo)
 
 **ALWAYS run cargo commands inside the dev shell (`devenv shell`)**.
