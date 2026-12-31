@@ -1,4 +1,4 @@
-{ pkgs, craneLib, tauri-deps, rev ? null, revDate ? null, revCount ? null }:
+{ pkgs, craneLib, tauri-deps, gtk4-deps, rev ? null, revDate ? null, revCount ? null }:
 let
   lib = pkgs.lib;
 
@@ -50,6 +50,9 @@ let
       ../cli
       ../cerboid
       ../src-tauri
+      # The native desktop: members of the same workspace, so cargo needs
+      # them for every package.
+      ../desktop
       ../build-support
       # A cerboid test (mcp::guide) checks these against the guides it generates.
       cerboMcpSkills
@@ -293,6 +296,7 @@ let
       ../cli
       ../cerboid
       ../src-tauri
+      ../desktop
       ../Cargo.toml
       ../Cargo.lock
       ../docs
@@ -374,8 +378,63 @@ let
       cp src-tauri/icons/icon.png $out/share/icons/hicolor/512x512/apps/cerbo-desktop.png
     '';
   };
+
+  # The native desktop (desktop/README.md): GTK 4 and libadwaita instead of
+  # GTK 3 and WebKit, so it has its own inputs and dependency build. Without
+  # the feature `test-driver`: the package has no test socket.
+  gtkCommon = removeAttrs common [ "TAURI_ENV_DEBUG" ] // {
+    pname = "cerbo-gtk";
+    cargoExtraArgs = "--locked -p cerbo-gtk";
+    doCheck = false;
+    nativeBuildInputs = [
+      pkgs.pkg-config
+      pkgs.rustPlatform.bindgenHook
+      pkgs.makeWrapper
+      pkgs.wrapGAppsHook4
+      pkgs.glib # glib-compile-resources
+      pkgs.desktop-file-utils
+    ];
+    buildInputs = [
+      pkgs.oniguruma
+      pkgs.openssl
+      pkgs.libgit2
+      pkgs.libssh2
+      pkgs.rocksdb
+      pkgs.zlib
+      pkgs.librsvg
+      pkgs.gsettings-desktop-schemas
+      pkgs.adwaita-icon-theme
+    ]
+    ++ gtk4-deps;
+  };
+
+  cerbo-gtk = craneLib.buildPackage (gtkCommon // revEnv // {
+    inherit version;
+    cargoArtifacts = craneLib.buildDepsOnly (gtkCommon // { cargoCheckCommand = "true"; });
+    meta.mainProgram = "cerbo-gtk";
+
+    postInstall = ''
+      install -Dm644 desktop/app/data/io.cerbo.gtk.desktop -t $out/share/applications
+      desktop-file-validate $out/share/applications/io.cerbo.gtk.desktop
+      install -Dm644 src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/io.cerbo.gtk.svg
+    '';
+
+    preFixup = ''
+      gappsWrapperArgs+=(--set-default ORT_DYLIB_PATH ${ortDylibPath})
+    '';
+
+    doInstallCheck = true;
+    installCheckPhase = ''
+      runHook preInstallCheck
+      grep -qa ORT_DYLIB_PATH $out/bin/cerbo-gtk
+      HOME=$TMPDIR $out/bin/cerbo-gtk --info
+      ! grep -qa CERBO_TEST_DRIVER $out/bin/.cerbo-gtk-wrapped
+      runHook postInstallCheck
+    '';
+  });
+
   tauri-driver = import ./tauri-driver.nix { inherit pkgs; };
 in
 {
-  inherit cerbo cerboid cerbo-frontend cerbo-desktop tauri-driver tests;
+  inherit cerbo cerboid cerbo-frontend cerbo-desktop cerbo-gtk tauri-driver tests;
 }

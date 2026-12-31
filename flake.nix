@@ -43,10 +43,10 @@
         };
 
         deps = import ./nix/deps.nix { inherit pkgs; };
-        inherit (deps) tauri-deps;
+        inherit (deps) tauri-deps gtk4-deps;
 
         cerbo-pkgs = import ./nix/pkgs.nix {
-          inherit pkgs tauri-deps;
+          inherit pkgs tauri-deps gtk4-deps;
           craneLib = crane.mkLib pkgs;
           rev = self.shortRev or self.dirtyShortRev or null;
           # YYYYMMDDHHMMSS of the commit (of the checkout when dirty).
@@ -54,7 +54,7 @@
           # Commits up to this one; absent for a `github:` input.
           revCount = self.revCount or null;
         };
-        inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-desktop tauri-driver;
+        inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-desktop cerbo-gtk tauri-driver;
 
         src = builtins.path { path = ./.; name = "cerbo-src"; };
         releaseWorkflowCheck = pkgs.writeShellApplication {
@@ -80,7 +80,7 @@
       {
         packages = {
           default = cerbo;
-          inherit cerbo cerboid cerbo-frontend cerbo-desktop tauri-driver;
+          inherit cerbo cerboid cerbo-frontend cerbo-desktop cerbo-gtk tauri-driver;
           release-workflow-check = releaseWorkflowCheck;
           inherit screenshot;
         };
