@@ -65,6 +65,21 @@ async function openToolGroup() {
   return group;
 }
 
+/**
+ * The row of the object the agent changed last. It is a step of the group of
+ * its call (change `changes-in-tool-group`): open that group first.
+ */
+async function changedRow() {
+  const changed = '[data-testid="agent-tools"]:not([data-changed="0"])';
+  await browser.waitUntil(async () => (await $$(changed).length) > 0, { timeout: 10_000, timeoutMsg: 'no group with a changed object' });
+  const groups = await $$(changed);
+  const group = groups[groups.length - 1];
+  if ((await group.getAttribute('data-open')) !== 'true') await group.$('[data-testid="agent-tools-toggle"]').click();
+  const row = group.$('[data-testid="agent-page-link"]');
+  await row.waitForDisplayed({ timeout: 5_000 });
+  return row;
+}
+
 async function openSettings() {
   if (!(await byTestId('agent-settings').isExisting())) await byTestId('agent-settings-toggle').click();
   await byTestId('agent-permission').waitForDisplayed({ timeout: 5_000 });
@@ -397,7 +412,7 @@ async function openSessionsList() {
 
 /**
  * Change `agent-change-diff`: the agent writes the page twice in one turn; its
- * "Changed:" row opens one word diff from before the first write to after the
+ * "Changed" row opens one word diff from before the first write to after the
  * last, in place of the editor, and "Close diff" brings the editor back. A
  * second turn puts the page back as it was.
  */
@@ -421,7 +436,7 @@ async function changeDiffFlow(uuid: string, tag: string, phone = false) {
   if (phone) await openPhoneAgentPanel();
   await startAndSend(`Edit the page ${tag}`);
   await waitForAgentText(`Edited twice ${tag}`);
-  const link = byTestId('agent-page-link');
+  const link = await changedRow();
   await expect(link).toHaveAttribute('data-diff', 'true');
   await link.click();
 
@@ -462,6 +477,53 @@ async function changeDiffFlow(uuid: string, tag: string, phone = false) {
   if (phone) await openPhoneAgentPanel();
   await send('Put it back');
   await waitForAgentText(`Put back ${tag}`);
+  await browser.waitUntil(() => pageOnDisk(uuid) === before, { timeout: 10_000, timeoutMsg: 'the page was not put back' });
+}
+
+/**
+ * An object the agent changed stays in the group of the calls around it
+ * (change `changes-in-tool-group`): the line counts it and its row opens the
+ * diff. The fake agent writes a message after each `mcp_call`, which ends the
+ * group; a change between two calls is a unit test of `groupFeed`.
+ */
+async function changeInGroupFlow(uuid: string, tag: string, phone = false) {
+  const before = pageOnDisk(uuid);
+  writeAgentScript({
+    turns: [
+      [
+        { do: 'thought', text: `Look ${tag}` },
+        { do: 'tool_call', id: `${tag}-1`, title: 'mcp__cerbo__page_list', kind: 'read', status: 'completed', raw_input: { limit: 137 } },
+        { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: `${before}\nGrouped ${tag} 137\n` } },
+        { do: 'text', text: `${tag} grouped` },
+      ],
+      [
+        { do: 'mcp_call', tool: 'page_update', arguments: { page: uuid, content: before } },
+        { do: 'text', text: `${tag} restored` },
+      ],
+    ],
+  });
+  if (phone) await openPhoneAgentPanel();
+  await startAndSend(`Change ${tag}`);
+  await waitForAgentText(`${tag} grouped`);
+  expect(await $$('[data-testid="agent-tools"]').length).toBe(1);
+  const group = $('[data-testid="agent-tools"]');
+  expect(((await group.$('[data-testid="agent-tools-summary"]').getProperty('textContent')) as string).trim()).toBe('2 tool calls · 1 changed');
+  expect(await byTestId('agent-page-link').isExisting()).toBe(false);
+
+  await group.$('[data-testid="agent-tools-toggle"]').click();
+  await group.$('[data-testid="agent-tools-list"]').waitForDisplayed({ timeout: 5_000 });
+  expect(await texts('[data-testid="agent-tools-list"] [data-testid$="-name"]')).toEqual(['Thinking', 'Page list', 'cerbo/page_update', 'Changed']);
+  if (phone) await expectOnScreen('[data-testid="agent-change-toggle"]');
+  await byTestId('agent-change-toggle').click();
+  await byTestId('object-diff').waitForDisplayed({ timeout: 10_000 });
+  expect((await texts('[data-testid="diff-added"]')).join(' ')).toContain(`Grouped ${tag} 137`);
+  if (phone) await expectOnScreen('[data-testid="object-diff-close"]');
+  await byTestId('object-diff-close').click();
+  await byTestId('object-diff').waitForExist({ reverse: true, timeout: 5_000 });
+
+  if (phone) await openPhoneAgentPanel();
+  await send('Put it back');
+  await waitForAgentText(`${tag} restored`);
   await browser.waitUntil(() => pageOnDisk(uuid) === before, { timeout: 10_000, timeoutMsg: 'the page was not put back' });
 }
 
@@ -657,7 +719,22 @@ describe('the Agent tab with a scripted agent', () => {
     expect(pageOnDisk(uuid)).toBe(edited);
     // The open page shows the new text without being reopened.
     await waitForEditorText((t) => t === edited, 'the open page to refresh');
-    await expect(byTestId('agent-page-link')).toBeExisting();
+    // The card ended the group: the change is a row of its own, one tap from
+    // what the agent changed (change `changes-in-tool-group`), also on a phone.
+    const lone = '[data-testid="agent-change"] [data-testid="agent-change-toggle"]';
+    expect((await $(lone).getProperty('textContent')) as string).toContain(PAGE);
+    await asPhone();
+    try {
+      await openPhoneAgentPanel();
+      await expectOnScreen(lone);
+      await $(lone).click();
+      await byTestId('object-diff').waitForDisplayed({ timeout: 10_000 });
+      expect((await texts('[data-testid="diff-added"]')).join(' ')).toContain('Edited by the agent 137');
+      await byTestId('object-diff-close').click();
+      await byTestId('object-diff').waitForExist({ reverse: true, timeout: 5_000 });
+    } finally {
+      await asDesktop();
+    }
   });
 
   it('leaves the page alone on Reject and tells the agent', async () => {
@@ -711,6 +788,32 @@ describe('the Agent tab with a scripted agent', () => {
     }
   });
 
+  it('keeps a changed object in the group of the calls around it', async () => {
+    const was = await permission();
+    await setPermission('auto');
+    try {
+      await changeInGroupFlow(uuid, 'GroupDesk');
+    } finally {
+      await setPermission(was as 'read' | 'approve' | 'auto');
+    }
+  });
+
+  it('keeps a changed object in the group of the calls around it on a phone', async () => {
+    const was = await permission();
+    await setPermission('auto');
+    await asPhone();
+    try {
+      await changeInGroupFlow(uuid, 'GroupPhone', true);
+    } finally {
+      if (await byTestId('right-panel-sheet').isExisting()) {
+        await browser.keys('Escape');
+        await byTestId('right-panel-sheet').waitForExist({ reverse: true, timeout: 5_000 });
+      }
+      await asDesktop();
+      await setPermission(was as 'read' | 'approve' | 'auto');
+    }
+  });
+
   it('opens what the agent changed in a database as a diff of its files', async () => {
     // Spec `object-types`: a database is diffable, so its "Changed" row opens
     // a diff with one section per file (its schema and its table).
@@ -728,8 +831,7 @@ describe('the Agent tab with a scripted agent', () => {
       });
       await startAndSend('Make a database');
       await waitForAgentText('Made a database');
-      const links = await $$('[data-testid="agent-page-link"]');
-      const link = links[links.length - 1];
+      const link = await changedRow();
       expect(((await link.getProperty('textContent')) ?? '').toString()).toContain('Reading list 137');
       await expect(link).toHaveAttribute('data-diff', 'true');
       await link.click();
