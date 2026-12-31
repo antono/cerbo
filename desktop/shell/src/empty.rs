@@ -5,11 +5,8 @@ use cerbo_ui::{AreaCx, Change, News, actions, icons, widgets};
 
 pub fn empty_view(cx: &AreaCx) -> adw::StatusPage {
     let page = adw::StatusPage::builder().name("area-shell-empty").build();
-    let buttons = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .halign(gtk::Align::Center)
-        .build();
+    let buttons =
+        gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).halign(gtk::Align::Center).build();
     for (name, label, action) in [
         ("empty-new-vault", "New Vault…", "vault.new"),
         ("empty-add-vault", "Add Vault…", "vault.add"),

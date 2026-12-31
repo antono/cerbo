@@ -1,5 +1,6 @@
 //! The tokens in the system credential store, one per host.
 
+use crate::forms::focus_lost;
 use adw::prelude::*;
 use cerbo_services::daemon::LogoutReport;
 use cerbo_services::{ServiceError, ServiceResult};
@@ -14,6 +15,7 @@ struct View {
     cx: AreaCx,
     hosts: adw::PreferencesGroup,
     result: gtk::Label,
+    other: adw::EntryRow,
     rows: RefCell<Vec<adw::ActionRow>>,
 }
 
@@ -84,7 +86,7 @@ pub(super) fn toggle(cx: &AreaCx) {
     let dialog = adw::Dialog::builder().title("Git Credentials").content_width(520).content_height(520).child(&view);
     let dialog = dialog.build();
 
-    let me = Rc::new(View { cx: cx.clone(), hosts, result, rows: RefCell::default() });
+    let me = Rc::new(View { cx: cx.clone(), hosts, result, other: other.clone(), rows: RefCell::default() });
     let button = forget.downgrade();
     other.connect_changed(move |other| {
         if let Some(button) = button.upgrade() {
@@ -96,7 +98,9 @@ pub(super) fn toggle(cx: &AreaCx) {
         let (Some(me), Some(field)) = (weak.upgrade(), field.upgrade()) else { return };
         let host = field.text().trim().to_owned();
         if !host.is_empty() {
+            // This turns the button off, which may have the focus.
             field.set_text("");
+            field.grab_focus();
             me.forget(host);
         }
     });
@@ -115,6 +119,13 @@ impl View {
         self.cx.ask_always(
             |s| s.credentials_overview(),
             move |answer| {
+                // The button that was pressed goes with its row. GTK looks for
+                // another place for the focus only in the next frame, and would
+                // take it from where it is put after that.
+                let focus = gtk::prelude::GtkWindowExt::focus(&me.cx.window);
+                if focus.is_some_and(|f| f.is_ancestor(&me.hosts)) {
+                    me.other.grab_focus();
+                }
                 me.rows.take().iter().for_each(|row| me.hosts.remove(row));
                 let overview = match answer {
                     Ok(overview) => overview,
@@ -126,14 +137,15 @@ impl View {
                 me.hosts.set_description((!text.is_empty()).then(|| glib::markup_escape_text(&text)).as_deref());
                 for host in overview.hosts {
                     let state = if host.stored { "Token stored" } else { "No token stored" };
+                    let short = host.host.split_once("://").map_or(&*host.host, |(_, rest)| rest);
                     let row = adw::ActionRow::builder()
-                        .name(format!("git-credentials-{}", host.host))
+                        .name(format!("git-credentials-{short}"))
                         .use_markup(false)
                         .title(&host.host)
                         .subtitle(format!("{} · {state}", host.vaults.join(", ")))
                         .build();
                     let forget = gtk::Button::builder()
-                        .name(format!("git-credentials-{}-forget", host.host))
+                        .name(format!("git-credentials-{short}-forget"))
                         .label("Forget")
                         .tooltip_text(format!("Forget the token for {}", host.host))
                         .valign(gtk::Align::Center)
@@ -148,6 +160,9 @@ impl View {
                     row.add_suffix(&forget);
                     me.hosts.add(&row);
                     me.rows.borrow_mut().push(row);
+                }
+                if focus_lost(&me.cx, NAME) {
+                    me.other.grab_focus();
                 }
             },
         );

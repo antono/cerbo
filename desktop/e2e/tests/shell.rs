@@ -55,7 +55,9 @@ fn everything_in_the_header_bar_is_reachable_in_the_smallest_window() {
 #[test]
 fn every_button_says_what_it_does_and_its_key() {
     let app = start();
-    for text in ["Search Pages (Ctrl+P)", "Hide Sidebar (Ctrl+\\)", "Show Right Panel (Ctrl+Shift+\\)", "New", "Main Menu"] {
+    for text in
+        ["Search Pages (Ctrl+P)", "Hide Sidebar (Ctrl+\\)", "Show Right Panel (Ctrl+Shift+\\)", "New", "Main Menu"]
+    {
         assert_eq!(tooltip(&app, text).as_deref(), Some(text));
     }
 }
@@ -248,13 +250,9 @@ fn a_tab_is_chosen_by_click_key_and_hotkey() {
     app.get("area-shell-outline");
     app.wait_state("panel", &json!("outline"));
     // The keys of the strip, which go round.
-    for (key, panel) in [
-        ("Right", "agent"),
-        ("End", "history"),
-        ("Right", "attachments"),
-        ("Left", "history"),
-        ("Home", "attachments"),
-    ] {
+    for (key, panel) in
+        [("Right", "agent"), ("End", "history"), ("Right", "attachments"), ("Left", "history"), ("Home", "attachments")]
+    {
         app.key(key);
         app.wait_state("panel", &json!(panel));
     }

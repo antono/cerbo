@@ -89,10 +89,7 @@ impl Board {
         let (w, h, tile) = (width as f32, height as f32, step as f32);
         let (x, y) = (camera.x.rem_euclid(step) as f32 - tile, camera.y.rem_euclid(step) as f32 - tile);
         let radius = (camera.zoom.clamp(0.6, 1.5)) as f32;
-        snapshot.push_repeat(
-            &graphene::Rect::new(0.0, 0.0, w, h),
-            Some(&graphene::Rect::new(x, y, tile, tile)),
-        );
+        snapshot.push_repeat(&graphene::Rect::new(0.0, 0.0, w, h), Some(&graphene::Rect::new(x, y, tile, tile)));
         let dot = graphene::Rect::new(x + tile / 2.0 - radius, y + tile / 2.0 - radius, radius * 2.0, radius * 2.0);
         snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(dot, radius));
         snapshot.append_color(colour, &dot);
@@ -160,7 +157,8 @@ impl Board {
             for (right, lower) in CORNERS {
                 let (x, y) = camera.to_view(corner(frame_of(node), right, lower));
                 let half = HANDLE - 1.0;
-                let square = graphene::Rect::new((x - half) as f32, (y - half) as f32, half as f32 * 2.0, half as f32 * 2.0);
+                let square =
+                    graphene::Rect::new((x - half) as f32, (y - half) as f32, half as f32 * 2.0, half as f32 * 2.0);
                 snapshot.append_color(accent, &square);
             }
         }

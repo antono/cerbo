@@ -109,9 +109,12 @@ impl Usage {
         content.append(&pill_text);
 
         let body = column("context-summary", 12);
-        for set in
-            [gtk::Box::set_margin_start, gtk::Box::set_margin_end, gtk::Box::set_margin_top, gtk::Box::set_margin_bottom]
-        {
+        for set in [
+            gtk::Box::set_margin_start,
+            gtk::Box::set_margin_end,
+            gtk::Box::set_margin_top,
+            gtk::Box::set_margin_bottom,
+        ] {
             set(&body, 12);
         }
         let head = row("context-head", 12);
@@ -125,6 +128,7 @@ impl Usage {
         head.append(&share);
         body.append(&head);
         let bar = SizeBar::new("context-part");
+        bar.set_natural_width(258);
         body.append(bar.widget());
         let note =
             text("context-no-parts", "This agent tells only the total, not what fills it.", &["dimmed", "caption"]);
@@ -134,8 +138,14 @@ impl Usage {
         body.append(&estimated);
         let facts = column("context-facts", 6);
         body.append(&facts);
-        // As wide as fits a narrow window too.
-        let popover = gtk::Popover::builder().name("context-popover").width_request(300).child(&body).build();
+        // As wide as fits a narrow window too. The pill is at the edge of the
+        // window, so the popover ends where the pill does.
+        let popover = gtk::Popover::builder()
+            .name("context-popover")
+            .halign(gtk::Align::End)
+            .width_request(300)
+            .child(&body)
+            .build();
         let pill = gtk::MenuButton::builder().name("context-pill").child(&content).popover(&popover).build();
         pill.add_css_class("flat");
         Self { pill, pill_text, used, share, bar, facts, note, estimated, drawn: RefCell::default() }

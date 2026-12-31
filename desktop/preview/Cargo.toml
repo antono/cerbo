@@ -1,6 +1,6 @@
 [package]
 name = "cerbo-ui-preview"
-version = "0.2.21"
+version = "0.2.23"
 description = "Read mode, outline, attachments, pictures and PDF of the native desktop"
 edition = "2024"
 license = "LGPL-3.0-or-later"

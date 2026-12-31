@@ -93,6 +93,17 @@ impl Git {
         self.refresh();
     }
 
+    /// An agent or the CLI finished the stopped sync, or gave it up.
+    pub(super) fn no_longer_stopped(&self, vault: &str) {
+        let told = matches!(self.0.sync.outcome.borrow().get(vault), Some(Outcome::Conflicts(_)));
+        if told {
+            self.forget_remote(vault);
+            self.set_outcome(vault, None);
+            self.files_changed(vault);
+            self.refresh();
+        }
+    }
+
     /// A sync may have stopped before the vault was opened, or before the app
     /// was started.
     pub(super) fn look_for_stopped_sync(&self) {
@@ -178,18 +189,22 @@ impl Git {
             (None, None) => return None,
             (None, Some(ahead)) => {
                 let notice = ahead.lines(SUBJECTS).into_iter().fold(titled(ahead.title()), Notice::line);
-                notice
-                    .button("remote-sync", "Sync", run(Git::sync))
-                    .button("remote-later", "Later", run(|me, v| me.dismiss_notice(&v)))
+                notice.button("remote-sync", "Sync", run(Git::sync)).button(
+                    "remote-later",
+                    "Later",
+                    run(|me, v| me.dismiss_notice(&v)),
+                )
             }
             (Some(Outcome::Done(lines)), _) => {
                 let mut lines = lines.iter().cloned();
                 let title = lines.next().unwrap_or_default();
                 lines.fold(titled(title).kind(NoticeKind::Success), Notice::line)
             }
-            (Some(Outcome::Conflicts(count)), _) => titled(stopped(*count))
-                .kind(NoticeKind::Warning)
-                .button("sync-resolve", "Resolve Conflicts", run(Git::show_conflicts)),
+            (Some(Outcome::Conflicts(count)), _) => titled(stopped(*count)).kind(NoticeKind::Warning).button(
+                "sync-resolve",
+                "Resolve Conflicts",
+                run(Git::show_conflicts),
+            ),
             (Some(Outcome::Uncommitted(why)), _) => {
                 let notice = titled("Sync needs a commit first".into()).kind(NoticeKind::Warning).line(why);
                 // The dialog is about the open vault.
@@ -199,10 +214,11 @@ impl Git {
                     notice
                 }
             }
-            (Some(Outcome::Failed(why)), _) => titled("Sync failed".into())
-                .kind(NoticeKind::Error)
-                .line(why)
-                .button("sync-again", "Try Again", run(Git::sync)),
+            (Some(Outcome::Failed(why)), _) => titled("Sync failed".into()).kind(NoticeKind::Error).line(why).button(
+                "sync-again",
+                "Try Again",
+                run(Git::sync),
+            ),
         };
         Some(notice.on_dismiss(run(|me, v| me.dismiss_notice(&v))))
     }

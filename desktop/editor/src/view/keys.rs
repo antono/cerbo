@@ -202,6 +202,14 @@ fn is_modifier(key: gdk::Key) -> bool {
     use gdk::Key as K;
     matches!(
         key,
-        K::Shift_L | K::Shift_R | K::Control_L | K::Control_R | K::Alt_L | K::Alt_R | K::Super_L | K::Super_R | K::ISO_Level3_Shift
+        K::Shift_L
+            | K::Shift_R
+            | K::Control_L
+            | K::Control_R
+            | K::Alt_L
+            | K::Alt_R
+            | K::Super_L
+            | K::Super_R
+            | K::ISO_Level3_Shift
     )
 }

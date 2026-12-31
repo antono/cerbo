@@ -44,7 +44,8 @@ impl Find {
         row.append(&count);
         row.append(&previous);
         row.append(&next);
-        let bar = gtk::SearchBar::builder().name("page-find").show_close_button(true).child(&row).build();
+        let bar =
+            gtk::SearchBar::builder().name("page-find").show_close_button(true).visible(false).child(&row).build();
         bar.connect_entry(&entry);
         // While it slid in, the entry would not take the focus, and what is
         // typed right after Ctrl+F would be lost.
@@ -103,6 +104,8 @@ impl Find {
                 me.current.set(None);
                 me.view.set_found(Vec::new(), None);
                 me.view.text_view().grab_focus();
+                // Its revealer keeps its height when it does not slide.
+                bar.set_visible(false);
             }
         });
         install_key(cx, &me);
@@ -125,6 +128,7 @@ impl Find {
         let doc = self.view.doc();
         let sel = doc.selection();
         let chosen = doc.text()[sel].to_owned();
+        self.bar.set_visible(true);
         self.bar.set_search_mode(true);
         if !chosen.is_empty() && !chosen.contains('\n') && self.entry.text() != chosen {
             self.entry.set_text(&chosen);

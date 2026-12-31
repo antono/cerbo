@@ -54,11 +54,20 @@ pub enum Then {
 #[derive(Debug, Clone, PartialEq)]
 pub enum GridEvent {
     /// The entry's text is to be saved.
-    Typed { text: String, then: Then },
+    Typed {
+        text: String,
+        then: Then,
+    },
     /// Choose a value for the cell at this place of the grid widget.
     Choose(gdk::Rectangle),
-    Toggle { row: usize, col: usize },
-    Clear { row: usize, col: usize },
+    Toggle {
+        row: usize,
+        col: usize,
+    },
+    Clear {
+        row: usize,
+        col: usize,
+    },
     /// Edit the row in a form: there is no room for a grid.
     Form(usize),
     Page(String),
@@ -258,7 +267,8 @@ impl Grid {
             let Some(shown) = title else { return };
             shown.set_widget_name(&format!("database-column-{}", column.name));
             if let Some(content) = shown.first_child().and_downcast::<gtk::Box>() {
-                let kind = gtk::Label::builder().label(type_label(column)).margin_start(6).hexpand(true).xalign(0.0).build();
+                let kind =
+                    gtk::Label::builder().label(type_label(column)).margin_start(6).hexpand(true).xalign(0.0).build();
                 kind.set_widget_name(&format!("database-column-type-{}", column.name));
                 kind.set_ellipsize(pango::EllipsizeMode::End);
                 // The header is small and dim by itself.
@@ -303,7 +313,10 @@ impl Grid {
             let Some(cell) = item.downcast_ref::<gtk::ColumnViewCell>() else { return };
             let key = me.upgrade().and_then(|me| {
                 let sheet = me.sheet.borrow();
-                sheet.as_ref().filter(|s| (cell.position() as usize) < s.shown.len()).map(|s| s.key(cell.position() as usize))
+                sheet
+                    .as_ref()
+                    .filter(|s| (cell.position() as usize) < s.shown.len())
+                    .map(|s| s.key(cell.position() as usize))
             });
             if let (Some(button), Some(key)) = (cell.child(), key) {
                 button.set_widget_name(&format!("database-row-menu-{key}"));
@@ -468,14 +481,26 @@ impl Grid {
             if let Some(child) = cell.child().filter(|_| Some(place) == before || Some(place) == to) {
                 child.class_if("selected", Some(place) == to);
                 child.update_state(&[gtk::accessible::State::Selected(Some(Some(place) == to))]);
-                if Some(place) == to {
-                    self.root.update_relation(&[gtk::accessible::Relation::ActiveDescendant(child.upcast_ref())]);
-                }
             }
         }
         if let Some(place) = to {
             self.scroll_to(place);
+            if to != before {
+                self.announce(place);
+            }
         }
+    }
+
+    /// Says the value under the cursor to a screen reader. The relation
+    /// `ActiveDescendant` would do it, but GTK 4.24 keeps a dead pointer when
+    /// the list drops the cell.
+    fn announce(&self, place: Place) {
+        let sheet = self.sheet.borrow();
+        let Some(sheet) = sheet.as_ref().filter(|_| place.row < self.rows.n_items() as usize) else { return };
+        let Some(column) = sheet.table().columns.get(place.col) else { return };
+        let view = cell_view(column, sheet.value(place), &sheet.data, &sheet.around);
+        let text = format!("{}: {}", column.name, view.text);
+        self.root.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
     }
 
     fn scroll_to(&self, place: Place) {
@@ -660,7 +685,8 @@ impl Grid {
         focus.connect_leave(move |_| {
             let open = calendar.as_ref().is_some_and(|c| c.is_visible());
             // Also when the whole window loses the focus: the text is kept.
-            let away = weak.upgrade().is_some_and(|e| e.root().and_downcast::<gtk::Window>().is_some_and(|w| w.is_active()));
+            let away =
+                weak.upgrade().is_some_and(|e| e.root().and_downcast::<gtk::Window>().is_some_and(|w| w.is_active()));
             if !open && away {
                 typed(Then::Leave);
             }

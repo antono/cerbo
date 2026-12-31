@@ -51,8 +51,9 @@ pub fn excerpt(markdown: &str, title: &str, max: usize) -> String {
     }
     let text = re!(r"```(?s:.*?)(?:```|$)").replace_all(&text, " ");
     let text = re!(r"!\[[^\]]*\]\([^)]*\)").replace_all(&text, " ");
-    let text = re!(r"\[\[([^\]|]*)(?:\|([^\]]*))?\]\]")
-        .replace_all(&text, |c: &regex::Captures| c.get(2).unwrap_or_else(|| c.get(1).expect("the target")).as_str().to_owned());
+    let text = re!(r"\[\[([^\]|]*)(?:\|([^\]]*))?\]\]").replace_all(&text, |c: &regex::Captures| {
+        c.get(2).unwrap_or_else(|| c.get(1).expect("the target")).as_str().to_owned()
+    });
     let text = re!(r"\[([^\]]*)\]\([^)]*\)").replace_all(&text, "$1");
     let text = re!(r"(?m)^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)").replace_all(&text, "");
     let text = text.replace(['*', '_', '~', '`'], "");
@@ -136,7 +137,10 @@ mod tests {
         let page = "# Dashin\n\nMet **Ann** at [the fair](https://example.org).\n\n- [ ] call [[Bob|him]]\n";
         assert_eq!(excerpt(page, "Dashin", EXCERPT), "Met Ann at the fair. call him");
         assert_eq!(excerpt("# Plan\n\nStep one", "Dashin", EXCERPT), "Plan Step one");
-        assert_eq!(excerpt("---\na: 1\n---\n```\ncode\n```\n![x](y.png) > q\n1. one [[Two]]", "", EXCERPT), "q one Two");
+        assert_eq!(
+            excerpt("---\na: 1\n---\n```\ncode\n```\n![x](y.png) > q\n1. one [[Two]]", "", EXCERPT),
+            "q one Two"
+        );
         let cut = excerpt(&"word ".repeat(137), "", 40);
         assert!(cut.chars().count() <= 41 && cut.ends_with("word…"), "{cut}");
         assert_eq!(excerpt(&"ё".repeat(137), "", 40), format!("{}…", "ё".repeat(40)));
@@ -156,7 +160,16 @@ mod tests {
         ] {
             assert_eq!(label_iri(label, &known).as_deref(), Some(iri));
         }
-        let plain = ["depends on", "Note: later", "note:see", "causes", "schema:has part", "schema:", "", "https://example.org/a b"];
+        let plain = [
+            "depends on",
+            "Note: later",
+            "note:see",
+            "causes",
+            "schema:has part",
+            "schema:",
+            "",
+            "https://example.org/a b",
+        ];
         for label in plain {
             assert_eq!(label_iri(label, &known), None, "{label}");
         }

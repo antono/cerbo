@@ -127,6 +127,80 @@ pub fn with_agent(setup: &Setup, turns: &Value) {
     agent_script(setup.root(), turns);
 }
 
+/// Run `cerbo` in the home of a test, as a person in a terminal does.
+/// Answers what it said; a sync that stops on conflicts ends with 1.
+pub fn cli(root: &Path, args: &[&str]) -> String {
+    let program = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("cerbo");
+    let out = Command::new(program)
+        .args(args)
+        .args(["--vault", VAULT_ID])
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_CACHE_HOME", root.join("cache"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .env("CERBO_SSH_DIR", root.join("ssh"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("CERBO_TEST_MOCK_EMBEDDER", "1")
+        .output()
+        .unwrap();
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+/// The daemon of the test, which answers nothing until this is dropped.
+pub struct Paused(i32);
+
+impl Paused {
+    pub fn daemon(app: &App) -> Self {
+        let lock = fs::read_to_string(app.root().join("run/cerbo/cerboid.lock")).unwrap();
+        let pid = lock.trim().parse::<i32>().unwrap();
+        assert!(pid > 1);
+        // Safety: kill has no memory effects.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+        Self(pid)
+    }
+}
+
+impl Drop for Paused {
+    fn drop(&mut self) {
+        // Safety: as above.
+        unsafe { libc::kill(self.0, libc::SIGCONT) };
+    }
+}
+
+/// A square picture.
+pub fn png(side: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, side, side);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().unwrap().write_image_data(&vec![137; (side * side) as usize]).unwrap();
+    out
+}
+
+/// Put an attachment with this content into a vault folder.
+pub fn attach(vault: &Path, uuid: &str, name: &str, bytes: &[u8]) {
+    let dir = vault.join("vault").join(uuid);
+    fs::create_dir_all(&dir).unwrap();
+    let meta = format!(
+        "@prefix schema: <https://schema.org/> .\n<cerbo:///{uuid}> a schema:MediaObject ;\n\tschema:name \"{name}\" ;\n\tschema:encodingFormat \"image/png\" .\n"
+    );
+    fs::write(dir.join("meta.ttl"), meta).unwrap();
+    fs::write(dir.join(name), bytes).unwrap();
+}
+
+/// Wait until a text, such as a button of a question, is all in the phone's
+/// window.
+pub fn expect_text_on_phone(app: &App, text: &str) {
+    app.wait(&format!("“{text}” to be in reach"), || {
+        let [x, y, w, h] = app.find_text(text)?.bounds();
+        let (width, height) = (f64::from(PHONE.0), f64::from(PHONE.1));
+        (w > 0.0 && x >= 0.0 && y >= 0.0 && x + w <= width && y + h <= height).then_some(())
+    });
+}
+
 /// What the git indicator says in words.
 pub fn indicator(app: &App) -> String {
     app.find("git-status").map(|n| n.text().to_owned()).unwrap_or_default()
@@ -165,6 +239,11 @@ pub fn edit_page(app: &App, line: &str) {
 /// The texts of every shown widget of this name.
 pub fn texts(app: &App, name: &str) -> Vec<String> {
     app.tree().iter().filter(|n| n.name() == name && n.visible()).map(|n| n.text().to_owned()).collect()
+}
+
+/// Wait until something has the focus: a dialog without it does not hear Esc.
+pub fn wait_focus(app: &App) {
+    app.wait("something to have the focus", || app.tree().iter().any(|n| n.0["focus"] == true).then_some(()));
 }
 
 /// Wait for the notice of the open vault to have this title.

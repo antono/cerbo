@@ -20,7 +20,7 @@ fn the_app_starts_with_every_area_in_its_slot() {
         "outline-panel",
         "database-viewer",
         "canvas-viewer",
-        "area-viewers-ontology",
+        "ontology-viewer",
         "area-knowledge-links",
         "vault-history",
         "object-diff",

@@ -3,7 +3,7 @@
 use super::word_diff::{DiffOp, DiffPiece, DiffRun, diff_counts, fold};
 use adw::prelude::*;
 use gtk::glib;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Shows the runs of [`super::word_diff`] in one text that can be selected:
@@ -36,6 +36,22 @@ impl DiffView {
             .wrap_mode(gtk::WrapMode::WordChar)
             .build();
         view.add_css_class("inline");
+        // GTK measures the text at the width it had before. A dialog lays out
+        // once, so without this the first height would stay: that of a very
+        // narrow text.
+        if let Some(across) = view.hadjustment() {
+            let (weak, last) = (view.downgrade(), Cell::new(0.0));
+            across.connect_page_size_notify(move |across| {
+                if last.replace(across.page_size()) != across.page_size() {
+                    let weak = weak.clone();
+                    glib::idle_add_local_once(move || {
+                        if let Some(view) = weak.upgrade() {
+                            view.queue_resize();
+                        }
+                    });
+                }
+            });
+        }
         let legend = |text: &str, class: &str, underline, strike| {
             let label = gtk::Label::new(Some(text));
             label.add_css_class(class);

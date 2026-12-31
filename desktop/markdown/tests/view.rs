@@ -339,6 +339,19 @@ fn the_agents_messages_have_no_page() {
     wait("the button to change back", || copy.tooltip_text().as_deref() == Some("Copy Code"));
 }
 
+fn a_message_that_comes_at_once_has_its_height() {
+    let page = Page::sized("The first.", ViewKind::Chat, 420, 700);
+    let one = page.view.widget().height();
+    assert!(one > 10, "{one}");
+    // Into a chat that is on the screen, with nothing after it that would lay
+    // it out once more.
+    let column = page.view.widget().parent().and_downcast::<gtk::Box>().unwrap();
+    let late = MarkdownView::new("late", ViewKind::Chat, |_| {});
+    late.set_text("The second.");
+    column.append(late.widget());
+    wait("the height of the second", || late.widget().height() == one);
+}
+
 fn text_that_grows_keeps_what_is_there() {
     let page = Page::sized("", ViewKind::Chat, 420, 700);
     let whole = "Here is **a list**:\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nThe end.\n";
@@ -608,17 +621,17 @@ fn the_keyboard_reaches_everything() {
 }
 
 fn lists_that_change_look_different_at_once() {
-    let page = Page::new("[T]{nope:Thing} and [[Oslo]]");
+    let page = Page::new("[Town]{nope:Thing} and [[Oslo]]");
     let look = |word: &str| {
         page.iter(word).tags().iter().filter_map(|t| t.foreground_rgba()).next_back().map(|c| c.to_string())
     };
-    let unknown = look("T");
+    let unknown = look("Town");
     assert_eq!(look("Oslo"), None, "double brackets are text");
     let mut context = Context::new(VAULT, &[]);
     context.prefixes = Some([("nope".to_string(), "https://example.org/".to_string())].into_iter().collect());
     page.view.set_context(Rc::new(context));
     page.settle();
-    assert_ne!(look("T"), unknown);
+    assert_ne!(look("Town"), unknown);
 }
 
 fn overlays_for_the_editor() {
@@ -751,6 +764,7 @@ fn main() {
         a_double_click_says_where_to_edit
         a_task_box_follows_the_text
         the_agents_messages_have_no_page
+        a_message_that_comes_at_once_has_its_height
         text_that_grows_keeps_what_is_there
         every_update_gives_the_page_a_fresh_view_would
         copied_text_and_markdown

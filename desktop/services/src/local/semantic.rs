@@ -344,6 +344,40 @@ mod tests {
         assert!(gate.similar.is(similar), "searches and similar notes are counted apart");
     }
 
+    /// Any vector will do: nothing is compared.
+    struct Flat;
+
+    impl Embedder for Flat {
+        fn dim(&self) -> usize {
+            model::MODEL_DIM
+        }
+
+        fn embed(&mut self, texts: &[String]) -> Result<Vec<Vec<f32>>, SemanticError> {
+            Ok(texts.iter().map(|_| vec![1.0; model::MODEL_DIM]).collect())
+        }
+    }
+
+    #[test]
+    fn the_background_pass_never_turns_embeddings_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let global =
+            cerbo_core::CerboContext { config_dir: tmp.path().join("config"), cache_dir: tmp.path().join("cache") };
+        std::fs::create_dir_all(&global.config_dir).unwrap();
+        std::fs::create_dir_all(&global.cache_dir).unwrap();
+        let vault_path = tmp.path().join("v.cerbo");
+        cerbo_core::vault::vault_create(&global, &vault_path, "V".into(), false).unwrap();
+        let pages = cerbo_core::CerboContext { config_dir: vault_path.clone(), cache_dir: global.cache_dir.clone() };
+        cerbo_core::page::page_create_with_metadata(&pages, "Berlin".into(), None, None).unwrap();
+        let vault = VaultContext { vault_path, global };
+        let gate = IndexGate::default();
+        assert!(!refresh_embeddings_quietly(&gate, &vault).unwrap(), "there is no index yet");
+        drop(SemanticIndex::open(&vault, IndexOptions::default()).unwrap());
+        assert!(!refresh_embeddings_quietly(&gate, &vault).unwrap(), "nobody turned embeddings on");
+        core_semantic::refresh_embeddings(&vault, &mut Flat, IndexOptions::default()).unwrap();
+        // No page changed, so the model is not needed.
+        assert!(refresh_embeddings_quietly(&gate, &vault).unwrap(), "a vault with embeddings is looked at");
+    }
+
     #[test]
     fn model_cached_needs_every_file() {
         let tmp = tempfile::tempdir().unwrap();

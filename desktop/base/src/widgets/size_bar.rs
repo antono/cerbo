@@ -192,6 +192,12 @@ impl SizeBar {
         self.root.upcast_ref()
     }
 
+    /// For a popover, which is as wide as its content wants to be: the legend
+    /// asks for this much and goes on in the next line.
+    pub fn set_natural_width(&self, width: i32) {
+        self.legend.set_natural_line_length(width);
+    }
+
     /// Show the parts in this order. Those of size 0 are left out.
     pub fn set_parts(&self, parts: &[SizePart]) {
         let parts: Vec<SizePart> = parts.iter().filter(|p| p.size > 0).cloned().collect();

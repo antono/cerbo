@@ -17,8 +17,8 @@ pub struct Job {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The file holds this now.
-    Stored { text: String, renamed: bool },
+    /// The file holds this now. `trouble`: why the title is still another one.
+    Stored { text: String, renamed: bool, trouble: Option<String> },
     /// Another program wrote this into the file; nothing was saved.
     Changed { disk: String },
 }
@@ -32,13 +32,17 @@ pub fn run(services: &Services, job: &Job) -> ServiceResult<Outcome> {
         }
     }
     let mut text = services.page_write(vault, uuid, &job.text)?;
-    let Some(title) = &job.title else { return Ok(Outcome::Stored { text, renamed: false }) };
-    services.object_rename(vault, uuid, title)?;
+    let Some(title) = &job.title else { return Ok(Outcome::Stored { text, renamed: false, trouble: None }) };
+    // The text is in the file already, so this is no failed save: that would
+    // take the text for another program's later.
+    if let Err(e) = services.object_rename(vault, uuid, title) {
+        return Ok(Outcome::Stored { text, renamed: false, trouble: Some(e.message) });
+    }
     // Renaming writes the first line anew, without spaces at its end.
     if services.page_read(vault, uuid)? != text {
         text = services.page_write(vault, uuid, &text)?;
     }
-    Ok(Outcome::Stored { text, renamed: true })
+    Ok(Outcome::Stored { text, renamed: true, trouble: None })
 }
 
 /// The title that `text` gives its page: the first heading of level 1 written

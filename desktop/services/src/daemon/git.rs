@@ -88,7 +88,14 @@ impl Services {
     pub fn git_draft_body(&self, vault: &str, agent: AgentKind, prompt: &str) -> ServiceResult<String> {
         let deadline = Instant::now() + super::draft::BUDGET;
         let mut client = self.daemon.link.connect_fresh()?;
-        Ok(super::draft::body(&mut client, vault, agent, prompt, deadline)?)
+        super::draft::body(&mut client, vault, agent, prompt, deadline).map_err(|message| {
+            let mut e = ServiceError::failed(message);
+            // The window has the same limit: both ways end in the same words.
+            if Instant::now() >= deadline {
+                e.code = CODE_TIMED_OUT.into();
+            }
+            e
+        })
     }
 
     /// Commit everything. With `expected` (the draft's fingerprint), fails with

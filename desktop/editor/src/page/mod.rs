@@ -80,7 +80,6 @@ struct Saving {
 
 pub struct Page {
     cx: AreaCx,
-    root: gtk::Box,
     view: Editor,
     pickers: Rc<picker::Pickers>,
     find: Rc<find::Find>,
@@ -189,7 +188,6 @@ impl Component for Page {
         view.set_editable(false);
         let mut model = Page {
             cx,
-            root,
             view,
             pickers,
             find,
@@ -289,7 +287,9 @@ impl Component for Page {
                 self.settle();
             }
             Msg::Settled(turn) => {
-                if turn == self.turn && let Some(open) = &mut self.open {
+                if turn == self.turn
+                    && let Some(open) = &mut self.open
+                {
                     open.settled = true;
                     self.tell_heading();
                 }
@@ -303,7 +303,9 @@ impl Component for Page {
                 self.tell_heading();
             }
             Msg::Store(items, at) => self.store(items, at, &sender),
-            Msg::Stored(key, doc, place, replaced, stored) => self.link_stored(key, doc, place, &replaced, stored, &sender),
+            Msg::Stored(key, doc, place, replaced, stored) => {
+                self.link_stored(key, doc, place, &replaced, stored, &sender)
+            }
         }
     }
 }
@@ -518,7 +520,11 @@ impl Page {
                 text.grab_focus();
                 return glib::ControlFlow::Break;
             }
-            if begun.elapsed() < Duration::from_secs(3) { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+            if begun.elapsed() < Duration::from_secs(3) {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
+            }
         });
     }
 
@@ -563,6 +569,10 @@ impl Page {
         let Some((_, objects)) = self.objects.as_ref().filter(|(v, _)| Some(v) == s.vault.as_ref()) else { return };
         let mut context = Context::new(s.vault.as_deref().unwrap_or_default(), objects);
         context.prefixes = s.lists_loaded.then(|| s.prefixes.clone());
+        context.assets = self.open.as_ref().zip(s.vault()).map(|(open, vault)| {
+            let folder = naming::title_slug(s.title(&open.key.1).unwrap_or_default());
+            vault.path.join(folder).join("assets")
+        });
         let known = s.lists_loaded.then(|| {
             let objects = s.objects.iter().chain(&s.temporary).map(|o| o.uuid.clone());
             Rc::new(objects.chain(s.views.iter().map(|v| v.uuid.clone())).collect::<HashSet<_>>())
@@ -739,8 +749,12 @@ impl Page {
         let offset = self.view.position().scroll_top;
         if let Some((index, at)) = self.held {
             if at.is_nan() {
-                self.held = Some((index, offset));
-                return;
+                // The person may have scrolled on before this first look.
+                let start = listed(&doc.live().headings).nth(index).map(|h| h.range.start);
+                if start.is_some_and(|start| start >= self.view.top()) {
+                    self.held = Some((index, offset));
+                    return;
+                }
             }
             if (at - offset).abs() < 2.0 {
                 return;
@@ -805,7 +819,10 @@ impl Page {
             return self.settle();
         }
         match answer {
-            Ok(Outcome::Stored { text, renamed }) => {
+            Ok(Outcome::Stored { text, renamed, trouble }) => {
+                if let Some(why) = trouble {
+                    self.cx.toast(format!("The page is saved, but could not be renamed: {why}"));
+                }
                 let text: Rc<str> = text.into();
                 let as_sent = *self.text() == *job.text;
                 if let Some(open) = &mut self.open {
@@ -817,7 +834,10 @@ impl Page {
                         self.cx.send(AppMsg::RefreshAttachments);
                     }
                     // Links into the own vault were made local.
-                    if as_sent && *text != *job.text && let Some(doc) = &open.doc {
+                    if as_sent
+                        && *text != *job.text
+                        && let Some(doc) = &open.doc
+                    {
                         self.view.replace_outside(doc, &text);
                         self.view.refresh();
                     }
@@ -889,7 +909,11 @@ impl Page {
             self.text_changed(sender);
             return;
         };
-        if force { self.take(disk) } else { self.compare_with(disk, sender) }
+        if force {
+            self.take(disk)
+        } else {
+            self.compare_with(disk, sender)
+        }
         self.settle();
     }
 
@@ -971,10 +995,7 @@ impl Page {
             Choice::Overwrite => self.save(true, sender),
             _ => {
                 let ((vault, uuid), input) = (key.clone(), sender.input_sender().clone());
-                self.cx.ask(
-                    move |s| s.page_read(&vault, &uuid),
-                    move |answer| input.emit(Msg::Load(key, answer)),
-                );
+                self.cx.ask(move |s| s.page_read(&vault, &uuid), move |answer| input.emit(Msg::Load(key, answer)));
             }
         }
         self.focus();
@@ -1057,7 +1078,8 @@ impl Page {
             return;
         }
         self.cx.send(AppMsg::ReloadLists);
-        let still = self.open.as_ref().is_some_and(|o| o.key == key && o.doc.as_ref().is_some_and(|d| Rc::ptr_eq(d, &doc)));
+        let still =
+            self.open.as_ref().is_some_and(|o| o.key == key && o.doc.as_ref().is_some_and(|d| Rc::ptr_eq(d, &doc)));
         if !still {
             return self.cx.toast(naming::too_late(links.len()));
         }
@@ -1125,6 +1147,7 @@ impl Probe {
             "rect": [rect.x(), rect.y(), rect.width(), rect.height()],
             "scroll": self.0.position().scroll_top,
             "restoring": self.0.is_restoring(),
+            "pastes_files": cerbo_ui::clipboard::may_hold(&self.0.text_view().clipboard()),
             "keys_us": times.keys,
             "refresh_us": times.refresh,
         });

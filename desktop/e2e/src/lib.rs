@@ -20,7 +20,7 @@ pub use fixtures::*;
 pub use session::{Program, Setup};
 
 use serde_json::{Value, json};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -29,7 +29,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ConfigureWindowAux, ConnectionExt as _, ImageFormat, InputFocus, MapState, Window,
+    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, ImageFormat, InputFocus, MapState,
+    Window,
 };
 use x11rb::rust_connection::RustConnection;
 
@@ -48,8 +49,8 @@ pub struct App {
     children: Vec<Child>,
     root: tempfile::TempDir,
     program: PathBuf,
-    /// When and where the last click was.
-    pressed: Cell<Option<(Instant, (f64, f64))>>,
+    /// When and where the last clicks were.
+    pressed: RefCell<Vec<(Instant, (f64, f64))>>,
     env: Vec<(OsString, OsString)>,
     pub display: String,
     /// The address of its own D-Bus session.
@@ -193,8 +194,22 @@ impl App {
             if let Some(it) = ready() {
                 return it;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            if Instant::now() >= deadline {
+                self.keep_state();
+                panic!("timed out waiting for {what}");
+            }
             std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    /// What the window showed when a test gave up: `failed-<test>.png`, and the
+    /// widgets beside it.
+    fn keep_state(&self) {
+        let test = std::thread::current().name().unwrap_or("test").replace("::", "-");
+        if self.window().is_some() {
+            let picture = self.screenshot(&format!("failed-{test}.png"));
+            let shown: Vec<_> = self.tree().into_iter().filter(Node::visible).map(|n| n.0.to_string()).collect();
+            let _ = std::fs::write(picture.with_extension("json"), shown.join("\n"));
         }
     }
 
@@ -241,6 +256,22 @@ impl App {
         self.x.flush().unwrap();
         self.wait(&format!("the size {w}x{h}"), || (self.window_size() == (w, h)).then_some(()));
         self.settle();
+    }
+
+    /// Where the window is on the screen: left, top, width and height.
+    pub fn window_place(&self) -> [i32; 4] {
+        let g = self.x.get_geometry(self.window().expect("a window")).unwrap().reply().unwrap();
+        [g.x.into(), g.y.into(), g.width.into(), g.height.into()]
+    }
+
+    /// What a window manager does when the person closes the window there.
+    pub fn close_window(&self) {
+        let atom = |name: &[u8]| self.x.intern_atom(false, name).unwrap().reply().unwrap().atom;
+        let (window, protocols, delete) =
+            (self.window().expect("a window"), atom(b"WM_PROTOCOLS"), atom(b"WM_DELETE_WINDOW"));
+        let message = ClientMessageEvent::new(32, window, protocols, [delete, x11rb::CURRENT_TIME, 0, 0, 0]);
+        self.x.send_event(false, window, EventMask::NO_EVENT, message).unwrap();
+        self.x.flush().unwrap();
     }
 
     pub fn as_phone(&self) {
@@ -314,6 +345,18 @@ impl App {
         assert!(xclip.wait().unwrap().success());
     }
 
+    /// The text on the clipboard.
+    pub fn copied(&self) -> String {
+        let answer = Command::new("xclip")
+            .args(["-selection", "clipboard", "-out"])
+            .env("DISPLAY", &self.display)
+            .env_remove("WAYLAND_DISPLAY")
+            .stderr(Stdio::null())
+            .output()
+            .expect("xclip (from the dev shell)");
+        String::from_utf8_lossy(&answer.stdout).into_owned()
+    }
+
     // ── The process ────────────────────────────────────────────────────────
 
     /// Start the program once more, as a second click on its icon does.
@@ -326,6 +369,23 @@ impl App {
         command.stdout(log.try_clone().unwrap()).stderr(log);
         self.children.push(session::tied(&mut command).spawn().unwrap());
         self.children.len() - 1
+    }
+
+    /// Start the program anew in the same home after it ended ([`Self::wait_exit`]);
+    /// the test goes on with the new one.
+    pub fn reopen(&mut self, args: &[&str]) {
+        assert!(self.children[0].try_wait().unwrap().is_some(), "the program still runs");
+        let mut command = Command::new(&self.program);
+        command.args(args).env_clear().envs(self.env.iter().cloned());
+        let log = std::fs::File::options().append(true).open(self.root().join("app.log")).unwrap();
+        command.stdout(log.try_clone().unwrap()).stderr(log);
+        self.children[0] = session::tied(&mut command).spawn().unwrap();
+        let path = self.root().join("driver.sock");
+        let stream = self.wait("the test socket", || UnixStream::connect(&path).ok());
+        self.socket.replace((stream.try_clone().unwrap(), BufReader::new(stream)));
+        self.wait("a window", || self.window());
+        self.focus_window();
+        self.settle();
     }
 
     /// Wait until the process [`Self::start_again`] answered has ended.

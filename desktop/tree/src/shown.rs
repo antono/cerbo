@@ -103,9 +103,7 @@ pub fn key_of_place(at: &[usize], folder: bool) -> String {
 /// nodes only when both have the same outline.
 pub fn outline(seen: &[ResolvedNode]) -> Vec<ViewNode> {
     let node = |node: &ResolvedNode| match node {
-        ResolvedNode::Folder { name, children } => {
-            ViewNode::Folder { name: name.clone(), children: outline(children) }
-        }
+        ResolvedNode::Folder { name, children } => ViewNode::Folder { name: name.clone(), children: outline(children) },
         ResolvedNode::Query { name, .. } => ViewNode::Query { name: name.clone(), sparql: String::new() },
         ResolvedNode::Page { uuid, .. } | ResolvedNode::Object { uuid, .. } => ViewNode::Object { uuid: uuid.clone() },
     };
@@ -165,7 +163,8 @@ mod tests {
 
     #[test]
     fn a_node_of_a_view_moves_in_its_folder_and_a_find_never() {
-        let query = ResolvedNode::Query { name: "q".into(), children: vec![page("x"), page("y")], total: 2, error: None };
+        let query =
+            ResolvedNode::Query { name: "q".into(), children: vec![page("x"), page("y")], total: 2, error: None };
         let folder = ResolvedNode::Folder { name: "f".into(), children: vec![page("a"), page("b")] };
         let (shown, rows) = of_view(&[folder, query]);
         let can = |i: usize| (shown.can_move(&rows[i], Step::Up), shown.can_move(&rows[i], Step::Down));
@@ -190,8 +189,7 @@ mod tests {
         let query = |sparql: &str| ViewNode::Query { name: "q".into(), sparql: sparql.into() };
         let found = ResolvedNode::Query { name: "q".into(), children: vec![page("x")], total: 137, error: None };
         let folder = |children| ViewNode::Folder { name: "f".into(), children };
-        let seen =
-            outline(&[page("a"), ResolvedNode::Folder { name: "f".into(), children: vec![page("b")] }, found]);
+        let seen = outline(&[page("a"), ResolvedNode::Folder { name: "f".into(), children: vec![page("b")] }, found]);
         let same = |nodes: &[ViewNode]| stored_outline(nodes) == seen;
         assert!(same(&[object("a"), folder(vec![object("b")]), query("SELECT ?page {}")]));
         assert!(!same(&[folder(vec![object("b")]), object("a"), query("")]));

@@ -2,6 +2,7 @@
 //! A named page is one pill, a widget at an anchor of the buffer, so the caret
 //! and Backspace take it as one character.
 
+use super::comment::grow;
 use crate::logic::compose::{self, Mention, PILL, Segment, Trigger};
 use cerbo_ui::clipboard::may_hold;
 use gtk::prelude::*;
@@ -34,11 +35,13 @@ fn pill(title: &str) -> gtk::Label {
 impl Field {
     /// `files` is called for a paste that may bring files or a picture.
     pub fn new(files: impl Fn(&gdk::Clipboard) + 'static) -> Self {
+        // One line stands in the middle beside the buttons.
+        const EDGE: i32 = 9;
         let view = gtk::TextView::builder()
             .name("agent-input")
             .wrap_mode(gtk::WrapMode::WordChar)
-            .top_margin(6)
-            .bottom_margin(6)
+            .top_margin(EDGE)
+            .bottom_margin(EDGE)
             .left_margin(9)
             .right_margin(6)
             // Tab moves on to the buttons.
@@ -52,24 +55,22 @@ impl Field {
             gtk::accessible::Property::MultiLine(true),
         ]);
         let buffer = view.buffer();
-        let scroll = gtk::ScrolledWindow::builder()
-            .name("agent-input-scroll")
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .child(&view)
-            .build();
+        let scroll = gtk::ScrolledWindow::builder().name("agent-input-scroll").child(&view).build();
+        let (_, text_height) = view.create_pango_layout(Some("X")).pixel_size();
+        let least = text_height + 2 * EDGE;
+        let most = move |window: i32| (window / 2).max(60).max(least);
+        grow(&scroll, least, most(0));
         // Up to half of the window, then it scrolls.
-        scroll.connect_map(|scroll| {
+        scroll.connect_map(move |scroll| {
             let Some(surface) = scroll.native().and_then(|n| n.surface()) else { return };
-            let fit = |scroll: &gtk::ScrolledWindow, height: i32| scroll.set_max_content_height((height / 2).max(60));
-            fit(scroll, surface.height());
+            scroll.set_max_content_height(most(surface.height()));
             let weak = scroll.downgrade();
             let on = surface.connect_height_notify(move |surface| {
                 let (weak, height) = (weak.clone(), surface.height());
                 // Not while the window is being laid out.
                 glib::idle_add_local_once(move || {
                     if let Some(scroll) = weak.upgrade() {
-                        scroll.set_max_content_height((height / 2).max(60));
+                        scroll.set_max_content_height(most(height));
                     }
                 });
             });
@@ -80,10 +81,10 @@ impl Field {
                 }
             });
         });
-        let hint = super::text("agent-input-placeholder", PLACEHOLDER, &["dimmed"]);
+        let hint = super::line("agent-input-placeholder", PLACEHOLDER, &["dimmed"]);
         hint.set_can_target(false);
         hint.set_valign(gtk::Align::Start);
-        hint.set_margin_top(6);
+        hint.set_margin_top(EDGE);
         hint.set_margin_start(9);
         hint.set_accessible_role(gtk::AccessibleRole::Presentation);
         let root = gtk::Overlay::builder().child(&scroll).hexpand(true).build();

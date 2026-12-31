@@ -24,6 +24,9 @@ pub struct Pickers {
     open: RefCell<Option<Trigger>>,
     /// Where the caret was when the list was filled.
     caret: Cell<usize>,
+    /// There is something to show at the caret.
+    wanted: Cell<bool>,
+    following: Cell<bool>,
     /// A picker that began here was closed with Escape.
     dismissed: Cell<Option<usize>>,
     links: RefCell<LinkIndex>,
@@ -66,6 +69,8 @@ impl Pickers {
             list,
             open: RefCell::default(),
             caret: Cell::new(0),
+            wanted: Cell::new(false),
+            following: Cell::new(false),
             dismissed: Cell::new(None),
             links: RefCell::default(),
             prefixes: RefCell::default(),
@@ -79,18 +84,18 @@ impl Pickers {
         me
     }
 
-    pub fn set_links(&self, links: LinkIndex) {
+    pub fn set_links(self: &Rc<Self>, links: LinkIndex) {
         self.links.replace(links);
         self.fill();
     }
 
-    pub fn set_prefixes(&self, prefixes: BTreeMap<String, String>) {
+    pub fn set_prefixes(self: &Rc<Self>, prefixes: BTreeMap<String, String>) {
         self.prefixes.replace(prefixes);
         self.fill();
     }
 
     /// The text changed. Only typing opens a picker.
-    pub fn text_changed(&self, typed: bool) {
+    pub fn text_changed(self: &Rc<Self>, typed: bool) {
         let doc = self.view.doc();
         let at = doc.selection();
         let found = if typed && at.is_empty() { detect(&doc.text(), at.end) } else { None };
@@ -127,10 +132,46 @@ impl Pickers {
 
     pub fn close(&self) {
         self.open.replace(None);
+        self.wanted.set(false);
         self.popover.popdown();
     }
 
-    fn fill(&self) {
+    /// Show the list below the caret as long as it is open. The view scrolls to
+    /// what is typed only later, and a list outside of the window never opens.
+    fn follow(self: &Rc<Self>) {
+        self.wanted.set(true);
+        self.place();
+        if self.following.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        self.view.text_view().add_tick_callback(move |_, _| {
+            let Some(me) = weak.upgrade() else { return glib::ControlFlow::Break };
+            if me.wanted.get() {
+                me.place();
+                return glib::ControlFlow::Continue;
+            }
+            me.following.set(false);
+            glib::ControlFlow::Break
+        });
+    }
+
+    fn place(&self) {
+        let rect = self.view.rect_of(self.caret.get());
+        let in_sight = rect.y() + rect.height() > 0 && rect.y() < self.view.text_view().height();
+        if !in_sight {
+            return self.popover.popdown();
+        }
+        let (known, before) = self.popover.pointing_to();
+        if !known || before != rect {
+            self.popover.set_pointing_to(Some(&rect));
+        }
+        if !self.popover.is_visible() {
+            self.popover.popup();
+        }
+    }
+
+    fn fill(self: &Rc<Self>) {
         let open = self.open.borrow().clone();
         let Some(trigger) = open else { return };
         let choices: Vec<Choice> = match trigger.kind {
@@ -140,17 +181,22 @@ impl Pickers {
                 found
                     .into_iter()
                     .map(|t| {
-                        let place = if t.path.is_empty() { t.kind.clone() } else { format!("{} · {}", t.kind, t.path) };
+                        let place =
+                            if t.path.is_empty() { t.kind.clone() } else { format!("{} · {}", t.kind, t.path) };
                         Choice::new(t.uuid.clone(), t.title.clone()).detail(place)
                     })
                     .collect()
             }
-            Kind::Emoji => {
-                offer::emoji(&trigger.query).into_iter().map(|(name, e)| Choice::new(name, format!("{e}  :{name}:"))).collect()
-            }
+            Kind::Emoji => offer::emoji(&trigger.query)
+                .into_iter()
+                .map(|(name, e)| Choice::new(name, format!("{e}  :{name}:")))
+                .collect(),
             Kind::Prefix => {
                 let all = self.prefixes.borrow();
-                offer::prefixes(&all, &trigger.query).into_iter().map(|(p, iri)| Choice::new(p, format!("{p}:")).detail(iri)).collect()
+                offer::prefixes(&all, &trigger.query)
+                    .into_iter()
+                    .map(|(p, iri)| Choice::new(p, format!("{p}:")).detail(iri))
+                    .collect()
             }
         };
         let links = matches!(trigger.kind, Kind::Link | Kind::Address);
@@ -160,14 +206,14 @@ impl Pickers {
             Kind::Prefix => "page-mention-picker",
         };
         if choices.is_empty() && !links {
+            self.wanted.set(false);
             return self.popover.popdown();
         }
         self.popover.set_widget_name(name);
         self.field.set_visible(links);
         self.field.set_text(&trigger.query);
         self.list.set_choices(choices);
-        self.popover.set_pointing_to(Some(&self.view.rect_of(self.caret.get())));
-        self.popover.popup();
+        self.follow();
     }
 
     /// Whether a picker used the key.
@@ -176,7 +222,8 @@ impl Pickers {
         if !self.popover.is_visible() {
             return false;
         }
-        let bare = !state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+        let bare = !state
+            .intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
         match key {
             gdk::Key::Escape => {
                 self.dismissed.set(Some(start));

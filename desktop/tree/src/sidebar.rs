@@ -2,6 +2,7 @@
 //! tree. It owns what is collapsed and hidden, and which view is shown.
 
 use crate::changes::{self, Placed, ViewEdit};
+use crate::dialogs;
 use crate::drag::{self, Target};
 use crate::head::Head;
 use crate::keys::{Command, command};
@@ -11,7 +12,6 @@ use crate::row::RowButton;
 use crate::shown::{OwnView, Shown, key_of_place, node_place, outline};
 use crate::temporary::Section;
 use crate::text::quoted;
-use crate::dialogs;
 use adw::prelude::*;
 use cerbo_core::object::{ObjectEntry, ObjectType};
 use cerbo_core::rpc::{Event, TemporaryChange};
@@ -46,14 +46,25 @@ pub enum Msg {
     State(Change),
     /// The index answers queries again: those of the view too.
     IndexReady,
-    Temporary { uuid: String, change: TemporaryChange },
+    /// The rows came on screen.
+    OnScreen,
+    Temporary {
+        uuid: String,
+        change: TemporaryChange,
+    },
     Remembered(ServiceResult<Remembered>),
     /// A row was clicked.
     Activate(u32),
     Key(Command),
     /// Move a row past its neighbour; `None` is the one with the focus.
-    Step { key: Option<String>, step: Step },
-    Drop { row: TreeRow, target: Target },
+    Step {
+        key: Option<String>,
+        step: Step,
+    },
+    Drop {
+        row: TreeRow,
+        target: Target,
+    },
     RemoveNode(String),
     /// A view was made.
     ViewMade(String),
@@ -62,11 +73,25 @@ pub enum Msg {
     /// Expand the folder at the path and those around it.
     Expand(Option<String>),
     /// A folder has a new path: what is collapsed in it stays so.
-    FolderMoved { from: String, to: String, placed: Placed },
-    Placed { result: ServiceResult<Placed>, moved: Option<Move> },
+    FolderMoved {
+        from: String,
+        to: String,
+        placed: Placed,
+    },
+    Placed {
+        result: ServiceResult<Placed>,
+        moved: Option<Move>,
+    },
     /// `focus`: the row that has the keyboard after the edit.
-    ViewEdited { result: ServiceResult<ViewTree>, focus: Option<String> },
-    ViewRead { asked: u64, uuid: String, result: ServiceResult<ViewTree> },
+    ViewEdited {
+        result: ServiceResult<ViewTree>,
+        focus: Option<String>,
+    },
+    ViewRead {
+        asked: u64,
+        uuid: String,
+        result: ServiceResult<ViewTree>,
+    },
 }
 
 impl std::fmt::Debug for Placed {
@@ -91,6 +116,7 @@ pub struct Sidebar {
     shown: Shown,
     pages: gtk::Stack,
     failed: adw::StatusPage,
+    empty: adw::StatusPage,
 
     /// The vault's settings were read.
     ready: bool,
@@ -162,6 +188,8 @@ impl Component for Sidebar {
         );
         let i = input.clone();
         list.view.connect_activate(move |_, position| i.emit(Msg::Activate(position)));
+        let i = input.clone();
+        list.view.connect_map(move |_| i.emit(Msg::OnScreen));
         // In preview mode plain letters are hotkeys of the page; a focused row
         // has its own.
         list.view.add_css_class("own-letters");
@@ -180,7 +208,9 @@ impl Component for Sidebar {
         let parts = drag::Parts::new(&list.scroller);
         let area = parts.overlay.clone();
         let i = input.clone();
-        drag::install(parts, &list.scroller, list.finder(), &shown, move |row, target| i.emit(Msg::Drop { row, target }));
+        drag::install(parts, &list.scroller, list.finder(), &shown, move |row, target| {
+            i.emit(Msg::Drop { row, target })
+        });
         let menus = Menus { cx: cx.clone(), shown: shown.clone(), sidebar: input.clone() };
         let (finder, over, s) = (list.finder(), area.downgrade(), shown.clone());
         context_menu(&area, "tree-menu", move |place| {
@@ -244,6 +274,7 @@ impl Component for Sidebar {
             shown,
             pages,
             failed,
+            empty,
             ready: false,
             objects: Vec::new(),
             layout: TreeLayout::default(),
@@ -269,6 +300,7 @@ impl Component for Sidebar {
             Msg::App(msg) => self.request(msg),
             Msg::State(change) => self.state_changed(change),
             Msg::IndexReady => self.read_view(),
+            Msg::OnScreen => self.focus_next(),
             Msg::Temporary { uuid, change } => self.temporary_changed(uuid, change),
             Msg::Remembered(result) => self.remembered(result),
             Msg::Activate(position) => {
@@ -464,10 +496,23 @@ impl Sidebar {
         self.shown.set(tree, rows, view);
         self.shown.with_rows(|rows| self.list.set_rows(rows));
         self.show_page();
+        self.focus_next();
+    }
+
+    /// Focus the row that waits for it. In a hidden sidebar GTK would give the
+    /// focus elsewhere, so there it waits until the rows are on screen.
+    fn focus_next(&mut self) {
+        if !self.list.view.is_mapped() {
+            return;
+        }
         let there = self.next_focus.as_ref().and_then(|key| self.list.position(key));
         if let Some(position) = there {
             self.next_focus = None;
-            self.list.focus(position);
+            if self.list.has_focus() {
+                self.list.focus(position);
+            } else {
+                self.list.keep_focus(position);
+            }
         }
     }
 
@@ -479,6 +524,17 @@ impl Sidebar {
         let empty = self.shown.with_rows(<[TreeRow]>::is_empty);
         self.head.root.set_visible(!no_vault);
         self.failed.set_description(self.view_error.as_deref());
+        if empty {
+            let (title, why) = if self.own_view().is_some() {
+                ("Nothing in This View", "Add to it from the menu of an object in All Notes.")
+            } else if self.objects.iter().all(|o| o.object_type == ObjectType::View) {
+                ("No Pages Yet", "")
+            } else {
+                ("Everything Is Hidden", "The filter above hides all types of objects in this vault.")
+            };
+            self.empty.set_title(title);
+            self.empty.set_description(Some(why).filter(|w| !w.is_empty()));
+        }
         let waits = !loaded || !self.ready || (self.own_view().is_some() && self.view.is_none());
         self.pages.set_visible_child_name(match () {
             () if no_vault => NO_VAULT,
@@ -622,10 +678,8 @@ impl Sidebar {
         let Some((vault, uuid)) = vault.zip(self.own_view()) else { return };
         self.asked += 1;
         let (asked, input, view) = (self.asked, self.input.clone(), uuid.clone());
-        self.cx.ask(
-            move |s| s.view_get(&vault, &view),
-            move |result| input.emit(Msg::ViewRead { asked, uuid, result }),
-        );
+        self.cx
+            .ask(move |s| s.view_get(&vault, &view), move |result| input.emit(Msg::ViewRead { asked, uuid, result }));
     }
 }
 
@@ -895,7 +949,9 @@ impl Sidebar {
         self.set_view(None);
         if self.hidden.contains(&object.object_type) {
             let types = object.object_type.info().plural.to_lowercase();
-            return self.cx.toast(format!("The filter of the sidebar hides {types}, so {} is not shown", quoted(&object.title)));
+            return self
+                .cx
+                .toast(format!("The filter of the sidebar hides {types}, so {} is not shown", quoted(&object.title)));
         }
         self.focus_later(uuid, object.virtual_path.as_deref());
     }

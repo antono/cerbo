@@ -12,6 +12,7 @@ pub mod message;
 pub mod options;
 pub mod sessions;
 pub mod settings;
+pub mod text_menu;
 pub mod tools;
 
 use gtk::prelude::*;
@@ -59,6 +60,14 @@ pub fn line(name: &str, text: &str, classes: &[&str]) -> gtk::Label {
 pub fn clear(list: &impl IsA<gtk::Widget>) {
     while let Some(child) = list.as_ref().first_child() {
         child.unparent();
+    }
+}
+
+/// Take the rows out. `GtkListBox::remove_all` takes the placeholder too, and
+/// the list would never again say that it is empty.
+pub fn clear_rows(list: &gtk::ListBox) {
+    while let Some(row) = list.row_at_index(0) {
+        list.remove(&row);
     }
 }
 

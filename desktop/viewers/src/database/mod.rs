@@ -12,3 +12,4 @@ mod view;
 mod world;
 
 pub use view::DatabaseView;
+pub use world::write;

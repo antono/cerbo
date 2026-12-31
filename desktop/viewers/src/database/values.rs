@@ -375,13 +375,9 @@ pub mod tests {
         ] {
             assert_eq!(duration_stored(typed), stored);
         }
-        for (iso, input) in [
-            ("PT2H30M", "2:30"),
-            ("PT45M", "0:45"),
-            ("PT2H", "2:00"),
-            ("P1DT12H", "P1DT12H"),
-            ("PT0S", "PT0S"),
-        ] {
+        for (iso, input) in
+            [("PT2H30M", "2:30"), ("PT45M", "0:45"), ("PT2H", "2:00"), ("P1DT12H", "P1DT12H"), ("PT0S", "PT0S")]
+        {
             assert_eq!(duration_input(iso), input);
         }
     }
@@ -407,9 +403,14 @@ pub mod tests {
 
     #[test]
     fn a_unit_is_shown_and_not_stored() {
-        for (typed, stored) in
-            [("137 EUR", "137"), ("137EUR", "137"), ("137 eur", "137"), ("137", "137"), ("EUR", "EUR"), ("137 USD", "137 USD")]
-        {
+        for (typed, stored) in [
+            ("137 EUR", "137"),
+            ("137EUR", "137"),
+            ("137 eur", "137"),
+            ("137", "137"),
+            ("EUR", "EUR"),
+            ("137 USD", "137 USD"),
+        ] {
             assert_eq!(strip_unit(typed, Some("EUR")), stored);
         }
         assert_eq!(strip_unit(" 137 ", None), "137");
@@ -475,7 +476,8 @@ pub mod tests {
 
     #[test]
     fn several_values_are_shown_one_by_one() {
-        let tags = column("Tags", "enum", json!({ "multiple": true, "options": [{ "value": "gpu" }, { "value": "linux" }] }));
+        let tags =
+            column("Tags", "enum", json!({ "multiple": true, "options": [{ "value": "gpu" }, { "value": "linux" }] }));
         let view = show(&tags, "gpu\nlinux");
         assert_eq!((view.text.as_str(), view.items.len(), view.invalid), ("gpu, linux", 2, false));
         assert!(show(&tags, "gpu\ngpu").invalid);

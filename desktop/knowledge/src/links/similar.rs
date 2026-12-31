@@ -1,4 +1,4 @@
-//! What the section "Similar notes" shows. Similar notes need embeddings, which
+//! What the section "Similar Notes" shows. Similar notes need embeddings, which
 //! a vault may not have, a model that is downloaded once, and the index, which
 //! another process may hold. Every step is a plain function.
 
@@ -97,7 +97,11 @@ fn failure(error: IndexError) -> Status {
         IndexError::NoEmbeddings => Status::Off,
         IndexError::Building => Status::Loading,
         IndexError::Busy => Status::Busy(BUSY),
-        IndexError::ModelUnavailable { message } => Status::ModelUnavailable(message),
+        IndexError::ModelUnavailable { message } => {
+            // The section says that much itself.
+            let why = message.strip_prefix("embedding model unavailable: ").unwrap_or(&message);
+            Status::ModelUnavailable(why.into())
+        }
         other => Status::Failed(format!("Similar notes are unavailable: {other}")),
     }
 }
@@ -177,7 +181,7 @@ mod tests {
             (IndexError::Busy, Status::Busy(BUSY)),
             (IndexError::Building, Status::Loading),
             (
-                IndexError::ModelUnavailable { message: "download failed".into() },
+                IndexError::ModelUnavailable { message: "embedding model unavailable: download failed".into() },
                 Status::ModelUnavailable("download failed".into()),
             ),
             (

@@ -1,9 +1,9 @@
 //! The canvas in the main area: reading, saving, the toolbar.
 
 use super::board::{Board, BoardEvent, Env};
+use super::dialogs;
 use super::model::{Selection, blank_card, board_ops, is_stale};
 use super::text::text_card_height;
-use super::dialogs;
 use crate::ToggleClass;
 use crate::header::Header;
 use adw::prelude::*;
@@ -89,7 +89,8 @@ impl CanvasView {
             let tools = Self::tools(me);
             header.tools().append(&tools.root);
 
-            let message = adw::Banner::builder().name("canvas-message").button_label("_Close").build();
+            let message =
+                adw::Banner::builder().name("canvas-message").button_label("_Close").use_markup(false).build();
             message.connect_button_clicked(|banner| banner.set_revealed(false));
 
             let empty = gtk::Label::builder()
@@ -328,10 +329,8 @@ impl CanvasView {
     fn show_selection(&self) {
         let selection = self.board.selection();
         let canvas = self.board.canvas();
-        let text = selection
-            .only_card()
-            .and_then(|id| canvas.node(id))
-            .is_some_and(|node| node.node_type == NodeType::Text);
+        let text =
+            selection.only_card().and_then(|id| canvas.node(id)).is_some_and(|node| node.node_type == NodeType::Text);
         self.tools.edit.set_sensitive(text || selection.only_edge().is_some());
         self.tools.delete.set_sensitive(!selection.is_empty());
         self.tools.undo.set_sensitive(self.board.can_undo());
@@ -548,11 +547,10 @@ impl CanvasView {
             move |answer| {
                 let Some(me) = me.upgrade().filter(|me| me.is_open(&asked)) else { return };
                 let Ok(canvas) = answer else { return };
-                let same = me.base.borrow().as_ref().is_none_or(|b| b.version != version || b.version == canvas.version);
-                let busy = me.timer.borrow().is_some()
-                    || me.saving.get()
-                    || me.board.is_dragging()
-                    || me.cx.dialogs.is_open();
+                let same =
+                    me.base.borrow().as_ref().is_none_or(|b| b.version != version || b.version == canvas.version);
+                let busy =
+                    me.timer.borrow().is_some() || me.saving.get() || me.board.is_dragging() || me.cx.dialogs.is_open();
                 if !same && !busy && me.waiting().is_empty() {
                     me.replace(canvas);
                 }

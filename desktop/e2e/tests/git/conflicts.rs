@@ -42,6 +42,53 @@ impl Stopped {
     }
 }
 
+/// Both sides changed the second and the eighteenth of twenty lines.
+fn two_places() -> Stopped {
+    let page = |who: &str| -> String {
+        (1..=20).map(|n| if n == 2 || n == 18 { format!("{who} {n}\n") } else { format!("line {n}\n") }).collect()
+    };
+    let write = |vault: &std::path::Path, text: String| std::fs::write(vault.join(page_file(TEST_PAGE)), text).unwrap();
+    let setup = repository();
+    write(&setup.vault_path(), page("line"));
+    commit_leftovers(&setup.vault_path());
+    let laptop = with_remote(&setup);
+    let app = start_clean(setup);
+    laptop.push("Laptop lines", |dir| write(dir, page("laptop")));
+    write(&app.vault(), page("desktop"));
+    git(&app.vault(), &["commit", "--quiet", "--all", "--message=Desktop lines"]);
+    wait_indicator(&app, "no changes to commit");
+    wait_notice(&app, "1 new commit on main");
+    let (before, mine) = (head(&app.vault()), on_disk(&app));
+    app.click("remote-sync");
+    app.get("conflict");
+    Stopped { app, laptop, before, mine }
+}
+
+#[test]
+fn each_place_is_decided_by_itself() {
+    let s = two_places();
+    let app = &s.app;
+    app.get_text("Conflict 1 of 2");
+    app.get_text("Conflict 2 of 2");
+    assert_eq!(texts(app, "conflict-diff-hidden"), ["⋯ 9 unchanged lines"]);
+    assert_eq!(
+        texts(app, "conflict-diff-same"),
+        ["line 1", "line 3\nline 4\nline 5", "line 15\nline 16\nline 17", "line 19\nline 20"]
+    );
+    app.screenshot("git-conflicts-two.png");
+    app.click("conflict-place-accept");
+    app.get_text("Conflict 1 of 2 · Accepted: the remote’s text");
+    assert_eq!(app.get("conflict-diff-progress").text(), "1 of 2 decided");
+    assert!(!app.get("conflict-diff-use").enabled());
+    app.wheel("conflict-title", 30);
+    app.click("conflict-place-reject");
+    app.get_text("Conflict 2 of 2 · Rejected: this machine’s text kept");
+    app.click("conflict-diff-use");
+    s.merged_and_pushed();
+    let wanted = s.mine.replace("desktop 2\n", "laptop 2\n");
+    assert_eq!(on_disk(app), wanted);
+}
+
 #[test]
 fn a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back() {
     let s = stopped();
@@ -54,8 +101,14 @@ fn a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back() {
     assert_eq!(app.get("conflict-diff-progress").text(), "0 of 1 decided");
     let diff = app.get("conflict-place-diff-text");
     assert!(diff.text().contains("desktop") && diff.text().contains("laptop"), "{}", diff.text());
-    assert!(app.tree().iter().all(|n| !n.name().starts_with("conflict") || !n.text().contains("<<<<<<<")), "git's markers are shown");
+    assert!(
+        app.tree().iter().all(|n| !n.name().starts_with("conflict") || !n.text().contains("<<<<<<<")),
+        "git's markers are shown"
+    );
     assert!(!app.get("conflict-diff-use").enabled());
+    // As high as its text, not as in the narrow dialog it was measured for.
+    app.wait("the height of the text", || (app.find("conflict-place-diff-text")?.bounds()[3] < 137.0).then_some(()));
+    app.expect_on_screen("conflict-diff-use");
     app.screenshot("git-conflicts.png");
 
     app.as_phone();
@@ -67,6 +120,13 @@ fn a_text_conflict_is_shown_as_a_diff_and_abort_puts_the_page_back() {
     for name in ["conflict-place-accept", "conflict-place-reject", "conflict-place-both", "conflict-diff-use"] {
         app.expect_on_screen(name);
     }
+    app.click("conflicts-abort");
+    expect_text_on_phone(app, "Abort Sync");
+    expect_text_on_phone(app, "Cancel");
+    app.screenshot("git-conflicts-abort-phone.png");
+    app.click_text("Cancel");
+    app.gone("conflicts-abort-dialog");
+    app.get("conflicts-dialog");
     app.as_desktop();
 
     app.click("conflicts-abort");
@@ -148,23 +208,7 @@ fn a_stopped_sync_is_found_again_after_a_restart() {
     append(&setup.vault_path().join(page_file(TEST_PAGE)), "desktop ending 137");
     git(&setup.vault_path(), &["commit", "--quiet", "--all", "--message=Desktop ending"]);
     // As the CLI does it, before the app is started.
-    let cli = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("cerbo");
-    let root = setup.root();
-    let out = std::process::Command::new(cli)
-        .args(["git", "sync", "--vault", VAULT_ID])
-        .env("HOME", root.join("home"))
-        .env("XDG_CONFIG_HOME", root.join("config"))
-        .env("XDG_CACHE_HOME", root.join("cache"))
-        .env("XDG_DATA_HOME", root.join("data"))
-        .env("XDG_STATE_HOME", root.join("state"))
-        .env("XDG_RUNTIME_DIR", root.join("run"))
-        .env("CERBO_SSH_DIR", root.join("ssh"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("CERBO_TEST_MOCK_EMBEDDER", "1")
-        .output()
-        .unwrap();
-    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let said = cli(setup.root(), &["git", "sync"]);
     assert!(said.to_lowercase().contains("conflict"), "{said}");
     let app = setup.start();
     wait_notice(&app, "Sync stopped on 1 conflict");
@@ -181,6 +225,67 @@ fn a_stopped_sync_is_found_again_after_a_restart() {
 }
 
 #[test]
+fn a_sync_that_broke_off_half_way_can_only_be_given_up() {
+    let setup = repository();
+    let laptop = with_remote(&setup);
+    laptop.push("Laptop ending", |dir| append(&dir.join(page_file(TEST_PAGE)), "laptop ending 137"));
+    let vault = setup.vault_path();
+    append(&vault.join(page_file(TEST_PAGE)), "desktop ending 137");
+    git(&vault, &["commit", "--quiet", "--all", "--message=Desktop ending"]);
+    let (before, page) = (head(&vault), std::fs::read_to_string(vault.join(page_file(TEST_PAGE))).unwrap());
+    let said = cli(setup.root(), &["git", "sync"]);
+    assert!(said.to_lowercase().contains("conflict"), "{said}");
+    // What a full disk leaves.
+    let state = vault.join(".git/cerbo-sync.toml");
+    let text = std::fs::read_to_string(&state).unwrap();
+    let broken = text.replacen("remote_commits = ", "updating = true\nremote_commits = ", 1);
+    assert_ne!(broken, text);
+    std::fs::write(&state, broken).unwrap();
+
+    let app = setup.start();
+    wait_notice(&app, "Sync stopped on 1 conflict");
+    app.click("sync-resolve");
+    app.get_text("Sync Stopped Half-Way");
+    for name in ["conflict", "conflicts-finish", "conflicts-merge-agent"] {
+        assert!(app.find(name).is_none(), "{name}");
+    }
+    app.screenshot("git-conflicts-broken-off.png");
+    app.click("conflicts-abort");
+    app.get("conflicts-abort-dialog");
+    app.click_text("Abort Sync");
+    app.gone("conflicts-dialog");
+    wait_notice(&app, "Sync aborted: the vault is as it was before.");
+    assert_eq!((head(&vault), on_disk(&app)), (before, page));
+    assert!(!state.exists());
+}
+
+#[test]
+fn what_the_command_line_does_shows_at_once() {
+    let setup = repository();
+    let laptop = with_remote(&setup);
+    let app = start_clean(setup);
+    laptop.push("Laptop ending", |dir| append(&dir.join(page_file(TEST_PAGE)), "laptop ending 137"));
+    edit_page(&app, "desktop ending 137");
+    git(&app.vault(), &["commit", "--quiet", "--all", "--message=Desktop ending"]);
+    wait_indicator(&app, "no changes to commit");
+    wait_notice(&app, "1 new commit on main");
+    let said = cli(app.root(), &["git", "sync"]);
+    assert!(said.to_lowercase().contains("conflict"), "{said}");
+    wait_notice(&app, "Sync stopped on 1 conflict");
+    app.click("sync-resolve");
+    app.get("conflict");
+    let said = cli(app.root(), &["git", "resolve", TEST_PAGE, "theirs"]);
+    // It goes on by itself, and the list and the notice hear of it.
+    eventually("the end of the sync", || app.find_text("No Conflicts"));
+    assert_eq!(laptop.remote_head(), head(&app.vault()), "{said}");
+    app.gone("conflict");
+    app.key("Escape");
+    app.gone("conflicts-dialog");
+    app.gone(&format!("notices-remote-{VAULT_ID}"));
+    assert!(on_disk(&app).contains("laptop ending 137"));
+}
+
+#[test]
 fn the_agent_can_be_asked_to_merge() {
     let setup = repository();
     let laptop = with_remote(&setup);
@@ -192,6 +297,22 @@ fn the_agent_can_be_asked_to_merge() {
     cerbo_core::agent::set_permission(&ctx, VAULT_ID, cerbo_core::agent::AgentPermission::Auto).unwrap();
     let s = both_edited(setup, laptop);
     let app = &s.app;
+    eventually("the agent", || app.find("conflicts-merge-agent"));
+    // Escape takes one layer at a time and gives nothing up.
+    app.click("conflicts-merge-agent");
+    app.get("conflicts-agent-dialog");
+    app.key("Escape");
+    app.gone("conflicts-agent-dialog");
+    app.get("conflict");
+    app.click("conflicts-abort");
+    app.get("conflicts-abort-dialog");
+    app.key("Escape");
+    app.gone("conflicts-abort-dialog");
+    app.get("conflict");
+    app.key("Escape");
+    app.gone("conflicts-dialog");
+    wait_notice(app, "Sync stopped on 1 conflict");
+    app.click("sync-resolve");
     eventually("the agent", || app.find("conflicts-merge-agent"));
     app.click("conflicts-merge-agent");
     app.get("conflicts-agent-dialog");

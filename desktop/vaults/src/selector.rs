@@ -91,9 +91,8 @@ pub fn toggle(cx: &AreaCx) {
     dialog.add_controller(beside);
     // The app's hotkeys rest while a dialog is open, but this one is a toggle.
     let again = gtk::ShortcutController::new();
-    let close = gtk::CallbackAction::new(|dialog, _| {
-        dialog.downcast_ref::<adw::Dialog>().is_some_and(|d| d.close()).into()
-    });
+    let close =
+        gtk::CallbackAction::new(|dialog, _| dialog.downcast_ref::<adw::Dialog>().is_some_and(|d| d.close()).into());
     again.add_shortcut(gtk::Shortcut::new(gtk::ShortcutTrigger::parse_string("<Control>o"), Some(close)));
     dialog.add_controller(again);
 
@@ -221,6 +220,9 @@ impl Selector {
             mark.add_css_class("caption");
             mark.add_css_class("warning");
             texts.append(&mark);
+            // Three lines fill the row's least height.
+            texts.set_margin_top(6);
+            texts.set_margin_bottom(6);
         }
 
         let content = gtk::Box::builder().spacing(12).build();

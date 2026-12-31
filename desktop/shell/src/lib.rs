@@ -58,7 +58,11 @@ enum Msg {
     /// A pane was shown or hidden by a gesture or a press outside.
     PaneMoved,
     /// The edge of a pane is dragged to `x` in the window.
-    Dragged { pane: Pane, x: f64, end: bool },
+    Dragged {
+        pane: Pane,
+        x: f64,
+        end: bool,
+    },
     /// The pointer came to the window's edge, or left the sidebar.
     Peek,
     /// Another tab was chosen in the switcher.
@@ -127,15 +131,8 @@ impl Component for Shell {
             right: layout::RIGHT.standard,
             has_right: false,
         };
-        let mut model = Shell {
-            cx,
-            frame,
-            placement,
-            open: None,
-            staying: Rc::default(),
-            asking: Rc::default(),
-            _news: news,
-        };
+        let mut model =
+            Shell { cx, frame, placement, open: None, staying: Rc::default(), asking: Rc::default(), _news: news };
         model.follow();
         ComponentParts { model, widgets: () }
     }
@@ -155,6 +152,7 @@ impl Component for Shell {
             }
             Msg::Resized(width) => {
                 self.placement.window = width;
+                self.frame.close_menus();
                 self.place();
             }
             Msg::PaneMoved => self.note_gesture(),

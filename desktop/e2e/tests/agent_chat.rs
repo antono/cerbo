@@ -87,9 +87,7 @@ fn calls_in_a_row_are_one_line_that_opens_to_a_list() {
         { "do": "text", "text": "All done" },
     ]] }));
     say(&app, "Go");
-    app.wait("the running line", || {
-        (app.find("agent-tools-summary")?.text() == "Read page · 3 calls").then_some(())
-    });
+    app.wait("the running line", || (app.find("agent-tools-summary")?.text() == "Read page · 3 calls").then_some(()));
     assert!(app.get("agent-tools").has_class("running"));
     assert!(app.find("agent-tools-list").is_none());
     wait_reply(&app, "All done");
@@ -100,15 +98,14 @@ fn calls_in_a_row_are_one_line_that_opens_to_a_list() {
     assert_eq!(texts(&app, "agent-tool-name"), ["List pages", "Search text", "Read page"]);
     // One at a time.
     for at in [0, 1] {
-        let toggle = &all(&app, "agent-tool-toggle")[at];
-        app.press_at(1, toggle.center());
+        press_nth(&app, "agent-tool-toggle", at);
         app.wait("only this one open", || {
             let open: Vec<bool> = all(&app, "agent-tool-row").iter().map(|r| r.has_class("open")).collect();
             (open == [at == 0, at == 1, false]).then_some(())
         });
-        std::thread::sleep(std::time::Duration::from_millis(400));
     }
-    assert_eq!(all(&app, "agent-tool-body").len(), 1);
+    // The one before slides shut.
+    app.wait("only one body", || (all(&app, "agent-tool-body").len() == 1).then_some(()));
     app.screenshot("agent-tools.png");
     app.click("agent-tools-toggle");
     app.gone("agent-tools-list");
@@ -128,7 +125,6 @@ fn every_call_of_a_long_group_can_be_reached() {
     assert!(app.get("agent-feed").has_class("stuck"), "the newest is in view");
     app.click("agent-tools-toggle");
     app.settle();
-    shot(&app, "long");
     let toggles = all(&app, "agent-tool-toggle");
     assert_eq!(toggles.len(), 20);
     for _ in 0..12 {
@@ -192,7 +188,7 @@ fn a_reopened_app_shows_the_session_and_what_came_meanwhile() {
     app.key("ctrl+q");
     // The work goes on without the window.
     assert!(app.wait_exit(), "it ended well:\n{}", app.log());
-    app.start_again(&[]);
+    app.reopen(&[]);
     show(&app);
     wait_reply(&app, "First answer 137");
     assert!(texts(&app, "agent-message-text").contains(&"Second question".to_owned()));
@@ -214,8 +210,7 @@ fn messages_wait_for_the_agent_and_go_one_by_one() {
     }
     wait_texts(&app, "agent-queued-text", &["one", "drop me", "two"]);
     app.screenshot("agent-queue.png");
-    let drop = all(&app, "agent-queued-remove")[1].center();
-    app.press_at(1, drop);
+    press_nth(&app, "agent-queued-remove", 1);
     wait_texts(&app, "agent-queued-text", &["one", "two"]);
     app.click("agent-cancel");
     app.gone("agent-queued");
@@ -223,16 +218,16 @@ fn messages_wait_for_the_agent_and_go_one_by_one() {
     app.gone("agent-cancel");
     app.click("agent-input");
     app.key("ctrl+a");
-    shot(&app, "all");
     app.type_text("one");
     app.key("Return");
     wait_reply(&app, "slow");
-    shot(&app, "queue");
     say(&app, "two");
     wait_texts(&app, "agent-queued-text", &["two"]);
     wait_reply(&app, "answer two");
-    let mine: Vec<String> =
-        texts(&app, "agent-message-text").into_iter().filter(|t| ["first", "one", "two"].contains(&t.as_str())).collect();
+    let mine: Vec<String> = texts(&app, "agent-message-text")
+        .into_iter()
+        .filter(|t| ["first", "one", "two"].contains(&t.as_str()))
+        .collect();
     assert_eq!(mine, ["first", "one", "two"]);
     let said = replies(&app);
     assert!(said.find("answer one") < said.find("answer two"));
@@ -295,8 +290,7 @@ fn a_link_in_a_reply_opens_the_page() {
     say(&app, "Where?");
     wait_reply(&app, "See the list.");
     wait_idle(&app);
-    let [x, y, _, _] = all(&app, "agent-message-text").pop().unwrap().bounds();
-    app.press_at(1, (x + 45.0, y + 9.0));
+    app.press_at(1, place_of(&app, "agent-message-text", "the list"));
     app.wait_state("open", &json!(other));
 }
 

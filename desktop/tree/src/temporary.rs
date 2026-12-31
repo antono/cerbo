@@ -8,9 +8,31 @@ use cerbo_ui::{AppMsg, AreaCx, Change, News, icons, widgets};
 use gtk::prelude::*;
 use std::cell::RefCell;
 
-/// The rows it shows before it scrolls: many reports must not push the tree
-/// out of the sidebar.
-const MOST_HEIGHT: i32 = 180;
+/// How high it gets before it scrolls: many reports must not push the tree out
+/// of the sidebar.
+fn most_height(window: i32) -> i32 {
+    (window * 2 / 5).max(120)
+}
+
+/// Keep the rows below that part of the window's height.
+fn follow_height(cx: &AreaCx, rows: &gtk::ScrolledWindow) {
+    let weak = rows.downgrade();
+    let watch = move |window: &adw::ApplicationWindow| {
+        let (Some(surface), weak) = (window.surface(), weak.clone()) else { return };
+        let fit = move |surface: &gtk::gdk::Surface| {
+            if let Some(rows) = weak.upgrade() {
+                rows.set_max_content_height(most_height(surface.height()));
+            }
+        };
+        fit(&surface);
+        surface.connect_height_notify(fit);
+    };
+    if cx.window.is_realized() {
+        watch(&cx.window);
+    } else {
+        cx.window.connect_realize(watch);
+    }
+}
 
 pub struct Section {
     pub root: gtk::Box,
@@ -27,7 +49,10 @@ fn menu(cx: &AreaCx, uuid: &str) -> Menu {
     };
     let uuid = || uuid.to_owned();
     Menu::new()
-        .section([entry("_Open", AppMsg::open(uuid())), entry("_Save to Vault", AppMsg::SaveTemporary { uuid: uuid() })])
+        .section([
+            entry("_Open", AppMsg::open(uuid())),
+            entry("_Save to Vault", AppMsg::SaveTemporary { uuid: uuid() }),
+        ])
         .section([entry("_Discard…", AppMsg::AskDiscardTemporary { uuid: uuid() })])
 }
 
@@ -52,9 +77,9 @@ impl Section {
         let scrolled = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
-            .max_content_height(MOST_HEIGHT)
             .child(&rows)
             .build();
+        follow_height(cx, &scrolled);
         let root = gtk::Box::builder()
             .name("temporary-section")
             .orientation(gtk::Orientation::Vertical)
@@ -91,9 +116,10 @@ impl Section {
             .build();
         content.append(&title);
         let (cx, uuid) = (self.cx.clone(), object.uuid.clone());
-        let more = more_button(&format!("temporary-more-{uuid}"), &format!("Actions for {}", object.title), move || {
-            menu(&cx, &uuid)
-        });
+        let more =
+            more_button(&format!("temporary-more-{uuid}"), &format!("Actions for {}", object.title), move || {
+                menu(&cx, &uuid)
+            });
         content.append(&more);
         let row = gtk::ListBoxRow::builder()
             .name(format!("temporary-row-{}", object.uuid))
@@ -159,7 +185,26 @@ pub fn bar(cx: &AreaCx) -> gtk::Widget {
             title.set_tooltip_text(Some(&quoted(&object.title)));
         }
         bar.set_visible(open.is_some());
+        // Not only the bar: all of the main area says that this is not the vault.
+        if let Some(main) = bar.ancestor(adw::ToolbarView::static_type()) {
+            if open.is_some() {
+                main.add_css_class("temporary");
+            } else {
+                main.remove_css_class("temporary");
+            }
+        }
     });
     widgets::keep_with(&whole, news);
     whole.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::most_height;
+
+    #[test]
+    fn the_section_leaves_most_of_the_sidebar_to_the_tree() {
+        assert_eq!(most_height(1370), 548);
+        assert_eq!(most_height(200), 120);
+    }
 }

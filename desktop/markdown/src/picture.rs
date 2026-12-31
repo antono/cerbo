@@ -285,6 +285,19 @@ mod tests {
     }
 
     #[test]
+    fn pictures_of_every_usual_format_are_read() {
+        use image::ImageFormat::*;
+        for format in [Png, Jpeg, Gif, WebP, Bmp, Ico] {
+            let mut out = Cursor::new(Vec::new());
+            let picture =
+                if format == Jpeg { DynamicImage::new_rgb8(137, 20) } else { DynamicImage::new_rgba8(137, 20) };
+            picture.write_to(&mut out, format).unwrap();
+            let (_, width, height) = decode(out.into_inner(), 1000).unwrap_or_else(|e| panic!("{format:?}: {e}"));
+            assert_eq!((width, height), (137, 20), "{format:?}");
+        }
+    }
+
+    #[test]
     fn a_moving_picture_gives_all_its_frames() {
         let folder = tempfile::tempdir().unwrap();
         let write = |name: &str, frames: &[u32]| {

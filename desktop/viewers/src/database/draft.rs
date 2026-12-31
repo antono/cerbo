@@ -38,7 +38,8 @@ fn text(value: &Option<String>) -> String {
 
 impl Draft {
     pub fn of(column: &Column) -> Self {
-        let option = |o: &EnumOption| OptionRow { original: Some(o.clone()), value: o.value.clone(), iri: text(&o.iri) };
+        let option =
+            |o: &EnumOption| OptionRow { original: Some(o.clone()), value: o.value.clone(), iri: text(&o.iri) };
         Self {
             name: column.name.clone(),
             kind: column.column_type.clone(),
@@ -190,7 +191,8 @@ mod tests {
 
     #[test]
     fn options_start_from_the_column_and_mark_renames() {
-        let options = json!({ "options": [{ "value": "RTX4090", "iri": "hw:RTX4090", "colour": "red" }, { "value": "low" }] });
+        let options =
+            json!({ "options": [{ "value": "RTX4090", "iri": "hw:RTX4090", "colour": "red" }, { "value": "low" }] });
         let mut draft = Draft::of(&column("GPU", "enum", options));
         draft.options[0].value = "RTX 4090".into();
         let now = serde_json::to_value(draft.options()).unwrap();
@@ -202,8 +204,11 @@ mod tests {
     #[test]
     fn blank_options_are_left_out_and_twins_are_named() {
         let with = |options| Draft { options, ..Draft::default() };
-        let values: Vec<_> =
-            with(vec![row("  low ", ""), row("   ", ""), row("high", "")]).options().into_iter().map(|o| o.value).collect();
+        let values: Vec<_> = with(vec![row("  low ", ""), row("   ", ""), row("high", "")])
+            .options()
+            .into_iter()
+            .map(|o| o.value)
+            .collect();
         assert_eq!(values, ["low", "high"]);
         assert!(with(vec![row("low", ""), row(" low", "")]).problem().unwrap().contains("“low”"));
         assert_eq!(with(vec![row("low", ""), row("", "")]).problem(), None);
@@ -235,7 +240,10 @@ mod tests {
             ..Draft::of(&plain("Tags", "enum"))
         };
         let edit = sent(&tags.update("T", "Tags"));
-        assert_eq!((&edit["multiple"], &edit["class"], &edit["property"]), (&json!(true), &json!("hw:GPU"), &json!("hw:gpu")));
+        assert_eq!(
+            (&edit["multiple"], &edit["class"], &edit["property"]),
+            (&json!(true), &json!("hw:GPU"), &json!("hw:gpu"))
+        );
         assert_eq!(edit["options"], json!([{ "value": "a", "iri": "hw:A" }]));
     }
 

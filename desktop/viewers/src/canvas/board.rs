@@ -425,7 +425,8 @@ impl Board {
                 in_order(card.root.upcast_ref());
             }
             if node.node_type == NodeType::Group && has_text(&node.label) {
-                let label = group_labels.entry(node.id.clone()).or_insert_with(|| text_label("canvas-group-label", &node.id));
+                let label =
+                    group_labels.entry(node.id.clone()).or_insert_with(|| text_label("canvas-group-label", &node.id));
                 label.set_label(node.label.as_deref().unwrap_or(""));
                 in_order(label.upcast_ref());
             }
@@ -454,15 +455,15 @@ impl Board {
         });
         for edge in now.edges.iter().filter(|e| has_text(&e.label)) {
             let Some(curve) = edge_curve(now, edge) else { continue };
-            let shown = labels.entry(edge.id.clone()).or_insert_with(|| EdgeLabel {
-                label: text_label("canvas-edge-label", &edge.id),
-                at: (0.0, 0.0),
-            });
+            let shown = labels
+                .entry(edge.id.clone())
+                .or_insert_with(|| EdgeLabel { label: text_label("canvas-edge-label", &edge.id), at: (0.0, 0.0) });
             shown.at = curve.at(0.5);
             let text = edge.label.as_deref().unwrap_or("");
             shown.label.set_label(text);
             let iri = label_iri(text, prefixes);
             shown.label.class_if("property", iri.is_some());
+            shown.label.class_if("monospace", iri.is_some());
             shown.label.set_tooltip_text(Some(iri.as_deref().unwrap_or(text)));
             in_order(shown.label.upcast_ref());
         }
@@ -564,7 +565,9 @@ impl Board {
         let camera = i.camera.get();
         for (id, shown) in &*i.edge_labels.borrow() {
             let bounds = shown.label.compute_bounds(self);
-            if shown.label.is_child_visible() && bounds.is_some_and(|b| b.contains_point(&graphene::Point::new(at.0 as f32, at.1 as f32))) {
+            if shown.label.is_child_visible()
+                && bounds.is_some_and(|b| b.contains_point(&graphene::Point::new(at.0 as f32, at.1 as f32)))
+            {
                 return Some(id.clone());
             }
         }

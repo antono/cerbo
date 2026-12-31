@@ -21,7 +21,10 @@ const EDGE: f64 = 24.0;
 /// Where a row was dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    Row { key: String, zone: DropZone },
+    Row {
+        key: String,
+        zone: DropZone,
+    },
     /// Below the tree: last at the root.
     End,
 }
@@ -149,7 +152,8 @@ impl Drag {
         // A finger scrolls the list.
         let touch = gesture.current_event_device().is_some_and(|d| d.source() == gdk::InputSource::Touchscreen);
         let row = self.finder.view().filter(|v| !touch && !on_button(v, x, y)).and_then(|_| self.finder.at(y));
-        let row = row.filter(|p| self.shown.row(&p.key).is_some_and(|r| !self.shown.in_view() || node_place(&r).is_some()));
+        let row =
+            row.filter(|p| self.shown.row(&p.key).is_some_and(|r| !self.shown.in_view() || node_place(&r).is_some()));
         if row.is_none() {
             gesture.set_state(gtk::EventSequenceState::Denied);
         }
@@ -288,9 +292,7 @@ impl Drag {
         let zone = drop_zone(&target, place.top, place.height, y);
         match self.shown.view() {
             None => self.shown.with_tree(|tree| drop_placement(tree, &row.item(), &target, zone)).map(|_| zone),
-            Some(view) => {
-                drop_view_node(&view.nodes, node_place(row)?, node_place(&target)?, zone).map(|_| zone)
-            }
+            Some(view) => drop_view_node(&view.nodes, node_place(row)?, node_place(&target)?, zone).map(|_| zone),
         }
     }
 

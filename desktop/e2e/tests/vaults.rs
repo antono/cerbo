@@ -13,5 +13,9 @@ mod kit;
 mod list;
 #[path = "vaults/opening.rs"]
 mod opening;
+#[path = "vaults/outside.rs"]
+mod outside;
 #[path = "vaults/selector.rs"]
 mod selector;
+#[path = "vaults/sshd.rs"]
+mod sshd;

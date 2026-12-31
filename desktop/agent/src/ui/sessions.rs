@@ -1,6 +1,6 @@
 //! The sessions of the open vault, newest first.
 
-use super::{column, line, text};
+use super::{clear_rows, column, line, text};
 use crate::logic::{agents, sessions};
 use crate::store::{Data, Store};
 use cerbo_core::rpc::{SessionInfo, SessionState};
@@ -47,11 +47,8 @@ impl SessionList {
                 opened();
             }
         });
-        let root = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&list)
-            .build();
+        let root =
+            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&list).build();
         Self { root, list, store: store.clone(), drawn: RefCell::default() }
     }
 
@@ -75,7 +72,7 @@ impl SessionList {
         if *self.drawn.borrow() == new {
             return;
         }
-        self.list.remove_all();
+        clear_rows(&self.list);
         for one in &new.0 {
             let row = self.row(one);
             self.list.append(&row);

@@ -100,7 +100,9 @@ mod tests {
 
     #[test]
     fn the_rest_belongs_to_the_app() {
-        for (name, modifiers) in [("n", "c"), ("j", "c"), ("tab", "c"), ("left", "a"), ("r", "a"), ("x", ""), ("f10", "s")] {
+        for (name, modifiers) in
+            [("n", "c"), ("j", "c"), ("tab", "c"), ("left", "a"), ("r", "a"), ("x", ""), ("f10", "s")]
+        {
             assert_eq!(press(name, modifiers), None, "{name} {modifiers}");
         }
     }

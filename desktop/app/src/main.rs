@@ -56,6 +56,18 @@ fn main() {
     let flags = if already_runs() { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
     let app = adw::Application::builder().application_id(cerbo_ui::APP_ID).flags(flags).build();
     relm4::RelmApp::from_app(app).with_args(Vec::new()).run::<App>(args.link);
+    end_now();
+}
+
+/// End without running the destructors of the libraries. Everything is saved
+/// by now, but a thread may still build the index, and it crashes when the
+/// database library is taken apart below it.
+fn end_now() -> ! {
+    unsafe extern "C" {
+        fn _exit(status: std::ffi::c_int) -> !;
+    }
+    // Safety: it only ends the process.
+    unsafe { _exit(0) }
 }
 
 /// Whether a process owns the application id on the session bus.
@@ -117,6 +129,11 @@ impl Component for App {
         cerbo_test_driver::watch(&cx);
         #[cfg(feature = "test-driver")]
         cerbo_test_driver::register_probe("editor", cerbo_ui_editor::probe);
+        #[cfg(feature = "test-driver")]
+        cerbo_test_driver::register_probe("knowledge.requests", |_| {
+            let asked = cerbo_ui_knowledge::requests();
+            serde_json::json!({ "backlinks": asked.backlinks, "outgoing": asked.outgoing, "similar": asked.similar })
+        });
 
         let mut areas = vec![
             cerbo_ui_tree::launch(cx.clone()),
@@ -198,6 +215,23 @@ fn usable(size: WindowBounds) -> Option<(i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_entry_stands_beside_the_other_app_and_leaves_it_the_links() {
+        let entry = include_str!("../data/io.cerbo.gtk.desktop");
+        let id = cerbo_ui::APP_ID;
+        for line in [
+            "Name=Cerbo GTK",
+            "Comment=A minimalist personal knowledge base",
+            "Exec=cerbo-gtk",
+            "Categories=Office;Utility;",
+            &format!("Icon={id}"),
+            &format!("StartupWMClass={id}"),
+        ] {
+            assert!(entry.lines().any(|l| l == line), "{line}");
+        }
+        assert!(!entry.contains("MimeType"), "the links stay with the complete app for now");
+    }
 
     #[test]
     fn a_broken_size_is_not_used() {

@@ -20,7 +20,8 @@ pub fn accept_drops(view: &Editor, done: impl Fn(Vec<Item>, usize) + 'static) {
     let types = gdk::ContentFormats::builder().add_type(gdk::FileList::static_type()).add_mime_type(LIST);
     let types = picture_types().fold(types, |t, mime| t.add_mime_type(mime)).add_mime_type(HTML);
     let types = TEXT.iter().fold(types, |t, mime| t.add_mime_type(*mime)).build();
-    let target = gtk::DropTargetAsync::new(Some(types), gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::LINK);
+    let target =
+        gtk::DropTargetAsync::new(Some(types), gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::LINK);
     target.set_propagation_phase(gtk::PropagationPhase::Capture);
     let (v, look) = (view.clone(), |v: &Editor, at: Option<usize>| {
         v.show_drop(at);
@@ -28,6 +29,11 @@ pub fn accept_drops(view: &Editor, done: impl Fn(Vec<Item>, usize) + 'static) {
     });
     target.connect_accept(move |target, drop| {
         drop.drag().is_none() && v.doc().exact && target.formats().is_some_and(|f| f.match_(&drop.formats()))
+    });
+    let v = view.clone();
+    target.connect_drag_enter(move |_, _, x, y| {
+        look(&v, Some(v.byte_at(x, y)));
+        gdk::DragAction::COPY
     });
     let v = view.clone();
     target.connect_drag_motion(move |_, _, x, y| {

@@ -53,7 +53,7 @@ pub use lists::Lists;
 pub use msg::{AppMsg, OpenHow, OpenRequest, Owner};
 pub use preferences::{Preferences, PreferencesPage};
 pub use scale::{Scale, zoom_in, zoom_out};
-pub use selection::{SelectionHub, SelectionSource, TextSelection, TextSource};
+pub use selection::{SelectionHub, SelectionSource, TextSelection, TextSource, chat_menu};
 pub use state::{
     AgentBadge, AppState, Change, DiffView, GitState, Mode, Overlay, Shown, StateHandle, Step, Theme, Viewer,
     WidthClass,

@@ -6,8 +6,8 @@
   border-radius: 12px;
 }
 
-/* hig: a PDF page is paper, which is white in a dark theme too */
 .pdf-page {
+  /* hig: a PDF page is paper, which is white in a dark theme too */
   background-color: white;
   box-shadow:
     0 0 0 1px var(--border-color),

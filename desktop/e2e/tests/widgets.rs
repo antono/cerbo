@@ -127,6 +127,35 @@ fn a_question_answers_with_a_button_and_escape_is_cancel() {
 }
 
 #[test]
+fn a_question_is_answered_with_the_arrows() {
+    let app = start();
+    let focus = |text: &str| {
+        app.wait(&format!("the focus on {text}"), || {
+            app.tree().iter().any(|n| n.0["focus"] == true && n.text().replace('_', "") == text).then_some(())
+        });
+    };
+    press(&app, "ask-plain");
+    focus("Fetch");
+    app.key("Left");
+    focus("Cancel");
+    app.key("Right");
+    focus("Fetch");
+    app.key("Left");
+    // No other key does anything.
+    app.type_text("xj");
+    app.get("plain-dialog");
+    app.key("Return");
+    result(&app, "answer: cancel");
+    app.gone("plain-dialog");
+    press(&app, "ask-extra");
+    focus("Cancel");
+    app.key("Right");
+    focus("Quit");
+    app.key("Return");
+    result(&app, "answer: confirm");
+}
+
+#[test]
 fn a_form_waits_for_its_fields_and_says_what_is_wrong() {
     let app = start();
     press(&app, "open-form");

@@ -1,0 +1,133 @@
+id	status	evidence	tests
+viewers-01	done	desktop/base/src/state.rs:124	files_get_a_viewer_by_their_extension, an_object_opens_where_it_belongs
+viewers-02	done	desktop/base/src/state.rs:124	an_object_opens_where_it_belongs, an_object_opens_by_what_can_show_it
+viewers-03	done	desktop/base/src/state.rs:277	an_object_opens_where_it_belongs, a_page_cell_opens_its_page, a_page_opens_from_the_card_and_changes_show
+viewers-04	done	desktop/base/src/state.rs:371	a_card_opens_its_object_and_back_returns, a_new_canvas_is_named_at_once
+viewers-05	done	desktop/viewers/src/database/view.rs:291	a_database_without_content_or_with_an_error_says_so, a_canvas_that_cannot_be_read_says_why, a_vocabulary_that_cannot_be_read_says_so
+viewers-06	done	desktop/viewers/src/header.rs:26	rows_and_cells_show_by_name, the_title_is_changed_in_place, on_a_phone_the_card_covers_the_view
+viewers-07	done	desktop/viewers/src/header.rs:141	the_title_is_changed_in_place, the_title_can_be_changed, a_new_canvas_is_named_at_once
+viewers-08	done	desktop/viewers/src/header.rs:100	a_new_canvas_is_named_at_once, a_new_database_has_a_table_with_a_column
+viewers-09	done	desktop/preview/src/viewer.rs:263	an_object_opens_where_it_belongs, a_picture
+viewers-10	done	desktop/base/src/state.rs:299	viewers_have_links_agent_and_history_on_the_right
+viewers-11	done	desktop/base/src/state.rs:318	the_page_keys_work_on_a_viewer
+viewers-12	done	desktop/preview/src/image.rs:45	a_picture, a_large_picture_is_fitted_or_scrolls
+viewers-13	done	desktop/preview/src/image.rs:132	a_large_picture_is_fitted_or_scrolls
+viewers-14	done	desktop/preview/src/image.rs:48	zooming_a_picture
+viewers-15	done	desktop/preview/src/zoom_math.rs:26	a_small_picture_keeps_its_size_and_a_large_one_fits, zooming_a_picture
+viewers-16	done	desktop/preview/src/zoom_math.rs:35	zooming_a_picture, the_point_under_the_pointer_stays, the_scale_has_ends, the_wheel_is_smooth_and_goes_both_ways
+viewers-17	done	desktop/preview/src/zoom.rs:246	zooming_a_picture
+viewers-18	done	desktop/preview/src/viewer.rs:319	what_cannot_be_shown_says_why, says_why_there_is_nothing_to_see, an_attachment_that_is_not_downloaded_says_so_until_it_is
+viewers-19	done	desktop/preview/src/image.rs:112	what_cannot_be_shown_says_why
+viewers-20	done	desktop/preview/src/pdf/layout.rs:33	a_pdf_with_all_its_pages, only_near_pages_are_drawn, a_page_fills_the_width
+viewers-21	done	desktop/preview/src/pdf/mod.rs:198	a_pdf_with_all_its_pages, steps_have_ends
+viewers-22	done	desktop/preview/src/pdf/mod.rs:143	what_cannot_be_shown_says_why
+viewers-23	done	desktop/tree/src/sidebar.rs:707	the_page_keys_work_on_a_viewer, steps_through_what_opens_in_the_app
+viewers-24	done	desktop/viewers/src/canvas/board.rs:168	it_shows_cards_edges_and_labels, it_opens_to_read_only
+viewers-25	done	desktop/viewers/src/canvas/view.rs:109	a_canvas_that_cannot_be_read_says_why
+viewers-26	done	desktop/viewers/src/canvas/view.rs:319	an_empty_canvas_says_what_to_do
+viewers-27	done	desktop/viewers/src/canvas/view.rs:299	it_opens_to_read_only, an_empty_canvas_says_what_to_do
+viewers-28	done	desktop/viewers/src/canvas/model.rs:101	what_other_programs_wrote_on_a_board_stays, a_smaller_group_is_in_a_larger_one_and_twins_in_neither
+viewers-29	done	desktop/viewers/src/canvas/card.rs:155	it_shows_cards_edges_and_labels, web_addresses_open_outside
+viewers-30	done	desktop/viewers/src/canvas/card.rs:201	a_card_opens_its_object_and_back_returns, it_shows_cards_edges_and_labels, excerpts_are_plain_text
+viewers-31	done	desktop/viewers/src/canvas/card.rs:248	it_shows_cards_edges_and_labels, what_other_programs_wrote_on_a_board_stays
+viewers-32	done	desktop/viewers/src/canvas/card.rs:227	web_addresses_open_outside, a_link_card_takes_only_a_web_address
+viewers-33	done	desktop/viewers/src/canvas/card.rs:97	it_shows_cards_edges_and_labels, it_follows_the_dark_style
+viewers-34	done	desktop/viewers/src/canvas/text.rs:24	colours_are_presets_or_hex, what_other_programs_wrote_on_a_board_stays, it_follows_the_dark_style
+viewers-35	done	desktop/viewers/src/canvas/board/draw.rs:100	it_shows_cards_edges_and_labels, an_edge_label_is_edited
+viewers-36	done	desktop/viewers/src/canvas/board.rs:588	it_shows_cards_edges_and_labels, a_card_is_moved_and_connected
+viewers-37	done	desktop/viewers/src/canvas/text.rs:69	an_edge_label_is_edited, a_label_is_a_property_exactly_when_the_graph_links_it
+viewers-38	done	desktop/viewers/src/canvas/board/draw.rs:81	it_shows_cards_edges_and_labels
+viewers-39	done	desktop/viewers/src/canvas/board/input.rs:107	it_opens_to_read_only, the_wheel_moves_and_zooms_the_board_only
+viewers-40	done	desktop/viewers/src/canvas/board/input.rs:339	the_wheel_moves_and_zooms_the_board_only, the_wheel_zooms_both_ways
+viewers-41	done	desktop/viewers/src/canvas/view.rs:175	it_opens_to_read_only
+viewers-42	done	desktop/viewers/src/canvas/view.rs:148	on_a_phone_everything_is_in_reach, it_follows_the_dark_style
+viewers-43	done	desktop/viewers/src/canvas/dialogs.rs:12	text_and_object_cards_are_added, text_cards_grow_with_their_lines_within_limits
+viewers-44	done	desktop/viewers/src/canvas/dialogs.rs:100	text_and_object_cards_are_added
+viewers-45	done	desktop/viewers/src/canvas/dialogs.rs:68	a_link_card_takes_only_a_web_address, a_typed_address_gets_a_scheme
+viewers-46	done	desktop/viewers/src/canvas/view.rs:357	text_and_object_cards_are_added, ids_and_stale_errors
+viewers-47	done	desktop/viewers/src/canvas/board/input.rs:244	a_card_is_moved_and_connected, a_move_is_one_update_in_whole_pixels
+viewers-48	done	desktop/viewers/src/canvas/model.rs:68	a_group_moves_with_its_cards, a_group_moves_with_what_is_wholly_in_it
+viewers-49	done	desktop/viewers/src/canvas/board/input.rs:487	a_card_is_resized_at_its_corner, a_resize_keeps_the_other_side_and_a_least_size
+viewers-50	done	desktop/viewers/src/canvas/board.rs:604	a_card_is_moved_and_connected
+viewers-51	done	desktop/viewers/src/canvas/board/input.rs:190	several_cards_are_selected_with_a_box, a_card_is_deleted_with_its_edges
+viewers-52	done	desktop/viewers/src/canvas/view.rs:391	a_text_card_is_edited
+viewers-53	done	desktop/viewers/src/canvas/dialogs.rs:86	an_edge_label_is_edited
+viewers-54	done	desktop/viewers/src/canvas/board/input.rs:453	a_card_is_deleted_with_its_edges, a_deleted_card_takes_its_edges_and_a_group_only_itself
+viewers-55	done	desktop/viewers/src/canvas/view.rs:422	a_card_is_moved_and_connected, nothing_edited_nothing_saved, a_move_is_one_update_in_whole_pixels
+viewers-56	done	desktop/viewers/src/canvas/model.rs:140	what_other_programs_wrote_on_a_board_stays, a_removed_field_is_null_and_unknown_ones_stay
+viewers-57	done	desktop/viewers/src/canvas/view.rs:480	a_newer_canvas_wins_over_a_late_change
+viewers-58	done	desktop/viewers/src/canvas/view.rs:480	a_change_that_cannot_be_saved_says_so
+viewers-59	done	desktop/viewers/src/canvas/view.rs:533	changes_from_outside_show_by_themselves
+viewers-60	done	desktop/viewers/src/canvas/view.rs:511	leaving_at_once_saves
+viewers-61	done	desktop/base/src/actions/table.rs:240	a_new_canvas_is_named_at_once, new_objects_are_made_in_the_folder_of_the_menu
+viewers-62	done	desktop/viewers/src/canvas/board.rs:30	a_large_board_keeps_only_near_cards
+viewers-63	done	desktop/viewers/src/canvas/view.rs:314	on_a_phone_everything_is_in_reach
+viewers-67	done	desktop/viewers/src/database/view.rs:254	rows_and_cells_show_by_name, the_tables_switch, a_database_without_content_or_with_an_error_says_so
+viewers-68	done	desktop/viewers/src/database/view.rs:359	rows_and_cells_show_by_name, every_type_shows_in_its_form
+viewers-69	done	desktop/viewers/src/database/view.rs:342	a_database_without_content_or_with_an_error_says_so
+viewers-70	done	desktop/viewers/src/database/grid.rs:262	rows_and_cells_show_by_name, every_type_shows_in_its_form
+viewers-71	done	desktop/viewers/src/database/values.rs:215	every_type_shows_in_its_form, a_unit_is_shown_and_not_stored
+viewers-72	done	desktop/viewers/src/database/grid.rs:411	a_yes_no_cell_toggles, every_type_shows_in_its_form
+viewers-73	done	desktop/viewers/src/database/values.rs:26	every_type_shows_in_its_form, durations_are_words_and_typed_as_a_clock, a_date_and_time_is_shown_in_local_time_and_keeps_its_offset
+viewers-74	done	desktop/viewers/src/database/values.rs:149	web_addresses_open_outside, addresses_open
+viewers-75	done	desktop/viewers/src/database/values.rs:237	rows_and_cells_show_by_name, a_page_cell_opens_its_page, a_ref_shows_its_row, a_page_and_a_file_show_their_title
+viewers-76	done	desktop/viewers/src/database/grid.rs:453	every_type_shows_in_its_form, several_values_are_shown_one_by_one
+viewers-77	done	desktop/viewers/src/database/values.rs:267	every_type_shows_in_its_form, what_does_not_fit_is_marked_and_refused, a_page_of_another_class_is_marked_but_saved
+viewers-78	done	desktop/viewers/src/database/draft.rs:169	an_unknown_prefix_is_kept_and_reported, warnings_belong_to_a_column_or_the_table
+viewers-79	done	desktop/viewers/src/database/grid.rs:511	a_yes_no_cell_toggles, leaving_the_entry_saves_it
+viewers-80	done	desktop/viewers/src/database/keys.rs:36	keys_move_edit_and_save, arrows_home_and_end_stay_inside, tab_goes_across_rows
+viewers-81	done	desktop/viewers/src/database/keys.rs:36	keys_move_edit_and_save, typing_edits_and_a_yes_or_no_toggles
+viewers-82	done	desktop/viewers/src/database/grid.rs:615	an_edited_cell_is_in_the_file, keys_move_edit_and_save, leaving_the_entry_saves_it, a_word_in_a_number_cell_is_refused
+viewers-83	done	desktop/viewers/src/database/values.rs:283	a_word_in_a_number_cell_is_refused, what_does_not_fit_is_marked_and_refused
+viewers-84	done	desktop/viewers/src/database/values.rs:138	a_unit_a_time_and_a_duration_are_typed, durations_are_words_and_typed_as_a_clock, a_date_and_time_is_shown_in_local_time_and_keeps_its_offset
+viewers-85	done	desktop/viewers/src/database/grid.rs:747	a_unit_a_time_and_a_duration_are_typed
+viewers-86	done	desktop/viewers/src/database/cell_picker.rs:38	a_reference_is_cleared_and_chosen
+viewers-87	done	desktop/viewers/src/database/world.rs:81	a_page_of_the_class_is_chosen_or_made
+viewers-88	done	desktop/viewers/src/database/cell_picker.rs:256	a_page_of_the_class_is_chosen_or_made
+viewers-89	done	desktop/viewers/src/database/cell_picker.rs:266	a_file_is_added_to_its_cell
+viewers-90	done	desktop/viewers/src/database/cell_picker.rs:192	several_values_are_taken_out_and_added, a_value_moves_one_place_and_stays_inside
+viewers-91	done	desktop/viewers/src/database/view.rs:612	a_new_row_is_edited_at_once_and_deleting_asks
+viewers-92	done	desktop/viewers/src/database/view.rs:601	a_new_row_is_edited_at_once_and_deleting_asks, the_form_of_a_row_saves_that_row
+viewers-93	done	desktop/viewers/src/database/view.rs:656	a_new_row_is_edited_at_once_and_deleting_asks
+viewers-94	done	desktop/viewers/src/database/forms.rs:344	on_a_phone_a_row_is_a_form, on_a_phone_the_row_form_has_every_type, the_form_of_a_row_saves_that_row, a_form_saves_what_it_changed
+viewers-95	done	desktop/viewers/src/database/view.rs:464	a_table_without_ids_gets_them_with_the_first_edit
+viewers-96	done	desktop/viewers/src/database/view.rs:678	a_table_is_added_renamed_and_deleted
+viewers-97	done	desktop/viewers/src/database/view.rs:713	a_table_is_added_renamed_and_deleted, on_a_phone_the_menus_and_dialogs_of_a_database_are_in_reach
+viewers-98	done	desktop/viewers/src/database/view.rs:721	the_class_of_a_table_changes
+viewers-99	done	desktop/viewers/src/database/view.rs:732	a_table_is_added_renamed_and_deleted
+viewers-100	done	desktop/viewers/src/database/forms.rs:115	a_column_is_added_changed_renamed_and_deleted, a_column_gets_options_and_a_meaning, a_plain_column_is_one_edit_and_an_annotated_one_two
+viewers-101	done	desktop/viewers/src/database/view.rs:797	text_becomes_a_choice_of_its_values, the_meaning_of_a_column_shows
+viewers-102	done	desktop/viewers/src/database/view.rs:829	an_option_is_renamed_in_its_cells_and_a_used_one_stays
+viewers-103	done	desktop/viewers/src/database/draft.rs:104	text_becomes_a_choice_of_its_values
+viewers-104	done	desktop/viewers/src/database/forms.rs:276	a_column_gets_options_and_a_meaning, blank_options_are_left_out_and_twins_are_named
+viewers-105	done	desktop/viewers/src/database/draft.rs:137	an_option_is_renamed_in_its_cells_and_a_used_one_stays, renames_wait_for_a_free_name_and_can_swap
+viewers-106	done	desktop/viewers/src/database/view.rs:829	an_option_is_renamed_in_its_cells_and_a_used_one_stays
+viewers-107	done	desktop/viewers/src/database/draft.rs:104	a_column_with_several_values_in_a_cell_stays_so
+viewers-108	done	desktop/viewers/src/database/forms.rs:42	a_column_gets_options_and_a_meaning, the_meaning_of_a_column_shows, an_unknown_prefix_is_kept_and_reported
+viewers-109	done	desktop/viewers/src/database/world.rs:135	the_class_of_a_table_changes, a_term_has_its_prefixed_name_or_its_iri
+viewers-110	done	desktop/viewers/src/database/view.rs:785	a_column_is_added_changed_renamed_and_deleted
+viewers-111	done	desktop/viewers/src/database/view.rs:283	a_database_changed_elsewhere_shows_the_change
+viewers-112	done	desktop/viewers/src/database/keys.rs:102	a_row_deleted_elsewhere_is_said_and_goes, ids_and_gone_rows_are_known
+viewers-113	done	desktop/base/src/actions/table.rs:232	a_new_database_has_a_table_with_a_column, new_objects_are_made_in_the_folder_of_the_menu
+viewers-114	done	desktop/base/src/state.rs:124	every_type_is_found_and_named
+viewers-115	done	desktop/viewers/src/database/view.rs:248	on_a_phone_a_row_is_a_form, on_a_phone_the_menus_and_dialogs_of_a_database_are_in_reach, on_a_phone_the_row_form_has_every_type
+viewers-117	done	desktop/viewers/src/ontology/view.rs:370	the_tree_nests_groups_counts_and_folds, every_type_is_found_and_named, a_page_opens_from_the_card_and_changes_show
+viewers-118	done	desktop/viewers/src/ontology/view.rs:142	an_imported_ontology_in_the_old_shape_is_read_only
+viewers-119	done	desktop/viewers/src/ontology/view.rs:157	a_vocabulary_that_cannot_be_read_says_so
+viewers-120	done	desktop/viewers/src/ontology/view.rs:551	the_schema_shows_the_same_selection, on_a_phone_the_card_covers_the_view
+viewers-121	done	desktop/viewers/src/ontology/model.rs:60	the_tree_nests_groups_counts_and_folds, classes_nest_and_undeclared_parents_are_groups_at_the_end
+viewers-122	done	desktop/viewers/src/ontology/model.rs:117	a_large_vocabulary_starts_small, a_small_vocabulary_starts_open_and_a_large_one_closed
+viewers-123	done	desktop/viewers/src/ontology/view.rs:431	the_tree_nests_groups_counts_and_folds
+viewers-124	done	desktop/viewers/src/ontology/tree.rs:344	the_tree_nests_groups_counts_and_folds
+viewers-125	done	desktop/viewers/src/ontology/model.rs:100	a_search_keeps_what_is_above, a_search_keeps_what_is_above_a_match
+viewers-126	done	desktop/viewers/src/ontology/card.rs:79	the_card_leads_on, a_class_has_a_card, a_property_and_an_undeclared_term_have_cards_too
+viewers-127	done	desktop/viewers/src/ontology/model.rs:169	the_card_leads_on, a_class_is_revealed_by_what_is_above_it
+viewers-128	done	desktop/viewers/src/ontology/card.rs:212	the_card_leads_on
+viewers-129	done	desktop/viewers/src/ontology/card.rs:194	a_page_opens_from_the_card_and_changes_show, the_card_leads_on
+viewers-130	done	desktop/viewers/src/ontology/graph.rs:398	the_schema_shows_the_same_selection, the_schema_has_parents_and_properties_but_no_datatypes, a_subclass_stands_below_its_nearest_top
+viewers-131	done	desktop/viewers/src/ontology/graph.rs:469	the_schema_moves_and_zooms, the_schema_shows_the_same_selection
+viewers-132	done	desktop/viewers/src/ontology/model.rs:353	a_large_vocabulary_starts_small, a_large_schema_shows_two_steps_around_a_class
+viewers-133	done	desktop/viewers/src/ontology/dialogs.rs:19	a_class_is_added_under_the_selected_one, the_name_of_a_new_class_is_checked
+viewers-134	done	desktop/viewers/src/ontology/view.rs:326	a_page_opens_from_the_card_and_changes_show
+viewers-135	done	desktop/viewers/src/ontology/view.rs:518	on_a_phone_the_card_covers_the_view
+viewers-136	done	desktop/services/src/local/vaults.rs:91	an_imported_ontology_in_the_old_shape_is_read_only

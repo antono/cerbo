@@ -75,7 +75,8 @@ pub fn indent(text: &str, sel: Range<usize>) -> Edit {
 pub fn outdent(text: &str, sel: Range<usize>) -> Option<Edit> {
     let less = |l: usize| {
         let line = &text[l..];
-        let n = if line.starts_with('\t') { 1 } else { line.bytes().take(INDENT.len()).take_while(|b| *b == b' ').count() };
+        let n =
+            if line.starts_with('\t') { 1 } else { line.bytes().take(INDENT.len()).take_while(|b| *b == b' ').count() };
         (n > 0).then(|| (l..l + n, String::new()))
     };
     let changes: Vec<_> = touched(text, &sel).into_iter().filter_map(less).collect();

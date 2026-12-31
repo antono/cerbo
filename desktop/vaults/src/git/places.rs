@@ -216,10 +216,7 @@ mod tests {
         use Choice::*;
         let parts = parse(MERGED);
         let page = |choices: &[Option<Choice>]| resolved(&parts, choices);
-        assert_eq!(
-            page(&[Some(Remote), Some(Local)]).unwrap(),
-            "# Index\n\nlaptop ending\nmiddle\nmine 137\nend\n"
-        );
+        assert_eq!(page(&[Some(Remote), Some(Local)]).unwrap(), "# Index\n\nlaptop ending\nmiddle\nmine 137\nend\n");
         assert_eq!(
             page(&[Some(Both), Some(Remote)]).unwrap(),
             "# Index\n\ndesktop ending\nlaptop ending\nmiddle\ntheirs 137\nend\n"
@@ -230,7 +227,8 @@ mod tests {
 
     #[test]
     fn both_texts_stay_on_lines_of_their_own() {
-        let both = |local: &str, remote: &str| Place { local: local.into(), remote: remote.into() }.chosen(Choice::Both);
+        let both =
+            |local: &str, remote: &str| Place { local: local.into(), remote: remote.into() }.chosen(Choice::Both);
         assert_eq!(both("mine", "theirs"), "mine\ntheirs");
         assert_eq!(both("", "theirs"), "theirs");
         assert_eq!(both("mine", ""), "mine");

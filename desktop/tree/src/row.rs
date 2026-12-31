@@ -65,8 +65,10 @@ impl RowWidget {
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .single_line_mode(true)
                 .build(),
+            // The reason of an error may have many lines; the tooltip has them all.
             note: gtk::Label::builder()
                 .ellipsize(gtk::pango::EllipsizeMode::End)
+                .single_line_mode(true)
                 .css_classes(["caption", "dimmed"])
                 .visible(false)
                 .build(),
@@ -75,7 +77,8 @@ impl RowWidget {
             active: Cell::new(false),
             pressed,
         });
-        for part in [me.arrow.upcast_ref::<gtk::Widget>(), me.icon.upcast_ref(), me.label.upcast_ref(), me.note.upcast_ref()]
+        for part in
+            [me.arrow.upcast_ref::<gtk::Widget>(), me.icon.upcast_ref(), me.label.upcast_ref(), me.note.upcast_ref()]
         {
             me.root.append(part);
         }
@@ -94,6 +97,16 @@ impl RowWidget {
             }
         });
         me.root.add_controller(pointer);
+        // GTK gives every row of a list the role of a list item, and takes another
+        // one only until assistive technology first asks for the row.
+        me.root.connect_root_notify(|root| {
+            if root.root().is_none() {
+                return;
+            }
+            if let Some(item) = root.parent().filter(|i| i.accessible_role() == gtk::AccessibleRole::ListItem) {
+                item.set_accessible_role(gtk::AccessibleRole::TreeItem);
+            }
+        });
         let weak = Rc::downgrade(&me);
         me.root.connect_map(move |_| {
             if let Some(me) = weak.upgrade() {

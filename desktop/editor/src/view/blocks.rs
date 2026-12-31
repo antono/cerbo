@@ -1,9 +1,9 @@
 //! The widgets over the text: pictures, tables, and the boxes of tasks. Only
 //! those near what is visible exist.
 
+use super::Inner;
 use super::doc::BlockKey;
 use super::holder::Holder;
-use super::Inner;
 use super::looks::BELOW;
 use adw::prelude::*;
 use cerbo_ui_markdown::{Live, Look, Overlay, OverlayKind, TableGrid, Task};

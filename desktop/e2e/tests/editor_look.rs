@@ -40,26 +40,27 @@ After the table.
 #[test]
 fn a_page_with_everything() {
     let (app, _) = writing(RICH);
-    app.get("editor-table");
-    app.get("task-box");
-    std::thread::sleep(std::time::Duration::from_millis(700));
+    let ready = |app: &cerbo_gtk_e2e::App| {
+        app.get("editor-table");
+        app.get("task-box");
+        let code = RICH.find("fn main").unwrap();
+        app.wait("the colours", || looks(app, code).contains("Color").then_some(()));
+        app.settle();
+    };
+    ready(&app);
     shot(&app, "editor-wide-light");
     app.key("ctrl+t");
-    std::thread::sleep(std::time::Duration::from_millis(700));
+    ready(&app);
     shot(&app, "editor-wide-dark");
     app.as_phone();
     app.expect_on_screen(PAGE);
     app.expect_on_screen("page-format-toolbar");
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    ready(&app);
     shot(&app, "editor-phone-dark");
     app.key("ctrl+t");
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    ready(&app);
     shot(&app, "editor-phone-light");
-    for n in app.tree().iter().filter(|n| ["task-box", "editor-table", "editor-task"].contains(&n.name())) {
-        println!("{} {:?} {}", n.name(), n.bounds(), n.visible());
-    }
     app.wheel(PAGE, 10);
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    app.settle();
     shot(&app, "editor-end");
-    println!("{}", app.log());
 }

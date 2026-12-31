@@ -69,11 +69,8 @@ fn text_label(classes: &[&str]) -> gtk::Label {
 
 fn build() -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let texts = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .valign(gtk::Align::Center)
-        .hexpand(true)
-        .build();
+    let texts =
+        gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).hexpand(true).build();
     let parts = Parts {
         icon: gtk::Image::new(),
         title: text_label(&[]),
@@ -147,13 +144,10 @@ impl ResultList {
             .factory(&factory)
             .single_click_activate(true)
             .can_focus(false)
-            .css_classes(["choices", "search-results"])
+            .css_classes(["choices", "navigation-sidebar", "search-results"])
             .build();
-        let root = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&list)
-            .vexpand(true)
-            .build();
+        let root =
+            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&list).vexpand(true).build();
         list.connect_activate(move |_, position| picked(position));
         field.upcast_ref::<gtk::Widget>().update_relation(&[gtk::accessible::Relation::Controls(&[list.upcast_ref()])]);
         let me = Self(Rc::new(Inner {

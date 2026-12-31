@@ -4,6 +4,7 @@
 use super::sync::Outcome;
 use super::words::{agent_prompt, conflict_kind, conflicts_intro, sides};
 use super::{Git, conflict_diff};
+use crate::forms::focus_lost;
 use adw::prelude::*;
 use cerbo_core::rpc::PageRef;
 use cerbo_services::ServiceResult;
@@ -144,12 +145,8 @@ impl View {
         let view = adw::ToolbarView::builder().content(&pages).bottom_bar_style(adw::ToolbarStyle::Raised).build();
         view.add_top_bar(&adw::HeaderBar::new());
         view.add_bottom_bar(&bar);
-        let dialog = adw::Dialog::builder()
-            .title("Sync Conflicts")
-            .content_width(760)
-            .content_height(640)
-            .child(&view)
-            .build();
+        let dialog =
+            adw::Dialog::builder().title("Sync Conflicts").content_width(760).content_height(640).child(&view).build();
         let me = Rc::new(Self {
             git: git.clone(),
             vault,
@@ -222,6 +219,9 @@ impl View {
         let vault = self.vault.clone();
         match self.git.cx().wait(move |s| s.git_conflicts(&vault)).await {
             Ok(list) => {
+                if list.is_none() {
+                    self.git.no_longer_stopped(&self.vault);
+                }
                 self.known.replace(Some(list));
             }
             Err(e) => {
@@ -269,7 +269,7 @@ impl View {
             .wrap(true)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
             .build();
-        let kind = paragraph("conflict-kind", "dim-label");
+        let kind = paragraph("conflict-kind", "dimmed");
         say(&kind, &conflict_kind(conflict));
         let (mine, theirs) = sides(conflict);
         let buttons = adw::WrapBox::builder().child_spacing(6).line_spacing(6).build();
@@ -347,6 +347,13 @@ impl View {
             say(&self.error, &e.message);
         }
         self.render();
+        if focus_lost(self.git.cx(), NAME) {
+            let next: &gtk::Widget =
+                if self.list.is_mapped() { self.list.upcast_ref() } else { self.pages.upcast_ref() };
+            if !next.child_focus(gtk::DirectionType::TabForward) {
+                self.abort.grab_focus();
+            }
+        }
         self.git.refresh();
     }
 
@@ -427,9 +434,7 @@ impl View {
                 "A step of this sync stopped half-way. Abort the sync to put the vault back as it was before it."
                     .into(),
             ),
-            Some(_) if working => {
-                (icons::MERGE, "Finishing the Sync", "Making the merge commit and pushing…".into())
-            }
+            Some(_) if working => (icons::MERGE, "Finishing the Sync", "Making the merge commit and pushing…".into()),
             Some(_) => (icons::SUCCESS, "Every Conflict Is Resolved", String::new()),
         };
         // The status page has no place for the error of the list.

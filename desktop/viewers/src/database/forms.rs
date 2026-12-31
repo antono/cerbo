@@ -41,7 +41,10 @@ fn note(name: &str, lines: &[String]) -> Option<gtk::Label> {
 /// A name of the vocabulary, typed or chosen from the vault's ontologies.
 fn term_row(name: &str, title: &str, value: &str) -> (adw::EntryRow, Picker) {
     let row = adw::EntryRow::builder().name(name).title(title).text(value).build();
-    let picker = Picker::new(&format!("{name}-picker"), &format!("Search {}", if title == "Property" { "Properties" } else { "Classes" }));
+    let picker = Picker::new(
+        &format!("{name}-picker"),
+        &format!("Search {}", if title == "Property" { "Properties" } else { "Classes" }),
+    );
     let button = gtk::MenuButton::builder()
         .name(format!("{name}-choose"))
         .icon_name(icons::SEARCH)
@@ -66,7 +69,10 @@ pub fn table_class(
     save: impl Fn(String) -> Saving + 'static,
 ) {
     let form = Form::new("table-class", "Table Class", "_Save");
-    form.describe(&format!("What each row of {} is: a prefixed name such as schema:Book. Empty clears it.", glib::markup_escape_text(table)));
+    form.describe(&format!(
+        "What each row of {} is: a prefixed name such as schema:Book. Empty clears it.",
+        glib::markup_escape_text(table)
+    ));
     let (row, picker) = term_row("table-class-name", "Class", now);
     form.entry(&row, |_| Check::Fine);
     if let Some(warning) = note("table-class-warnings", warnings) {
@@ -349,7 +355,8 @@ pub fn row(
         None => vec![String::new(); table.columns.len()],
     };
     let is_new = row.is_none();
-    let form = Form::new("row-form", if is_new { "New Row" } else { "Edit Row" }, if is_new { "_Add" } else { "_Save" });
+    let form =
+        Form::new("row-form", if is_new { "New Row" } else { "Edit Row" }, if is_new { "_Add" } else { "_Save" });
     let values = Rc::new(RefCell::new(stored.clone()));
     for (i, column) in table.columns.iter().enumerate() {
         let name = format!("row-field-{}", column.name);
@@ -388,7 +395,8 @@ pub fn row(
                 form.check(move || check(&current.borrow()[i]));
                 let refresh = form.downgrade_refresh();
                 row.connect_activated(move |row| {
-                    let (values, show, refresh, weak) = (values.clone(), show.clone(), refresh.clone(), row.downgrade());
+                    let (values, show, refresh, weak) =
+                        (values.clone(), show.clone(), refresh.clone(), row.downgrade());
                     let now = values.borrow()[i].clone();
                     pick(&world, &data, &column, &now, (row.upcast_ref(), None), move |value| {
                         let (Some(value), Some(row)) = (value, weak.upgrade()) else { return };

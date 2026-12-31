@@ -276,6 +276,20 @@ impl Form {
         // The dialog owns the form from here to its end.
         let me = RefCell::new(Some(self.clone()));
         self.0.dialog.connect_closed(move |_| drop(me.take()));
+        // A menu that opened it closes meanwhile and gives the focus away.
+        if let Some(first) = self.0.dialog.focus() {
+            let first = first.downgrade();
+            self.0.dialog.connect_map(move |_| {
+                let first = first.clone();
+                glib::idle_add_local_once(move || {
+                    let Some(first) = first.upgrade() else { return };
+                    let focus = first.root().and_then(|r| r.focus());
+                    if !focus.is_some_and(|f| f == first || f.is_ancestor(&first)) {
+                        first.grab_focus();
+                    }
+                });
+            });
+        }
         cx.dialogs.present(&format!("{}-dialog", self.0.name), &self.0.dialog);
     }
 }

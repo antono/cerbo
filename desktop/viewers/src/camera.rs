@@ -133,7 +133,10 @@ mod tests {
         let seen = camera.frame_to_view(what);
         assert!(seen.x >= 50.0 && seen.y >= 29.9 && seen.y + seen.h <= 570.1, "{seen:?}");
         assert!((seen.middle().0 - 500.0).abs() < 1e-9);
-        assert_eq!(Camera::fitted(Frame::new(0.0, 0.0, 10.0, 10.0), (1000.0, 600.0), (0.0, 0.0), (0.05, 1.0)).zoom, 1.0);
+        assert_eq!(
+            Camera::fitted(Frame::new(0.0, 0.0, 10.0, 10.0), (1000.0, 600.0), (0.0, 0.0), (0.05, 1.0)).zoom,
+            1.0
+        );
     }
 
     #[test]

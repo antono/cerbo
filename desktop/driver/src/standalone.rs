@@ -3,7 +3,7 @@
 
 use adw::prelude::*;
 use cerbo_core::CerboContext;
-use cerbo_services::Services;
+use cerbo_services::{AppEvent, Services};
 use cerbo_ui::{
     AppMsg, Area, AreaCx, AreaId, Change, EventBus, Lists, MainView, Mode, News, Owner, Panel, Shown, Slot,
     Subscription, Viewer, actions,
@@ -213,8 +213,12 @@ impl Component for Alone {
         }
         window.set_title(Some(init.id.name()));
         let exported = cx.actions.export(&cx);
-        let (state, pages) = (cx.state.clone(), stack.clone());
+        let (state, pages, lists) = (cx.state.clone(), stack.clone(), cx.clone());
         let follow = cx.events.subscribe(move |news| {
+            // As the app does it.
+            if let News::Service(AppEvent::ObjectsChanged { .. }) = news {
+                lists.send(AppMsg::ReloadLists);
+            }
             if let News::State(Change::Main | Change::Mode) = news {
                 let view: MainView = state.read().main_view();
                 let name = format!("{:?}", Slot::Main(view));

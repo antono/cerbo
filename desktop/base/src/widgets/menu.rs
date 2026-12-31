@@ -1,6 +1,7 @@
 //! Menus about one thing: a row, a commit, a cell. A menu of the app's own
 //! actions is `actions::live_menu`.
 
+use crate::actions::KeyPress;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use std::rc::Rc;
@@ -187,12 +188,36 @@ impl MenuEntry {
 }
 
 /// The popover of a menu. The caller gives it a parent or sets it on a button.
+/// `j` and `k` go down and up as the arrows do, so no label takes them as access
+/// key.
 pub fn menu_popover(name: &str, menu: Menu) -> gtk::PopoverMenu {
     let (model, group) = menu.build();
     let popover = gtk::PopoverMenu::from_model(Some(&model));
     popover.set_widget_name(name);
     popover.insert_action_group(GROUP, Some(&group));
+    walk_by_letters(&popover);
     popover
+}
+
+/// `j` and `k` go down and up in an open menu, as the arrows do.
+pub(super) fn walk_by_letters(popover: &impl IsA<gtk::Widget>) {
+    // A letter is an access key here, not a hotkey of the page.
+    popover.add_css_class("own-letters");
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(|keys, key, code, state| {
+        let press = KeyPress::new(key, code, state);
+        let direction = match () {
+            () if press.is("j") => gtk::DirectionType::Down,
+            () if press.is("k") => gtk::DirectionType::Up,
+            () => return glib::Propagation::Proceed,
+        };
+        if let Some(popover) = keys.widget() {
+            popover.child_focus(direction);
+        }
+        glib::Propagation::Stop
+    });
+    popover.add_controller(keys);
 }
 
 /// Hang a popover on a widget that is not made for one, and take it off again
@@ -223,6 +248,7 @@ pub fn context_menu(
     let open = Rc::new(move |place: Option<(f64, f64)>| {
         let Some(widget) = weak.upgrade() else { return false };
         let Some(menu) = build(place).filter(|m| !m.is_empty()) else { return false };
+        let had = widget.root().and_then(|r| r.focus()).map(|f| f.downgrade());
         let popover = menu_popover(&name, menu);
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
@@ -238,6 +264,12 @@ pub fn context_menu(
         ));
         let gone = std::cell::Cell::new(Some(gone));
         popover.connect_closed(move |popover| {
+            // GTK gives the focus to whatever comes first around `widget`. The
+            // chosen entry runs later and may move it on.
+            let had = had.as_ref().and_then(|w| w.upgrade()).filter(|w| w.is_mapped());
+            if let Some((had, root)) = had.and_then(|w| w.root().map(|root| (w, root))) {
+                root.set_focus(Some(&had));
+            }
             let (popover, gone) = (popover.clone(), gone.take());
             // The chosen entry runs only after this signal.
             glib::idle_add_local_once(move || {

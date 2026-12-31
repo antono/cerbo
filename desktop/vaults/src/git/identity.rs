@@ -1,9 +1,10 @@
 //! The name and email on commits.
 
+use adw::prelude::*;
+use cerbo_services::ServiceResult;
 use cerbo_services::daemon::GitIdentity;
 use cerbo_ui::AreaCx;
 use cerbo_ui::widgets::{Check, Form};
-use adw::prelude::*;
 use relm4::tokio::sync::oneshot;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,10 +23,12 @@ fn check_email(text: &str) -> Check {
 /// `false` when the person cancelled. When the question cannot be answered,
 /// `action` goes on and gives its own error.
 pub(crate) async fn ensure(cx: &AreaCx, action: &str) -> bool {
-    match cx.wait(|s| s.git_identity()).await {
-        Ok(None) => edit(cx, Some(action), "", "").await,
-        _ => true,
-    }
+    let known = cx.wait(|s| s.git_identity()).await;
+    !must_ask(&known) || edit(cx, Some(action), "", "").await
+}
+
+fn must_ask(known: &ServiceResult<Option<GitIdentity>>) -> bool {
+    matches!(known, Ok(None))
 }
 
 /// The command: change what is set, or close the dialog again.
@@ -59,9 +62,7 @@ async fn edit(cx: &AreaCx, action: Option<&str>, name: &str, email: &str) -> boo
             "Before the {action}, give the name and email Cerbo puts on commits. Anyone who can see the repository \
              sees them."
         ),
-        None => {
-            "The name and email Cerbo puts on commits. Git’s own settings, where you have them, come first.".into()
-        }
+        None => "The name and email Cerbo puts on commits. Git’s own settings, where you have them, come first.".into(),
     });
     let who = adw::EntryRow::builder().name("git-identity-name").title("Name").text(name).build();
     let mail = adw::EntryRow::builder()
@@ -94,6 +95,16 @@ async fn edit(cx: &AreaCx, action: Option<&str>, name: &str, email: &str) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cerbo_services::ServiceError;
+
+    #[test]
+    fn a_lookup_that_fails_asks_nothing() {
+        let ann = GitIdentity { name: "Ann".into(), email: "ann@example.com".into() };
+        assert!(must_ask(&Ok(None)));
+        assert!(!must_ask(&Ok(Some(ann))));
+        // The commit or sync goes on, and the daemon gives its own error.
+        assert!(!must_ask(&Err(ServiceError::failed("the settings cannot be read"))));
+    }
 
     #[test]
     fn an_email_needs_a_name_and_a_place() {

@@ -34,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 CARGO_FILES = ["core/Cargo.toml", "cli/Cargo.toml", "cerboid/Cargo.toml", "src-tauri/Cargo.toml"]
+# The native desktop app: one version with the daemon it starts.
+CARGO_FILES += sorted(str(p.relative_to(ROOT)) for p in ROOT.glob("desktop/*/Cargo.toml"))
 JSON_FILES = ["package.json", "src-tauri/tauri.conf.json"]
 VERSION_FILES = CARGO_FILES + JSON_FILES
 

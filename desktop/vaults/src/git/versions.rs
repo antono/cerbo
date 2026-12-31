@@ -2,10 +2,10 @@
 
 use super::Git;
 use super::history::{kind_label, short};
+use adw::prelude::*;
 use cerbo_services::ServiceResult;
 use cerbo_services::daemon::{LogEntry, ObjectChange};
 use cerbo_ui::{AppMsg, DiffView, LeaveReason};
-use adw::prelude::*;
 
 impl Git {
     /// Show the object before and after `commit`, or its uncommitted changes.
@@ -78,7 +78,7 @@ pub(super) fn commit_details(name: &str, entry: &LogEntry, buttons: &[&gtk::Butt
         content.append(&label(body.trim(), "body"));
     }
     let id = label(entry.commit.get(..10).unwrap_or(&entry.commit), "monospace");
-    id.add_css_class("dim-label");
+    id.add_css_class("dimmed");
     id.set_tooltip_text(Some("Commit id"));
     content.append(&id);
     if !buttons.is_empty() {

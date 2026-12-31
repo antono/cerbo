@@ -60,6 +60,9 @@ impl Frame {
         info.set_css_classes(&["caption", "dimmed", "numeric"]);
         info.set_xalign(0.0);
         info.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        // Without it the title stands in the middle of the bar.
+        info.set_visible(!info.label().is_empty());
+        info.connect_label_notify(|info| info.set_visible(!info.label().is_empty()));
         let lines = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
         lines.append(&title_text);
         lines.append(info);

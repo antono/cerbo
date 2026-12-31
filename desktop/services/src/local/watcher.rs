@@ -7,7 +7,8 @@
 use super::index::{self, IndexStatus};
 use super::lock;
 use crate::{AppEvent, EventSink, ServiceResult, Services};
-use cerbo_core::object::{ObjectMeta, ObjectType};
+use cerbo_core::CerboContext;
+use cerbo_core::object::{self, ObjectMeta, ObjectType};
 use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecursiveMode, Watcher};
 use std::collections::HashMap;
@@ -282,6 +283,8 @@ struct Listed {
     has_page: bool,
     /// `None` without a readable `meta.ttl`.
     meta: Option<ListedMeta>,
+    /// An attachment whose bytes are still on the LFS server.
+    not_downloaded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -305,7 +308,13 @@ fn listed(objects_dir: &Path, uuid: &str) -> Option<Listed> {
         slug: m.slug,
         mime_type: m.mime_type,
     });
-    Some(Listed { has_page: dir.join("page.md").is_file(), meta })
+    let is_attachment = meta.as_ref().is_some_and(|m| m.object_type == ObjectType::Attachment);
+    let not_downloaded = is_attachment
+        && objects_dir.parent().is_some_and(|root| {
+            let ctx = CerboContext { config_dir: root.into(), cache_dir: PathBuf::new() };
+            object::attachment_not_downloaded(&ctx, uuid)
+        });
+    Some(Listed { has_page: dir.join("page.md").is_file(), meta, not_downloaded })
 }
 
 fn list_all(objects_dir: &Path) -> HashMap<String, Listed> {
@@ -386,6 +395,29 @@ mod tests {
         assert!(apply_changes(objects, &mut known, one), "removed");
         assert!(known.is_empty());
         assert!(!apply_changes(objects, &mut known, one));
+    }
+
+    #[test]
+    fn many_changes_in_a_row_are_one_report() {
+        let tmp = tempfile::tempdir().unwrap();
+        let objects = tmp.path().to_path_buf();
+        let (seen, reported) = channel();
+        let sink: EventSink = {
+            let seen = Mutex::new(seen);
+            Arc::new(move |event| drop(lock(&seen).send(event)))
+        };
+        let (changes, rx) = channel();
+        for n in 0..5 {
+            let uuid = format!("a1b2c3d4-0000-4000-8000-00000000000{n}");
+            std::fs::create_dir(objects.join(&uuid)).unwrap();
+            changes.send(Some(uuid)).unwrap();
+        }
+        let worker = std::thread::spawn(move || report_objects(&sink, "v", &objects, HashMap::new(), rx));
+        let first = reported.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(first, AppEvent::ObjectsChanged { vault: "v".into() });
+        drop(changes);
+        worker.join().unwrap();
+        assert!(reported.recv().is_err(), "one report for all five");
     }
 
     #[test]

@@ -50,7 +50,7 @@ fn note(name: &str, text: &str) -> gtk::Label {
     gtk::Label::builder()
         .name(name)
         .label(text)
-        .css_classes(["dim-label"])
+        .css_classes(["dimmed"])
         .xalign(0.0)
         .wrap(true)
         .wrap_mode(gtk::pango::WrapMode::WordChar)
@@ -328,7 +328,7 @@ impl View {
     fn fill(self: &Rc<Self>, row: &adw::ExpanderRow, entry: &LogEntry) {
         let Some(vault) = self.git.vault() else { return };
         row.add_row(&commit_details("vault-history-commit-body", entry, &[]));
-        let waiting = adw::ActionRow::builder().title("Loading…").css_classes(["dim-label"]).build();
+        let waiting = adw::ActionRow::builder().title("Loading…").css_classes(["dimmed"]).build();
         row.add_row(&waiting);
         let (weak, row, entry, id) = (Rc::downgrade(self), row.clone(), entry.clone(), entry.commit.clone());
         self.git.cx().ask(
@@ -343,7 +343,7 @@ impl View {
                                 &adw::ActionRow::builder()
                                     .name("vault-history-commit-empty")
                                     .title("This commit changed no vault objects.")
-                                    .css_classes(["dim-label"])
+                                    .css_classes(["dimmed"])
                                     .build(),
                             );
                         }

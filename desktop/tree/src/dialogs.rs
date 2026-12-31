@@ -17,15 +17,25 @@ fn folders(cx: &AreaCx) -> Vec<String> {
 
 fn name_row(name: &str, title: &str, text: &str) -> adw::EntryRow {
     let row = adw::EntryRow::builder().name(name).title(title).text(text).build();
-    // The entry gets the focus when the dialog is mapped; then all is selected.
-    row.connect_map(|row| {
+    begin_in(&row, true);
+    row
+}
+
+/// Give the row the focus once the dialog is there, with all of its text
+/// selected or the caret at the end. A menu that closes at the same time would
+/// leave it on Cancel.
+fn begin_in(row: &adw::EntryRow, select: bool) {
+    row.connect_map(move |row| {
         let row = row.clone();
         gtk::glib::idle_add_local_once(move || {
             row.grab_focus();
-            row.select_region(0, -1);
+            if select {
+                row.select_region(0, -1);
+            } else {
+                row.set_position(-1);
+            }
         });
     });
-    row
 }
 
 /// A new name for an object of any type, or a temporary one.
@@ -98,15 +108,19 @@ pub fn move_object(cx: &AreaCx, sidebar: &Sidebar, uuid: String) {
     let Some((vault, object)) = known else { return };
     let old = object.virtual_path.clone().filter(|p| !p.is_empty());
     let form = Form::new("move", &format!("Move {}", text::type_heading(&object)), "_Move");
-    form.describe(&format!("{} is now in {}.", text::quoted(&object.title), match &old {
-        Some(path) => text::quoted(path),
-        None => "the root".into(),
-    }));
+    form.describe(&format!(
+        "{} is now in {}.",
+        text::quoted(&object.title),
+        match &old {
+            Some(path) => text::quoted(path),
+            None => "the root".into(),
+        }
+    ));
     let path = PathRow::new("move-path", "Folder (empty for the root)");
     path.set_folders(folders(cx));
     path.set_path(old.as_deref().unwrap_or(""));
     form.entry(path.row(), |text| Check::from_problem(path_problem(text)));
-    select_all(path.row());
+    begin_in(path.row(), true);
     let (c, sidebar) = (cx.clone(), sidebar.clone());
     form.on_submit(move || {
         let (cx, sidebar, vault, uuid) = (c.clone(), sidebar.clone(), vault.clone(), uuid.clone());
@@ -124,13 +138,6 @@ pub fn move_object(cx: &AreaCx, sidebar: &Sidebar, uuid: String) {
     form.present(cx);
 }
 
-fn select_all(row: &adw::EntryRow) {
-    row.connect_map(|row| {
-        let row = row.clone();
-        gtk::glib::idle_add_local_once(move || row.select_region(0, -1));
-    });
-}
-
 /// An empty folder, in `parent` unless another path is typed.
 pub fn new_folder(cx: &AreaCx, sidebar: &Sidebar, parent: &str) {
     let Some(vault) = cx.state.read().vault.clone() else { return };
@@ -145,6 +152,7 @@ pub fn new_folder(cx: &AreaCx, sidebar: &Sidebar, parent: &str) {
         t if t.is_empty() || t == start => Check::Missing,
         t => Check::from_problem(path_problem(t)),
     });
+    begin_in(path.row(), false);
     let (c, sidebar) = (cx.clone(), sidebar.clone());
     form.on_submit(move || {
         let (cx, sidebar, vault, new) = (c.clone(), sidebar.clone(), vault.clone(), path.path());

@@ -7,6 +7,8 @@ mod preview_files;
 use cerbo_gtk_e2e::*;
 use preview_files::*;
 use serde_json::json;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 
 const SAMPLE: &str = "\
 # Preview Sample
@@ -73,8 +75,12 @@ fn links_go_where_they_say() {
     click_word(app, "a city");
     app.wait_state("open", &json!(TEST_PAGE));
     it.open_page(0);
+    // Double brackets are text, like the words around them.
     click_word(app, "Index");
-    app.wait_state("open", &json!(TEST_PAGE));
+    click_word(app, "plain text");
+    app.settle();
+    assert_eq!(app.state("open"), json!(it.pages[0]));
+    assert_eq!(app.state("mode"), json!("Preview"));
 }
 
 #[test]
@@ -189,4 +195,135 @@ fn a_large_page_opens_soon_and_reading_writes_nothing() {
     app.key("j");
     app.wait("the page to move", || (scrolled(app, "page-preview") > 0.0).then_some(()));
     assert_eq!(stamps(), before);
+}
+
+#[test]
+fn annotations_name_their_type() {
+    let text = "In [Berlin]{schema:Place} and [Bonn]{nope:Thing}, \\[Not]{schema:Place} and `[code]{schema:Place}`.\n";
+    let it = alone(&[("Places", text)]);
+    let app = &it.app;
+    it.open_page(0);
+    text_at(app, "Berlin");
+    assert_eq!(app.get("page-preview").text(), "In Berlin and Bonn, [Not]{schema:Place} and [code]{schema:Place}.");
+    for (word, tip) in [
+        ("Berlin", "schema:Place\nhttps://schema.org/Place"),
+        ("Bonn", "nope:Thing\nUnknown prefix \"nope\" in this vault"),
+    ] {
+        point_at(app, word);
+        app.get_text(tip);
+        app.screenshot(&format!("preview-annotation-{word}.png"));
+        app.move_to(5.0, 5.0);
+        app.wait("the tip to go", || app.find_text(tip).is_none().then_some(()));
+    }
+    click_word(app, "Berlin");
+    assert_eq!(app.state("open"), json!(it.pages[0]), "it is no link");
+}
+
+/// A web server with one picture, `/dot.png`; answers its address.
+fn picture_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut lines = BufReader::new(&stream).lines().map_while(Result::ok);
+            let found = lines.next().unwrap_or_default().starts_with("GET /dot.png ");
+            lines.take_while(|l| !l.is_empty()).for_each(drop);
+            let (status, body) = if found { ("200 OK", png(40, 40)) } else { ("404 Not Found", Vec::new()) };
+            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = (&stream).write_all(&[head.into_bytes(), body].concat());
+        }
+    });
+    format!("http://{address}")
+}
+
+#[test]
+fn a_picture_comes_from_the_web() {
+    let server = picture_server();
+    let it = alone(&[("Web", &format!("![Web]({server}/dot.png)\n\n![No such picture]({server}/none.png)\n"))]);
+    let app = &it.app;
+    it.open_page(0);
+    // It has no size until the page is laid out with it.
+    app.wait("the picture in its own size", || {
+        let [.., width, _] = app.find("page-image")?.bounds();
+        (40.0..60.0).contains(&width).then_some(())
+    });
+    app.get_text("No such picture");
+    assert_eq!(app.tree().iter().filter(|n| n.name() == "page-image").count(), 1);
+}
+
+#[test]
+fn an_attachment_that_is_not_downloaded_says_so_until_it_is() {
+    let pointer = format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 137\n", "a".repeat(64));
+    let text = format!("# Far\n\nA [link](cerbo:///{FAR}) to it.\n\n![Far away](cerbo:///{FAR})\n");
+    let it = alone_with(&[("Far", &text)], |vault| {
+        attach(vault, FAR, "far.png", "image/png", pointer.as_bytes());
+        commit_all(vault);
+    });
+    let app = &it.app;
+    it.open_page(0);
+    app.get("attachment-not-downloaded");
+    app.get_text("Far away: not downloaded");
+    point_at(app, "link");
+    app.get("link-href-popover");
+    app.wait("the reason", || {
+        app.tree().iter().any(|n| n.visible() && n.text().ends_with("the next sync downloads it")).then_some(())
+    });
+    app.screenshot("preview-not-downloaded.png");
+    app.move_to(5.0, 5.0);
+
+    app.click_text("Attachments");
+    app.get("attachment-tag");
+    assert!(!app.get("attachment-open").enabled());
+    it.open(FAR);
+    app.wait("the reason", || {
+        app.tree().iter().any(|n| n.visible() && n.text().starts_with("far.png is not downloaded: ")).then_some(())
+    });
+
+    std::fs::write(it.vault().join("vault").join(FAR).join("far.png"), png(40, 40)).unwrap();
+    app.wait("the picture", || (app.get("image-size").text() == "40 × 40").then_some(()));
+    it.open_page(0);
+    app.get("page-image");
+    assert!(app.find("attachment-not-downloaded").is_none());
+    app.click_text("Attachments");
+    app.gone("attachment-tag");
+    assert!(app.get("attachment-open").enabled());
+}
+
+#[test]
+fn a_table_sorts_and_scrolls_alone() {
+    let wide = |cell: &str| (1..=20).map(|n| format!("| {cell} {n} of the row ")).collect::<String>() + "|\n";
+    let text = format!(
+        "| Town | People |\n|---|--:|\n| Rome | 20 |\n| Berlin | 137 |\n| Oslo | 9 |\n\n{}{}|\n{}",
+        wide("Head"),
+        "|---".repeat(20),
+        wide("Cell"),
+    );
+    let it = alone(&[("Tables", &text)]);
+    let app = &it.app;
+    it.open_page(0);
+    let order = || {
+        let mut all: Vec<_> = ["Rome", "Berlin", "Oslo"].map(|t| (app.get_text(t).bounds()[1], t)).to_vec();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all.into_iter().map(|(_, t)| t).collect::<Vec<_>>()
+    };
+    assert_eq!(order(), ["Rome", "Berlin", "Oslo"]);
+    app.click_text("People");
+    app.wait("the order by number", || (order() == ["Oslo", "Rome", "Berlin"]).then_some(()));
+    app.key("Return");
+    app.wait("the other way", || (order() == ["Berlin", "Rome", "Oslo"]).then_some(()));
+    app.screenshot("preview-table-sorted.png");
+    app.wait_state("mode", &json!("Preview"));
+
+    // The wheel to the side moves the wide one only.
+    let at = |text: &str| app.get_text(text).bounds()[0];
+    let (town, cell) = (at("Town"), at("Cell 1 of the row"));
+    let (x, y) = app.get_text("Cell 2 of the row").center();
+    app.move_to(x, y);
+    for _ in 0..3 {
+        app.button(7, true);
+        app.button(7, false);
+    }
+    app.wait("the table to move", || (at("Cell 1 of the row") < cell - 50.0).then_some(()));
+    assert_eq!(at("Town"), town);
+    app.screenshot("preview-table-scrolled.png");
 }

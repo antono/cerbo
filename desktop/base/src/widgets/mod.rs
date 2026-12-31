@@ -101,6 +101,9 @@ pub fn menu_button(
     let (menu, news) = live_menu(cx, sections);
     let button = gtk::MenuButton::builder().name(name).icon_name(icon).tooltip_text(tooltip).menu_model(&menu).build();
     button.update_property(&[gtk::accessible::Property::Label(tooltip)]);
+    if let Some(popover) = button.popover() {
+        menu::walk_by_letters(&popover);
+    }
     keep_with(&button, news);
     button
 }

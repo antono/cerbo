@@ -6,6 +6,7 @@ mod mock_git_http;
 
 use crate::kit::*;
 use cerbo_gtk_e2e::*;
+use serde_json::json;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -15,6 +16,13 @@ fn commit_and_sync(app: &App) {
     app.click("git-status");
     app.click("commit-sync");
     app.gone("commit-dialog");
+}
+
+/// Wait for a shown text that contains `part`.
+fn wait_part(app: &App, part: &str) {
+    app.wait(&format!("“{part}”"), || {
+        app.tree().iter().any(|n| n.visible() && n.text().contains(part)).then_some(())
+    });
 }
 
 #[test]
@@ -28,6 +36,9 @@ fn a_remote_that_wants_a_token_asks_until_it_is_right() {
 
     commit_and_sync(&app);
     app.get("git-sign-in-dialog");
+    wait_part(&app, "Sign In to 127.0.0.1:");
+    wait_part(&app, &format!("Remote: {}", server.url("notes.git")));
+    wait_part(&app, "Stored in the system credential store once the sync works.");
     app.screenshot("git-sign-in.png");
     app.key("Escape");
     app.gone("git-sign-in-dialog");
@@ -42,9 +53,8 @@ fn a_remote_that_wants_a_token_asks_until_it_is_right() {
     app.click("git-sign-in-token");
     app.type_text("wrong-137");
     app.click("git-sign-in-submit");
-    app.wait("the refusal", || {
-        app.tree().iter().any(|n| n.text().contains("The server refused that user name and token.")).then_some(())
-    });
+    wait_part(&app, "The server refused that user name and token.");
+    assert!(!app.tree().iter().any(|n| n.text().contains("remembered")), "a refused token is not stored");
     app.wait("the user name", || (app.find("git-sign-in-username")?.text() == "ann").then_some(()));
     assert_eq!(app.get("git-sign-in-token").text(), "", "a token is never kept");
     app.as_phone();
@@ -58,7 +68,8 @@ fn a_remote_that_wants_a_token_asks_until_it_is_right() {
     app.key("Return");
     app.gone("git-sign-in-dialog");
     wait_notice(&app, "Already up to date.");
-    // Without a credential store the person is told that it is not kept.
+    // Only now it is stored; a store that takes nothing is told.
+    wait_part(&app, "not remembered");
     app.screenshot("git-signed-in.png");
     assert!(!app.log().contains("tok-137"));
 }
@@ -155,16 +166,33 @@ fn a_new_ssh_host_and_a_locked_key_are_asked_about() {
     app.click("ssh-passphrase-input");
     app.type_text("wrong");
     app.key("Return");
-    app.wait("the refusal", || {
-        app.tree().iter().any(|n| n.text().contains("That passphrase was wrong.")).then_some(())
-    });
+    wait_part(&app, "That passphrase was wrong.");
     app.wait("a new field", || (app.find("ssh-passphrase-input")?.text().is_empty()).then_some(()));
     app.click("ssh-passphrase-input");
     app.type_text("pass-137");
     app.click("ssh-passphrase-submit");
     app.gone("ssh-passphrase-dialog");
     wait_notice(&app, "Already up to date.");
-    assert!(fs::read_to_string(&known_hosts).unwrap().contains("127.0.0.1"));
+    let trusted = fs::read_to_string(&known_hosts).unwrap();
+    assert!(trusted.contains("127.0.0.1"));
+    close_notice(&app);
+
+    // The daemon keeps the passphrase: nothing is asked again.
+    commit_and_sync(&app);
+    wait_notice(&app, "Already up to date.");
+    close_notice(&app);
+
+    // Another key for the known host is refused, not asked about.
+    let other = app.root().join("other_key");
+    output("ssh-keygen", &["-q", "-t", "ed25519", "-N", "", "-f", &other.to_string_lossy()]);
+    let public = fs::read_to_string(other.with_extension("pub")).unwrap();
+    let key = public.split_whitespace().nth(1).unwrap();
+    fs::write(&known_hosts, format!("[127.0.0.1]:{} ssh-ed25519 {key}\n", sshd.port)).unwrap();
+    commit_and_sync(&app);
+    wait_notice(&app, "Sync failed");
+    wait_part(&app, "is not the one in ~/.ssh/known_hosts");
+    assert!(app.find("ssh-host-dialog").is_none());
+    app.screenshot("git-ssh-host-changed.png");
 }
 
 #[test]
@@ -181,6 +209,7 @@ fn the_first_commit_asks_who_it_is_from() {
     app.click("git-identity-cancel");
     app.gone("git-identity-dialog");
     assert_eq!(head(&app.vault()), before);
+    wait_focus(&app);
 
     app.as_phone();
     app.click("commit-confirm");
@@ -204,6 +233,62 @@ fn the_first_commit_asks_who_it_is_from() {
 }
 
 #[test]
+fn a_sync_asks_who_it_is_from() {
+    let setup = nameless();
+    with_remote(&setup);
+    let app = start_clean(setup);
+    commit_and_sync(&app);
+    app.get("git-identity-dialog");
+    app.get_text("Save and Sync");
+    app.key("Escape");
+    app.gone("git-identity-dialog");
+    assert!(app.find(&format!("notices-remote-{VAULT_ID}")).is_none(), "nothing was synced");
+
+    commit_and_sync(&app);
+    app.get("git-identity-dialog");
+    app.click("git-identity-name");
+    app.type_text("Ann Example");
+    app.click("git-identity-email");
+    app.type_text("ann@example.com");
+    app.key("Return");
+    app.gone("git-identity-dialog");
+    wait_notice(&app, "Already up to date.");
+}
+
+#[test]
+fn a_stored_token_is_forgotten() {
+    let setup = repository();
+    git(&setup.vault_path(), &["remote", "add", "origin", "https://forge.example/u/notes.git"]);
+    let store = setup.root().join("tokens.json");
+    let token = |user: &str| json!({ "username": user, "token": "tok-137" });
+    fs::write(
+        &store,
+        json!({ "https://forge.example": token("ann"), "https://other.example": token("bob") }).to_string(),
+    )
+    .unwrap();
+    let setup = setup.env("CERBO_TEST_CREDENTIAL_FILE", store.to_str().unwrap());
+    let app = start_clean(setup);
+    app.click("primary-menu");
+    app.click_text("Git Credentials…");
+    app.get("git-credentials-forge.example");
+    wait_part(&app, &format!("{VAULT_NAME} · Token stored"));
+    app.screenshot("git-credentials-stored.png");
+    app.click("git-credentials-forge.example-forget");
+    wait_part(&app, "Forgot the credentials for https://forge.example.");
+    wait_focus(&app);
+    app.wait("the button", || (!app.find("git-credentials-forge.example-forget")?.enabled()).then_some(()));
+    wait_part(&app, &format!("{VAULT_NAME} · No token stored"));
+    assert!(!fs::read_to_string(&store).unwrap().contains("ann"));
+
+    app.wheel("git-credentials-hosts", 20);
+    app.click("git-credentials-other");
+    app.type_text("other.example");
+    app.key("Return");
+    wait_part(&app, "Forgot the credentials for https://other.example.");
+    assert!(!fs::read_to_string(&store).unwrap().contains("tok-137"));
+}
+
+#[test]
 fn the_name_and_the_credentials_have_commands() {
     let setup = repository();
     let vault = setup.vault_path();
@@ -212,12 +297,16 @@ fn the_name_and_the_credentials_have_commands() {
     command(&app, "git.identity", "Git Name and Email");
     app.wait("the name", || (app.find("git-identity-name")?.text() == "E2E User").then_some(()));
     assert_eq!(app.get("git-identity-email").text(), "e2e@example.com");
+    app.as_phone();
+    for name in ["git-identity-cancel", "git-identity-submit", "git-identity-email"] {
+        app.expect_on_screen(name);
+    }
+    app.as_desktop();
     app.key("Escape");
     app.gone("git-identity-dialog");
 
     command(&app, "git.credentials", "Git Credentials");
     app.get("git-credentials-dialog");
-    std::thread::sleep(std::time::Duration::from_secs(3));for n in app.tree().iter().filter(|n|n.visible()&&!n.text().is_empty()) {eprintln!("N {} {}",n.name(),n.text())}
     app.get("git-credentials-forge.example");
     assert!(!app.get("git-credentials-forge.example-forget").enabled());
     app.screenshot("git-credentials.png");
@@ -225,6 +314,7 @@ fn the_name_and_the_credentials_have_commands() {
     app.expect_on_screen("git-credentials-forge.example");
     app.screenshot("git-credentials-phone.png");
     app.as_desktop();
+    app.wheel("git-credentials-hosts", 20);
     app.click("git-credentials-other");
     app.type_text("other.example");
     app.click("git-credentials-other-forget");

@@ -86,6 +86,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_field_says_what_it_searches() {
+        for (mode, placeholder, name) in [
+            (Mode::Objects, "Search pages, databases, files…", "Search objects"),
+            (Mode::Text, "Search the text of pages…", "Search text"),
+            (Mode::Commands, "Run a command…", "Search commands"),
+        ] {
+            assert_eq!((mode.placeholder(), mode.field_name()), (placeholder, name));
+        }
+    }
+
+    #[test]
     fn the_first_character_is_the_mode() {
         for (query, mode) in [
             ("", Mode::Objects),

@@ -38,7 +38,9 @@ name = "name"
 "#;
 
 fn fill(vault: &Path) {
-    let books = format!("id,title,author,pages,notes\nb1,\"Solaris, a novel\",a1,137,cerbo:///{READING}\nb2,The Cyberiad,a1,295,\n");
+    let books = format!(
+        "id,title,author,pages,notes\nb1,\"Solaris, a novel\",a1,137,cerbo:///{READING}\nb2,The Cyberiad,a1,295,\n"
+    );
     let files = [
         ("schema.toml", SCHEMA),
         ("tables/books.csv", &books),
@@ -55,7 +57,7 @@ fn by_hand(vault: &Path) {
     object(vault, LIBRARY, "a schema:Dataset ;\n\tschema:name \"Garden\"", &files);
 }
 
-pub fn library() -> App {
+fn library() -> App {
     let app = alone(fill, LIBRARY);
     app.get("cell-b1-title");
     app
@@ -224,9 +226,7 @@ fn a_new_row_is_edited_at_once_and_deleting_asks() {
 fn rows_sort_and_filter_only_on_screen() {
     let app = library();
     let above = |a: &str, b: &str| {
-        app.wait(&format!("{a} above {b}"), || {
-            (app.find(a)?.bounds()[1] < app.find(b)?.bounds()[1]).then_some(())
-        })
+        app.wait(&format!("{a} above {b}"), || (app.find(a)?.bounds()[1] < app.find(b)?.bounds()[1]).then_some(()))
     };
     above("cell-b1-pages", "cell-b2-pages");
     column_menu(&app, "pages", "Sort Descending");
@@ -355,7 +355,9 @@ fn on_a_phone_a_row_is_a_form() {
     let app = whole(fill, LIBRARY);
     app.get("cell-b1-title");
     app.as_phone();
-    for name in ["database-table-menu", "database-add-table", "database-add-column", "database-filter", "database-add-row"] {
+    for name in
+        ["database-table-menu", "database-add-table", "database-add-column", "database-filter", "database-add-row"]
+    {
         app.expect_on_screen(name);
     }
     app.screenshot("database-phone.png");
@@ -378,4 +380,24 @@ fn on_a_phone_a_row_is_a_form() {
     app.expect_on_screen("add-column-submit");
     app.expect_on_screen("add-column-cancel");
     app.screenshot("database-phone-column.png");
+}
+
+#[test]
+fn the_form_of_a_row_saves_that_row() {
+    let app = library();
+    app.click("database-row-menu-b2");
+    app.click_text("Edit Row…");
+    app.get("row-form-dialog");
+    // Another program takes away the row above it.
+    let gone = DatabaseEdit::DeleteRow { table: "books".into(), id: "b1".into() };
+    database_edit(&ctx(&app), LIBRARY, gone).unwrap();
+    app.click("row-field-title");
+    app.key("ctrl+a");
+    app.type_text("Fables");
+    app.screenshot("database-row-form.png");
+    app.click("row-form-submit");
+    app.gone("row-form-dialog");
+    saves(&app, ("books", 0, "title"), "Fables");
+    assert_eq!(table(&app, "books").unwrap().ids, ["b2"]);
+    app.gone("cell-b1-title");
 }

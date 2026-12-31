@@ -401,9 +401,8 @@ impl DatabaseView {
         let mut names = vec!["All Columns"];
         names.extend(sheet.table().columns.iter().map(|c| c.name.as_str()));
         let now = self.filter_column.model().and_downcast::<gtk::StringList>();
-        let same = now.is_some_and(|m| {
-            (0..m.n_items()).map(|i| m.string(i).unwrap_or_default()).collect::<Vec<_>>() == names
-        });
+        let same =
+            now.is_some_and(|m| (0..m.n_items()).map(|i| m.string(i).unwrap_or_default()).collect::<Vec<_>>() == names);
         if !same {
             self.filter_column.set_model(Some(&gtk::StringList::new(&names)));
         }
@@ -602,8 +601,12 @@ impl DatabaseView {
     fn row_menu(&self, row: usize) -> Menu {
         let (edit, delete) = (self.me.clone(), self.me.clone());
         Menu::new()
-            .section([MenuEntry::new("_Edit Row…", move || edit.upgrade().iter().for_each(|me| me.row_form(Some(row))))])
-            .section([MenuEntry::new("_Delete Row…", move || delete.upgrade().iter().for_each(|me| me.delete_row(row)))])
+            .section([MenuEntry::new("_Edit Row…", move || {
+                edit.upgrade().iter().for_each(|me| me.row_form(Some(row)))
+            })])
+            .section([MenuEntry::new("_Delete Row…", move || {
+                delete.upgrade().iter().for_each(|me| me.delete_row(row))
+            })])
     }
 
     fn add_row(&self) {
@@ -626,11 +629,16 @@ impl DatabaseView {
     fn row_form(&self, row: Option<usize>) {
         let (Some(sheet), Some(world)) = (self.sheet(), self.world.borrow().clone()) else { return };
         let (save, delete) = (self.me.clone(), self.me.clone());
+        // What the person saw: another program may change the table meanwhile.
+        let seen = sheet.clone();
         let save = move |values: Vec<String>| -> Saving {
-            let me = save.upgrade();
+            let (me, seen) = (save.upgrade(), seen.clone());
             Box::pin(async move {
                 let Some(me) = me else { return Ok(()) };
-                let sheet = me.with_ids().await?;
+                let sheet = if needs_ids(seen.table()) { me.with_ids().await? } else { seen };
+                if row.is_some_and(|row| row >= sheet.table().rows.len()) {
+                    return Err("The row no longer exists.".into());
+                }
                 match form_edit(sheet.table(), row, &values) {
                     Some(edit) => me.apply_quietly(edit).await.map(drop),
                     None => Ok(()),
@@ -649,15 +657,17 @@ impl DatabaseView {
         self.spawn(async move |me| {
             let Some(sheet) = me.sheet() else { return };
             let table = sheet.table().name.clone();
-            let label = sheet.table().rows[row].iter().find(|v| !v.is_empty()).cloned();
+            let Some(cells) = sheet.table().rows.get(row) else { return };
+            let id = sheet.table().ids[row].clone();
+            let label = cells.iter().find(|v| !v.is_empty()).cloned();
             let what = label.map_or("The row".into(), |l| format!("“{l}”"));
             let question = Question::new("database-delete", "Delete Row?", "_Delete")
                 .body(format!("{what} is removed from the table {table}. This cannot be undone here."))
                 .destructive();
             if me.cx.dialogs.ask(question).await
                 && let Ok(sheet) = me.with_ids().await
+                && let Some(id) = Some(id).filter(|id| !id.is_empty()).or_else(|| sheet.table().ids.get(row).cloned())
             {
-                let id = sheet.table().ids[row].clone();
                 let _ = me.apply(DatabaseEdit::DeleteRow { table, id }).await;
             }
         });
@@ -743,7 +753,11 @@ impl DatabaseView {
             })
         };
         Menu::new()
-            .section([sort("Sort _Ascending", Some(false)), sort("Sort D_escending", Some(true)), sort("_Unsorted", None)])
+            .section([
+                sort("Sort _Ascending", Some(false)),
+                sort("Sort D_escending", Some(true)),
+                sort("_Unsorted", None),
+            ])
             .section([
                 MenuEntry::new("_Filter…", act(Self::filter_by)),
                 MenuEntry::new("_Rename Column…", act(Self::rename_column)),

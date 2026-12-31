@@ -43,11 +43,8 @@ pub fn pick(
     (parent, place): (&gtk::Widget, Option<gdk::Rectangle>),
     done: impl FnOnce(Option<String>) + 'static,
 ) {
-    let entry = gtk::SearchEntry::builder()
-        .name("ref-picker-search")
-        .placeholder_text("Search")
-        .search_delay(0)
-        .build();
+    let entry =
+        gtk::SearchEntry::builder().name("ref-picker-search").placeholder_text("Search").search_delay(0).build();
     entry.update_property(&[gtk::accessible::Property::Label(&column.name)]);
     let label = |name: &str, class: &str| {
         let label = gtk::Label::builder().name(name).wrap(true).xalign(0.0).max_width_chars(36).visible(false).build();
@@ -219,7 +216,8 @@ impl Picking {
         up.set_sensitive(index > 0);
         let down = act("multi-chip-down", icons::DOWN, "Move Down", Box::new(move |v| moved(v, index, 1)));
         down.set_sensitive(index + 1 < count);
-        let gone = move |v: &[String]| v.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, v)| v.clone()).collect();
+        let gone =
+            move |v: &[String]| v.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, v)| v.clone()).collect();
         act("multi-chip-remove", icons::CLOSE, "Remove", Box::new(gone));
         gtk::ListBoxRow::builder().name(format!("multi-chip-{value}")).child(&row).activatable(false).build()
     }

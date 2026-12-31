@@ -4,15 +4,7 @@ use crate::kit::*;
 use cerbo_gtk_e2e::*;
 use serde_json::json;
 use std::fs;
-use std::path::{Path, PathBuf};
-
-/// A vault with everything in `.cerbo/`, as before the flat layout.
-fn old_vault(path: &Path, id: &str) {
-    fs::create_dir_all(path.join(".cerbo")).unwrap();
-    copy_dir(&repo().join("test-vault.cerbo/vault"), &path.join(".cerbo/objects"));
-    fs::write(path.join(".cerbo/vault.toml"), format!("id = \"{id}\"\n")).unwrap();
-    fs::write(path.join(".gitignore"), ".cerbo/index.sqlite\n").unwrap();
-}
+use std::path::PathBuf;
 
 fn with_old_vault(folder: &str) -> (Setup, PathBuf) {
     let setup = Setup::new();
@@ -23,8 +15,7 @@ fn with_old_vault(folder: &str) -> (Setup, PathBuf) {
 }
 
 fn turn_off(app: &App, name: &str) {
-    app.click(name);
-    app.settle();
+    turn(app, name, false);
 }
 
 #[test]
@@ -182,7 +173,8 @@ fn a_folder_that_cannot_be_renamed_says_why() {
 }
 
 /// A project with an empty submodule folder `notes`, registered as a vault.
-fn with_submodule(setup: &Setup) -> PathBuf {
+/// `url` is where the project says that it comes from.
+fn with_submodule(setup: &Setup, url: Option<&str>) -> PathBuf {
     let root = setup.root();
     let bare = remote_vault(root, "notes.git", OTHER_ID);
     let file = ["-c", "protocol.file.allow=always"];
@@ -190,6 +182,9 @@ fn with_submodule(setup: &Setup) -> PathBuf {
     fs::create_dir(&project).unwrap();
     git(&project, &["init", "--quiet", "--initial-branch=main"]);
     git(&project, &[&file[..], &["submodule", "--quiet", "add", bare.to_str().unwrap(), "notes"]].concat());
+    if let Some(url) = url {
+        git(&project, &["config", "--file", ".gitmodules", "submodule.notes.url", url]);
+    }
     commit_all(&project);
     git(root, &["clone", "--quiet", project.to_str().unwrap(), "checkout"]);
     let notes = root.join("checkout/notes");
@@ -201,7 +196,7 @@ fn with_submodule(setup: &Setup) -> PathBuf {
 #[test]
 fn fetches_an_empty_submodule() {
     let setup = Setup::new().vault();
-    let notes = with_submodule(&setup);
+    let notes = with_submodule(&setup, None);
     let app = start(setup);
     let open = || {
         app.key("ctrl+o");
@@ -266,4 +261,179 @@ fn a_move_that_fails_again_says_why() {
     wait_words(&app, "It failed: ");
     shot(&app, "vaults-move-failed.png");
     assert!(app.root().join("Second.cerbo/cerbo.toml").exists());
+}
+
+/// Open the last vault of the selector.
+fn open_last(app: &App) {
+    app.key("ctrl+o");
+    wait_dialog(app, "vault-selector-dialog");
+    app.key("End");
+    app.key("Return");
+}
+
+#[test]
+fn fetching_from_a_private_server_asks_for_a_token() {
+    let setup = Setup::new().vault();
+    let server = private_server(setup.root());
+    let notes = with_submodule(&setup, Some(&server.url("notes.git")));
+    let app = start(setup);
+    open_last(&app);
+    wait_dialog(&app, "not-fetched-dialog");
+    app.key("Return");
+    wait_sign_in(&app);
+    wait_words(&app, "Sign In and Fetch");
+    app.key("Escape");
+    wait_dialog(&app, "not-fetched-dialog");
+    app.get("not-fetched-message");
+    assert_eq!(fs::read_dir(&notes).unwrap().count(), 0);
+    app.click("not-fetched-submit");
+    wait_sign_in(&app);
+    fill(&app, "git-sign-in-username", "ann");
+    fill(&app, "git-sign-in-token", "tok-137");
+    app.key("Return");
+    wait_open(&app, OTHER_ID);
+    wait_no_dialog(&app);
+    assert!(notes.join("cerbo.toml").exists());
+}
+
+#[test]
+fn each_vault_opens_with_its_last_page() {
+    let setup = Setup::new().vault();
+    let page = add_page(setup.root(), &setup.vault_path(), "Second Page", None, "# Second Page\n");
+    let elsewhere = setup.other_vault(OTHER_ID, "Second");
+    let app = start(setup);
+    app.wait_state("open", &json!(TEST_PAGE));
+    app.click_text("Second Page");
+    app.wait_state("open", &json!(page));
+    open_last(&app);
+    wait_open(&app, OTHER_ID);
+    app.wait_state("open", &json!(elsewhere));
+    wait_no_dialog(&app);
+    app.key("ctrl+o");
+    wait_dialog(&app, "vault-selector-dialog");
+    app.key("Home");
+    app.key("Return");
+    wait_open(&app, VAULT_ID);
+    app.wait_state("open", &json!(page));
+}
+
+#[test]
+fn a_vault_that_does_not_open_says_why() {
+    let setup = Setup::new().vault();
+    let plain = setup.root().join("plain.cerbo");
+    fs::create_dir(&plain).unwrap();
+    fs::write(plain.join("letter.txt"), "137").unwrap();
+    setup.register(OTHER_ID, "Plain", &plain);
+    let app = start(setup);
+    app.wait_state("open", &json!(TEST_PAGE));
+    open_last(&app);
+    wait_words(&app, "Could not open the vault");
+    shot(&app, "vaults-open-failed.png");
+    assert_eq!((app.state("vault"), app.state("open")), (json!(VAULT_ID), json!(TEST_PAGE)));
+    assert_eq!(fs::read_dir(&plain).unwrap().count(), 1);
+}
+
+#[test]
+fn a_vault_found_by_itself_opens_like_the_others() {
+    let setup = Setup::new().vault();
+    let found = setup.root().join("found.cerbo");
+    vault_at(&found, OTHER_ID);
+    let place = found.display();
+    let entry = format!("[[vaults]]\nid = \"{OTHER_ID}\"\nname = \"Found\"\npath = \"{place}\"\nisAuto = true\n");
+    setup.config("vaults.auto.toml", &entry);
+    let app = start(setup);
+    open_last(&app);
+    wait_open(&app, OTHER_ID);
+    app.wait_state("open", &json!(TEST_PAGE));
+    app.wait("the name on the button", || (app.get("toolbar-vault-name").text() == "Found").then_some(()));
+}
+
+#[test]
+fn what_an_earlier_cerbo_left_is_put_right() {
+    let setup = Setup::new().vault();
+    let vault = setup.vault_path();
+    fs::write(vault.join("AGENTS.md"), "Mine\n\n<!-- cerbo:begin -->\nOld guide 137\n<!-- cerbo:end -->\n").unwrap();
+    fs::write(vault.join("tree.toml"), "pinned = [\"Plans\"]\n").unwrap();
+    let staging = cerbo_core::layout::import_staging_dir(&vault);
+    fs::create_dir_all(staging.join("half-done")).unwrap();
+    let app = start(setup);
+    app.get_text("Plans");
+    assert!(!vault.join("tree.toml").exists());
+    let guide = fs::read_to_string(vault.join("AGENTS.md")).unwrap();
+    assert!(guide.starts_with("Mine\n") && !guide.contains("Old guide"), "{guide}");
+    assert!(guide.contains(cerbo_core::guide::AGENTS_BLOCK.trim()), "{guide}");
+    assert!(!staging.exists());
+}
+
+/// A guide file whose block has no end: Cerbo does not touch it.
+const BROKEN_GUIDE: &str = "<!-- cerbo:begin -->\nMine 137\n";
+
+#[test]
+fn a_guide_that_cannot_be_updated_is_told_and_stops_nothing() {
+    let setup = Setup::new().vault();
+    for file in ["README.md", "AGENTS.md"] {
+        fs::write(setup.vault_path().join(file), BROKEN_GUIDE).unwrap();
+    }
+    let app = start(setup);
+    assert!(app.log().contains("Warning: AGENTS.md"), "{}", app.log());
+    command(&app, "page.new", "New Note");
+    app.wait_state("objects", &json!(2));
+    wait_words(&app, "Warning: README.md");
+    shot(&app, "vaults-guide-warning.png");
+    assert_eq!(fs::read_to_string(app.vault().join("README.md")).unwrap(), BROKEN_GUIDE);
+}
+
+#[test]
+fn a_guide_warning_after_a_migration_is_told() {
+    let (setup, path) = with_old_vault("old.cerbo");
+    fs::write(path.join("README.md"), BROKEN_GUIDE).unwrap();
+    let app = setup.start();
+    wait_dialog(&app, "migration-dialog");
+    app.click("migration-confirm");
+    wait_enabled(&app, "migration-submit", true);
+    app.click("migration-submit");
+    wait_words(&app, "Warning: README.md");
+    wait_open(&app, OTHER_ID);
+    assert_eq!(fs::read_to_string(path.join("README.md")).unwrap(), BROKEN_GUIDE);
+}
+
+#[test]
+fn finishes_a_migration_that_was_interrupted() {
+    let (setup, path) = with_old_vault("old.cerbo");
+    fs::write(path.join(".cerbo/migrate.toml"), format!("state = \"started\"\nid = \"{OTHER_ID}\"\n")).unwrap();
+    // One object had moved already.
+    fs::create_dir(path.join("vault")).unwrap();
+    fs::rename(path.join(".cerbo/objects").join(TEST_PAGE), path.join("vault").join(TEST_PAGE)).unwrap();
+    let app = setup.start();
+    wait_dialog(&app, "migration-dialog");
+    wait_words(&app, "was interrupted; Migrate finishes it.");
+    turn_off(&app, "migration-git");
+    app.click("migration-submit");
+    wait_open(&app, OTHER_ID);
+    app.wait_state("open", &json!(TEST_PAGE));
+    assert!(path.join("cerbo.toml").exists() && !path.join(".cerbo").exists());
+}
+
+#[test]
+fn a_vault_in_a_code_project_is_migrated_without_a_commit() {
+    let (setup, path) = with_old_vault("project/notes.cerbo");
+    let project = setup.root().join("project");
+    fs::write(project.join("main.txt"), "137").unwrap();
+    commit_all(&project);
+    let app = setup.start();
+    wait_dialog(&app, "migration-dialog");
+    let order = ["migration-foreign-repo", "migration-commit-first", "migration-move-advice"];
+    let tops = order.map(|name| app.get(name).bounds()[1]);
+    assert!(tops.is_sorted(), "{tops:?}");
+    assert!(app.find("migration-git").is_none() && app.find("migration-extra-files").is_none());
+    wait_words(&app, project.to_str().unwrap());
+    wait_enabled(&app, "migration-submit", false);
+    shot(&app, "vaults-migration-project.png");
+    on_phone(&app, "vaults-migration-project-phone.png", &["migration-submit", "migration-cancel"]);
+    app.click("migration-confirm");
+    wait_enabled(&app, "migration-submit", true);
+    app.click("migration-submit");
+    wait_open(&app, OTHER_ID);
+    assert!(path.join("cerbo.toml").exists() && !path.join(".git").exists());
+    assert_eq!(git_says(&project, &["rev-list", "--count", "HEAD"]), "1");
 }

@@ -72,7 +72,11 @@ impl Component for Attachments {
         let input = sender.input_sender().clone();
         let news = cx.events.subscribe(move |news| match news {
             News::State(Change::Main) => input.emit(Msg::Main),
-            News::State(Change::Lists) | News::Service(AppEvent::ObjectFileChanged { .. }) => input.emit(Msg::Load),
+            // The last one also comes when the bytes of a file were downloaded.
+            News::State(Change::Lists)
+            | News::Service(
+                AppEvent::ObjectFileChanged { .. } | AppEvent::FromDaemon(cerbo_core::rpc::Event::PageChanged { .. }),
+            ) => input.emit(Msg::Load),
             _ => {}
         });
         let model = Attachments { cx, pages, list, page: None, shown: Vec::new(), asked: 0, _news: news };
@@ -154,9 +158,9 @@ impl Attachments {
 
     fn delete(&self, uuid: String, title: String, sender: ComponentSender<Self>) {
         let Some(vault) = self.cx.state.read().vault.clone() else { return };
-        let question = Question::new("delete-attachment", "Delete Attachment?", "_Delete").destructive().body(format!(
-            "“{title}” will be moved to the vault trash. Links to it in pages stay and stop working."
-        ));
+        let question = Question::new("delete-attachment", "Delete Attachment?", "_Delete")
+            .destructive()
+            .body(format!("“{title}” will be moved to the vault trash. Links to it in pages stay and stop working."));
         let (cx, row) = (self.cx.clone(), self.row(&uuid));
         relm4::spawn_local(async move {
             if !cx.dialogs.ask(question).await {
@@ -205,7 +209,8 @@ fn file_row(file: &AttachmentInfo, sender: &ComponentSender<Attachments>) -> adw
     let open = icon_button("attachment-open", icons::OPEN_OUTSIDE, "Open With System Default App");
     let delete = icon_button("attachment-delete", icons::DELETE, "Delete Attachment");
     if file.not_downloaded {
-        let tag = gtk::Label::builder().name("attachment-tag").label("not downloaded").tooltip_text(NOT_DOWNLOADED).build();
+        let tag =
+            gtk::Label::builder().name("attachment-tag").label("not downloaded").tooltip_text(NOT_DOWNLOADED).build();
         tag.set_css_classes(&["dimmed", "caption"]);
         row.add_suffix(&tag);
         open.set_sensitive(false);

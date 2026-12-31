@@ -380,6 +380,23 @@ fn attachments_are_stored_and_say_when_they_are_not_fetched() {
 }
 
 #[test]
+fn a_file_that_was_downloaded_is_news_for_the_lists() {
+    let home = Home::new();
+    let s = &home.services;
+    let vault = home.vault("notes");
+    let author = cerbo_core::git::git2::Signature::now("T", "t@example.com").unwrap();
+    cerbo_core::git::init(&s.vault_root(&vault).unwrap(), None, &author).unwrap();
+    let pointer = format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 137\n", "1".repeat(64));
+    let away = s.attachment_add_bytes(&vault, None, "far.png", pointer.as_bytes()).unwrap();
+    home.open(&vault);
+    home.settle();
+    let file = home.page_file(&vault, &away).with_file_name("far.png");
+    std::fs::write(file, "137 bytes, say").unwrap();
+    home.wait(|e| *e == AppEvent::ObjectsChanged { vault: vault.clone() });
+    assert!(s.attachment_path(&vault, &away).is_ok());
+}
+
+#[test]
 fn settings_change_only_what_is_given() {
     let home = Home::new();
     let s = &home.services;

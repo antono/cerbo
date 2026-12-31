@@ -3,16 +3,11 @@
 //! its marks, so the place it goes to is always seen.
 
 use super::Inner;
-use super::looks::Tags;
-use cerbo_ui_markdown::{Look, OverlayKind};
+use cerbo_ui_markdown::OverlayKind;
 use gtk::prelude::*;
 use std::rc::Rc;
 
 impl Inner {
-    fn hides(tags: &Tags, at: &gtk::TextIter) -> bool {
-        at.has_tag(&tags.get(Look::Hidden))
-    }
-
     /// Whether the move was done here.
     pub fn step(self: &Rc<Self>, step: gtk::MovementStep, count: i32, extend: bool) -> bool {
         use gtk::MovementStep as M;
@@ -40,7 +35,7 @@ impl Inner {
                 while !at.starts_line() {
                     let mut before = at;
                     before.backward_char();
-                    if !Self::hides(&self.tags, &before) {
+                    if !self.tags.hides(&before) {
                         break;
                     }
                     at = before;
@@ -48,7 +43,7 @@ impl Inner {
             }
             M::DisplayLineEnds => {
                 self.text.forward_display_line_end(&mut at);
-                while !at.ends_line() && Self::hides(&self.tags, &at) {
+                while !at.ends_line() && self.tags.hides(&at) {
                     at.forward_char();
                 }
             }
@@ -91,7 +86,7 @@ impl Inner {
         // Only from the last row of the line above.
         let mut end = doc.caret_iter();
         self.text.forward_display_line_end(&mut end);
-        while !end.ends_line() && Self::hides(&self.tags, &end) {
+        while !end.ends_line() && self.tags.hides(&end) {
             end.forward_char();
         }
         if !covered || !end.ends_line() {

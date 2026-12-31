@@ -8,9 +8,9 @@ use adw::prelude::*;
 use cerbo_core::object::{ObjectEntry, ObjectType};
 use cerbo_core::rpc::Event;
 use cerbo_core::ui_settings::{UiSettings, WindowBounds};
+use cerbo_services::AppEvent;
 use cerbo_services::daemon::ConnectionState;
 use cerbo_services::local::GtkSettings;
-use cerbo_services::AppEvent;
 use cerbo_ui::{
     AppMsg, AppState, AreaCx, Change, LeaveReason, Lists, MainView, Mode, OpenHow, OpenRequest, Question, Shown, Step,
     Viewer, markdown_link,
@@ -244,7 +244,12 @@ impl Navigation {
     async fn reload_lists(&self) -> bool {
         let Some(vault) = self.cx.state.read().vault.clone() else { return false };
         match self.cx.wait(move |s| Lists::read(s, &vault)).await {
-            Ok(lists) => lists.apply(&self.cx.state),
+            Ok(mut lists) => {
+                if let Some(e) = lists.problem.take() {
+                    self.cx.failed("read the order of the sidebar", &e);
+                }
+                lists.apply(&self.cx.state);
+            }
             Err(e) => {
                 self.cx.failed("read the vault", &e);
                 return false;

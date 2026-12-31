@@ -98,7 +98,9 @@ impl Component for Search {
     type Widgets = ();
 
     fn init_root() -> Self::Root {
-        adw::Dialog::builder().title("Search").content_width(600)
+        adw::Dialog::builder()
+            .title("Search")
+            .content_width(600)
             .content_height(520)
             .width_request(300)
             .height_request(200)
@@ -241,7 +243,9 @@ impl Search {
         show_note(&ui.note, note.as_deref());
 
         let empty = self.list.is_empty();
-        if empty && !busy {
+        // Nothing is known yet, or the note says why there is no answer.
+        let unknown = busy || mode == Mode::Text && matches!(self.text.status, Status::Failed(_));
+        if empty && !unknown {
             let has_vault = self.cx.state.read().vault.is_some();
             let (title, text) = match mode {
                 _ if !has_vault && mode != Mode::Commands => {
@@ -262,11 +266,10 @@ impl Search {
                 label.set_label(&format!("Create Page “{term}”"));
             }
         }
-        ui.pages.set_visible_child_name(match (empty, busy) {
+        ui.pages.set_visible_child_name(match (empty, unknown) {
             (false, _) => "list",
             (true, false) => "nothing",
-            // Not "nothing found" before it is known.
-            (true, true) => "waiting",
+            (true, true) => "unknown",
         });
     }
 
@@ -517,7 +520,7 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Search>) ->
     let pages = gtk::Stack::builder().vexpand(true).build();
     pages.add_named(list.widget(), Some("list"));
     pages.add_named(&nothing, Some("nothing"));
-    pages.add_named(&gtk::Box::default(), Some("waiting"));
+    pages.add_named(&gtk::Box::default(), Some("unknown"));
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.append(&note);
@@ -550,11 +553,15 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Search>) ->
     dialog.set_child(Some(&view));
     dialog.set_focus(Some(&focus));
 
-    // A phone has no keys to hint at, and a low window no room.
-    for small in ["max-width: 500sp", "max-height: 360sp"] {
+    // A phone has no keys to hint at, and a low window no room: there the
+    // button to create a page must fit too. The last one that fits applies.
+    for (small, low) in [("max-width: 500sp", false), ("max-height: 360sp", true)] {
         if let Ok(condition) = adw::BreakpointCondition::parse(small) {
             let breakpoint = adw::Breakpoint::new(condition);
             breakpoint.add_setter(&footer, "visible", Some(&false.to_value()));
+            if low {
+                breakpoint.add_setter(&nothing, "icon-name", Some(&None::<&str>.to_value()));
+            }
             dialog.add_breakpoint(breakpoint);
         }
     }
@@ -590,7 +597,8 @@ fn take_keys(cx: &AreaCx, view: &adw::ToolbarView, field: &gtk::Widget, sender: 
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let (input, dialogs, field) = (sender.input_sender().clone(), cx.dialogs.clone(), field.downgrade());
     keys.connect_key_pressed(move |_, key, _, state| {
-        let held = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+        let held =
+            state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
         let plain = held.is_empty();
         if composing.get() {
             return glib::Propagation::Proceed;

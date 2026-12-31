@@ -107,8 +107,11 @@ impl Component for Trash {
         head.append(&title);
         head.append(&buttons);
 
-        let list =
-            gtk::ListBox::builder().name("trash-list").selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
+        let list = gtk::ListBox::builder()
+            .name("trash-list")
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
         list.update_property(&[gtk::accessible::Property::Label("Deleted objects")]);
         let more = gtk::Button::builder().name("trash-more").label("Show More").halign(gtk::Align::Center).build();
         more.add_css_class("pill");
@@ -119,12 +122,19 @@ impl Component for Trash {
         content.append(&list);
         content.append(&more);
         let clamp = adw::Clamp::builder().maximum_size(800).child(&content).build();
-        for set in [gtk::Box::set_margin_top, gtk::Box::set_margin_bottom, gtk::Box::set_margin_start, gtk::Box::set_margin_end]
-        {
+        for set in [
+            gtk::Box::set_margin_top,
+            gtk::Box::set_margin_bottom,
+            gtk::Box::set_margin_start,
+            gtk::Box::set_margin_end,
+        ] {
             set(&content, 12);
         }
-        let scrolled =
-            gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&clamp)
+            .build();
         let nothing = adw::StatusPage::builder()
             .name("trash-nothing")
             .icon_name(icons::DELETE)
@@ -372,7 +382,8 @@ impl Trash {
     fn row(&self, entry: &TrashEntry, restorable: &HashSet<&str>, now: i64) -> adw::ActionRow {
         let object_type = text::trashed_type(&entry.kind);
         let label = object_type.map_or("Object", |t| text::type_label(t, Some(&entry.title)));
-        let when = text::deleted_at(&entry.deleted).map_or_else(String::new, |t| format!(", deleted {}", text::when(t, now)));
+        let when =
+            text::deleted_at(&entry.deleted).map_or_else(String::new, |t| format!(", deleted {}", text::when(t, now)));
         let title = if entry.title.trim().is_empty() { "(untitled)" } else { &entry.title };
         let row = adw::ActionRow::builder()
             .name(format!("trash-entry-{}", entry.entry))
@@ -381,7 +392,9 @@ impl Trash {
             .subtitle(format!("{label}{when}"))
             .title_lines(2)
             .build();
-        row.add_prefix(&gtk::Image::from_icon_name(object_type.map_or(icons::NOTE, |t| icons::of_object(t, Some(&entry.title)))));
+        row.add_prefix(&gtk::Image::from_icon_name(
+            object_type.map_or(icons::NOTE, |t| icons::of_object(t, Some(&entry.title))),
+        ));
         if !restorable.contains(entry.entry.as_str()) {
             let older = gtk::Label::builder().label("Older copy").css_classes(["dimmed", "caption"]).build();
             older.set_tooltip_text(Some("Restore brings back the newest copy of an object"));

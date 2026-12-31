@@ -93,7 +93,8 @@ fn agent_signs() -> gtk::Stack {
 
 impl Tab {
     fn new(cx: &AreaCx, panel: Panel) -> Self {
-        let content = gtk::Box::builder().name(format!("right-tab-{}", panel.id())).spacing(3).halign(gtk::Align::Center).build();
+        let content =
+            gtk::Box::builder().name(format!("right-tab-{}", panel.id())).spacing(3).halign(gtk::Align::Center).build();
         content.append(&gtk::Image::from_icon_name(panel.icon()));
         let badge = gtk::Label::builder()
             .name(format!("right-tab-badge-{}", panel.id()))
@@ -123,11 +124,8 @@ impl Tabs {
     pub fn new(cx: &AreaCx, stack: adw::ViewStack, input: &relm4::Sender<Msg>) -> Self {
         let group = adw::ToggleGroup::builder().name("right-tabs").halign(gtk::Align::Center).build();
         group.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label("Right panel")]);
-        let tabs = Panel::ALL
-            .into_iter()
-            .filter(|p| stack.child_by_name(p.id()).is_some())
-            .map(|p| Tab::new(cx, p))
-            .collect();
+        let tabs =
+            Panel::ALL.into_iter().filter(|p| stack.child_by_name(p.id()).is_some()).map(|p| Tab::new(cx, p)).collect();
         let following = Rc::new(Cell::new(false));
         let (follows, input) = (Rc::clone(&following), input.clone());
         group.connect_active_name_notify(move |group| {

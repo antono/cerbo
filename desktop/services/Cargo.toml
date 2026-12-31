@@ -1,6 +1,6 @@
 [package]
 name = "cerbo-services"
-version = "0.2.21"
+version = "0.2.23"
 description = "The native desktop's backend: vaults, index, daemon, git. No GTK"
 edition = "2024"
 license = "LGPL-3.0-or-later"

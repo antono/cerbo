@@ -29,13 +29,16 @@ fn names_sort_as_people_count_and_a_stored_order_wins() {
         }
         let ctx = vault_ctx(setup.root(), &setup.vault_path());
         cerbo_core::tree::folder_create(&ctx, "zoo/empty").unwrap();
-        cerbo_core::tree::folder_set_order(&ctx, "", vec!["zoo/".into(), "00000000-0000-4000-8000-000000000138".into()]).unwrap();
+        cerbo_core::tree::folder_set_order(
+            &ctx,
+            "",
+            vec!["zoo/".into(), "00000000-0000-4000-8000-000000000138".into()],
+        )
+        .unwrap();
     });
     expect_rows(
         &app,
-        &[
-            "zoo/", "zoo/empty/", "book/", "book/deep/", "part 2", "Part 10", "notes/", "Own", "Alpha", "Beta", "Index",
-        ],
+        &["zoo/", "zoo/empty/", "book/", "book/deep/", "part 2", "Part 10", "notes/", "Own", "Alpha", "Beta", "Index"],
     );
 }
 
@@ -128,7 +131,8 @@ fn what_other_programs_change_appears_and_a_text_does_not_disturb() {
     expect_rows(&app, &["notes/", "Own", "Beta", "Index", "Zeta"]);
 }
 
-/// A database, a canvas and an attachment in the folder `img`.
+/// A database, a canvas, an ontology, a memory, and an attachment in the
+/// folder `img`.
 fn some_of_each(setup: &Setup) {
     let ctx = vault_ctx(setup.root(), &setup.vault_path());
     let no_query = |_: &str| Ok(Vec::new());
@@ -137,25 +141,39 @@ fn some_of_each(setup: &Setup) {
         cerbo_core::object::object_create_typed(&ctx, kind, title, None, &no_query).unwrap();
     }
     cerbo_core::object::attachment_add_bytes_in(&ctx, "map.png", Some("img".into()), PNG).unwrap();
+    cerbo_core::ontology::create(&ctx, "trip", Some("Words")).unwrap();
+    let rule = cerbo_core::memory::MemoryInput {
+        uuid: None,
+        title: "Rule".into(),
+        description: "How to write".into(),
+        kind: "feedback".into(),
+        body: "Short.".into(),
+    };
+    cerbo_core::memory::memory_write(&ctx, &rule).unwrap();
 }
 
 #[test]
 fn every_type_has_a_row_and_the_filter_hides_types() {
     let Small { app, .. } = small_with(Setup::new().vault(), some_of_each);
-    // Attachments are hidden at first, and a folder with nothing else too.
-    expect_rows(&app, &["notes/", "Own", "Alpha", "Beta", "Data", "Drawing", "Index"]);
+    // Attachments and memories are hidden at first, and a folder with nothing
+    // else too.
+    expect_rows(&app, &["notes/", "Own", "Alpha", "Beta", "Data", "Drawing", "Index", "Words"]);
     assert!(app.get("tree-filter").has_class("accent"));
     app.click("tree-filter");
     app.click_text("Attachments");
-    expect_rows(&app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Data", "Drawing", "Index"]);
-    // The menu stays open for the next one.
+    expect_rows(&app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Data", "Drawing", "Index", "Words"]);
+    // The list stays open for the next one.
     app.click_text("Notes");
-    expect_rows(&app, &["img/", "map.png", "Data", "Drawing"]);
+    expect_rows(&app, &["img/", "map.png", "Data", "Drawing", "Words"]);
     app.click_text("Notes");
-    expect_rows(&app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Data", "Drawing", "Index"]);
+    expect_rows(&app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Data", "Drawing", "Index", "Words"]);
     app.click_text("Databases");
-    expect_rows(&app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Drawing", "Index"]);
+    expect_rows(&app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Drawing", "Index", "Words"]);
+    app.click_text("Agent memories");
+    app.wait("the memory", || rows(&app).contains(&"Rule".to_owned()).then_some(()));
     app.screenshot("tree-filter.png");
+    app.click_text("Agent memories");
+    app.wait("the memory to go", || (!rows(&app).contains(&"Rule".to_owned())).then_some(()));
     app.key("Escape");
     app.gone("tree-filter-menu");
     expect_settings(&app, "Database");
@@ -164,7 +182,7 @@ fn every_type_has_a_row_and_the_filter_hides_types() {
         some_of_each(setup);
         setup.config("ui.toml", &kept);
     });
-    expect_rows(&again.app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Drawing", "Index"]);
+    expect_rows(&again.app, &["img/", "map.png", "notes/", "Own", "Alpha", "Beta", "Drawing", "Index", "Words"]);
 }
 
 trait ParseType {
@@ -179,9 +197,9 @@ impl ParseType for &str {
 
 /// One black point.
 const PNG: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4,
-    0, 0, 0, 0xb5, 0x1c, 0x0c, 0x02, 0, 0, 0, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0x60, 0, 0, 0, 6, 0,
-    2, 0x30, 0x81, 0xd0, 0x2f, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+    4, 0, 0, 0, 0xb5, 0x1c, 0x0c, 0x02, 0, 0, 0, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0x60, 0, 0, 0,
+    6, 0, 2, 0x30, 0x81, 0xd0, 0x2f, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
 #[test]
@@ -207,10 +225,14 @@ fn a_vault_of_1370_notes_is_quick() {
     });
     app.wait_state("objects", &json!(1370));
     // Only what is on screen has widgets.
-    let made = app.tree().iter().filter(|n| n.name().starts_with("tree-row-") || n.name().starts_with("tree-folder-")).count();
+    let made =
+        app.tree().iter().filter(|n| n.name().starts_with("tree-row-") || n.name().starts_with("tree-folder-")).count();
     assert!(made < 300, "{made} rows were made");
 
-    app.wheel("tree-list", -300);
+    app.click(&row(TEST_PAGE));
+    expect_open(&app, TEST_PAGE);
+    app.key("Home");
+    app.wait("the first folder", || app.find(&folder("area 0")).filter(Node::visible));
     app.click(&folder("area 0"));
     app.click(&folder("area 1"));
     let start = Instant::now();
@@ -220,11 +242,9 @@ fn a_vault_of_1370_notes_is_quick() {
     app.settle();
     let keys = start.elapsed();
     let start = Instant::now();
-    app.wheel("tree-list", 137);
-    app.wheel("tree-list", 137);
-    app.wheel("tree-list", 137);
+    app.key("End");
     app.wait("the last rows", || app.find(&row(&beta)).filter(Node::visible));
-    let wheel = start.elapsed();
+    let end = start.elapsed();
     let start = Instant::now();
     app.click(&row(&beta));
     app.key("alt+Up");
@@ -233,8 +253,10 @@ fn a_vault_of_1370_notes_is_quick() {
         (b.bounds()[1] < a.bounds()[1]).then_some(())
     });
     let moved = start.elapsed();
-    println!("30 keys {keys:?}, to the end {wheel:?}, move a row {moved:?}");
-    assert!(keys.as_secs() < 5 && moved.as_secs() < 5, "30 keys {keys:?}, move a row {moved:?}");
+    assert!(
+        [keys, end, moved].iter().all(|t| t.as_secs() < 5),
+        "30 keys {keys:?}, to the end {end:?}, move a row {moved:?}"
+    );
     app.screenshot("tree-large.png");
 }
 
@@ -256,7 +278,8 @@ fn on_a_phone_the_tree_covers_the_page_and_a_choice_closes_it() {
 
 #[test]
 fn looks_right_in_the_dark() {
-    let Small { app, alpha, .. } = small_with(Setup::new().vault().env("ADW_DEBUG_COLOR_SCHEME", "prefer-dark"), |_| {});
+    let Small { app, alpha, .. } =
+        small_with(Setup::new().vault().env("ADW_DEBUG_COLOR_SCHEME", "prefer-dark"), |_| {});
     app.click(&row(&alpha));
     expect_open(&app, &alpha);
     app.right_click(&folder("notes"));
@@ -265,21 +288,70 @@ fn looks_right_in_the_dark() {
 }
 
 #[test]
-#[ignore]
-fn dbg() {
-    let Small { app, .. } = small_with(Setup::new().vault(), some_of_each);
+fn a_filter_that_hides_all_says_so() {
+    let Small { app, .. } = small();
+    assert!(!app.get("tree-filter").has_class("accent"));
     app.click("tree-filter");
-    app.click_text("Attachments");
-    std::thread::sleep(std::time::Duration::from_millis(600));
-    app.screenshot("dbg1.png");
-    for n in app.tree().iter().filter(|n| n.text() == "Notes" || n.name() == "tree-filter-menu") { println!("{}", n.0); }
+    app.click_text("Notes");
     app.key("Escape");
-    choose(&app, &folder("notes"), "New Folder Here…");
-    app.get("new-folder-path");
-    std::thread::sleep(std::time::Duration::from_millis(900));
+    app.gone("tree-filter-menu");
+    app.get_text("Everything Is Hidden");
+    app.screenshot("tree-all-hidden.png");
+}
+
+/// The list's own widget around the row of this name, which has its role.
+fn item_of(app: &App, name: &str) -> Node {
     let tree = app.tree();
-    for n in tree.iter().filter(|n| n.0["focus"] == true) { println!("focus {}", n.0); }
-    let at = tree.iter().position(|n| n.name() == "new-folder-path").unwrap();
-    for n in tree[at..].iter().take(30) { println!("{} {} {}", n.0["type"], n.name(), n.0["focus"]); }
-    app.screenshot("dbg2.png");
+    let at = tree.iter().position(|n| n.name() == name && n.visible()).expect(name);
+    tree.into_iter().nth(at - 1).unwrap()
+}
+
+#[test]
+fn assistive_technology_finds_a_tree() {
+    let Small { app, alpha, own, .. } = small_with(Setup::new().vault().accessible(), |_| {});
+    assert_eq!(app.get("tree-list").0["role"], "Tree");
+    for name in [row(&alpha), row(&own), folder("notes")] {
+        assert_eq!(item_of(&app, &name).0["role"], "TreeItem", "{name}");
+    }
+    app.click(&row(&alpha));
+    app.wait("the open row", || (item_of(&app, &row(&alpha)).0["selected"] == true).then_some(()));
+    assert_eq!(item_of(&app, &row(&own)).0["selected"], false);
+    assert_eq!(app.get(&folder("notes")).0["tooltip"], "notes");
+}
+
+#[test]
+fn an_object_opens_by_what_can_show_it() {
+    let (mut memory, mut zip, mut canvas) = (String::new(), String::new(), String::new());
+    let setup = Setup::new().vault();
+    let (bin, opened) = (setup.root().join("bin"), setup.root().join("opened"));
+    std::fs::create_dir(&bin).unwrap();
+    let opener = bin.join("xdg-open");
+    std::fs::write(&opener, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", opened.display())).unwrap();
+    std::fs::set_permissions(&opener, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let setup = setup.env("PATH", format!("{}:{path}", bin.display()));
+    let Small { app, .. } = small_with(setup, |setup| {
+        some_of_each(setup);
+        let ctx = vault_ctx(setup.root(), &setup.vault_path());
+        zip = cerbo_core::object::attachment_add_bytes_in(&ctx, "list.zip", None, b"137").unwrap();
+        let all = cerbo_core::object::object_list(&ctx).unwrap();
+        let of = |title: &str| all.iter().find(|o| o.title == title).unwrap().uuid.clone();
+        (memory, canvas) = (of("Rule"), of("Drawing"));
+    });
+    app.click("tree-filter");
+    app.click_text("Agent memories");
+    app.click_text("Attachments");
+    app.key("Escape");
+    app.gone("tree-filter-menu");
+    app.click(&row(&memory));
+    expect_open(&app, &memory);
+    app.wait_state("mainView", &json!("preview"));
+    app.click(&row(&canvas));
+    app.wait_state("mainView", &json!("canvas"));
+    // What the app cannot show opens in another one, and the page stays.
+    app.click(&row(&zip));
+    app.wait("the other program", || {
+        std::fs::read_to_string(&opened).ok().filter(|t| t.lines().any(|l| l.ends_with("list.zip")))
+    });
+    assert_eq!(app.state("open"), json!(canvas));
 }

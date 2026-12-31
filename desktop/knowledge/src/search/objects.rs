@@ -184,12 +184,18 @@ mod tests {
             object("v1", "Reading view", ObjectType::View),
             object("mem", "Reading habits", ObjectType::Memory),
         ];
-        (objects, vec![view("all", "All notes", true), view("v1", "Reading view", false), view("v2", "Projects", false)])
+        (
+            objects,
+            vec![view("all", "All notes", true), view("v1", "Reading view", false), view("v2", "Projects", false)],
+        )
     }
 
     fn uuids(query: &str, history: &[Ranked], limit: usize) -> Vec<String> {
         let (objects, views) = vault();
-        search(query, Sources { objects: &objects, views: &views, history }, limit).into_iter().map(|h| h.uuid).collect()
+        search(query, Sources { objects: &objects, views: &views, history }, limit)
+            .into_iter()
+            .map(|h| h.uuid)
+            .collect()
     }
 
     fn titles(query: &str, titles: &[&str], history: &[Ranked]) -> Vec<String> {

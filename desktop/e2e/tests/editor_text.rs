@@ -104,7 +104,9 @@ fn each_construct_has_its_look() {
     app.key("ctrl+End");
     let has = |what: &str, offset: usize, look: &str| {
         let byte = find(source, what) + offset;
-        app.wait(&format!("{look} at {what}, not {}", looks(&app, byte)), || looks(&app, byte).contains(look).then_some(()));
+        app.wait(&format!("{look} at {what}, not {}", looks(&app, byte)), || {
+            looks(&app, byte).contains(look).then_some(())
+        });
     };
     has("**b**", 2, "Bold");
     has("*i*", 1, "Italic");
@@ -162,7 +164,8 @@ fn code_is_coloured_and_shows_its_fences_when_touched() {
     assert!(!text.contains("nolang"));
 }
 
-const TABLE: &str = "# T\n\nbefore\n\n| Day | Way |\n|-----|----:|\n| Mon | 137 |\n| Tue | [b](https://example.com) |\n\nafter\n";
+const TABLE: &str =
+    "# T\n\nbefore\n\n| Day | Way |\n|-----|----:|\n| Mon | 137 |\n| Tue | [b](https://example.com) |\n\nafter\n";
 
 #[test]
 fn a_table_is_a_grid_until_it_is_clicked() {
@@ -191,16 +194,83 @@ fn a_table_is_a_grid_until_it_is_clicked() {
 #[test]
 fn links_of_a_grid_open_only_with_control() {
     let (app, _) = writing(TABLE);
-    let link = app.get_text("b").center();
-    app.press_at(1, link);
+    // The column is as wide as its head, and its text is at the right.
+    let link = || {
+        let [x, y, w, h] = app.get_text("b").bounds();
+        (x + w - 16.0, y + h / 2.0)
+    };
+    app.press_at(1, link());
     app.gone("editor-table");
     assert!(!app.log().contains("OpenHref"), "{}", app.log());
     app.key("ctrl+End");
     app.get("editor-table");
-    let link = app.get_text("b").center();
-    app.hold("ctrl", || app.press_at(1, link));
+    let at = link();
+    app.hold("ctrl", || app.press_at(1, at));
     app.wait("the link", || app.log().contains("OpenHref(\"https://example.com").then_some(()));
     app.get("editor-table");
+}
+
+/// GTK ends the program when it looks for the text below a last line with
+/// invisible text in it, which it does with every frame.
+#[test]
+fn the_last_line_may_hide_its_marks() {
+    let lines = [
+        "**bold** y",
+        "[map](https://example.com/137) and `code`",
+        "## Section *137*",
+        "| a |\n|---|\n| 137 |",
+        "> [x]{schema:Place}",
+    ];
+    for line in lines {
+        let source = format!("# T\n\nabove\n\n{line}");
+        let (app, uuid) = writing(&source);
+        app.key("ctrl+Home");
+        app.key("Down");
+        assert_ne!(shown(&app), source, "nothing is hidden");
+        let [x, y, w, h] = app.get("page-editor-scroller").bounds();
+        for part in [0.3, 0.5, 0.7] {
+            app.move_to(x + w * part, y + h - 20.0);
+            app.settle();
+        }
+        let above = place(&app, find(&source, "above") + 1);
+        app.drag(above, (x + w / 2.0, y + h - 20.0));
+        app.key("ctrl+Home");
+        app.press_at(1, (x + w / 2.0, y + h - 20.0));
+        app.key("ctrl+End");
+        wait_caret(&app, source.len());
+        // A line after it, and none again.
+        app.key("shift+Return");
+        app.key("BackSpace");
+        app.key("ctrl+Home");
+        app.settle();
+        assert_eq!(text(&app), source, "{line}");
+        assert_eq!(file(&app, &uuid), source);
+    }
+}
+
+#[test]
+fn a_link_typed_at_the_end_is_hidden_when_the_caret_leaves() {
+    let (app, uuid) = writing("# T\n\n");
+    app.key("ctrl+End");
+    app.type_text("[map](https://example.com/137) y");
+    app.key("ctrl+Home");
+    app.wait("the link", || shown(&app).ends_with("map y").then_some(()));
+    app.key("ctrl+End");
+    app.key("Home");
+    assert_eq!(caret(&app), 5);
+    assert!(shown(&app).ends_with("[map](https://example.com/137) y"));
+    wait_file(&app, &uuid, "# T\n\n[map](https://example.com/137) y");
+}
+
+#[test]
+fn a_dead_key_is_not_disturbed_by_the_marks_around_it() {
+    let (app, uuid) = writing("# T\n\n**b** caf\n\nend\n");
+    third_line(&app);
+    outside::dead_acute(&app);
+    assert_eq!(text(&app), "# T\n\n**b** caf\n\nend\n", "it is not in the text yet");
+    app.type_text("e");
+    wait_text(&app, "# T\n\n**b** café\n\nend\n");
+    wait_file(&app, &uuid, "# T\n\n**b** café\n\nend\n");
 }
 
 #[test]
@@ -376,6 +446,11 @@ fn words_are_deleted_and_copied_as_they_are_written() {
 fn find_marks_all_and_steps_through_them() {
     let source = "# T\n\nCat one\n\n**cat** two\n\n[cat](https://example.com) three\n";
     let (app, _) = writing(source);
+    let room = || {
+        let [_, y, _, h] = app.get("page-format-toolbar").bounds();
+        app.get("page-editor-scroller").bounds()[1] - y - h
+    };
+    assert!(room() < 4.0, "a closed bar takes {} pixels", room());
     app.key("ctrl+f");
     app.get("page-find-entry");
     app.type_text("cat");
@@ -390,6 +465,7 @@ fn find_marks_all_and_steps_through_them() {
     app.wait("round the end", || (app.get("page-find-count").text() == "3 of 3").then_some(()));
     app.key("Escape");
     app.wait("the bar to close", || app.find("page-find-entry").is_none().then_some(()));
+    app.wait("its room back", || (room() < 4.0).then_some(()));
     app.type_text("dog");
     app.wait("typing over it", || text(&app).contains("[dog](").then_some(()));
 }

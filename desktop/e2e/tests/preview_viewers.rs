@@ -235,7 +235,8 @@ fn zooming_a_picture() {
 
 #[test]
 fn zooming_a_diagram_keeps_it_sharp() {
-    let text = format!("# Diagrams\n\n```mermaid\nflowchart LR\n  A[Write] --> B[Read]\n```\n\n{}", "Words.\n\n".repeat(80));
+    let text =
+        format!("# Diagrams\n\n```mermaid\nflowchart LR\n  A[Write] --> B[Read]\n```\n\n{}", "Words.\n\n".repeat(80));
     let it = alone(&[("Diagrams", &text)]);
     let app = &it.app;
     it.open_page(0);
@@ -257,4 +258,28 @@ fn zooming_a_diagram_keeps_it_sharp() {
     app.gone("zoom-viewer");
     app.wait_state("mode", &serde_json::json!("Preview"));
     assert_eq!(scrolled(app, "page-preview"), 0.0);
+}
+
+#[test]
+fn the_zoom_viewer_has_the_name_of_the_picture() {
+    let it = alone(&[("Named", &format!("![Blue half](cerbo:///{PICTURE})\n\nWords.\n"))]);
+    let app = &it.app;
+    it.open_page(0);
+    app.click("page-image");
+    app.get("zoom-viewer");
+    // Only assistive technology reads the name: the label is not shown.
+    app.wait("the name of the dialog", || {
+        let label = |n: &Node| n.0["path"].as_str().is_some_and(|p| p.ends_with("/zoom-viewer/GtkLabel"));
+        app.tree().iter().any(|n| label(n) && n.text() == "Blue half").then_some(())
+    });
+    app.key("Escape");
+    app.gone("zoom-viewer");
+    // Its bytes go while the page still shows it.
+    std::fs::remove_file(it.vault().join("vault").join(PICTURE).join("dot.png")).unwrap();
+    app.click("page-image");
+    assert_eq!(app.get("zoom-problem").text(), "This picture cannot be shown.");
+    app.expect_on_screen("zoom-close");
+    app.screenshot("preview-zoom-problem.png");
+    app.click("zoom-close");
+    app.gone("zoom-viewer");
 }

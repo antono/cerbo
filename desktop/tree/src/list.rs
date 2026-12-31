@@ -6,7 +6,7 @@ use crate::shown::Shown;
 use cerbo_services::model::page_tree::TreeRow;
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -130,7 +130,8 @@ impl List {
         self.select();
         let active = self.active.borrow().clone();
         for widget in self.bound() {
-            let row = widget.key().filter(|k| changed.contains(k.as_str())).and_then(|k| rows.iter().find(|r| r.key() == k));
+            let row =
+                widget.key().filter(|k| changed.contains(k.as_str())).and_then(|k| rows.iter().find(|r| r.key() == k));
             if let Some(row) = row {
                 widget.fill(row, is_active(row, active.as_deref()));
             }
@@ -192,6 +193,29 @@ impl List {
         if (position as u32) < self.store.n_items() {
             self.view.scroll_to(position as u32, gtk::ListScrollFlags::FOCUS, None);
         }
+    }
+
+    /// Focus a row of a list that has just come on screen. It has no rows
+    /// before its first frame, and a menu that closed at the same time takes
+    /// the focus back to its button: try until the row has kept it.
+    pub fn keep_focus(&self, position: usize) {
+        const TRIES: u32 = 30;
+        let (frames, kept) = (Cell::new(0), Cell::new(0));
+        self.view.add_tick_callback(move |view, _| {
+            frames.set(frames.get() + 1);
+            let focus = view.root().and_then(|r| r.focus());
+            if focus.is_some_and(|f| f.is_ancestor(view)) {
+                kept.set(kept.get() + 1);
+            } else {
+                kept.set(0);
+                if (position as u32) < view.model().map_or(0, |m| m.n_items()) {
+                    // This only says which row it is while the focus is elsewhere.
+                    view.scroll_to(position as u32, gtk::ListScrollFlags::FOCUS, None);
+                    view.grab_focus();
+                }
+            }
+            if kept.get() > 5 || frames.get() > TRIES { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+        });
     }
 
     /// The key of the row that has the focus, or had it last.

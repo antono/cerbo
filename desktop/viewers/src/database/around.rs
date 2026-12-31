@@ -53,8 +53,7 @@ impl Around {
             "file" => links(&self.files),
             "page" => match self.class_of(column).filter(|c| c.filtered) {
                 Some(class) => {
-                    let of_class: Vec<_> =
-                        self.pages.iter().filter(|p| class.uuids.contains(&p.0)).cloned().collect();
+                    let of_class: Vec<_> = self.pages.iter().filter(|p| class.uuids.contains(&p.0)).cloned().collect();
                     links(&of_class)
                 }
                 None => links(&self.pages),

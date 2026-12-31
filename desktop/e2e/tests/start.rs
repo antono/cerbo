@@ -115,6 +115,13 @@ fn info_and_version_are_printed_without_a_window() {
     let (log, folder) = (app.log(), app.vault());
     assert!(log.contains("Vaults: 1 registered"), "{log}");
     assert!(log.contains(&format!("├── {VAULT_NAME} ({}) - 1 pages", folder.display())), "{log}");
+    let second = app.start_again(&["--version"]);
+    assert!(app.wait_exit_of(second).success());
+    assert!(app.log().contains(concat!("cerbo-gtk ", env!("CARGO_PKG_VERSION"))), "{}", app.log());
+    let second = app.start_again(&["--debug", &format!("cerbo:///{TEST_PAGE}")]);
+    assert!(app.wait_exit_of(second).success());
+    assert!(app.log().contains("Debug mode enabled"), "{}", app.log());
+    assert_eq!(app.windows(), 1);
 }
 
 #[test]

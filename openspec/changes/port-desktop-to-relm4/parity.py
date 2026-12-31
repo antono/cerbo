@@ -6,7 +6,8 @@ parity/<area>*.tsv holds one line per feature: id, status, evidence, test.
 Status: done = 1, partial = 0.5, missing = 0, written = 0. A feature with no line
 is missing; "written" is code whose test has not passed yet.
 `parity.py --promote <log>` turns written lines into done ones when every test they
-name (separated by commas) passed in that log of `cargo test`.
+name (separated by commas) passed in that log of `cargo test`, and done lines back into
+written ones when one of their tests failed there.
 """
 import re, sys
 from pathlib import Path
@@ -28,7 +29,9 @@ if "--promote" in sys.argv:
             tests = [t for t in tests if t and t != "-"]
             if f[0] != "id" and f[1:2] == ["written"] and tests and all(result.get(t) for t in tests):
                 f[1] = "done"
-                lines[i] = "\t".join(f)
+            elif f[0] != "id" and f[1:2] == ["done"] and not all(result.get(t, True) for t in tests):
+                f[1] = "written"
+            lines[i] = "\t".join(f)
         tsv.write_text("\n".join(lines) + "\n")
 total = got = 0.0
 broken = False

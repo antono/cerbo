@@ -15,8 +15,8 @@ mod text;
 mod trash;
 
 use cerbo_ui::{Area, AreaCx, AreaId, MainView, Slot, style};
-use relm4::{Component, ComponentController};
 use gtk::prelude::*;
+use relm4::{Component, ComponentController};
 
 /// Build the area's widgets. The app calls it once, at start.
 pub fn launch(cx: AreaCx) -> Area {

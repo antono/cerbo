@@ -1,6 +1,7 @@
 //! Files dropped or pasted into a page: how they are named, and what a drag
 //! from another program holds.
 
+use gtk::glib;
 use regex::Regex;
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -25,8 +26,14 @@ const TYPES: [(&str, &str); 9] = [
 pub enum Item {
     File(PathBuf),
     /// To be downloaded; the name is for one the address does not give.
-    Web { url: String, fallback: String },
-    Bytes { name: String, bytes: Vec<u8> },
+    Web {
+        url: String,
+        fallback: String,
+    },
+    Bytes {
+        name: String,
+        bytes: Vec<u8>,
+    },
 }
 
 impl Item {
@@ -116,9 +123,31 @@ pub fn too_late(stored: usize) -> String {
     format!("Stored {stored} {files}, but the page changed before {them} could be linked")
 }
 
+/// The folder that a page of this title had in vaults of the old layout, where
+/// its `assets/x.png` are.
+pub fn title_slug(title: &str) -> String {
+    let plain = glib::normalize(title.to_lowercase(), glib::NormalizeMode::All);
+    let kept: String = plain
+        .chars()
+        .filter_map(|c| match c {
+            'a'..='z' | '0'..='9' => Some(c),
+            c if c == '-' || c.is_whitespace() => Some('-'),
+            _ => None,
+        })
+        .collect();
+    kept.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_of_the_old_layout_is_the_title_in_plain_letters() {
+        assert_eq!(title_slug("Test Page"), "test-page");
+        assert_eq!(title_slug("  Café -- 137! "), "cafe-137");
+        assert_eq!(title_slug("Ж"), "");
+    }
 
     #[test]
     fn pictures_are_shown_and_the_rest_is_linked() {
@@ -146,7 +175,10 @@ mod tests {
     fn a_dragged_picture_is_known_by_its_html() {
         let image = r#"<meta charset="utf-8"><a href="https://x.test"><img alt="x" src="https://x.test/a.png?a=1&amp;b=2"></a>"#;
         assert_eq!(picture_in(image).as_deref(), Some("https://x.test/a.png?a=1&b=2"));
-        assert_eq!(picture_in("<!--StartFragment--><img src='https://x.test/b'><!--EndFragment-->").as_deref(), Some("https://x.test/b"));
+        assert_eq!(
+            picture_in("<!--StartFragment--><img src='https://x.test/b'><!--EndFragment-->").as_deref(),
+            Some("https://x.test/b")
+        );
         for html in ["<p>137</p>", "<img src='https://x.test/a.png'> and text", "<img src='a.png'>", "<img><img>"] {
             assert_eq!(picture_in(html), None, "{html}");
         }

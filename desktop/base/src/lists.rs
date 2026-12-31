@@ -1,9 +1,9 @@
 use crate::state::{Change, StateHandle};
-use cerbo_core::object::ObjectEntry;
+use cerbo_core::object::{ObjectEntry, ObjectType};
 use cerbo_core::tree::TreeLayout;
 use cerbo_core::view::ViewMeta;
 use cerbo_services::daemon::ConnectionState;
-use cerbo_services::{ServiceResult, Services};
+use cerbo_services::{ServiceError, ServiceResult, Services};
 use std::collections::BTreeMap;
 
 /// What [`Change::Lists`] covers, read in one go.
@@ -14,6 +14,8 @@ pub struct Lists {
     pub views: Vec<ViewMeta>,
     pub layout: TreeLayout,
     pub prefixes: BTreeMap<String, String>,
+    /// Why the order of the tree could not be read; the vault is usable without.
+    pub problem: Option<ServiceError>,
 }
 
 impl Lists {
@@ -21,11 +23,16 @@ impl Lists {
     /// cannot be read is still usable.
     pub fn read(services: &Services, vault: &str) -> ServiceResult<Self> {
         let connected = services.daemon_status().state == ConnectionState::Connected;
+        let (layout, problem) = match services.tree_layout(vault) {
+            Ok(layout) => (layout, None),
+            Err(e) => (TreeLayout::default(), Some(e)),
+        };
         Ok(Self {
             temporary: connected.then(|| services.temporary_list(vault).ok()).flatten(),
-            objects: services.object_list(vault)?,
+            objects: services.object_list(vault).or_else(|e| pages(services, vault).map_err(|_| e))?,
             views: services.view_list(vault)?,
-            layout: services.tree_layout(vault)?,
+            layout,
+            problem,
             prefixes: services.prefixes(vault).unwrap_or_default(),
         })
     }
@@ -43,4 +50,17 @@ impl Lists {
             s.lists_loaded = true;
         });
     }
+}
+
+/// The pages alone, for when the whole list cannot be read.
+fn pages(services: &Services, vault: &str) -> ServiceResult<Vec<ObjectEntry>> {
+    let entry = |page: cerbo_core::page::PageMeta| ObjectEntry {
+        uuid: page.uuid,
+        title: page.title,
+        object_type: ObjectType::Note,
+        virtual_path: page.virtual_path,
+        has_page: true,
+        file: None,
+    };
+    Ok(services.page_list(vault)?.into_iter().map(entry).collect())
 }

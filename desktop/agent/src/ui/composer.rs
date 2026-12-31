@@ -13,14 +13,17 @@ use crate::store::Data;
 use cerbo_core::rpc::PageRef;
 use cerbo_services::Services;
 use cerbo_ui::clipboard::{Pasted, pasted};
+use cerbo_ui::icons;
 use cerbo_ui::pick::{Pick, What};
 use cerbo_ui::widgets::{Choice, ChoiceList, icon_button};
-use cerbo_ui::icons;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+
+/// Of the list of pages, where the field is not narrower.
+const LIST_WIDTH: i32 = 280;
 
 struct Inner {
     root: gtk::Box,
@@ -76,8 +79,7 @@ fn thumb_of(file: &Attachment) -> Option<gtk::Picture> {
     let thumb = file.thumb()?;
     let bytes = glib::Bytes::from(&thumb.pixels);
     let (width, height) = (thumb.width as i32, thumb.height as i32);
-    let texture =
-        gdk::MemoryTexture::new(width, height, gdk::MemoryFormat::R8g8b8a8, &bytes, thumb.width as usize * 4);
+    let texture = gdk::MemoryTexture::new(width, height, gdk::MemoryFormat::R8g8b8a8, &bytes, thumb.width as usize * 4);
     let picture = gtk::Picture::builder()
         .name("agent-attachment-thumb")
         .paintable(&texture)
@@ -115,7 +117,7 @@ impl Composer {
             .can_focus(false)
             .position(gtk::PositionType::Top)
             .halign(gtk::Align::Start)
-            .width_request(280)
+            .width_request(LIST_WIDTH)
             .child(list.widget())
             .build();
         popover.add_css_class("menu");
@@ -274,7 +276,11 @@ impl Inner {
         for (signal, on) in [("enter", true), ("leave", false)] {
             let frame = frame.clone();
             focus.connect_local(signal, false, move |_| {
-                if on { frame.add_css_class("focused") } else { frame.remove_css_class("focused") }
+                if on {
+                    frame.add_css_class("focused")
+                } else {
+                    frame.remove_css_class("focused")
+                }
                 None
             });
         }
@@ -351,9 +357,13 @@ impl Inner {
         let place = self.field.place(trigger.start);
         self.list.set_choices(choices);
         self.trigger.replace(Some(trigger));
-        let frame = self.popover.parent();
-        let at = frame.and_then(|f| translate(self.field.view(), &f, place.x(), place.y()));
-        if let Some((x, y)) = at {
+        let Some(frame) = self.popover.parent() else { return };
+        // At the `@`, but not past the end of the field: that is the edge of a
+        // narrow window.
+        let width = LIST_WIDTH.min(frame.width());
+        self.popover.set_width_request(width);
+        if let Some((x, y)) = translate(self.field.view(), &frame, place.x(), place.y()) {
+            let x = x.min(frame.width() - width).max(0);
             self.popover.set_pointing_to(Some(&gdk::Rectangle::new(x, y, place.width(), place.height())));
         }
         self.popover.popup();
@@ -457,12 +467,15 @@ impl Inner {
     fn read(self: &Rc<Self>, work: impl FnOnce(&Services, &[u64]) -> Read + Send + 'static) {
         let held: Vec<u64> = self.files.borrow().iter().map(Attachment::size).collect();
         let me = self.clone();
-        self.links.cx.ask_always(move |s| work(s, &held), move |(files, problem)| {
-            me.files.borrow_mut().extend(files);
-            say(&me.problem, problem.as_deref());
-            me.draw_files();
-            me.field.focus();
-        });
+        self.links.cx.ask_always(
+            move |s| work(s, &held),
+            move |(files, problem)| {
+                me.files.borrow_mut().extend(files);
+                say(&me.problem, problem.as_deref());
+                me.draw_files();
+                me.field.focus();
+            },
+        );
     }
 
     // ── Drawing ────────────────────────────────────────────────────────────

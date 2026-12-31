@@ -13,9 +13,9 @@ fn every_area_starts_alone() {
         ("tree", "area-tree-sidebar"),
         ("editor", "area-editor-editor"),
         ("preview", "area-preview-preview"),
-        ("viewers", "area-viewers-database"),
+        ("viewers", "database-viewer"),
         ("knowledge", "area-knowledge-links"),
-        ("vaults", "area-vaults-vault-history"),
+        ("vaults", "toolbar-vault"),
         ("agent", "area-agent-agent"),
     ] {
         alone(area, widget);

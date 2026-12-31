@@ -51,6 +51,14 @@ impl Kind {
     fn title(self) -> &'static str {
         match self {
             Kind::Backlinks => "Backlinks",
+            Kind::Outgoing => "Outgoing Links",
+        }
+    }
+
+    /// The list at the start of a sentence.
+    fn subject(self) -> &'static str {
+        match self {
+            Kind::Backlinks => "Backlinks",
             Kind::Outgoing => "Outgoing links",
         }
     }
@@ -161,15 +169,8 @@ impl Component for Links {
             _ => {}
         });
         sender.input(Msg::Look);
-        let model = Links {
-            cx,
-            gate: Gate::default(),
-            turn: 0,
-            shown: None,
-            similar: Similar::default(),
-            ui,
-            _news: news,
-        };
+        let model =
+            Links { cx, gate: Gate::default(), turn: 0, shown: None, similar: Similar::default(), ui, _news: news };
         ComponentParts { model, widgets: () }
     }
 
@@ -192,7 +193,7 @@ impl Component for Links {
             }
             Msg::Listed(kind, turn, answer) => {
                 if turn == self.turn {
-                    self.show_list(kind, LinkList::from_answer(answer, kind.title()));
+                    self.show_list(kind, LinkList::from_answer(answer, kind.subject()));
                 }
             }
             Msg::Close(page, answer) => {
@@ -293,10 +294,8 @@ impl Links {
         let Some(vault) = self.cx.state.read().vault.clone() else { return };
         if self.similar.enable() {
             let input = sender.input_sender().clone();
-            self.cx.ask(
-                move |s| s.embeddings_refresh(&vault).map(drop),
-                move |result| input.emit(Msg::Enabled(result)),
-            );
+            self.cx
+                .ask(move |s| s.embeddings_refresh(&vault).map(drop), move |result| input.emit(Msg::Enabled(result)));
             self.ui.similar.show(&self.similar);
         }
     }
@@ -346,5 +345,44 @@ impl Entry {
             tooltip,
             score: Some(score),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cerbo_ui::icons;
+
+    fn entry(title: &str, object_type: ObjectType, file: Option<&str>) -> Entry {
+        Entry::link(&BacklinkEntry { uuid: "object-137".into(), title: title.into(), object_type }, file)
+    }
+
+    #[test]
+    fn a_link_shows_what_it_leads_to() {
+        for (object_type, icon) in [
+            (ObjectType::Note, icons::of_object(ObjectType::Note, None)),
+            (ObjectType::View, icons::of_object(ObjectType::View, None)),
+            (ObjectType::Memory, icons::of_object(ObjectType::Memory, None)),
+            (ObjectType::Database, icons::of_object(ObjectType::Database, None)),
+        ] {
+            assert_eq!(entry("Shelf", object_type, None).icon, icon);
+        }
+        assert_ne!(entry("Shelf", ObjectType::Memory, None).icon, entry("Shelf", ObjectType::Note, None).icon);
+        assert_eq!(entry("Scan", ObjectType::Attachment, Some("scan-137.pdf")).icon, icons::PDF);
+    }
+
+    #[test]
+    fn only_a_view_says_what_it_is() {
+        let page = entry("Berlin", ObjectType::Note, None);
+        assert_eq!((page.tooltip.as_str(), page.spoken.as_str()), ("Berlin", "Berlin"));
+        let view = entry("Shelf", ObjectType::View, None);
+        assert_eq!((view.tooltip.as_str(), view.spoken.as_str()), ("View: Shelf", "View Shelf"));
+    }
+
+    #[test]
+    fn a_similar_note_says_how_similar() {
+        let hit = SearchHit { uuid: "page-137".into(), title: "Berlin".into(), score: 0.137, section: None };
+        let entry = Entry::close(&hit);
+        assert_eq!((entry.score.as_deref(), entry.tooltip.as_str()), (Some("14%"), "Berlin (14% similar)"));
     }
 }

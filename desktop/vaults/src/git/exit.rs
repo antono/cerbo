@@ -51,12 +51,9 @@ async fn commit(git: &Git) -> Result<(), String> {
 /// It goes by itself; there is nothing to press.
 fn waiting() -> adw::Dialog {
     let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(18).build();
-    for set in [
-        gtk::Box::set_margin_top,
-        gtk::Box::set_margin_bottom,
-        gtk::Box::set_margin_start,
-        gtk::Box::set_margin_end,
-    ] {
+    for set in
+        [gtk::Box::set_margin_top, gtk::Box::set_margin_bottom, gtk::Box::set_margin_start, gtk::Box::set_margin_end]
+    {
         set(&content, 24);
     }
     content.append(&adw::Spinner::builder().height_request(32).width_request(32).build());

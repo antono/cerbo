@@ -3,10 +3,10 @@
 
 use super::{column, line, row, selectable};
 use crate::logic::compose;
+use adw::prelude::*;
 use cerbo_core::rpc::PageRef;
 use cerbo_ui::widgets::icon_button;
 use cerbo_ui::{AppMsg, AreaCx, TextSelection, TextSource, icons};
-use adw::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -149,6 +149,53 @@ impl Inner {
 
 const LINES: i32 = 4;
 
+/// As high as what is in it, from `least` up to `most`; then it scrolls. The
+/// most may be changed later (`set_max_content_height`).
+///
+/// A scroller that may show a scrollbar is never lower than one, which is more
+/// than two lines of text. So it may only when there is something to scroll.
+pub fn grow(scroll: &gtk::ScrolledWindow, least: i32, most: i32) {
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_max_content_height(most);
+    scroll.set_min_content_height(least);
+    let weak = scroll.downgrade();
+    let fit = move || {
+        let weak = weak.clone();
+        // Not while it is being laid out.
+        glib::idle_add_local_once(move || {
+            let Some(scroll) = weak.upgrade() else { return };
+            let v = scroll.vadjustment();
+            let more = v.upper() > f64::from(scroll.max_content_height());
+            let policy = if more { gtk::PolicyType::Automatic } else { gtk::PolicyType::External };
+            if scroll.vscrollbar_policy() != policy {
+                scroll.set_vscrollbar_policy(policy);
+            }
+            // A dialog that is open gives its content the least height it needs
+            // and no more, so that has to grow with the text.
+            if let Some(child) = scroll.child().filter(|c| c.width() > 0) {
+                let (_, text, ..) = child.measure(gtk::Orientation::Vertical, child.width());
+                let height = text.clamp(least, scroll.max_content_height().max(least));
+                if scroll.min_content_height() != height {
+                    scroll.set_min_content_height(height);
+                }
+            }
+            // A text view scrolls to the caret before it has grown, and would
+            // stay there with its first line cut.
+            if !more && v.value() > 0.0 {
+                v.set_value(0.0);
+            }
+        });
+    };
+    let (changed, moved) = (fit.clone(), fit.clone());
+    scroll.vadjustment().connect_changed(move |_| changed());
+    scroll.vadjustment().connect_value_changed(move |_| moved());
+    // Text that got shorter does not change the adjustment.
+    if let Some(view) = scroll.child().and_downcast::<gtk::TextView>() {
+        view.buffer().connect_changed(move |_| fit());
+    }
+}
+
 /// Ask for a comment on `quote`; `add` gets the quote with it.
 pub fn ask(cx: &AreaCx, quote: PageRef, add: impl Fn(PageRef) + 'static) {
     let body = column("comment-body", 12);
@@ -158,20 +205,19 @@ pub fn ask(cx: &AreaCx, quote: PageRef, add: impl Fn(PageRef) + 'static) {
     let source = if quote.path.is_empty() { "The agent chat".into() } else { format!("“{}”", quote.title) };
     body.append(&line("comment-source", &source, &["caption-heading", "dimmed"]));
     let passage = selectable("comment-quote", quote.quote.as_deref().unwrap_or(""), &["agent-quote"]);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .max_content_height(180)
-        .child(&passage)
-        .build();
+    let (_, text_height) = passage.create_pango_layout(Some("X")).pixel_size();
+    let scroll = gtk::ScrolledWindow::builder().child(&passage).build();
+    grow(&scroll, text_height + 12, 180);
     body.append(&scroll);
 
+    // One line stands in the middle beside the button.
+    const EDGE: i32 = 9;
     let view = gtk::TextView::builder()
         .name("comment-input")
         .wrap_mode(gtk::WrapMode::WordChar)
         .accepts_tab(false)
-        .top_margin(6)
-        .bottom_margin(6)
+        .top_margin(EDGE)
+        .bottom_margin(EDGE)
         .left_margin(9)
         .right_margin(9)
         .build();
@@ -182,17 +228,12 @@ pub fn ask(cx: &AreaCx, quote: PageRef, add: impl Fn(PageRef) + 'static) {
         gtk::accessible::Property::Placeholder(PLACEHOLDER),
     ]);
     let (_, text_height) = view.create_pango_layout(Some("X")).pixel_size();
-    let field = gtk::ScrolledWindow::builder()
-        .name("comment-input-scroll")
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .max_content_height(text_height * LINES + 12)
-        .child(&view)
-        .build();
+    let field = gtk::ScrolledWindow::builder().name("comment-input-scroll").child(&view).build();
+    grow(&field, text_height + 2 * EDGE, text_height * LINES + 2 * EDGE);
     let hint = line("comment-placeholder", PLACEHOLDER, &["dimmed"]);
     hint.set_can_target(false);
     hint.set_valign(gtk::Align::Start);
-    hint.set_margin_top(6);
+    hint.set_margin_top(EDGE);
     hint.set_margin_start(9);
     let over = gtk::Overlay::builder().child(&field).hexpand(true).build();
     over.add_overlay(&hint);
@@ -245,10 +286,8 @@ pub fn ask(cx: &AreaCx, quote: PageRef, add: impl Fn(PageRef) + 'static) {
         if !enter || state.contains(gdk::ModifierType::SHIFT_MASK) {
             return glib::Propagation::Proceed;
         }
-        let composing = keys
-            .current_event()
-            .zip(weak.upgrade())
-            .is_some_and(|(e, view)| view.im_context_filter_keypress(&e));
+        let composing =
+            keys.current_event().zip(weak.upgrade()).is_some_and(|(e, view)| view.im_context_filter_keypress(&e));
         if !composing {
             done();
         }

@@ -40,6 +40,14 @@ where
     answer.take()
 }
 
+/// Whether nothing in the dialog `name`, the one in front, has the focus:
+/// what had it was turned off or removed. Such a dialog does not hear Esc, so
+/// the caller focuses what comes next.
+pub fn focus_lost(cx: &AreaCx, name: &str) -> bool {
+    cx.dialogs.front().as_deref() == Some(name)
+        && !gtk::prelude::GtkWindowExt::focus(&cx.window).is_some_and(|w| w.is_sensitive() && w.is_mapped())
+}
+
 /// The services' errors begin in lower case.
 fn sentence(error: &str) -> String {
     let mut letters = error.chars();

@@ -3,7 +3,7 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// What the subclass asks its owner for.
 pub trait Owner {
@@ -25,9 +25,22 @@ mod imp {
     pub struct PageText {
         pub owner: RefCell<Option<std::rc::Weak<dyn Owner>>>,
         clock: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+        /// How high the text was when GTK last asked for the size.
+        asked: Cell<i32>,
+        /// The text got another height while it was given its place.
+        again: Cell<bool>,
+        /// A widget in the text is being pressed.
+        pub pressed_child: Cell<bool>,
     }
 
     impl PageText {
+        /// The height of all lines, as far as they were laid out.
+        fn text_height(&self) -> i32 {
+            let view = self.obj();
+            let (y, height) = view.line_yrange(&view.buffer().end_iter());
+            y + height
+        }
+
         fn owner(&self) -> Option<std::rc::Rc<dyn Owner>> {
             self.owner.borrow().as_ref()?.upgrade()
         }
@@ -47,6 +60,9 @@ mod imp {
         /// window from getting narrower.
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
             let size = self.parent_measure(orientation, for_size);
+            if orientation == gtk::Orientation::Vertical {
+                self.asked.set(self.text_height());
+            }
             if orientation == gtk::Orientation::Horizontal { (120, 600, -1, -1) } else { size }
         }
 
@@ -63,6 +79,15 @@ mod imp {
                 }
             }
             self.parent_size_allocate(width, height, baseline);
+            // Text without a scroller is as high as its lines, and GTK lays
+            // those out only here, where it drops the wish for another size.
+            // New text would keep the height 0.
+            if self.owner().is_some_and(|o| !o.scrolls()) {
+                let now = self.text_height();
+                if now > height || now < self.asked.get() {
+                    self.again.set(true);
+                }
+            }
         }
 
         fn realize(&self) {
@@ -72,8 +97,12 @@ mod imp {
             // GTK lays out again in the same frame if this changes a size, so
             // no frame shows a page without its tables.
             let id = clock.connect_layout(move |_| {
-                if let Some(owner) = weak.upgrade().and_then(|v| v.imp().owner()) {
+                let Some(view) = weak.upgrade() else { return };
+                if let Some(owner) = view.imp().owner() {
                     owner.before_paint();
+                }
+                if view.imp().again.take() {
+                    view.queue_resize();
                 }
             });
             self.clock.replace(Some((clock, id)));
@@ -84,6 +113,16 @@ mod imp {
                 clock.disconnect(id);
             }
             self.parent_unrealize();
+        }
+
+        /// GTK takes the focus for the text at every press, also at one on a
+        /// button in it. There it stays with the button, for the keyboard to
+        /// go on from.
+        fn grab_focus(&self) -> bool {
+            if self.pressed_child.get() && self.obj().focus_child().is_some() {
+                return true;
+            }
+            self.parent_grab_focus()
         }
 
         fn focus(&self, direction: gtk::DirectionType) -> bool {
@@ -128,6 +167,52 @@ mod imp {
             v.set_value(v.value() + by);
         }
     }
+
+    #[derive(Default)]
+    pub struct Address;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Address {
+        const NAME: &'static str = "CerboMarkdownAddress";
+        type Type = super::Address;
+        type ParentType = gtk::Popover;
+    }
+
+    impl ObjectImpl for Address {}
+
+    impl WidgetImpl for Address {
+        /// It lies over the line below its link, and `can-target` says nothing
+        /// to the window system: without this it takes the clicks on that
+        /// line. GTK sets the region anew at every allocation.
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.parent_size_allocate(width, height, baseline);
+            if let Some(surface) = self.obj().surface() {
+                surface.set_input_region(Some(&gtk::cairo::Region::create()));
+            }
+        }
+    }
+
+    impl PopoverImpl for Address {}
+}
+
+glib::wrapper! {
+    /// Shows where a link leads. The pointer goes through it.
+    pub struct Address(ObjectSubclass<imp::Address>)
+        @extends gtk::Popover, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Native, gtk::ShortcutManager;
+}
+
+impl Address {
+    pub fn new(name: &str, child: &impl IsA<gtk::Widget>) -> Self {
+        glib::Object::builder()
+            .property("name", name)
+            .property("autohide", false)
+            .property("has-arrow", false)
+            .property("can-focus", false)
+            .property("can-target", false)
+            .property("child", child.upcast_ref::<gtk::Widget>())
+            .build()
+    }
 }
 
 glib::wrapper! {
@@ -152,5 +237,21 @@ impl PageText {
 
     pub fn set_owner(&self, owner: std::rc::Weak<dyn Owner>) {
         self.imp().owner.replace(Some(owner));
+    }
+
+    /// Tell at each press, before GTK acts on it, whether it is on a widget in
+    /// the text.
+    pub fn set_pressed_child(&self, on_child: bool) {
+        self.imp().pressed_child.set(on_child);
+        if on_child {
+            // Only for this press: later the text may take the focus again.
+            let view = self.downgrade();
+            glib::idle_add_local_full(glib::Priority::HIGH, move || {
+                if let Some(view) = view.upgrade() {
+                    view.imp().pressed_child.set(false);
+                }
+                glib::ControlFlow::Break
+            });
+        }
     }
 }

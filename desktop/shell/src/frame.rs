@@ -10,8 +10,11 @@ use crate::tabs::Tabs;
 use crate::{Msg, Shell};
 use adw::prelude::*;
 use cerbo_ui::{AppMsg, AreaCx, HeaderItems, MainView, Mode, Panel, Part, Slot, WidthClass, actions, icons, widgets};
+use gtk::glib;
 use relm4::ComponentSender;
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub struct Frame {
     root: gtk::Overlay,
@@ -28,6 +31,8 @@ pub struct Frame {
     movable: [Movable; 2],
     bottom: gtk::ActionBar,
     page_menu: gtk::MenuButton,
+    /// New, the primary menu and the page menu.
+    menus: [gtk::MenuButton; 3],
     unsaved: gtk::Box,
     right_button: gtk::Button,
     tree_edge: gtk::Box,
@@ -76,7 +81,8 @@ impl Frame {
         let left = adw::ToolbarView::builder().name("sidebar").build();
         left.add_top_bar(&left_header);
         left_header.set_title_widget(Some(&adw::WindowTitle::new("Cerbo", "")));
-        left_header.pack_start(&widgets::menu_button(cx, "new-menu", icons::ADD, "New", actions::NEW_MENU));
+        let new_menu = widgets::menu_button(cx, "new-menu", icons::ADD, "New", actions::NEW_MENU);
+        left_header.pack_start(&new_menu);
         let primary = widgets::menu_button(cx, "primary-menu", icons::MENU, "Main Menu", actions::PRIMARY_MENU);
         primary.set_primary(true);
         left_header.pack_end(&primary);
@@ -230,6 +236,7 @@ impl Frame {
             mode,
             movable,
             bottom,
+            menus: [new_menu, primary, page_menu.clone()],
             page_menu,
             unsaved,
             right_button,
@@ -250,6 +257,11 @@ impl Frame {
             Pane::Tree => self.outer.shows_sidebar(),
             Pane::Right => self.inner.shows_sidebar(),
         }
+    }
+
+    /// A menu would stay where its button was.
+    pub fn close_menus(&self) {
+        self.menus.iter().for_each(gtk::MenuButton::popdown);
     }
 
     pub fn busy(&self, what: Option<&str>) {
@@ -332,6 +344,8 @@ impl Frame {
         // Setting a widget's property may run handlers that read the state.
         drop(s);
 
+        // Without a vault its menu would be empty.
+        self.menus[0].set_sensitive(vault.is_some());
         let name = if self.main.child_by_name(view.name()).is_some() { view } else { MainView::Empty };
         self.main.set_visible_child_name(name.name());
         self.main_items.iter().for_each(|(v, items)| show(items, *v == view));
@@ -382,6 +396,32 @@ impl Placement {
     }
 }
 
+/// When a side pane folds away, GTK moves the focus to the header bar and the
+/// next letters go nowhere. Give it back to the widget that had it.
+fn keep_focus(cx: &AreaCx) {
+    type Had = (glib::WeakRef<gtk::Widget>, Instant);
+    let focus = |window: &adw::ApplicationWindow| gtk::prelude::GtkWindowExt::focus(window);
+    let now: Rc<RefCell<glib::WeakRef<gtk::Widget>>> = Rc::default();
+    let before: Rc<RefCell<Option<Had>>> = Rc::default();
+    let (seen, had) = (now.clone(), before.clone());
+    cx.window.connect_focus_widget_notify(move |window| {
+        let left = seen.replace(focus(window).map(|w| w.downgrade()).unwrap_or_default());
+        had.replace(Some((left, Instant::now())));
+    });
+    cx.window.connect_current_breakpoint_notify(move |_| {
+        let (now, before) = (now.clone(), before.clone());
+        let changed = Instant::now();
+        glib::timeout_add_local_once(Duration::from_millis(50), move || {
+            let Some((left, at)) = before.take() else { return };
+            let moved_by_the_fold = at + Duration::from_millis(50) >= changed;
+            let elsewhere = now.borrow().upgrade() != left.upgrade();
+            if let Some(widget) = left.upgrade().filter(|w| moved_by_the_fold && elsewhere && w.is_mapped()) {
+                widget.grab_focus();
+            }
+        });
+    });
+}
+
 /// `sp` grows with the text size, so the zoom moves the limits as well.
 fn add_breakpoints(
     cx: &AreaCx,
@@ -404,6 +444,7 @@ fn add_breakpoints(
     narrow.add_setter(outer, "collapsed", Some(&true.to_value()));
     cx.window.add_breakpoint(medium.clone());
     cx.window.add_breakpoint(narrow.clone());
+    keep_focus(cx);
     let input = sender.input_sender().clone();
     cx.window.connect_current_breakpoint_notify(move |window| {
         input.emit(Msg::Width(match window.current_breakpoint() {

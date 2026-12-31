@@ -10,9 +10,8 @@ struct Pages {
 
 fn open() -> Pages {
     let setup = Setup::new().vault();
-    let page = |title: &str| {
-        add_page(setup.root(), &setup.vault_path(), title, None, &format!("# {title}\n\n137 words.\n"))
-    };
+    let page =
+        |title: &str| add_page(setup.root(), &setup.vault_path(), title, None, &format!("# {title}\n\n137 words.\n"));
     let (first, second) = (page("First"), page("Second"));
     let app = setup.start();
     app.wait_state("open", &json!(TEST_PAGE));
@@ -115,12 +114,12 @@ fn the_new_menu_makes_objects_at_once() {
     app.settle();
     app.screenshot("new-menu.png");
     let place = |text: &str| app.get_text(text).bounds()[1];
-    let order = ["Note", "View", "Database", "Canvas"].map(place);
+    let order = ["New Note", "New View", "New Database", "New Canvas", "New Folder…"].map(place);
     assert!(order.is_sorted(), "{order:?}");
-    app.click_text("Database");
-    app.wait_state("mainView", &json!("Database"));
+    app.click_text("New Database");
+    app.wait_state("mainView", &json!("database"));
     app.key("ctrl+n");
-    app.wait("a new note", || (app.state("mainView") == json!("Editor")).then_some(()));
+    app.wait("a new note", || (app.state("mainView") == json!("editor")).then_some(()));
     assert_ne!(app.state("open"), json!(TEST_PAGE));
 }
 
@@ -143,13 +142,14 @@ fn the_page_menu_names_what_can_be_done_with_the_page() {
 fn what_covers_the_page_has_its_name_in_the_header() {
     let Pages { app, .. } = open();
     app.click("trash-button");
-    app.wait_state("mainView", &json!("Trash"));
+    app.wait_state("mainView", &json!("trash"));
+    app.wait("its name", || (app.get("window-title").text() == "Trash").then_some(()));
     assert_eq!(app.window_title(), "Index — E2E Vault");
     app.gone("page-menu");
     app.screenshot("trash-title.png");
     // Opening something leaves it.
     app.click_text("First");
-    app.wait_state("mainView", &json!("Preview"));
+    app.wait_state("mainView", &json!("preview"));
     app.get("page-menu");
 }
 

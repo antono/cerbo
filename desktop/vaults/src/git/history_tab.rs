@@ -42,7 +42,7 @@ pub(super) fn build(git: &Git) -> gtk::Widget {
     let label = |name: &str| {
         gtk::Label::builder()
             .name(name)
-            .css_classes(["dim-label"])
+            .css_classes(["dimmed"])
             .xalign(0.0)
             .wrap(true)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
@@ -65,20 +65,14 @@ pub(super) fn build(git: &Git) -> gtk::Widget {
     me.uncommitted.add_prefix(&mark);
     me.pending.append(&me.uncommitted);
     let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
-    for set in [
-        gtk::Box::set_margin_top,
-        gtk::Box::set_margin_bottom,
-        gtk::Box::set_margin_start,
-        gtk::Box::set_margin_end,
-    ] {
+    for set in
+        [gtk::Box::set_margin_top, gtk::Box::set_margin_bottom, gtk::Box::set_margin_start, gtk::Box::set_margin_end]
+    {
         set(&content, 12);
     }
-    for part in [
-        me.pending.upcast_ref::<gtk::Widget>(),
-        me.note.upcast_ref(),
-        me.list.upcast_ref(),
-        me.limit.upcast_ref(),
-    ] {
+    for part in
+        [me.pending.upcast_ref::<gtk::Widget>(), me.note.upcast_ref(), me.list.upcast_ref(), me.limit.upcast_ref()]
+    {
         content.append(part);
     }
     let root = gtk::ScrolledWindow::builder()
@@ -118,8 +112,7 @@ impl View {
             self.uncommitted.set_title("Uncommitted");
             self.uncommitted.set_subtitle(&changes(mine));
         }
-        let key =
-            Key { vault, uuid, head: status.head, branch: status.branch, counts: (status.ahead, status.behind) };
+        let key = Key { vault, uuid, head: status.head, branch: status.branch, counts: (status.ahead, status.behind) };
         let before = self.read.replace(Some(key.clone()));
         if before.as_ref() == Some(&key) {
             return;

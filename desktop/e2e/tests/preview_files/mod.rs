@@ -4,6 +4,7 @@
 use cerbo_gtk_e2e::*;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -154,7 +155,8 @@ pub fn scrolled(app: &App, widget: &str) -> f64 {
 
 /// The colour of a pixel of a screenshot.
 pub fn pixel(shot: &Path, (x, y): (f64, f64)) -> [u8; 3] {
-    let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(shot).unwrap())).read_info().unwrap();
+    let mut reader =
+        png::Decoder::new(std::io::BufReader::new(std::fs::File::open(shot).unwrap())).read_info().unwrap();
     let mut data = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut data).unwrap();
     let at = (y as usize * info.width as usize + x as usize) * 3;
@@ -163,4 +165,124 @@ pub fn pixel(shot: &Path, (x, y): (f64, f64)) -> [u8; 3] {
 
 pub fn is_blue([r, g, b]: [u8; 3]) -> bool {
     b > 150 && r < 100 && g < 120
+}
+
+/// The rows of the outline, by the whole heading in their tooltip.
+pub fn headings(app: &App) -> Vec<String> {
+    let rows = app.tree().into_iter().filter(|n| n.name() == "outline-item" && n.visible());
+    rows.map(|n| n.0["tooltip"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// The marked one.
+pub fn current(app: &App) -> Option<String> {
+    let mut rows = app.tree().into_iter().filter(|n| n.name() == "outline-item");
+    rows.find(|n| n.has_class("current")).map(|n| n.0["tooltip"].as_str().unwrap_or_default().to_owned())
+}
+
+/// A page with 61 headings: "The Book", then 30 chapters with a part each.
+pub fn chapters() -> String {
+    let mut text = "Before all.\n\n```\n# not a heading\n```\n\nThe Book\n========\n\n##\n\n".to_string();
+    for i in 1..=30 {
+        text.push_str(&format!("## Chapter {i}\n\n### Part {i}\n\n{}", "Words of it.\n\n".repeat(6)));
+    }
+    text
+}
+
+/// Where the widget with this text is, once a dialog or panel stopped moving.
+pub fn at_rest(app: &App, text: &str) -> [f64; 4] {
+    app.wait(&format!("{text} to stand still"), || {
+        let before = app.find_text(text)?.bounds();
+        (0..4).for_each(|_| app.settle());
+        (app.find_text(text)?.bounds() == before).then_some(before)
+    })
+}
+
+/// The whole program with one more page open in read mode.
+pub struct Whole {
+    pub app: App,
+    pub page: String,
+    pub text: String,
+}
+
+pub fn whole(title: &str, text: &str) -> Whole {
+    whole_with(Setup::new().vault(), title, text)
+}
+
+pub fn whole_with(setup: Setup, title: &str, text: &str) -> Whole {
+    let page = add_page(setup.root(), &setup.vault_path(), title, None, text);
+    let app = setup.arg(format!("cerbo:///{page}")).start();
+    app.wait_state("open", &json!(page));
+    app.wait_state("listsLoaded", &json!(true));
+    app.wait_state("mode", &json!("Preview"));
+    app.get("page-preview");
+    Whole { app, page, text: text.into() }
+}
+
+impl Whole {
+    pub fn on_disk(&self) -> String {
+        std::fs::read_to_string(self.app.vault().join("vault").join(&self.page).join("page.md")).unwrap()
+    }
+
+    pub fn wait_on_disk(&self, wanted: &str) {
+        self.app.wait(&format!("the file with {wanted:?}"), || (self.on_disk() == wanted).then_some(()));
+    }
+
+    /// Wait until the page can be typed into.
+    pub fn writing(&self) {
+        self.app.wait_state("mode", &json!("Write"));
+        self.app.get("page-editor-input");
+        self.app.wait("the caret", || {
+            let ready = self.app.probe("editor", json!({}))["restoring"] == false;
+            let focus = self.app.tree().into_iter().any(|n| n.name() == "page-editor-input" && n.0["focus"] == true);
+            (ready && focus).then_some(())
+        });
+        self.app.settle();
+    }
+
+    pub fn reading(&self) {
+        self.app.wait_state("mode", &json!("Preview"));
+        self.app.get("page-preview");
+        self.app.settle();
+    }
+}
+
+/// What the system would open goes to a file instead: [`opened_outside`].
+pub fn with_opener(setup: Setup) -> Setup {
+    let root = setup.root().to_path_buf();
+    let (bin, programs) = (root.join("bin"), root.join("data/applications"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&programs).unwrap();
+    let opener = bin.join("xdg-open");
+    let list = root.join("opened");
+    std::fs::write(&opener, format!("#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\n", list.display())).unwrap();
+    std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let schemes = ["http", "https", "mailto", "tel", "tg"].map(|s| format!("x-scheme-handler/{s}"));
+    std::fs::write(
+        programs.join("e2e-opener.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Opener\nExec={} %u\nMimeType={};\n",
+            opener.display(),
+            schemes.join(";")
+        ),
+    )
+    .unwrap();
+    let defaults: String = schemes.iter().map(|s| format!("{s}=e2e-opener.desktop\n")).collect();
+    std::fs::write(root.join("config/mimeapps.list"), format!("[Default Applications]\n{defaults}")).unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    setup.env("PATH", format!("{}:{path}", bin.display()))
+}
+
+/// Wait until the system was asked to open something that ends like this.
+pub fn opened_outside(app: &App, ending: &str) {
+    app.wait(&format!("{ending} outside"), || {
+        let all = std::fs::read_to_string(app.root().join("opened")).unwrap_or_default();
+        all.lines().any(|l| l.ends_with(ending)).then_some(())
+    });
+}
+
+/// The tooltip or popover for the word under the pointer.
+pub fn point_at(app: &App, word: &str) {
+    let (x, y) = middle(text_at(app, word));
+    app.move_to(x, y);
+    app.move_to(x + 1.0, y);
 }

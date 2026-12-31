@@ -12,6 +12,9 @@ const DEEPEST: u8 = 6;
 /// Marks a [`Look::Room`] that is below its line; the others are above.
 pub const BELOW: u32 = 1 << 31;
 
+/// GTK draws a colour with no alpha at all as if it were opaque.
+const UNSEEN: f32 = 0.004;
+
 /// A colour of a style class, for a tag: tags know no style classes.
 pub fn class_color(class: &str) -> gdk::RGBA {
     gtk::Label::builder().css_classes([class]).build().color()
@@ -19,6 +22,11 @@ pub fn class_color(class: &str) -> gdk::RGBA {
 
 pub struct Tags {
     pub table: gtk::TextTagTable,
+    /// [`Look::Hidden`] in the last line. GTK and GtkSourceView ask for the
+    /// text below the last line, also while they paint, and GTK 4.24 aborts
+    /// there if that line has invisible text: it counts those bytes twice. So
+    /// this text is there, with no width and no height.
+    tiny: gtk::TextTag,
     tags: RefCell<HashMap<Look, gtk::TextTag>>,
     /// The left margin of the view: a tag's margin replaces it.
     margin: Cell<i32>,
@@ -27,8 +35,13 @@ pub struct Tags {
 
 impl Tags {
     pub fn new() -> Self {
-        let tags =
-            Self { table: gtk::TextTagTable::new(), tags: RefCell::default(), margin: Cell::new(0), zoom: Cell::new(1.0) };
+        let tags = Self {
+            table: gtk::TextTagTable::new(),
+            tiny: gtk::TextTag::new(None),
+            tags: RefCell::default(),
+            margin: Cell::new(0),
+            zoom: Cell::new(1.0),
+        };
         // A tag made later wins over an earlier one.
         let quotes = (1..=DEEPEST).map(Look::Quote);
         let headings = (1..=6).map(Look::Heading);
@@ -38,6 +51,9 @@ impl Tags {
         for look in quotes.chain(headings).chain(rest).chain(inline).chain(marks) {
             tags.get(look);
         }
+        tags.tiny.set_size(1);
+        tags.tiny.set_foreground_rgba(Some(&class_color("editor-code").with_alpha(UNSEEN)));
+        tags.table.add(&tags.tiny);
         tags
     }
 
@@ -54,6 +70,16 @@ impl Tags {
         self.table.add(&tag);
         self.tags.borrow_mut().insert(look, tag.clone());
         tag
+    }
+
+    /// The tag for a look in the last line of a page or in another one.
+    pub fn in_line(&self, look: Look, last: bool) -> gtk::TextTag {
+        if last && look == Look::Hidden { self.tiny.clone() } else { self.get(look) }
+    }
+
+    /// Whether the text at `at` is hidden.
+    pub fn hides(&self, at: &gtk::TextIter) -> bool {
+        at.has_tag(&self.get(Look::Hidden)) || at.has_tag(&self.tiny)
     }
 
     /// The background of what the find bar found.
@@ -125,8 +151,7 @@ impl Tags {
             Look::Table => tag.set_family(Some("monospace")),
             Look::Dim => tag.set_foreground_rgba(Some(&class_color("dimmed-text"))),
             Look::Hidden => tag.set_invisible(true),
-            // GTK draws a colour with no alpha at all as if it were opaque.
-            Look::Covered => tag.set_foreground_rgba(Some(&class_color("editor-code").with_alpha(0.004))),
+            Look::Covered => tag.set_foreground_rgba(Some(&class_color("editor-code").with_alpha(UNSEEN))),
             Look::Room(height) if height & BELOW != 0 => tag.set_pixels_below_lines((height & !BELOW) as i32),
             Look::Room(height) => tag.set_pixels_above_lines(height as i32),
             Look::Color(rgb) => {

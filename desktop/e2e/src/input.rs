@@ -67,18 +67,34 @@ impl App {
         self.fake(if down { BUTTON_PRESS_EVENT } else { BUTTON_RELEASE_EVENT }, button, 0, 0);
     }
 
+    /// The pointer comes there before a button goes down, as a hand moves it. A
+    /// tooltip of the place it leaves is a window of its own: it goes first, or
+    /// it would take the press.
+    fn arrive_at(&self, x: f64, y: f64) {
+        // A hand does not jump: GTK takes a popover for the target of a press
+        // only once the pointer has moved in it.
+        self.move_to(x - 1.0, y);
+        self.settle();
+        self.move_to(x, y);
+        // The answer comes after the X server has told the program.
+        self.x.get_input_focus().unwrap().reply().unwrap();
+        self.settle();
+    }
+
     /// Never a double click by accident: two presses at one place are as far
-    /// apart as GTK needs to take them for two.
+    /// apart as GTK needs to take them for two. Presses elsewhere between them
+    /// change nothing: each widget counts its own.
     pub fn press_at(&self, button: u8, (x, y): (f64, f64)) {
         const DOUBLE_CLICK: Duration = Duration::from_millis(420);
-        if let Some((at, (before_x, before_y))) = self.pressed.get()
-            && (before_x - x).abs() < 10.0
-            && (before_y - y).abs() < 10.0
-        {
+        self.arrive_at(x, y);
+        let mut pressed = self.pressed.borrow_mut();
+        pressed.retain(|(at, _)| at.elapsed() < DOUBLE_CLICK);
+        let here = |(before_x, before_y): (f64, f64)| (before_x - x).abs() < 10.0 && (before_y - y).abs() < 10.0;
+        if let Some((at, _)) = pressed.iter().rev().find(|(_, place)| here(*place)) {
             std::thread::sleep(DOUBLE_CLICK.saturating_sub(at.elapsed()));
         }
-        self.pressed.set(Some((Instant::now(), (x, y))));
-        self.move_to(x, y);
+        pressed.push((Instant::now(), (x, y)));
+        drop(pressed);
         self.button(button, true);
         self.button(button, false);
         self.settle();
@@ -115,7 +131,7 @@ impl App {
 
     pub fn double_click(&self, name: &str) {
         let (x, y) = self.target(name);
-        self.move_to(x, y);
+        self.arrive_at(x, y);
         for _ in 0..2 {
             self.button(1, true);
             self.button(1, false);
@@ -131,6 +147,13 @@ impl App {
             self.move_to(from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part);
             // GTK starts a drag only when it sees the pointer on its way.
             std::thread::sleep(Duration::from_millis(8));
+        }
+        // A hand rests before it lets go. Without it a drop comes before its
+        // target saw the pointer, and GTK's text view puts it at the start.
+        for off in [1.0, 0.0, 1.0, 0.0] {
+            self.move_to(to.0 - off, to.1);
+            std::thread::sleep(Duration::from_millis(20));
+            self.settle();
         }
         self.button(1, false);
         self.settle();

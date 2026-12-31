@@ -87,12 +87,15 @@ fn fill(vault: &Path) {
     object(vault, HARDWARE, "a schema:Dataset ;\n\tschema:name \"Hardware\"", &files);
     for (uuid, class, title) in [(GPU, "GPU", "RTX 4090"), (CPU, "CPU", "Ryzen 9")] {
         let slug = title.to_lowercase().replace(' ', "-");
-        let types = format!("a schema:NoteDigitalDocument, <{space}{class}> ;\n\tschema:name \"{title}\" ;\n\tcerbo:slug \"{slug}\"");
+        let types = format!(
+            "a schema:NoteDigitalDocument, <{space}{class}> ;\n\tschema:name \"{title}\" ;\n\tcerbo:slug \"{slug}\""
+        );
         object(vault, uuid, &types, &[("page.md", &format!("# {title}\n"))]);
     }
     let toml = vault.join("cerbo.toml");
     let before = std::fs::read_to_string(&toml).unwrap();
-    std::fs::write(toml, format!("{before}\n[prefixes.hw]\nnamespace = \"{space}\"\nontology = \"{VOCABULARY}\"\n")).unwrap();
+    std::fs::write(toml, format!("{before}\n[prefixes.hw]\nnamespace = \"{space}\"\nontology = \"{VOCABULARY}\"\n"))
+        .unwrap();
 }
 
 fn hardware() -> App {
@@ -388,4 +391,17 @@ fn on_a_phone_the_row_form_has_every_type() {
     app.click("table-class-cancel");
     app.gone("table-class-dialog");
     assert_eq!(app.state("open"), json!(HARDWARE));
+}
+
+#[test]
+fn a_column_with_several_values_in_a_cell_stays_so() {
+    let app = hardware();
+    column_menu(&app, "tags", "Edit Column…");
+    app.get("retype-column-dialog");
+    reveal(&app, "retype-column-multiple");
+    turn(&app, "retype-column-multiple", false);
+    app.click("retype-column-submit");
+    app.wait("the refusal", || app.find("retype-column-message").filter(|m| m.visible() && !m.text().is_empty()));
+    assert!(column(&app, "tags").unwrap().multiple);
+    assert_eq!(cell(&app, 0, "tags"), "gpu\nlinux");
 }

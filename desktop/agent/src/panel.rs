@@ -8,10 +8,11 @@ use crate::store::Store;
 use crate::ui::comment::{self, Bubble};
 use crate::ui::composer::Composer;
 use crate::ui::empty::Empty;
-use crate::ui::feed::{FeedView, Links};
+use crate::ui::feed::FeedView;
 use crate::ui::options::Options;
 use crate::ui::sessions::SessionList;
 use crate::ui::settings::Settings;
+use crate::ui::text_menu::TextMenu;
 use crate::ui::{column, line, only_class, row, say, text};
 use adw::prelude::*;
 use cerbo_services::daemon::ConnectionState;
@@ -43,6 +44,7 @@ pub struct Panel {
     sessions: SessionList,
     settings: Settings,
     bubble: Bubble,
+    text_menu: TextMenu,
     banner: adw::Banner,
     /// The person sees the tab.
     seen: bool,
@@ -184,13 +186,14 @@ impl Component for Panel {
                 News::Service(event @ (AppEvent::Daemon(_) | AppEvent::FromDaemon(_))) => Msg::Service(event.clone()),
                 News::State(Change::Vault) => Msg::VaultChanged,
                 News::State(Change::Lists) => Msg::ListsChanged,
-                News::State(Change::Layout | Change::Main) => Msg::LayoutChanged,
+                News::State(Change::Layout | Change::Main | Change::Mode) => Msg::LayoutChanged,
                 News::Selection => Msg::SelectionChanged,
                 _ => return,
             });
         });
         store.start();
         let bubble = Bubble::new(&cx);
+        let text_menu = TextMenu::new(&cx);
         let model = Panel {
             cx,
             store,
@@ -210,6 +213,7 @@ impl Component for Panel {
             sessions,
             settings,
             bubble,
+            text_menu,
             banner,
             seen: false,
             root,
@@ -245,8 +249,14 @@ impl Component for Panel {
                 // Links still open; only their pictures and titles are missing.
                 Err(e) => eprintln!("Error: could not read the objects for the agent chat: {e}"),
             },
-            Msg::LayoutChanged => self.layout_changed(),
-            Msg::SelectionChanged => self.bubble.update(),
+            Msg::LayoutChanged => {
+                self.layout_changed();
+                self.text_menu.refresh();
+            }
+            Msg::SelectionChanged => {
+                self.bubble.update();
+                self.text_menu.refresh();
+            }
             Msg::ShowChat => self.show_chat(),
             Msg::Toggled => self.draw(),
             Msg::App(msg) => self.request(msg),
@@ -295,8 +305,10 @@ impl Panel {
         };
         self.connection.set_label(words);
         only_class(&self.connection, &["connected", "connecting", "unavailable"], state);
-        self.connection.set_tooltip_text(d.connection.notice.as_deref());
-        say(&self.notice, d.connection.notice.as_deref());
+        // Why there is no daemon, or that an older one was replaced.
+        let more = d.connection.message.as_deref().or(d.connection.notice.as_deref());
+        self.connection.set_tooltip_text(more);
+        say(&self.notice, more);
         self.settings_toggle.set_tooltip_text(Some(&permission::settings_hint(d.permission, &d.host)));
         let ready = view == View::Ready;
         self.new_session.set_sensitive(ready);

@@ -90,8 +90,7 @@ pub fn exit_failure(error: &ServiceError) -> (&'static str, String) {
         );
         ("Commit Not Confirmed", text)
     } else {
-        let text =
-            format!("Cerbo could not commit the vault’s changes: {why}. They stay uncommitted in the vault.");
+        let text = format!("Cerbo could not commit the vault’s changes: {why}. They stay uncommitted in the vault.");
         ("Changes Not Committed", text)
     }
 }

@@ -36,7 +36,9 @@ pub struct Console {
 
 struct Ui {
     text: sourceview5::Buffer,
+    field: sourceview5::View,
     run: gtk::Button,
+    /// In the place of the result after a query that failed.
     error: gtk::Label,
     result: gtk::ScrolledWindow,
     status: gtk::Label,
@@ -108,7 +110,13 @@ impl Console {
     fn allow_run(&self) {
         let has_vault = self.cx.state.read().vault.is_some();
         self.ui.run.set_label(if self.running { "Running…" } else { "Run" });
-        self.ui.run.set_sensitive(!self.running && has_vault && !self.query().trim().is_empty());
+        let can = !self.running && has_vault && !self.query().trim().is_empty();
+        // A button that goes grey loses the focus, and then no key reaches the
+        // dialog, not even Esc.
+        if !can && self.ui.run.has_focus() {
+            self.ui.field.grab_focus();
+        }
+        self.ui.run.set_sensitive(can);
     }
 
     fn run(&mut self, sender: &ComponentSender<Self>) {
@@ -152,19 +160,15 @@ impl Console {
 
     fn answered(&self, vault: &str, answer: Result<SparqlResult, IndexError>, sender: &ComponentSender<Self>) {
         let ui = &self.ui;
-        ui.error.set_visible(false);
         ui.cut.set_visible(false);
-        ui.result.set_visible(true);
         let mut status = String::new();
         let result = match answer {
             Ok(result) => result,
             Err(e) => {
                 let text = error_text(&e);
                 ui.error.set_label(&text);
-                ui.error.set_visible(true);
+                ui.result.set_child(Some(&ui.error));
                 ui.error.announce(&text, gtk::AccessibleAnnouncementPriority::High);
-                ui.result.set_child(None::<&gtk::Widget>);
-                ui.result.set_visible(false);
                 ui.status.set_label("");
                 return;
             }
@@ -287,6 +291,7 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Console>) -
     let error = gtk::Label::builder()
         .name("sparql-error")
         .xalign(0.0)
+        .yalign(0.0)
         .wrap(true)
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .selectable(true)
@@ -296,26 +301,21 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Console>) -
         .margin_end(12)
         .css_classes(["error"])
         .accessible_role(gtk::AccessibleRole::Alert)
-        .visible(false)
         .build();
     let result = gtk::ScrolledWindow::builder().name("sparql-result").vexpand(true).build();
-    let answer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    answer.append(&error);
-    answer.append(&result);
 
     let panes = gtk::Paned::builder()
         .orientation(gtk::Orientation::Vertical)
         .start_child(&field_scroll)
-        .end_child(&answer)
+        .end_child(&result)
         .resize_start_child(false)
         .shrink_start_child(false)
         .shrink_end_child(false)
         .position(150)
         .build();
 
-    let caption = |name: &str| {
-        gtk::Label::builder().name(name).xalign(0.0).wrap(true).css_classes(["caption", "dimmed"]).build()
-    };
+    let caption =
+        |name: &str| gtk::Label::builder().name(name).xalign(0.0).wrap(true).css_classes(["caption", "dimmed"]).build();
     let hint = caption("sparql-hint");
     hint.set_label("Ctrl + ↵ to run · read-only, prefixes predeclared");
     let status = caption("sparql-status");
@@ -356,7 +356,8 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Console>) -
     let input = sender.input_sender().clone();
     let dialogs = cx.dialogs.clone();
     keys.connect_key_pressed(move |_, key, _, state| {
-        let held = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
+        let held =
+            state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK);
         if is_enter(key) && held == gdk::ModifierType::CONTROL_MASK {
             input.emit(Msg::Run);
         } else if key == gdk::Key::Escape && held.is_empty() {
@@ -368,5 +369,5 @@ fn build(cx: &AreaCx, dialog: &adw::Dialog, sender: &ComponentSender<Console>) -
     });
     view.add_controller(keys);
     close_on_press_outside(cx, NAME, dialog, view.upcast_ref());
-    Ui { text, run, error, result, status, cut }
+    Ui { text, field, run, error, result, status, cut }
 }

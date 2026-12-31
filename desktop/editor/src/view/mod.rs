@@ -23,7 +23,7 @@ use blocks::Blocks;
 use cerbo_ui_markdown::{
     Context, Enlarge, LinkTarget, Live, Look, OverlayKind, Overlays, ViewEvent, code_spans, highlight, highlighted,
 };
-use gtk::{gdk, glib, pango};
+use gtk::{gdk, gio, glib, pango};
 use looks::Tags;
 use sourceview5::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -44,7 +44,9 @@ const SMALL_CODE: usize = 4096;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// The text changed; `typed` by the person's keys.
-    Text { typed: bool },
+    Text {
+        typed: bool,
+    },
     /// The caret or the selection moved.
     Caret,
     Link(LinkTarget),
@@ -119,9 +121,17 @@ impl Editor {
         // GTK 4.24 aborts when the pointer is in the space below the text of a
         // line that hides some: `gtk_text_layout_get_iter_at_position` counts
         // the hidden bytes too, and runs into the next line. So every space
-        // is above a line (`fit`). Only the last line may have some below.
+        // is above a line (`fit`). The last line has some below, but nothing
+        // invisible (`Tags::in_line`).
         text.set_has_tooltip(true);
         text.update_property(&[gtk::accessible::Property::Label("Page text")]);
+        // GtkSourceView has entries of its own there.
+        let menu = gio::Menu::new();
+        if let Some(own) = text.extra_menu() {
+            menu.append_section(None, &own);
+        }
+        menu.append_section(None, &cerbo_ui::chat_menu());
+        text.set_extra_menu(Some(&menu));
         let scroller = gtk::ScrolledWindow::builder()
             .name("page-editor-scroller")
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -319,8 +329,17 @@ impl Editor {
 
     /// The text without what is hidden, for tests.
     pub fn shown_text(&self) -> String {
-        let buffer = &self.0.doc.borrow().buffer;
-        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).into()
+        let buffer = self.0.doc.borrow().buffer.clone();
+        let mut at = buffer.end_iter();
+        at.set_line_offset(0);
+        let mut shown: String = buffer.text(&buffer.start_iter(), &at, false).into();
+        while !at.is_end() {
+            if !self.0.tags.hides(&at) {
+                shown.push(at.char());
+            }
+            at.forward_char();
+        }
+        shown
     }
 
     /// The names of the looks at a byte, for tests.
@@ -532,6 +551,7 @@ impl Inner {
             if !end.forward_line() {
                 end = buffer.end_iter();
             }
+            let last = line + 1 == live.lines.len();
             // Slow on a page as a whole, so not for lines that have none.
             if applied[line] != 0 {
                 buffer.remove_all_tags(&start, &end);
@@ -546,7 +566,7 @@ impl Inner {
                     iter.set_line_index(index as i32);
                     iter
                 };
-                buffer.apply_tag(&self.tags.get(piece.look), &at(piece.start), &at(piece.end));
+                buffer.apply_tag(&self.tags.in_line(piece.look, last), &at(piece.start), &at(piece.end));
             }
             applied[line] = *hash;
         }

@@ -10,8 +10,8 @@ use adw::prelude::*;
 use cerbo_core::vault::Vault;
 use cerbo_core::vault_folder::free_folder;
 use cerbo_core::vault_import::{Detection, Format, ImportReport};
-use cerbo_services::AppEvent;
 use cerbo_services::local::ImportTarget;
+use cerbo_services::{AppEvent, ServiceError};
 use cerbo_ui::pick::{Pick, What};
 use cerbo_ui::widgets::Check;
 use cerbo_ui::{AreaCx, News, Question};
@@ -393,6 +393,13 @@ impl Import {
         self.message.set_label(&problem.unwrap_or_default());
     }
 
+    /// The work ended with this. While it ran no button could have the focus,
+    /// and without it the dialog does not hear Esc.
+    fn failed(&self, error: &ServiceError) {
+        self.say(Some(error.to_string()));
+        self.next.grab_focus();
+    }
+
     fn set_busy(self: &Rc<Self>, busy: bool) {
         self.busy.set(busy);
         self.refresh();
@@ -472,7 +479,7 @@ impl Import {
                 self.show_preview(&report);
                 self.go_to(3);
             }
-            Err(e) => self.say(Some(e.to_string())),
+            Err(e) => self.failed(&e),
         }
     }
 
@@ -554,7 +561,7 @@ impl Import {
                     self.vaults.open(id);
                 }
             }
-            Err(e) => self.say(Some(e.to_string())),
+            Err(e) => self.failed(&e),
         }
     }
 }

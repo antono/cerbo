@@ -21,6 +21,14 @@ pub enum Width {
     Whole,
 }
 
+/// The zoom of the interface, which a picture follows. Its own size does not
+/// depend on the person's font.
+fn zoom(settings: &gtk::Settings) -> f64 {
+    let dpi = settings.gtk_xft_dpi();
+    // -1 is "not set": 96 dpi, in 1024ths.
+    if dpi > 0 { dpi as f64 / (96.0 * 1024.0) } else { 1.0 }
+}
+
 mod imp {
     use super::*;
 
@@ -96,6 +104,8 @@ mod imp {
         pub env: OnceCell<Rc<Env>>,
         pub texture: RefCell<Option<gtk::gdk::Texture>>,
         pub size: Cell<(f64, f64)>,
+        /// It has text in it, so it is as large as the text around it.
+        pub with_text: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -113,7 +123,10 @@ mod imp {
 
     impl Paint {
         fn scaled(&self) -> (f64, f64) {
-            let factor = self.env.get().map_or(1.0, |e| e.factor.get());
+            let factor = match self.env.get() {
+                Some(env) if self.with_text.get() => env.factor.get(),
+                _ => zoom(&self.obj().settings()),
+            };
             let (w, h) = self.size.get();
             ((w * factor).max(1.0), (h * factor).max(1.0))
         }
@@ -176,7 +189,7 @@ impl Fit {
 }
 
 glib::wrapper! {
-    /// A texture at its own size, at the zoom of the text, or smaller where there is less room.
+    /// A texture at its own size, at the zoom of the interface, or smaller where there is less room.
     pub struct Paint(ObjectSubclass<imp::Paint>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
@@ -193,6 +206,12 @@ impl Paint {
         paints.retain(|p| p.upgrade().is_some());
         paints.push(paint.downgrade());
         paint
+    }
+
+    /// For a drawing with text in it: as large as the text of the page.
+    pub fn follow_text(&self) {
+        self.imp().with_text.set(true);
+        self.queue_resize();
     }
 
     /// The next picture of an animation, of the same size.

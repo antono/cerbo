@@ -39,6 +39,25 @@ fn named(button: &gtk::MenuButton, text: &str) {
     button.update_property(&[gtk::accessible::Property::Label(text)]);
 }
 
+/// A menu would close at the first click, and several types are often switched
+/// one after another.
+fn types_popover(types: &[(ObjectType, bool)], input: &relm4::Sender<Msg>) -> gtk::Popover {
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let heading = gtk::Label::builder().label("Show Types").xalign(0.0).css_classes(["heading"]).build();
+    list.append(&heading);
+    for &(object_type, on) in types {
+        let check = gtk::CheckButton::builder()
+            .name(format!("tree-filter-{}", object_type.info().plural.to_lowercase()))
+            .label(object_type.info().plural)
+            .active(on)
+            .build();
+        let input = input.clone();
+        check.connect_toggled(move |check| input.emit(Msg::Show(object_type, check.is_active())));
+        list.append(&check);
+    }
+    gtk::Popover::builder().name("tree-filter-menu").css_classes(["tree-types"]).child(&list).build()
+}
+
 impl Head {
     pub fn new(cx: &AreaCx, sidebar: &relm4::Sender<Msg>) -> Self {
         let chosen = gtk::Label::builder()
@@ -63,6 +82,8 @@ impl Head {
                 (state.active_view.clone().unwrap_or_default(), own(&state.views))
             };
             let cx = c.clone();
+            // In a label "_" marks the access key.
+            let all = all.into_iter().map(|(id, title)| (id, title.replace('_', "__")));
             let choices = [(String::new(), ALL_NOTES.to_owned())].into_iter().chain(all);
             let choose = MenuEntry::radio(now, choices, move |id| {
                 let view = Some(id.to_owned()).filter(|id| !id.is_empty());
@@ -95,16 +116,7 @@ impl Head {
         named(&filter, "Show Types");
         let (t, input) = (types.clone(), sidebar.clone());
         filter.set_create_popup_func(move |button| {
-            let entries: Vec<_> = t
-                .borrow()
-                .iter()
-                .map(|&(object_type, on)| {
-                    let input = input.clone();
-                    MenuEntry::check(object_type.info().plural, on, move |on| input.emit(Msg::Show(object_type, on)))
-                })
-                .collect();
-            let menu = Menu::new().titled("Show Types", entries);
-            button.set_popover(Some(&menu_popover("tree-filter-menu", menu)));
+            button.set_popover(Some(&types_popover(&t.borrow(), &input)));
         });
 
         let root = gtk::Box::builder().name("tree-head").css_classes(["tree-head"]).spacing(6).build();

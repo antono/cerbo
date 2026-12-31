@@ -93,7 +93,7 @@ fn shows_a_new_vault_that_cannot_be_made() {
     fs::create_dir(&taken).unwrap();
     fs::write(taken.join("letter.txt"), "137").unwrap();
     let app = start(setup);
-    command(&app, "New Vault");
+    command(&app, "vault.new", "New Vault");
     wait_dialog(&app, "new-vault-dialog");
     app.type_text("Taken");
     fill(&app, "new-vault-path", taken.to_str().unwrap());
@@ -108,7 +108,7 @@ fn shows_a_new_vault_that_cannot_be_made() {
 #[test]
 fn renames_a_vault_and_its_folder() {
     let app = start(Setup::new().vault());
-    command(&app, "Vault Info");
+    command(&app, "vault.info", "Vault Info");
     wait_dialog(&app, "vault-info-dialog");
     app.click("vault-info-rename");
     wait_dialog(&app, "vault-rename-dialog");
@@ -124,6 +124,8 @@ fn renames_a_vault_and_its_folder() {
     app.wait("the new name", || (app.get("toolbar-vault-name").text() == "Lab Book").then_some(()));
     assert!(!app.root().join(VAULT_DIR).exists());
     assert!(registry(&app).contains("lab-book.cerbo"));
+    let readme = fs::read_to_string(folder.join("README.md")).unwrap();
+    assert!(readme.contains("# Lab Book\n"), "{readme}");
     wait_dialog(&app, "vault-info-dialog");
     app.wait("the new folder in the dialog", || has_words(&app, folder.to_str().unwrap()).then_some(()));
     app.key("Escape");
@@ -138,7 +140,7 @@ fn a_rename_onto_another_folder_keeps_the_vault() {
     fs::create_dir(setup.root().join("taken.cerbo")).unwrap();
     fs::write(setup.root().join("taken.cerbo/letter.txt"), "137").unwrap();
     let app = start(setup);
-    command(&app, "Vault Info");
+    command(&app, "vault.info", "Vault Info");
     wait_dialog(&app, "vault-info-dialog");
     app.click("vault-info-rename");
     wait_dialog(&app, "vault-rename-dialog");
@@ -150,4 +152,19 @@ fn a_rename_onto_another_folder_keeps_the_vault() {
     wait_dialog(&app, "vault-info-dialog");
     wait_open(&app, VAULT_ID);
     assert!(app.root().join(VAULT_DIR).join("cerbo.toml").exists());
+}
+
+#[test]
+fn a_folder_named_by_an_id_gets_the_vaults_name() {
+    let setup = Setup::new();
+    let storage = setup.root().join("data/cerbo/vaults");
+    let old = storage.join(OTHER_ID);
+    vault_at(&old, OTHER_ID);
+    setup.register(OTHER_ID, "Old Notes", &old);
+    let app = setup.start();
+    wait_open(&app, OTHER_ID);
+    let new = storage.join("old-notes.cerbo");
+    assert!(new.join("cerbo.toml").exists() && !old.exists());
+    assert!(registry(&app).contains(new.to_str().unwrap()));
+    assert_eq!(app.probe("dialog", json!(null)), json!(null));
 }

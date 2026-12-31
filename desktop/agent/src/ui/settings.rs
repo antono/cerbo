@@ -103,7 +103,9 @@ const MCP_SAVED: &str = "Saved in the vault. New sessions get these.";
 
 impl Settings {
     pub fn new(cx: &AreaCx, store: &Store) -> Self {
-        let page = adw::PreferencesPage::builder().name("agent-settings").build();
+        let page = adw::PreferencesPage::new();
+        // Its own property `name` hides the one of the widget.
+        page.set_widget_name("agent-settings");
         let group = |name: &str, title: &str| {
             let group = adw::PreferencesGroup::builder().name(name).title(title).build();
             page.add(&group);
@@ -409,7 +411,7 @@ impl Inner {
         self.host_switch.set_subtitle(summary.as_deref().unwrap_or(permission::HOST_OFF));
         self.host_list.set_visible(d.host.enabled);
         self.host_add.set_visible(d.host.enabled);
-        self.host_list.remove_all();
+        super::clear_rows(&self.host_list);
         for path in &d.host.paths {
             self.host_list.append(&self.path_row(path));
         }

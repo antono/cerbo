@@ -84,9 +84,8 @@ pub fn curve(from: Point, from_side: Side, to: Point, to_side: Side) -> Curve {
 impl Curve {
     pub fn at(&self, t: f64) -> Point {
         let u = 1.0 - t;
-        let mix = |a: f64, b: f64, c: f64, d: f64| {
-            u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
-        };
+        let mix =
+            |a: f64, b: f64, c: f64, d: f64| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
         (
             mix(self.from.0, self.leave.0, self.arrive.0, self.to.0),
             mix(self.from.1, self.leave.1, self.arrive.1, self.to.1),
@@ -111,7 +110,8 @@ impl Curve {
 
     /// A box that holds the curve.
     pub fn frame(&self) -> Frame {
-        Frame::around([Frame::between(self.from, self.leave), Frame::between(self.arrive, self.to)]).expect("two frames")
+        Frame::around([Frame::between(self.from, self.leave), Frame::between(self.arrive, self.to)])
+            .expect("two frames")
     }
 }
 

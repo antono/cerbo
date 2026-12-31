@@ -7,9 +7,7 @@ use cerbo_core::object::{ObjectEntry, ObjectType};
 use cerbo_core::tree::TreeLayout;
 use cerbo_core::view::{ViewNode, ViewTree};
 use cerbo_services::model::page_tree::{Move, Placement, Step, TreeRow};
-use cerbo_services::model::view_tree::{
-    append_object, drop_view_node, drop_view_node_at_root, move_at, remove_at,
-};
+use cerbo_services::model::view_tree::{append_object, drop_view_node, drop_view_node_at_root, move_at, remove_at};
 use cerbo_services::{ServiceError, ServiceResult, Services};
 use cerbo_ui::{AppMsg, AreaCx, LeaveReason, Mode, OpenHow, OpenRequest, Toast};
 
@@ -337,8 +335,12 @@ mod tests {
 
     #[test]
     fn after_a_deletion_the_first_other_note_opens() {
-        let objects =
-            [object("d", ObjectType::Database), object("m", ObjectType::Memory), object("a", ObjectType::Note), object("b", ObjectType::Note)];
+        let objects = [
+            object("d", ObjectType::Database),
+            object("m", ObjectType::Memory),
+            object("a", ObjectType::Note),
+            object("b", ObjectType::Note),
+        ];
         assert_eq!(first_page(&objects, "a").as_deref(), Some("b"));
         assert_eq!(first_page(&objects, "d").as_deref(), Some("a"));
         assert_eq!(first_page(&objects[..3], "a"), None);

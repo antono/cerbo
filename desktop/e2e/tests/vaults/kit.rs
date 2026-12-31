@@ -1,8 +1,13 @@
 //! What the tests of the vaults area share.
 
+#[path = "../../../../core/tests/support/mock_git_http.rs"]
+mod mock_git_http;
+
 use cerbo_gtk_e2e::*;
+use mock_git_http::MockGitHttp;
 use serde_json::json;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -22,14 +27,16 @@ pub fn start(setup: Setup) -> App {
     app
 }
 
-/// Run a command of the app from the search dialog.
-pub fn command(app: &App, words: &str) {
+/// Run the command `id` from the search dialog, where these words find it.
+pub fn command(app: &App, id: &str, words: &str) {
     app.key("ctrl+shift+p");
     wait_dialog(app, "search-dialog");
     app.type_text(words);
-    app.settle();
-    std::thread::sleep(Duration::from_millis(400));
-    app.key("Return");
+    let row = format!("search-row-{id}");
+    app.wait(&format!("the command {id} alone"), || {
+        (app.find(&row).is_some() && app.find("search-row-search.pages").is_none()).then_some(())
+    });
+    app.click(&row);
     app.wait("the search to close", || (app.probe("dialog", json!(null)) != json!("search-dialog")).then_some(()));
 }
 
@@ -115,14 +122,63 @@ pub fn vault_at(path: &Path, id: &str) {
     fs::write(file, text.replace(VAULT_ID, id)).unwrap();
 }
 
-/// A bare repository with a vault of this id in it.
-pub fn remote_vault(root: &Path, name: &str, id: &str) -> PathBuf {
-    let (work, bare) = (root.join("work").join(name), root.join("srv").join(name));
+/// A vault with everything in `.cerbo/`, as before the flat layout.
+pub fn old_vault(path: &Path, id: &str) {
+    fs::create_dir_all(path.join(".cerbo")).unwrap();
+    copy_dir(&repo().join("test-vault.cerbo/vault"), &path.join(".cerbo/objects"));
+    fs::write(path.join(".cerbo/vault.toml"), format!("id = \"{id}\"\n")).unwrap();
+    fs::write(path.join(".gitignore"), ".cerbo/index.sqlite\n").unwrap();
+}
+
+/// Commit this folder and answer a bare clone of it, `srv/<name>`.
+pub fn served(root: &Path, work: &Path, name: &str) -> PathBuf {
+    let bare = root.join("srv").join(name);
     fs::create_dir_all(root.join("srv")).unwrap();
-    vault_at(&work, id);
-    commit_all(&work);
+    commit_all(work);
     git(root, &["clone", "--quiet", "--bare", work.to_str().unwrap(), bare.to_str().unwrap()]);
     bare
+}
+
+/// A bare repository with a vault of this id in it.
+pub fn remote_vault(root: &Path, name: &str, id: &str) -> PathBuf {
+    let work = root.join("work").join(name);
+    vault_at(&work, id);
+    served(root, &work, name)
+}
+
+/// Serves `srv/` to ann, whose token is `tok-137`.
+pub fn private_server(root: &Path) -> MockGitHttp {
+    fs::create_dir_all(root.join("srv")).unwrap();
+    let server = MockGitHttp::start(&root.join("srv"));
+    server.with(|s| s.require_auth = Some(mock_git_http::basic("ann", "tok-137")));
+    server
+}
+
+/// The sign-in question in front, alone: the one before has gone.
+pub fn wait_sign_in(app: &App) {
+    wait_dialog(app, "git-sign-in-dialog");
+    app.wait("one sign-in question", || (texts(app, "git-sign-in-username").len() == 1).then_some(()));
+    app.settle();
+}
+
+/// A file manager that only notes in `shown` what it was asked for.
+pub fn with_file_manager(setup: Setup) -> Setup {
+    let (bin, log) = (setup.root().join("bin"), setup.root().join("shown"));
+    fs::create_dir(&bin).unwrap();
+    let script = bin.join("xdg-open");
+    fs::write(&script, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display())).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+    setup.env("PATH", format!("{}:{path}", bin.display()))
+}
+
+/// Wait until the file manager was asked `times` times, always for `folder`.
+pub fn wait_shown(app: &App, times: usize, folder: &Path) {
+    let log = app.root().join("shown");
+    let text = app.wait(&format!("folder {times} to be shown"), || {
+        fs::read_to_string(&log).ok().filter(|t| t.lines().count() == times)
+    });
+    assert!(text.lines().all(|line| Path::new(line) == folder), "{text}");
 }
 
 /// A picture for a person to look at, once nothing moves any more.
@@ -140,4 +196,15 @@ pub fn on_phone(app: &App, file: &str, names: &[&str]) {
     }
     crate::kit::shot(app, file);
     app.as_desktop();
+}
+
+/// Click a switch and wait until it has turned: GTK moves its knob first and
+/// only then changes its value, so a button pressed at once sends the old one.
+pub fn turn(app: &App, name: &str, on: bool) {
+    app.click(name);
+    let inside = format!("/{name}/");
+    app.wait(&format!("{name} to be {}", if on { "on" } else { "off" }), || {
+        let knob = |n: &Node| n.0["type"] == "GtkSwitch" && n.0["path"].as_str().is_some_and(|p| p.contains(&inside));
+        app.tree().iter().find(|n| knob(n)).filter(|n| n.0["active"] == on).map(|_| ())
+    });
 }

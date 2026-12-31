@@ -5,6 +5,7 @@ use cerbo_core::canvas::{Canvas, Node as Card, NodeType, canvas_read};
 use cerbo_core::canvas_edit::{CanvasOp, canvas_edit};
 use cerbo_gtk_e2e::*;
 use serde_json::json;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use viewers::*;
 
@@ -136,7 +137,7 @@ fn it_opens_to_read_only() {
 fn text_and_object_cards_are_added() {
     let app = writing();
     app.click("canvas-add-text");
-    app.get("canvas-text-dialog");
+    focused(&app, "canvas-text-input");
     app.type_text("From the test");
     app.screenshot("canvas-text-dialog.png");
     app.key("ctrl+Return");
@@ -148,7 +149,7 @@ fn text_and_object_cards_are_added() {
     assert!(near(at.0, area.0, 3.0) && near(at.1, area.1, 3.0), "{at:?} is not {area:?}");
 
     app.click("canvas-add-object");
-    app.get("canvas-object-dialog");
+    focused(&app, "canvas-object-search");
     app.type_text("ann");
     app.get(&format!("canvas-object-row-{ANN}"));
     app.screenshot("canvas-object-dialog.png");
@@ -204,7 +205,7 @@ fn a_card_is_deleted_with_its_edges() {
 fn a_link_card_takes_only_a_web_address() {
     let app = writing();
     app.click("canvas-add-link");
-    app.get("canvas-link-dialog");
+    focused(&app, "canvas-link-input");
     app.type_text("not an address");
     app.key("Return");
     app.get("canvas-link-dialog");
@@ -222,7 +223,7 @@ fn a_link_card_takes_only_a_web_address() {
 fn an_edge_label_is_edited() {
     let app = writing();
     app.double_click("canvas-edge-label-e1");
-    app.get("canvas-label-dialog");
+    focused(&app, "canvas-label-input");
     app.key("ctrl+a");
     app.type_text("schema:about");
     app.screenshot("canvas-label-dialog.png");
@@ -236,7 +237,7 @@ fn an_edge_label_is_edited() {
 fn a_text_card_is_edited() {
     let app = writing();
     app.double_click("canvas-card-t1");
-    app.get("canvas-text-dialog");
+    focused(&app, "canvas-text-input");
     app.key("ctrl+a");
     app.type_text("Changed");
     app.click_text("Save");
@@ -355,8 +356,19 @@ fn on_a_phone_everything_is_in_reach() {
     app.get("canvas-card-t1");
     write_mode(&app);
     app.as_phone();
-    for name in ["canvas-add-text", "canvas-add-object", "canvas-add-link", "canvas-edit", "canvas-delete",
-        "canvas-undo", "canvas-redo", "canvas-zoom-in", "canvas-zoom-out", "canvas-fit", "canvas-board"] {
+    for name in [
+        "canvas-add-text",
+        "canvas-add-object",
+        "canvas-add-link",
+        "canvas-edit",
+        "canvas-delete",
+        "canvas-undo",
+        "canvas-redo",
+        "canvas-zoom-in",
+        "canvas-zoom-out",
+        "canvas-fit",
+        "canvas-board",
+    ] {
         app.expect_on_screen(name);
     }
     let [_, y, _, h] = app.get("canvas-board").bounds();
@@ -365,6 +377,7 @@ fn on_a_phone_everything_is_in_reach() {
     app.click("canvas-fit");
     app.screenshot("canvas-phone.png");
     app.click("canvas-add-text");
+    focused(&app, "canvas-text-input");
     app.type_text("On the phone");
     app.expect_on_screen("canvas-text-submit");
     app.expect_on_screen("canvas-text-cancel");
@@ -399,12 +412,15 @@ fn an_empty_canvas_says_what_to_do() {
 fn the_title_is_changed_in_place() {
     let app = board();
     app.click("viewer-title");
-    app.get("viewer-title-input");
+    focused(&app, "viewer-title-input");
     app.type_text("Map");
     app.key("Return");
-    app.wait("the new title", || (cerbo_core::object::object_list(&ctx(&app)).unwrap().iter().any(|o| o.title == "Map")).then_some(()));
+    app.wait("the new title", || {
+        (cerbo_core::object::object_list(&ctx(&app)).unwrap().iter().any(|o| o.title == "Map")).then_some(())
+    });
     app.get_text("Map");
     app.click("viewer-title");
+    focused(&app, "viewer-title-input");
     app.type_text("Dropped");
     app.key("Escape");
     app.get_text("Map");
@@ -417,4 +433,31 @@ fn it_follows_the_dark_style() {
     write_mode(&app);
     app.click("canvas-card-t1");
     app.screenshot("canvas-dark.png");
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_says_so() {
+    let app = writing();
+    let dir = folder(&app).join("vault").join(CANVAS);
+    let allow = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o555);
+    app.click("canvas-card-f2");
+    app.key("Delete");
+    app.wait("the message", || app.find("canvas-message").filter(|m| m.text().starts_with("Not saved: ")));
+    // The message slides in and pushes the board down: the card at its lower
+    // end may be out of view then, until the board is fitted again.
+    app.wait("the message in its place", || {
+        let height = || app.find("canvas-message").map(|m| m.bounds()[3]);
+        let before = height()?;
+        app.settle();
+        (before > 1.0 && height() == Some(before)).then_some(())
+    });
+    app.click("canvas-fit");
+    app.expect_on_screen("canvas-card-f2");
+    assert_eq!(saved(&app).nodes.len(), 4);
+    allow(0o755);
+    app.click("canvas-card-f2");
+    app.key("Delete");
+    saves(&app, "the deletion", |c| c.nodes.len() == 3);
+    app.wait("the message to go", || (app.get("canvas-message").bounds()[3] < 1.0).then_some(()));
 }

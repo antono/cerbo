@@ -161,7 +161,9 @@ pub fn board_ops(base: &Canvas, now: &Canvas) -> Vec<CanvasOp> {
             ops.push(CanvasOp::RemoveEdge { id: edge.id.clone() });
         }
     }
-    ops.extend(base.nodes.iter().filter(|n| gone.contains(n.id.as_str())).map(|n| CanvasOp::RemoveNode { id: n.id.clone() }));
+    ops.extend(
+        base.nodes.iter().filter(|n| gone.contains(n.id.as_str())).map(|n| CanvasOp::RemoveNode { id: n.id.clone() }),
+    );
 
     let mut updates = Vec::new();
     for node in &now.nodes {
@@ -385,7 +387,10 @@ mod tests {
         let mut now = board();
         node(&mut now, "idea").text = Some("Better idea".into());
         node(&mut now, "idea").extra.clear();
-        assert_eq!(ops(&now), json!([{"kind": "updateNode", "id": "idea", "fields": {"text": "Better idea", "future": null}}]));
+        assert_eq!(
+            ops(&now),
+            json!([{"kind": "updateNode", "id": "idea", "fields": {"text": "Better idea", "future": null}}])
+        );
         let mut now = board();
         now.edges[1].label = Some("schema:author".into());
         assert_eq!(ops(&now), json!([{"kind": "updateEdge", "id": "e2", "fields": {"label": "schema:author"}}]));
@@ -393,7 +398,10 @@ mod tests {
         assert_eq!(saved.edges[1].extra["x_note"], json!(true));
         let mut now = board();
         (now.edges[0].to_node, now.edges[0].to_side) = ("web".into(), Some("top".into()));
-        assert_eq!(ops(&now), json!([{"kind": "updateEdge", "id": "e1", "fields": {"toNode": "web", "toSide": "top"}}]));
+        assert_eq!(
+            ops(&now),
+            json!([{"kind": "updateEdge", "id": "e1", "fields": {"toNode": "web", "toSide": "top"}}])
+        );
     }
 
     #[test]

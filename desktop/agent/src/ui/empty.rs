@@ -47,7 +47,9 @@ impl Empty {
             View::NoAgent => self.no_agent(&new.2),
             View::SignedOut(AgentKind::Agilo) => {
                 let form = AgiloForm::new(&self.cx, &self.store, false);
-                let page = adw::PreferencesPage::builder().name("agent-empty-agilo").build();
+                let page = adw::PreferencesPage::new();
+                // Its own property `name` hides the one of the widget.
+                page.set_widget_name("agent-empty-agilo");
                 form.groups().iter().for_each(|g| page.add(g));
                 self.agilo.replace(Some(form));
                 page.upcast()

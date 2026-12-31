@@ -52,6 +52,40 @@ fn a_vault_without_git_has_no_indicator() {
     std::thread::sleep(std::time::Duration::from_secs(1));
     assert!(app.find("git-status").is_none());
     assert!(app.find("vault-history-button").is_none());
+    // Neither has the list of commands what needs a repository.
+    app.key("ctrl+shift+p");
+    app.wait("the commands", || app.find("search-row-search.pages"));
+    app.type_text("git");
+    app.get("search-row-git.credentials");
+    for id in ["git.commit", "git.sync"] {
+        assert!(app.find(&format!("search-row-{id}")).is_none(), "{id}");
+    }
+}
+
+#[test]
+fn commit_and_sync_are_commands_too() {
+    let setup = repository();
+    with_remote(&setup);
+    let app = start_clean(setup);
+    edit_page(&app, "from the keyboard");
+    wait_indicator(&app, "1 change to commit");
+    // The dialog takes the place of the search.
+    command(&app, "git.commit", "Commit Changes");
+    app.get("commit-dialog");
+    app.gone("search-dialog");
+    app.get("commit-subject");
+    app.key("Escape");
+    app.gone("commit-dialog");
+
+    // Sync cannot leave changes behind, so it asks for the commit first.
+    command(&app, "git.sync", "Sync With Remote");
+    app.get("commit-sync-why");
+    app.key("ctrl+Return");
+    app.gone("commit-dialog");
+    wait_notice(&app, "Synced: local commits pushed.");
+    close_notice(&app);
+    command(&app, "git.sync", "Sync With Remote");
+    wait_notice(&app, "Already up to date.");
 }
 
 #[test]
@@ -179,9 +213,12 @@ fn an_agent_that_does_not_answer_is_not_waited_for() {
     edit_page(&app, "trip");
     wait_indicator(&app, "1 change to commit");
     open_dialog(&app);
-    eventually("the note", || {
-        app.find("commit-draft-note")?.text().starts_with("The agent did not answer within 30 seconds").then_some(())
+    // Other words here mean that nobody was asked, or that the agent failed.
+    let note = eventually("the note", || {
+        let note = app.find("commit-draft-note")?.text().to_owned();
+        (!note.starts_with("The agent is drafting")).then_some(note)
     });
+    assert!(note.starts_with("The agent did not answer within 30 seconds"), "{note}");
     assert_eq!(app.get("commit-body").text(), "");
     app.click("commit-confirm");
     app.gone("commit-dialog");

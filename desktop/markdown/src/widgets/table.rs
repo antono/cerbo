@@ -127,7 +127,8 @@ impl TableGrid {
         let grid = gtk::Grid::builder().css_classes(["markdown-grid"]).build();
         let root = gtk::ScrolledWindow::builder()
             .name("markdown-table")
-            .css_classes(["markdown-table"])
+            // The shadows at the edges say that there is more to scroll to.
+            .css_classes(["markdown-table", "undershoot-start", "undershoot-end"])
             .vscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
             .propagate_natural_width(true)

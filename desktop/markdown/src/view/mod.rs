@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
-use text::{Owner, PageText};
+use text::{Address, Owner, PageText};
 
 /// Where the page is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +98,7 @@ struct Inner {
     /// Where a jump went. The text above it gets its true height only later,
     /// so it is put in its place again until that ends.
     target: RefCell<Option<(gtk::TextMark, Instant)>>,
-    address: gtk::Popover,
+    address: Address,
     address_text: gtk::Label,
     /// The link under the pointer.
     hover: Cell<Option<(usize, usize)>>,
@@ -192,14 +192,7 @@ impl MarkdownView {
             .max_width_chars(64)
             .build();
         // No tooltip: it must be there for the keyboard's focus too.
-        let address = gtk::Popover::builder()
-            .name("link-href-popover")
-            .autohide(false)
-            .has_arrow(false)
-            .can_focus(false)
-            .can_target(false)
-            .child(&address_text)
-            .build();
+        let address = Address::new("link-href-popover", &address_text);
         address.set_position(gtk::PositionType::Bottom);
         address.set_offset(0, 6);
         address.set_parent(&view);
@@ -426,6 +419,7 @@ impl Inner {
             }
             at.set((x, y, n));
             if let Some(me) = me.upgrade() {
+                me.view.set_pressed_child(!me.is_on_text(x, y));
                 me.unfocus_link();
                 me.address.popdown();
                 // Now, not at the release: with its second press the text view
@@ -446,7 +440,15 @@ impl Inner {
         view.add_controller(click);
 
         // The wheel's button opens links as well, as in a browser.
+        // The text view takes this button to paste, so claim it first.
         let middle = gtk::GestureClick::builder().button(gdk::BUTTON_MIDDLE).build();
+        middle.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let me = self.me.clone();
+        middle.connect_pressed(move |middle, _, x, y| {
+            if me.upgrade().is_some_and(|me| me.link_at(x, y).is_some()) {
+                middle.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
         let me = self.me.clone();
         middle.connect_released(move |_, _, x, y| {
             if let Some(me) = me.upgrade()
@@ -559,6 +561,10 @@ impl Inner {
         view.insert_action_group("markdown", Some(&group));
         let menu = gio::Menu::new();
         menu.append(Some("Copy as Markdown"), Some("markdown.copy-markdown"));
+        // The chat has a menu of its own for this.
+        if self.kind == ViewKind::Page {
+            menu.append_section(None, &cerbo_ui::chat_menu());
+        }
         view.set_extra_menu(Some(&menu));
 
         let me = self.me.clone();

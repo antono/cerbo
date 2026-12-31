@@ -34,12 +34,8 @@ fn the_shortcuts_dialog_opens_and_closes() {
     let app = open();
     app.key("F1");
     app.get("shortcuts-dialog");
-    let texts: Vec<String> = app
-        .tree()
-        .iter()
-        .skip_while(|n| n.name() != "shortcuts-dialog")
-        .map(|n| n.text().to_owned())
-        .collect();
+    let texts: Vec<String> =
+        app.tree().iter().skip_while(|n| n.name() != "shortcuts-dialog").map(|n| n.text().to_owned()).collect();
     let mut last = 0;
     for section in ["General", "Navigation", "Sidebar", "Preview"] {
         if let Some(at) = texts.iter().position(|t| t == section) {
@@ -153,4 +149,6 @@ fn choices_are_written_when_they_are_made() {
     app.wait_state("treeShown", &json!(true));
     app.key("Escape");
     kept(&app, "ui.toml", "leftSidebarVisible = false");
+    app.key("ctrl+t");
+    kept(&app, "ui.toml", "theme = \"dark\"");
 }

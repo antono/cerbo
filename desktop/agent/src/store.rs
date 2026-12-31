@@ -27,9 +27,9 @@ use std::time::{Duration, Instant};
 
 /// Events asked for in one call.
 const PAGE: usize = 500;
-/// A fast stream is drawn once per batch.
 /// The title of a session before its first message.
 const UNNAMED: &str = "New session";
+/// A fast stream is drawn once per batch.
 const BATCH: Duration = Duration::from_millis(40);
 const START_LIMIT: Duration = Duration::from_secs(60);
 /// Where the chosen agent is kept in the settings of this computer.

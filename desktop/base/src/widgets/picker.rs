@@ -53,7 +53,6 @@ struct ListInner {
     index: RefCell<FuzzyIndex>,
     /// The text field, which tells assistive technology what is marked.
     field: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
-    rows: RefCell<Vec<(u32, glib::WeakRef<gtk::Widget>)>>,
     /// Whether a row is marked before an arrow was pressed.
     eager: Cell<bool>,
     picked: RefCell<Option<Handler>>,
@@ -128,7 +127,6 @@ impl ChoiceList {
             all: RefCell::default(),
             index: RefCell::default(),
             field: RefCell::default(),
-            rows: RefCell::default(),
             eager: Cell::new(true),
             picked: RefCell::default(),
         }));
@@ -137,7 +135,7 @@ impl ChoiceList {
             item.set_focusable(false);
             item.set_child(Some(&row()));
         });
-        let (weak, prefix) = (Rc::downgrade(&me.0), format!("{name}-row-"));
+        let prefix = format!("{name}-row-");
         factory.connect_bind(move |_, item| {
             let Some(item) = item.downcast_ref::<gtk::ListItem>() else { return };
             let (Some(choice), Some(child)) = (choice_of(item), item.child().and_downcast::<gtk::Box>()) else {
@@ -147,17 +145,6 @@ impl ChoiceList {
             child.set_widget_name(&format!("{prefix}{}", choice.id));
             item.set_accessible_label(&choice.label);
             item.set_accessible_description(choice.detail.as_deref().unwrap_or(""));
-            if let Some(me) = weak.upgrade() {
-                me.rows.borrow_mut().push((item.position(), child.upcast::<gtk::Widget>().downgrade()));
-                me.announce();
-            }
-        });
-        let weak = Rc::downgrade(&me.0);
-        factory.connect_unbind(move |_, item| {
-            let child = item.downcast_ref::<gtk::ListItem>().and_then(|i| i.child());
-            if let Some(me) = weak.upgrade() {
-                me.rows.borrow_mut().retain(|(_, row)| row.upgrade().is_some_and(|r| Some(r) != child));
-            }
         });
         let weak = Rc::downgrade(&me.0);
         me.0.list.connect_activate(move |_, position| {
@@ -293,18 +280,15 @@ impl ListInner {
         }
     }
 
-    /// The focus is in the field, so the field says which row is marked.
+    /// The focus is in the field, so the field says which row is marked. The
+    /// relation `ActiveDescendant` would do it, but GTK 4.24 keeps a dead
+    /// pointer to the row when the list drops it, and crashes.
     fn announce(&self) {
         let Some(field) = self.field.borrow().as_ref().and_then(glib::WeakRef::upgrade) else { return };
-        let marked = self.marks.selected();
-        let row = self.rows.borrow().iter().find(|(p, _)| *p == marked).and_then(|(_, row)| row.upgrade());
-        // The accessible object of the row is the list item around our child.
-        match row.and_then(|r| r.parent()) {
-            Some(row) => {
-                field.update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
-            }
-            None => field.reset_relation(gtk::AccessibleRelation::ActiveDescendant),
-        }
+        // A list that fills before its window is shown has nobody to tell.
+        let Some(choice) = self.at(self.marks.selected()).filter(|_| field.is_mapped()) else { return };
+        let text = choice.detail.map_or(choice.label.clone(), |detail| format!("{}, {detail}", choice.label));
+        field.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
     }
 }
 

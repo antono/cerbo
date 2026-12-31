@@ -37,10 +37,7 @@ fn quitting_lists_what_is_not_saved_and_saves_it_from_there() {
 
     app.key("ctrl+q");
     app.get("quit-dialog");
-    assert_eq!(
-        app.get("quit-temporary-note").text(),
-        "3 temporary objects were not saved and will be deleted:"
-    );
+    assert_eq!(app.get("quit-temporary-note").text(), "3 temporary objects were not saved and will be deleted:");
     app.get_text("Note · Other");
     app.get(&format!("quit-temporary-row-{elsewhere}"));
     app.screenshot("quit.png");

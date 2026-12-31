@@ -2,8 +2,8 @@
 
 use crate::layout::peeks;
 use cerbo_ui::Dialogs;
-use gtk::prelude::*;
 use gtk::gdk;
+use gtk::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

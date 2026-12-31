@@ -22,7 +22,12 @@ pub struct Env {
 #[derive(Debug, Clone, PartialEq)]
 enum Look {
     Text(String),
-    Object { uuid: String, title: String, icon: &'static str, page: bool },
+    Object {
+        uuid: String,
+        title: String,
+        icon: &'static str,
+        page: bool,
+    },
     Missing,
     /// Not of this vault, or no link at all.
     Foreign(String),
@@ -170,7 +175,8 @@ fn follow(cx: &AreaCx, target: LinkTarget) {
 
 fn column() -> gtk::Box {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    for set in [gtk::Box::set_margin_top, gtk::Box::set_margin_bottom, gtk::Box::set_margin_start, gtk::Box::set_margin_end]
+    for set in
+        [gtk::Box::set_margin_top, gtk::Box::set_margin_bottom, gtk::Box::set_margin_start, gtk::Box::set_margin_end]
     {
         set(&column, 12);
     }

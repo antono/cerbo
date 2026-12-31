@@ -1,10 +1,11 @@
 use crate::kit::*;
+use crate::sshd::{Sshd, new_key};
 use cerbo_gtk_e2e::*;
 use serde_json::json;
 use std::fs;
 
 fn ask(app: &App) {
-    command(app, "Add Vault From Git");
+    command(app, "vault.clone", "Add Vault From Git");
     wait_dialog(app, "clone-vault-dialog");
 }
 
@@ -115,4 +116,92 @@ fn an_empty_repository_gets_a_new_vault() {
     assert!(folder.join("cerbo.toml").exists());
     assert!(git_says(&folder, &["remote", "get-url", "origin"]).ends_with("fresh.cerbo.git"));
     assert_ne!(app.state("vault"), json!(null));
+}
+
+#[test]
+fn a_private_repository_asks_for_a_token_until_it_is_right() {
+    let setup = Setup::new().vault();
+    remote_vault(setup.root(), "lab.cerbo.git", OTHER_ID);
+    let server = private_server(setup.root());
+    let app = start(setup);
+    let folder = app.root().join("data/cerbo/vaults/lab.cerbo");
+    ask(&app);
+    fill(&app, "clone-url", &server.url("lab.cerbo.git"));
+    app.key("Return");
+    wait_sign_in(&app);
+    wait_enabled(&app, "git-sign-in-submit", false);
+    shot(&app, "vaults-clone-sign-in.png");
+    app.key("Escape");
+    wait_dialog(&app, "clone-vault-dialog");
+    app.get("clone-vault-message");
+    assert!(!folder.exists());
+
+    app.click("clone-vault-submit");
+    wait_sign_in(&app);
+    wait_words(&app, "Sign In and Clone");
+    fill(&app, "git-sign-in-username", "ann");
+    fill(&app, "git-sign-in-token", "wrong-137");
+    app.click("git-sign-in-submit");
+    wait_words(&app, "The server refused that user name and token.");
+    wait_sign_in(&app);
+    assert_eq!(app.get("git-sign-in-username").text(), "ann");
+    assert_eq!(app.get("git-sign-in-token").text(), "", "a token is never kept");
+    on_phone(&app, "vaults-clone-sign-in-phone.png", &["git-sign-in-token", "git-sign-in-submit"]);
+    fill(&app, "git-sign-in-token", "tok-137");
+    app.key("Return");
+    wait_open(&app, OTHER_ID);
+    wait_no_dialog(&app);
+    let config = fs::read_to_string(folder.join(".git/config")).unwrap();
+    assert!(!config.contains("tok-137") && !app.log().contains("tok-137"));
+}
+
+#[test]
+fn cloning_over_ssh_asks_about_the_host_and_the_key() {
+    let setup = Setup::new().vault();
+    let bare = remote_vault(setup.root(), "lab.cerbo.git", OTHER_ID);
+    let key = new_key(&setup.root().join("ssh/id_ed25519"), "pass-137");
+    let sshd = Sshd::start(&key);
+    let app = start(setup);
+    let known_hosts = app.root().join("ssh/known_hosts");
+    ask(&app);
+    fill(&app, "clone-url", &sshd.url(&bare));
+    app.key("Return");
+    wait_dialog(&app, "ssh-host-dialog");
+    assert_eq!(app.get("ssh-host-fingerprint").text(), sshd.fingerprint());
+    app.key("Escape");
+    wait_dialog(&app, "clone-vault-dialog");
+    app.get("clone-vault-message");
+    assert!(!fs::read_to_string(&known_hosts).unwrap_or_default().contains("127.0.0.1"));
+
+    app.click("clone-vault-submit");
+    wait_dialog(&app, "ssh-host-dialog");
+    on_phone(&app, "vaults-clone-ssh-host-phone.png", &["ssh-host-fingerprint"]);
+    app.click_text("Trust and Clone");
+    wait_dialog(&app, "ssh-passphrase-dialog");
+    wait_words(&app, "Unlock and Clone");
+    fill(&app, "ssh-passphrase-input", "pass-137");
+    app.key("Return");
+    wait_open(&app, OTHER_ID);
+    wait_no_dialog(&app);
+    assert!(fs::read_to_string(&known_hosts).unwrap().contains("127.0.0.1"));
+    assert!(app.root().join("data/cerbo/vaults/lab.cerbo/cerbo.toml").exists());
+}
+
+#[test]
+fn an_old_vault_is_kept_and_asks_for_its_migration() {
+    let setup = Setup::new().vault();
+    let work = setup.root().join("work");
+    old_vault(&work, OTHER_ID);
+    let bare = served(setup.root(), &work, "old.cerbo.git");
+    let app = start(setup);
+    ask(&app);
+    fill(&app, "clone-url", bare.to_str().unwrap());
+    app.key("Return");
+    wait_dialog(&app, "migration-dialog");
+    assert!(registry(&app).contains(OTHER_ID));
+    assert_eq!(app.state("vault"), json!(VAULT_ID));
+    turn(&app, "migration-git", false);
+    app.click("migration-submit");
+    wait_open(&app, OTHER_ID);
+    assert!(app.root().join("data/cerbo/vaults/old.cerbo/cerbo.toml").exists());
 }

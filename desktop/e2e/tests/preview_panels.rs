@@ -6,24 +6,6 @@ use cerbo_gtk_e2e::*;
 use preview_files::*;
 use serde_json::json;
 
-fn headings(app: &App) -> Vec<String> {
-    let rows = app.tree().into_iter().filter(|n| n.name() == "outline-item" && n.visible());
-    rows.map(|n| n.0["tooltip"].as_str().unwrap_or_default().to_owned()).collect()
-}
-
-fn current(app: &App) -> Option<String> {
-    let mut rows = app.tree().into_iter().filter(|n| n.name() == "outline-item");
-    rows.find(|n| n.has_class("current")).map(|n| n.0["tooltip"].as_str().unwrap_or_default().to_owned())
-}
-
-fn chapters() -> String {
-    let mut text = "Before all.\n\n```\n# not a heading\n```\n\nThe Book\n========\n\n##\n\n".to_string();
-    for i in 1..=30 {
-        text.push_str(&format!("## Chapter {i}\n\n### Part {i}\n\n{}", "Words of it.\n\n".repeat(6)));
-    }
-    text
-}
-
 #[test]
 fn the_outline_lists_and_jumps() {
     let it = alone(&[("Book", &chapters()), ("Plain", "Only words.\n")]);
@@ -98,6 +80,10 @@ fn attachments_are_listed_copied_and_deleted() {
 
     app.click("attachment-delete");
     app.get_text("Delete Attachment?");
+    for button in ["Cancel", "Delete"] {
+        let [x, y, w, h] = at_rest(app, button);
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= f64::from(PHONE.0) && y + h <= f64::from(PHONE.1), "{button}");
+    }
     app.screenshot("preview-delete-phone.png");
     app.click_text("Cancel");
     app.gone("delete-attachment");

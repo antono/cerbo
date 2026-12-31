@@ -217,9 +217,7 @@ mod tests {
     #[test]
     fn a_page_is_known_in_any_case_and_a_term_of_it_is_no_page() {
         with_names(|n| {
-            let is_page = |iri: String| {
-                matches!(n.cell(Some(&json!({ "type": "uri", "value": iri }))), Cell::Page { uuid, .. } if uuid == PAGE)
-            };
+            let is_page = |iri: String| matches!(n.cell(Some(&json!({ "type": "uri", "value": iri }))), Cell::Page { uuid, .. } if uuid == PAGE);
             assert!(is_page(format!("cerbo://{VAULT}/{}", PAGE.to_uppercase())));
             assert!(is_page(format!("cerbo:///{PAGE}")));
             assert!(!is_page(format!("cerbo://{VAULT}/{PAGE}#Term")));

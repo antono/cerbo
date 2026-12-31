@@ -246,10 +246,8 @@ mod tests {
 
     #[test]
     fn the_agent_gets_titles_as_data_and_the_comment_last() {
-        let conflicts = [
-            a_conflict("b1", "Berlin \"trip\"", ConflictKind::Text),
-            a_conflict("b2", "X", ConflictKind::Deleted),
-        ];
+        let conflicts =
+            [a_conflict("b1", "Berlin \"trip\"", ConflictKind::Text), a_conflict("b2", "X", ConflictKind::Deleted)];
         let prompt = agent_prompt(&conflicts, "  prefer the remote's wording  ");
         assert!(prompt.contains("stopped on 2 conflicts."));
         assert!(prompt.contains(r#"- text conflict of the object "b1" (titled "Berlin \"trip\"")"#));

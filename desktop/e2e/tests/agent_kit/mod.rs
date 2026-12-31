@@ -51,6 +51,21 @@ pub fn start(what: Value) -> App {
     open(setup(&what))
 }
 
+/// The page the tests of this area work on; `turns` gets its uuid.
+pub const VENDORS: &str = "# Vendors\n\nAlpha costs 100.\n\nBeta costs less.\n";
+
+/// [`start`] with the page "Vendors" open.
+pub fn start_at_vendors(turns: impl FnOnce(&str) -> Value) -> (App, String) {
+    let setup = setup(&json!({}));
+    let page = add_page(setup.root(), &setup.vault_path(), "Vendors", None, VENDORS);
+    script(setup.root(), "opencode", &turns(&page));
+    let app = setup.arg(format!("cerbo:///{page}")).start();
+    app.wait_state("open", &json!(page));
+    show(&app);
+    app.get("agent-composer");
+    (app, page)
+}
+
 /// Bring the tab to the front.
 pub fn show(app: &App) {
     if app.find("right-tab-agent").is_none() {
@@ -106,7 +121,9 @@ pub fn answer(app: &App, ok: bool) {
 /// Leave what was there and begin with an empty chat.
 pub fn new_session(app: &App) {
     app.click("agent-new-session");
-    app.wait("an empty chat", || (all(app, "agent-message").is_empty() && app.find("agent-feed-empty").is_some()).then_some(()));
+    app.wait("an empty chat", || {
+        (all(app, "agent-message").is_empty() && app.find("agent-feed-empty").is_some()).then_some(())
+    });
 }
 
 /// The sessions in the list, from the top.
@@ -150,11 +167,12 @@ pub fn reach(app: &App, page: &str, name: &str) {
 pub fn permit(app: &App, level: &str) {
     settings(app);
     let row = format!("agent-permission-{level}");
+    let before = app.get(&row).0["active"] == true;
     press(app, "agent-settings", &row);
-    app.settle();
-    if app.find("agent-permission-confirm-dialog").is_some() {
+    if level != "read" && !before {
+        wait_dialog(app, Some("agent-permission-confirm-dialog"));
         app.click_text("Allow");
-        app.gone("agent-permission-confirm-dialog");
+        wait_dialog(app, None);
     }
     app.wait("the permission", || (app.get(&row).0["active"] == true).then_some(()));
     app.click("agent-settings-toggle");
@@ -175,9 +193,133 @@ pub fn phone(app: &App) {
     app.expect_on_screen("agent-composer");
 }
 
-/// What is on the screen now, for a failed step.
-pub fn shot(app: &App, name: &str) {
+/// The middle of `text` in the text view `widget`, once it rests there.
+pub fn place_of(app: &App, widget: &str, text: &str) -> (f64, f64) {
+    let [x, y, w, h] = box_of(app, widget, text);
+    (x + w / 2.0, y + h / 2.0)
+}
+
+/// `x, y, width, height` of `text` in the text view `widget`, once it rests.
+pub fn box_of(app: &App, widget: &str, text: &str) -> [f64; 4] {
+    let read = || {
+        let place = app.probe("text.place", json!({ "widget": widget, "text": text }));
+        place.as_array().map(|p| std::array::from_fn::<f64, 4, _>(|i| p[i].as_f64().unwrap()))
+    };
+    app.wait(&format!("“{text}” to rest in {widget}"), || {
+        let before = read()?;
+        app.settle();
+        (read() == Some(before)).then_some(before)
+    })
+}
+
+/// Select `text` in the text view `widget` with the mouse.
+pub fn select(app: &App, widget: &str, text: &str) {
+    let [x, y, w, h] = box_of(app, widget, text);
+    app.drag((x + 1.0, y + h / 2.0), (x + w - 1.0, y + h / 2.0));
     app.settle();
-    app.screenshot(&format!("dbg-{name}.png"));
-    eprintln!("{name}: {:?}", texts(app, "agent-message-text"));
+}
+
+/// Go on once the front dialog is `name`, or none for `None`.
+pub fn wait_dialog(app: &App, name: Option<&str>) {
+    app.wait(&format!("the dialog {name:?}"), || (app.probe("dialog", Value::Null).as_str() == name).then_some(()));
+    if let Some(name) = name {
+        // It is in front before the first step of its opening shows its content.
+        let below = format!("/{name}/");
+        let is_in = |n: &Node| n.0["type"] == "GtkButton" && n.0["path"].as_str().is_some_and(|p| p.contains(&below));
+        let button = || app.tree().iter().find(|n| n.visible() && is_in(n)).map(Node::bounds);
+        app.wait(&format!("the content of {name}"), || {
+            let before = button()?;
+            app.settle();
+            (button() == Some(before)).then_some(())
+        });
+    }
+    app.settle();
+}
+
+/// Click the one at `index` of the widgets with this name, once it rests.
+pub fn press_nth(app: &App, name: &str, index: usize) {
+    let at = app.wait(&format!("{name} {index} to rest"), || {
+        let before = all(app, name).get(index)?.bounds();
+        app.settle();
+        let now = all(app, name).get(index)?.clone();
+        (now.enabled() && now.bounds() == before).then(|| now.center())
+    });
+    app.press_at(1, at);
+}
+
+/// The texts below a widget, in one string.
+pub fn inside(app: &App, name: &str) -> String {
+    let (own, below) = (format!("/{name}"), format!("/{name}/"));
+    let is_in = |n: &Node| n.0["path"].as_str().is_some_and(|p| p.ends_with(&own) || p.contains(&below));
+    app.tree().iter().filter(|n| n.visible() && is_in(n)).map(Node::text).collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the switch in the row `name` is on.
+pub fn is_on(app: &App, name: &str) -> bool {
+    let below = format!("/{name}/");
+    app.wait(&format!("the switch of {name}"), || {
+        let switch = |n: &Node| n.0["type"] == "GtkSwitch" && n.0["path"].as_str().is_some_and(|p| p.contains(&below));
+        app.tree().iter().find(|n| switch(n)).map(|n| n.0["active"] == true)
+    })
+}
+
+pub fn wait_on(app: &App, name: &str, on: bool) {
+    app.wait(&format!("{name} on = {on}"), || (is_on(app, name) == on).then_some(()));
+}
+
+pub fn wait_text(app: &App, name: &str, wanted: &str) {
+    app.wait(&format!("{name} = {wanted:?}"), || (app.find(name)?.text() == wanted).then_some(()));
+}
+
+pub fn wait_tooltip(app: &App, name: &str, wanted: &str) {
+    app.wait(&format!("{name} with the tooltip {wanted:?}"), || {
+        all(app, name).iter().any(|n| n.0["tooltip"] == wanted).then_some(())
+    });
+}
+
+/// Every text the agent said, whole, as the daemon stored it: what the `echo`
+/// step answers is the prompt the agent got.
+pub fn stored(app: &App) -> Vec<String> {
+    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => files(&path, out),
+                Ok(_) if path.extension().is_some_and(|e| e == "jsonl") => out.push(path),
+                _ => {}
+            }
+        }
+    }
+    fn echoes(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::String(s) if s.starts_with("echo: ") => out.push(s.clone()),
+            Value::Array(all) => all.iter().for_each(|v| echoes(v, out)),
+            Value::Object(all) => all.values().for_each(|v| echoes(v, out)),
+            _ => {}
+        }
+    }
+    let (mut logs, mut out) = (Vec::new(), Vec::new());
+    for dir in ["cache", "data", "state"] {
+        files(&app.root().join(dir), &mut logs);
+    }
+    for log in logs {
+        let text = std::fs::read_to_string(log).unwrap_or_default();
+        text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).for_each(|v| echoes(&v, &mut out));
+    }
+    out
+}
+
+/// The prompt that has `part` in it, once the agent got it.
+pub fn wait_prompt(app: &App, part: &str) -> String {
+    app.wait(&format!("a prompt with {part:?}"), || stored(app).into_iter().find(|t| t.contains(part)))
+}
+
+pub fn png(size: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, size, size);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let pixels: Vec<u8> = (0..size * size).flat_map(|_| [20, 60, 220]).collect();
+    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    out
 }

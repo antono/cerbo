@@ -190,3 +190,93 @@ fn looks_right_in_the_dark() {
     wait_dialog(&app, "vault-selector-dialog");
     shot(&app, "vaults-selector-dark.png");
 }
+
+#[test]
+fn several_missing_vaults_go_at_once() {
+    let setup = three();
+    for folder in ["Second.cerbo", "Gone.cerbo"] {
+        fs::remove_dir_all(setup.root().join(folder)).unwrap();
+    }
+    let app = start(setup);
+    app.key("ctrl+o");
+    wait_dialog(&app, "vault-selector-dialog");
+    wait_words(&app, "Remove Missing (2)");
+    app.click("vault-selector-remove-missing");
+    wait_dialog(&app, "vault-remove-dialog");
+    wait_words(&app, "Remove 2 Vaults From List?");
+    wait_words(&app, "“Second”, “Gone”");
+    app.click_text("Remove");
+    wait_dialog(&app, "vault-selector-dialog");
+    app.gone("vault-selector-remove-missing");
+    assert_eq!(texts(&app, "vault-row").len(), 1);
+    assert_eq!(registry(&app).matches("[[vaults]]").count(), 1);
+}
+
+#[test]
+fn arrows_choose_the_answer() {
+    let app = start(three());
+    app.key("ctrl+o");
+    wait_dialog(&app, "vault-selector-dialog");
+    app.key("End");
+    wait_focus(&app, "Gone.cerbo");
+    app.key("Delete");
+    wait_dialog(&app, "vault-remove-dialog");
+    // There and back again: Cancel.
+    app.key("Right");
+    app.key("Left");
+    app.key("Return");
+    wait_dialog(&app, "vault-selector-dialog");
+    wait_focus(&app, "Gone.cerbo");
+    assert!(registry(&app).contains(THIRD_ID));
+    app.key("Delete");
+    wait_dialog(&app, "vault-remove-dialog");
+    app.key("x");
+    app.key("Right");
+    app.key("Return");
+    app.wait("the vault to go", || (!registry(&app).contains(THIRD_ID)).then_some(()));
+}
+
+#[test]
+fn the_folder_is_shown_in_the_file_manager() {
+    let app = start(with_file_manager(Setup::new().vault()));
+    app.key("ctrl+o");
+    wait_dialog(&app, "vault-selector-dialog");
+    app.click("vault-selector-show-folder");
+    wait_shown(&app, 1, &app.vault());
+    wait_no_dialog(&app);
+    command(&app, "vault.showFolder", "Show Folder");
+    wait_shown(&app, 2, &app.vault());
+    command(&app, "vault.info", "Vault Info");
+    wait_dialog(&app, "vault-info-dialog");
+    app.click("vault-info-show-folder");
+    wait_shown(&app, 3, &app.vault());
+}
+
+#[test]
+fn enter_adds_the_first_vault() {
+    let setup = Setup::new();
+    let path = setup.root().join("notes.cerbo");
+    vault_at(&path, OTHER_ID);
+    let app = setup.picks(&[path.to_str().unwrap()]).start();
+    app.key("ctrl+o");
+    wait_dialog(&app, "vault-selector-dialog");
+    app.get("vault-selector-empty");
+    assert!(app.find("vault-selector-show-folder").is_none(), "no vault is open");
+    app.key("Return");
+    wait_open(&app, OTHER_ID);
+    wait_no_dialog(&app);
+}
+
+#[test]
+fn the_footer_adds_a_vault() {
+    let setup = Setup::new().vault();
+    let path = setup.root().join("notes.cerbo");
+    vault_at(&path, OTHER_ID);
+    let app = start(setup.picks(&[path.to_str().unwrap()]));
+    app.key("ctrl+o");
+    wait_dialog(&app, "vault-selector-dialog");
+    app.click("vault-selector-add");
+    wait_open(&app, OTHER_ID);
+    wait_no_dialog(&app);
+    assert_eq!(registry(&app).matches("[[vaults]]").count(), 2);
+}

@@ -4,13 +4,13 @@
 use super::message::{Draft, changed_note, clean_body};
 use super::status::{Mode, change_count, mode, status_line};
 use super::{Git, identity};
-use cerbo_core::rpc::{CODE_CONFLICT, CODE_TIMED_OUT};
+use crate::forms::focus_lost;
+use adw::prelude::*;
+use cerbo_core::rpc::{AgentKind, CODE_CONFLICT, CODE_TIMED_OUT};
 use cerbo_services::daemon::{ConnectionState, DraftRequest};
 use cerbo_ui::widgets::keep_with;
 use cerbo_ui::{AppMsg, Change, GitState, LeaveReason, News};
-use gtk::prelude::*;
 use gtk::{gdk, glib};
-use adw::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -115,7 +115,7 @@ impl Commit {
             .child(&vault_info)
             .build();
 
-        let why = paragraph("commit-sync-why", "dim-label");
+        let why = paragraph("commit-sync-why", "dimmed");
         why.set_label(
             "Sync moves commits, not loose edits: these changes are committed first, then Cerbo pulls new commits \
              from the remote and pushes yours.",
@@ -144,7 +144,7 @@ impl Commit {
             .right_margin(12)
             .build();
         body.update_property(&[gtk::accessible::Property::Label("Description")]);
-        let placeholder = paragraph("commit-placeholder", "dim-label");
+        let placeholder = paragraph("commit-placeholder", "dimmed");
         placeholder.set_valign(gtk::Align::Start);
         placeholder.set_can_target(false);
         for set in [gtk::Label::set_margin_top, gtk::Label::set_margin_start, gtk::Label::set_margin_end] {
@@ -156,11 +156,11 @@ impl Commit {
             .overflow(gtk::Overflow::Hidden)
             .build();
         field.add_overlay(&placeholder);
-        let note = paragraph("commit-draft-note", "dim-label");
+        let note = paragraph("commit-draft-note", "dimmed");
         let use_draft = gtk::Button::builder().name("commit-use-draft").label("_Use the Draft").use_underline(true);
         let use_draft = use_draft.halign(gtk::Align::Start).build();
         let late = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).visible(false).build();
-        let came_late = paragraph("commit-late", "dim-label");
+        let came_late = paragraph("commit-late", "dimmed");
         say(&came_late, "The agent’s draft came after you started writing.");
         late.append(&came_late);
         late.append(&use_draft);
@@ -303,7 +303,11 @@ impl Commit {
                     me.render();
                 }
             };
-            if apply { narrow.connect_apply(run) } else { narrow.connect_unapply(run) };
+            if apply {
+                narrow.connect_apply(run)
+            } else {
+                narrow.connect_unapply(run)
+            };
         }
         self.dialog.add_breakpoint(narrow);
 
@@ -426,9 +430,7 @@ impl Commit {
         self.git.refresh();
         let Some(prompt) = self.request.borrow().as_ref().map(|r| r.prompt.clone()) else { return };
         self.body.grab_focus();
-        let agent = cx.state.read().chosen_agent;
-        let connected = cx.services.daemon_status().state == ConnectionState::Connected;
-        let Some(agent) = agent.filter(|_| connected) else {
+        let Some(agent) = self.agent().await else {
             self.draft.replace(Draft::NoAgent);
             return self.render();
         };
@@ -449,6 +451,21 @@ impl Commit {
             Some(text) => self.fill(&text),
             None => self.render(),
         }
+    }
+
+    /// Who drafts. Right after the start the daemon is connected, but it is
+    /// not known yet which agents there are.
+    async fn agent(&self) -> Option<AgentKind> {
+        let cx = self.git.cx();
+        let connected = || cx.services.daemon_status().state == ConnectionState::Connected;
+        for _ in 0..50 {
+            if !connected() || !cx.state.read().agents.is_empty() {
+                break;
+            }
+            glib::timeout_future(Duration::from_millis(100)).await;
+        }
+        let agent = cx.state.read().chosen_agent;
+        agent.filter(|_| connected())
     }
 
     /// What the button at the top and Ctrl+Enter do.
@@ -475,6 +492,9 @@ impl Commit {
             self.commit(then_sync).await;
             self.committing.set(false);
             self.render();
+            if focus_lost(self.git.cx(), NAME) && !(self.body.is_mapped() && self.body.grab_focus()) {
+                self.vault_info.grab_focus();
+            }
         });
     }
 

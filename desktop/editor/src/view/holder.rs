@@ -36,13 +36,13 @@ mod imp {
         pub fn size(&self) -> (i32, i32) {
             let child = self.child.borrow();
             let Some(child) = child.as_ref() else { return (0, 0) };
-            let width = child.measure(gtk::Orientation::Horizontal, -1).1;
+            let (least, width, ..) = child.measure(gtk::Orientation::Horizontal, -1);
             let height = child.measure(gtk::Orientation::Vertical, width).1;
             let limit = self.limit.get();
             if limit == 0 || height <= limit {
                 return (width, height);
             }
-            let width = (width as f64 * limit as f64 / height as f64).round() as i32;
+            let width = ((width as f64 * limit as f64 / height as f64).round() as i32).max(least);
             (width, child.measure(gtk::Orientation::Vertical, width).1)
         }
     }

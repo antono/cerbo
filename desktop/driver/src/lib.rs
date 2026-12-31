@@ -262,5 +262,9 @@ fn text_of(w: &gtk::Widget) -> Option<String> {
     if let Some(b) = w.downcast_ref::<gtk::Button>() {
         return b.label().map(Into::into).or_else(|| w.tooltip_text().map(Into::into));
     }
+    // Not a `GtkButton`: it has one inside.
+    if let Some(b) = w.downcast_ref::<gtk::MenuButton>() {
+        return b.label().map(Into::into).or_else(|| w.tooltip_text().map(Into::into));
+    }
     None
 }

@@ -205,6 +205,8 @@ A widget of our own needs a reason. Add yours here.
 | `Fit` | `cerbo-ui-markdown` | a table or picture inside the text must be as wide as the page, which `GtkTextView` does not tell its children |
 | `Paint` | `cerbo-ui-markdown` | a `GtkPicture` ignores the zoom of the text |
 | `TableGrid` | `cerbo-ui-markdown` | `GtkColumnView` cannot wrap cells to a natural column width or be as tall as its rows |
+| `Board` | `cerbo-ui-viewers` | the canvas: nothing pans, zooms and drags widgets on a plane, or draws the edges between them |
+| `Graph` | `cerbo-ui-viewers` | the schema of an ontology: classes on a plane with the lines between them, laid out by the program |
 
 ### The Markdown view
 

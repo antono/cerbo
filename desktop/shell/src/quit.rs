@@ -6,8 +6,14 @@ use cerbo_core::object::{ObjectEntry, ObjectType};
 use cerbo_services::daemon::ConnectionState;
 use cerbo_services::{ServiceResult, Services};
 use cerbo_ui::{AppMsg, AreaCx, Question, icons};
+use gtk::glib;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
+
+/// How long the daemon may take to name them. One that hangs must not keep the
+/// app from quitting, without a word, for the minute a call can take.
+const ANSWER: Duration = Duration::from_secs(2);
 
 /// A temporary object, of any vault.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +61,10 @@ fn unsaved(s: &Services, open: Option<&str>) -> ServiceResult<Vec<Unsaved>> {
 pub async fn confirm(cx: &AreaCx) -> bool {
     let open = cx.state.read().vault.clone();
     let id = open.clone();
-    let mut found = cx.wait(move |s| unsaved(s, id.as_deref())).await.unwrap_or_else(|e| {
+    let asked = Box::pin(cx.wait(move |s| unsaved(s, id.as_deref())));
+    let answer = glib::future_with_timeout(ANSWER, asked).await;
+    let answer = answer.unwrap_or_else(|_| Err("the daemon does not answer".into()));
+    let mut found = answer.unwrap_or_else(|e| {
         eprintln!("Error: could not list the temporary objects: {e}");
         Vec::new()
     });

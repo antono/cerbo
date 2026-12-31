@@ -95,10 +95,11 @@ pub fn mode(has_remote: bool, changes: bool) -> Mode {
 pub fn status_line(status: &GitStatus, now: DateTime<Utc>) -> String {
     let mut parts = vec![status.branch.clone().unwrap_or_else(|| "detached HEAD".into())];
     if status.has_remote {
-        let arrows: Vec<_> = [some(status.ahead).map(|n| format!("↑{n}")), some(status.behind).map(|n| format!("↓{n}"))]
-            .into_iter()
-            .flatten()
-            .collect();
+        let arrows: Vec<_> =
+            [some(status.ahead).map(|n| format!("↑{n}")), some(status.behind).map(|n| format!("↓{n}"))]
+                .into_iter()
+                .flatten()
+                .collect();
         parts.push(match arrows.is_empty() {
             true if unpublished(status) => "not on the remote yet".into(),
             true => "up to date".into(),

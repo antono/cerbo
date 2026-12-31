@@ -126,7 +126,7 @@ impl Section {
     }
 }
 
-/// "Similar notes", with its steps and buttons.
+/// "Similar Notes", with its steps and buttons.
 pub struct SimilarSection {
     section: Section,
     steps: gtk::Box,
@@ -141,7 +141,7 @@ pub struct SimilarSection {
 impl SimilarSection {
     /// `press(true)` asks for the list again, `press(false)` makes embeddings.
     pub fn new(open: impl Fn(String) + 'static, press: impl Fn(bool) + 'static) -> Self {
-        let section = Section::new("similar", "Similar notes", open);
+        let section = Section::new("similar", "Similar Notes", open);
         let step = gtk::Label::builder()
             .name("similar-step")
             .xalign(0.0)

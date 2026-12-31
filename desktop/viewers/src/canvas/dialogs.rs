@@ -126,7 +126,8 @@ pub fn ask_object(cx: &AreaCx, canvas: &str, done: impl Fn(String) + 'static) {
     let header = adw::HeaderBar::new();
     let view = adw::ToolbarView::builder().content(&content).build();
     view.add_top_bar(&header);
-    let dialog = adw::Dialog::builder().title("Add an Object").content_width(460).content_height(480).child(&view).build();
+    let dialog =
+        adw::Dialog::builder().title("Add an Object").content_width(460).content_height(480).child(&view).build();
     dialog.set_focus(Some(&entry));
 
     let shown = list.clone();
@@ -136,7 +137,9 @@ pub fn ask_object(cx: &AreaCx, canvas: &str, done: impl Fn(String) + 'static) {
     let (marks, weak) = (list.clone(), dialog.downgrade());
     keys.connect_key_pressed(move |_, key, _, state| {
         if key == gdk::Key::Escape {
-            weak.upgrade().iter().for_each(|d| { d.close(); });
+            weak.upgrade().iter().for_each(|d| {
+                d.close();
+            });
             return glib::Propagation::Stop;
         }
         if marks.key(key, state) { glib::Propagation::Stop } else { glib::Propagation::Proceed }

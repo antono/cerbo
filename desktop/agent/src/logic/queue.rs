@@ -90,10 +90,6 @@ impl Queues {
             }
         }
     }
-
-    pub fn clear(&mut self) {
-        self.by_session.clear();
-    }
 }
 
 /// Whether a new message waits: the agent is busy, or older ones wait.

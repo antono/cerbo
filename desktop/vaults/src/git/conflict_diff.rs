@@ -40,7 +40,7 @@ pub(super) fn build(conflict: &Conflict, take: impl Fn(String) + 'static) -> Opt
     let segments = segments(conflict)?;
     let total = segments.iter().filter(|s| matches!(s, Segment::Place(_))).count();
     let root = gtk::Box::builder().name("conflict-diff").orientation(gtk::Orientation::Vertical).spacing(12).build();
-    let progress = gtk::Label::builder().name("conflict-diff-progress").css_classes(["dim-label", "numeric"]).build();
+    let progress = gtk::Label::builder().name("conflict-diff-progress").css_classes(["dimmed", "numeric"]).build();
     let head = adw::WrapBox::builder().child_spacing(12).line_spacing(6).build();
     head.append(&side("This machine", "error", true));
     head.append(&side("The remote", "success", false));
@@ -51,7 +51,7 @@ pub(super) fn build(conflict: &Conflict, take: impl Fn(String) + 'static) -> Opt
     let hint = gtk::Label::builder()
         .name("conflict-diff-undecided")
         .label("Decide every conflict to use the text.")
-        .css_classes(["dim-label"])
+        .css_classes(["dimmed"])
         .xalign(0.0)
         .wrap(true)
         .build();
@@ -78,7 +78,7 @@ pub(super) fn build(conflict: &Conflict, take: impl Fn(String) + 'static) -> Opt
                         &gtk::Label::builder()
                             .name("conflict-diff-hidden")
                             .label(note)
-                            .css_classes(["dim-label", "caption"])
+                            .css_classes(["dimmed", "caption"])
                             .xalign(0.0)
                             .build(),
                     );

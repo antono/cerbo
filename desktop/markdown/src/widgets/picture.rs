@@ -122,6 +122,7 @@ pub(crate) fn diagram_view(env: &Rc<Env>, holder: &adw::Bin, source: &str) {
         match drawn {
             Ok(d) => {
                 let paint = Paint::new(&env, &d.texture, d.width, d.height);
+                paint.follow_text();
                 let open = button("mermaid-diagram", &paint, "Enlarge", "Diagram");
                 open.connect_clicked(move |_| (env.on)(ViewEvent::Enlarge(Enlarge::Diagram(source.clone()))));
                 holder.set_child(Some(&open));

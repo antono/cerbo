@@ -20,12 +20,28 @@ pub enum Drag {
     /// The view, from this camera.
     Pan(Camera),
     /// These cards; the board as it was.
-    Move { cards: BTreeSet<String>, before: Box<Canvas> },
-    Resize { card: String, right: bool, lower: bool, before: Box<Canvas> },
+    Move {
+        cards: BTreeSet<String>,
+        before: Box<Canvas>,
+    },
+    Resize {
+        card: String,
+        right: bool,
+        lower: bool,
+        before: Box<Canvas>,
+    },
     /// A new edge from a handle to a point of the window.
-    Connect { card: String, side: Side, to: Point },
+    Connect {
+        card: String,
+        side: Side,
+        to: Point,
+    },
     /// A box over what is to be selected.
-    Select { from: Point, to: Point, with: Selection },
+    Select {
+        from: Point,
+        to: Point,
+        with: Selection,
+    },
 }
 
 impl Drag {

@@ -1,15 +1,13 @@
 //! What a remote may want to know before it lets us in: a user name and a
 //! token, the passphrase of a key, or whether a host is the right one.
 
+use adw::prelude::*;
 use cerbo_core::git::ssh::HostKey;
-use cerbo_core::rpc::{
-    CODE_AUTH_REQUIRED, CODE_SSH_HOST_UNKNOWN, CODE_SSH_PASSPHRASE_REQUIRED, GitAuth, SshAnswer,
-};
+use cerbo_core::rpc::{CODE_AUTH_REQUIRED, CODE_SSH_HOST_UNKNOWN, CODE_SSH_PASSPHRASE_REQUIRED, GitAuth, SshAnswer};
 use cerbo_services::daemon::RemoteAnswer;
 use cerbo_services::{ServiceError, ServiceResult};
 use cerbo_ui::widgets::{Check, Form};
 use cerbo_ui::{AreaCx, Question};
-use adw::prelude::*;
 use relm4::tokio::sync::oneshot;
 use std::cell::RefCell;
 use std::path::Path;

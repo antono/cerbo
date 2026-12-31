@@ -13,19 +13,22 @@ by `parity.py` (`--missing` lists what is left).
 
 ## 2. Areas
 
-- [ ] 2.1 Shell
-- [ ] 2.2 Tree
-- [ ] 2.3 Editor
-- [ ] 2.4 Preview
-- [ ] 2.5 Viewers
-- [ ] 2.6 Knowledge
-- [ ] 2.7 Vaults and git
-- [ ] 2.8 Agent
+- [x] 2.1 Shell
+- [x] 2.2 Tree
+- [x] 2.3 Editor
+- [x] 2.4 Preview
+- [x] 2.5 Viewers
+- [x] 2.6 Knowledge
+- [x] 2.7 Vaults and git
+- [x] 2.8 Agent
+
+Decided with the user on the way: `[[Title]]` is plain text, only `cerbo:` links are
+internal links; quitting asks only when something would be lost.
 
 ## 3. Integration
 
-- [ ] 3.1 All areas in one app, cross-area flows work
-- [ ] 3.2 E2e scenarios of every area, desktop and phone size
+- [x] 3.1 All areas in one app, cross-area flows work
+- [x] 3.2 E2e scenarios of every area, desktop and phone size
 - [ ] 3.3 Nix package `cerbo-gtk` and flake checks
 
 ## 4. Verification

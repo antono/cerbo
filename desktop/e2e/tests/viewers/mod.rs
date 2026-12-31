@@ -75,6 +75,16 @@ pub fn write_mode(app: &App) {
     app.wait_state("mode", &json!("Write"));
 }
 
+/// Wait until what is typed goes into this field: a dialog gives the focus to
+/// its field a moment after it is on screen.
+pub fn focused(app: &App, name: &str) {
+    let inside = |n: &Node| {
+        let path = n.0["path"].as_str().unwrap_or("");
+        n.0["focus"] == true && (path.ends_with(&format!("/{name}")) || path.contains(&format!("/{name}/")))
+    };
+    app.wait(&format!("the focus on {name}"), || app.tree().iter().any(inside).then_some(()));
+}
+
 pub fn near(a: f64, b: f64, by: f64) -> bool {
     (a - b).abs() <= by
 }
@@ -98,6 +108,17 @@ pub fn text_in(app: &App, name: &str) -> String {
 
 pub fn shows(app: &App, name: &str, text: &str) {
     app.wait(&format!("{name} to show {text:?}"), || text_in(app, name).contains(text).then_some(()));
+}
+
+/// Click a switch and wait until it has turned: GTK moves its knob first and
+/// only then changes its value, so a button pressed at once sends the old one.
+pub fn turn(app: &App, name: &str, on: bool) {
+    app.click(name);
+    let inside = format!("/{name}/");
+    app.wait(&format!("{name} to be {}", if on { "on" } else { "off" }), || {
+        let knob = |n: &Node| n.0["type"] == "GtkSwitch" && n.0["path"].as_str().is_some_and(|p| p.contains(&inside));
+        app.tree().iter().find(|n| knob(n)).filter(|n| n.0["active"] == on).map(|_| ())
+    });
 }
 
 /// Turn the wheel until the widget is in the visible part of what scrolls it.

@@ -23,8 +23,9 @@ pub(super) fn build(git: &Git) -> (gtk::Widget, gtk::Button) {
             .build()
     };
     let title = label("object-diff-title", "title-2");
-    let about = label("object-diff-about", "dim-label");
-    let files = gtk::Box::builder().name("object-diff-text").orientation(gtk::Orientation::Vertical).spacing(24).build();
+    let about = label("object-diff-about", "dimmed");
+    let files =
+        gtk::Box::builder().name("object-diff-text").orientation(gtk::Orientation::Vertical).spacing(24).build();
     let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
     content.append(&title);
     content.append(&about);
@@ -98,7 +99,7 @@ pub(super) fn build(git: &Git) -> (gtk::Widget, gtk::Button) {
                             part.append(view.widget());
                         }
                         None => {
-                            let note = label("object-diff-too-large", "dim-label");
+                            let note = label("object-diff-too-large", "dimmed");
                             note.set_label("This file is too large to show its changes.");
                             part.append(&note);
                         }

@@ -1,6 +1,9 @@
 //! What the tests of the sidebar share.
 #![allow(dead_code)]
 
+use cerbo_core::CerboContext;
+use cerbo_core::object::ObjectEntry;
+use cerbo_core::view::{ViewNode, view_create};
 use cerbo_gtk_e2e::*;
 use serde_json::json;
 
@@ -92,16 +95,9 @@ pub fn focused(app: &App) -> Option<String> {
 }
 
 pub fn expect_focus(app: &App, name: &str) {
-    let mut last = None;
-    for _ in 0..200 {
-        last = focused(app);
-        if last.as_deref() == Some(name) {
-            return;
-        }
-        app.settle();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!("the focus is on {last:?}, not {name}");
+    app.wait(&format!("the focus on {name}, not {:?}", focused(app)), || {
+        (focused(app).as_deref() == Some(name)).then_some(())
+    });
 }
 
 /// A point in the row at this part of its height.
@@ -147,4 +143,76 @@ pub fn in_field(app: &App, field: &str) {
 /// `ui.toml` as the app left it.
 pub fn saved(app: &App) -> String {
     std::fs::read_to_string(app.root().join("config/cerbo/ui.toml")).unwrap()
+}
+
+// ── The vault as another program sees it ────────────────────────────────────
+
+pub fn ctx(app: &App) -> CerboContext {
+    vault_ctx(app.root(), &app.vault())
+}
+
+pub fn object(app: &App, uuid: &str) -> Option<ObjectEntry> {
+    cerbo_core::object::object_list(&ctx(app)).unwrap().into_iter().find(|o| o.uuid == uuid)
+}
+
+pub fn node(uuid: &str) -> ViewNode {
+    ViewNode::Object { uuid: uuid.into() }
+}
+
+/// A view of the person's own.
+pub fn view(setup: &Setup, title: &str, nodes: &[ViewNode]) -> String {
+    view_create(&vault_ctx(setup.root(), &setup.vault_path()), title, nodes, &|_| Ok(Vec::new())).unwrap()
+}
+
+pub fn show_view(app: &App, title: &str) {
+    app.click("view-switcher-select");
+    app.get("view-switcher-menu");
+    app.click_text(title);
+    app.wait(&format!("the view {title}"), || (app.get("view-switcher-title").text() == title).then_some(()));
+}
+
+// ── Menus and messages ──────────────────────────────────────────────────────
+
+/// The entries of the open menu from top to bottom, and whether each can be
+/// chosen.
+pub fn entries(app: &App, menu: &str) -> Vec<(String, bool)> {
+    app.get(menu);
+    app.settle();
+    let (tree, inside) = (app.tree(), format!("/{menu}/"));
+    let mut found: Vec<(f64, String, bool)> = Vec::new();
+    for (i, item) in tree.iter().enumerate() {
+        let here = item.0["path"].as_str().is_some_and(|p| p.contains(&inside));
+        if item.0["type"] == "GtkModelButton" && item.visible() && here {
+            let label = tree[i + 1..].iter().find(|n| n.0["type"] == "GtkLabel" && !n.text().is_empty());
+            let label = label.map(|n| n.text().to_owned()).unwrap_or_default();
+            found.push((item.bounds()[1], label, item.enabled()));
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, label, on)| (label, on)).collect()
+}
+
+pub fn labels(entries: &[(String, bool)]) -> Vec<&str> {
+    entries.iter().map(|(label, _)| label.as_str()).collect()
+}
+
+/// Whether the entry of this name can be chosen.
+pub fn can(entries: &[(String, bool)], label: &str) -> bool {
+    entries.iter().find(|(l, _)| l == label).unwrap_or_else(|| panic!("no {label} in {entries:?}")).1
+}
+
+/// The entry of a menu that has the keyboard.
+pub fn marked(app: &App) -> Option<String> {
+    let tree = app.tree();
+    let at = tree.iter().position(|n| n.0["focus"] == true && n.0["type"] == "GtkModelButton")?;
+    tree[at + 1..].iter().find(|n| n.0["type"] == "GtkLabel" && !n.text().is_empty()).map(|n| n.text().to_owned())
+}
+
+pub fn expect_marked(app: &App, entry: &str) {
+    app.wait(&format!("the keyboard on {entry}"), || (marked(app).as_deref() == Some(entry)).then_some(()));
+}
+
+/// Wait for a text that contains this.
+pub fn says(app: &App, text: &str) {
+    app.wait(text, || app.tree().into_iter().find(|n| n.visible() && n.text().contains(text)));
 }

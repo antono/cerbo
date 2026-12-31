@@ -15,6 +15,7 @@ pub const PAGE_MENU: &[&[&str]] = &[&["page.rename", "page.move"], &["page.copyL
 pub const PRIMARY_MENU: &[&[&str]] = &[
     &["search.commands", "sparql.console"],
     &["vault.info", "vault.history", "vault.trash"],
+    &["git.credentials", "git.identity"],
     &["view.zoomIn", "view.zoomOut", "view.zoomReset"],
     &["app.preferences", "help.shortcuts", "app.about"],
 ];
