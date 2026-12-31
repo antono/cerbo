@@ -16,6 +16,8 @@ mod object;
 mod ontology;
 mod page;
 mod paths;
+#[cfg(target_os = "linux")]
+mod pinch;
 mod remote_notification;
 mod search_history;
 mod semantic;
@@ -288,6 +290,12 @@ pub fn run_with_link(link: Option<String>) {
             // anything is shown (spec `temporary-objects`).
             temporary::clear(app.handle());
             agent::start(app.handle());
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = pinch::hand_to_page(&window) {
+                    eprintln!("Warning: could not take over the touchpad pinch: {e}");
+                }
+            }
             // A missing or unreadable size only means the default one. A phone
             // has no window size to restore.
             #[cfg(desktop)]

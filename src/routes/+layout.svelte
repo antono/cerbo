@@ -7,6 +7,7 @@
   import { IS_MOBILE } from '#lib/platform.js';
 import { installLinkGuard } from '#lib/link-guard.js';
 import { installLinkPreview } from '#lib/link-preview.js';
+import { installTouchpadPinch } from '#lib/touchpad-pinch.js';
   import { syncSystemBars } from '#lib/android-bars.js';
   import cerboIcon from '../favicon.svg';
   import { app, loadVaults, checkPendingMove, loadUiSettings, saveUiSettings, openVault, quickAddVault, showVaultFolder, askRemoveVaults, refreshMissingVaults, closeAllDialogs, closeOverlay, setWindowWidth, dockedPanelWidths, setError, initVaultObjectEvents, openPendingSystemLink, initSystemLinks } from '#lib/stores.svelte.js';
@@ -156,9 +157,11 @@ import { installLinkPreview } from '#lib/link-preview.js';
   onMount(() => {
     const stopGuard = installLinkGuard();
     const stopPreview = installLinkPreview();
+    const stopPinch = installTouchpadPinch();
     return () => {
       stopGuard();
       stopPreview();
+      stopPinch();
     };
   });
 
