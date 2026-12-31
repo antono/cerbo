@@ -34,6 +34,6 @@ internal links; quitting asks only when something would be lost.
 ## 4. Verification
 
 - [x] 4.1 Parity checked against the running app by someone other than the author: 90% or more
-- [ ] 4.2 Unit tests, e2e suite, `nix build` and `nix flake check` pass
+- [x] 4.2 Unit tests, e2e suite, `nix build` and `nix flake check` pass
 - [ ] 4.3 Every view reviewed against `hig.md` from screenshots: light and dark, wide and narrow
 - [x] 4.4 Documentation: README, development guide, how to run the e2e suite
