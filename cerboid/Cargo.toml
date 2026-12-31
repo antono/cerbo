@@ -1,6 +1,6 @@
 [package]
 name = "cerboid"
-version = "0.2.22"
+version = "0.2.23"
 edition = "2024"
 description = "The Cerbo daemon: one owner of every vault per user"
 
