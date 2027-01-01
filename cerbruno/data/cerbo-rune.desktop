@@ -2,9 +2,10 @@
 Type=Application
 Name=Cerbo Rune
 Comment=An experimental native desktop for Cerbo vaults
-Exec=cerbo-rune
+Exec=cerbo-rune %u
 Icon=cerbo-rune
 Terminal=false
 Categories=Office;Utility;
 StartupNotify=true
 StartupWMClass=cerbo-rune
+MimeType=x-scheme-handler/cerbo;

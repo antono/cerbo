@@ -138,19 +138,22 @@ the window.
 
 ## Links from other applications
 
-On Linux the Nix package registers `cerbo-tauri` as the handler of
-`cerbo:` URLs (`x-scheme-handler/cerbo` in its `.desktop` file), so a click on
-`cerbo://<vault>/<uuid>` in a browser, a terminal or an agent's chat opens the
-object in Cerbo, switching to that vault first. `cerbo:///<uuid>` opens in the
-vault Cerbo has open. If Cerbo already runs, `cerbo-tauri <link>` hands the
-link to the running window over `$XDG_CACHE_HOME/cerbo/desktop-links.sock`,
-brings it to the front and exits; otherwise Cerbo starts and opens the link.
-Started without a link it opens a window of its own, as before.
+On Linux the Nix packages register `cerbo-tauri`, `cerbo-gtk` and
+`cerbo-rune` as handlers of `cerbo:` URLs (`x-scheme-handler/cerbo` in their
+`.desktop` files), so a click on `cerbo://<vault>/<uuid>` in a browser, a
+terminal or an agent's chat opens the object in Cerbo, switching to that vault
+first. `cerbo:///<uuid>` opens in the vault Cerbo has open. If Cerbo already
+runs, `cerbo-tauri <link>` (or `cerbo-gtk <link>`) hands the link to the
+running window over `$XDG_CACHE_HOME/cerbo/desktop-links.sock`, brings it to
+the front and exits; otherwise Cerbo starts and opens the link. `cerbo-rune
+<link>` opens the link at start. Started without a link a desktop opens a
+window of its own, as before.
 
 When another application is the default for `x-scheme-handler/cerbo` in
-`mimeapps.list`, make Cerbo the default there (`xdg-mime default
-cerbo-tauri.desktop x-scheme-handler/cerbo`, or on home-manager
-`xdg.mimeApps.defaultApplications`).
+`mimeapps.list`, make the desktop you want the default there (`xdg-mime
+default cerbo-tauri.desktop x-scheme-handler/cerbo`, or on home-manager
+`xdg.mimeApps.defaultApplications`). A chooser such as Junction lists all
+three.
 
 ## Testing
 

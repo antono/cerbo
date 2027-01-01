@@ -431,6 +431,9 @@ let
     postInstall = ''
       install -Dm644 desktop/app/data/info.antono.cerbo.gtk.desktop -t $out/share/applications
       desktop-file-validate $out/share/applications/info.antono.cerbo.gtk.desktop
+      # cerbo: links can open in this desktop too (spec os-link-handler).
+      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/info.antono.cerbo.gtk.desktop
+      grep -q '^Exec=cerbo-gtk %u$' $out/share/applications/info.antono.cerbo.gtk.desktop
       install -Dm644 src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/info.antono.cerbo.gtk.svg
       mkdir -p $out/share/cerbo-gtk
       cp -r --no-preserve=mode ${cerbo-web-views} $out/share/cerbo-gtk/web-views
@@ -519,6 +522,9 @@ let
     postInstall = ''
       install -Dm644 data/cerbo-rune.desktop -t $out/share/applications
       desktop-file-validate $out/share/applications/cerbo-rune.desktop
+      # cerbo: links can open in this desktop too (spec os-link-handler).
+      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/cerbo-rune.desktop
+      grep -q '^Exec=cerbo-rune %u$' $out/share/applications/cerbo-rune.desktop
       install -Dm644 ../src/favicon.svg $out/share/icons/hicolor/scalable/apps/cerbo-rune.svg
       wrapProgram $out/bin/cerbo-rune \
         --prefix LD_LIBRARY_PATH : ${cerbrunoLibraries} \

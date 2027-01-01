@@ -221,20 +221,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_desktop_entry_stands_beside_the_other_app_and_leaves_it_the_links() {
+    fn the_desktop_entry_stands_beside_the_other_apps_and_handles_links() {
         let entry = include_str!("../data/info.antono.cerbo.gtk.desktop");
         let id = cerbo_ui::APP_ID;
         for line in [
             "Name=Cerbo GTK",
             "Comment=A minimalist personal knowledge base",
-            "Exec=cerbo-gtk",
+            "Exec=cerbo-gtk %u",
             "Categories=Office;Utility;",
+            "MimeType=x-scheme-handler/cerbo;",
             &format!("Icon={id}"),
             &format!("StartupWMClass={id}"),
         ] {
             assert!(entry.lines().any(|l| l == line), "{line}");
         }
-        assert!(!entry.contains("MimeType"), "the links stay with the complete app for now");
     }
 
     #[test]
