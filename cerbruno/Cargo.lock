@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "cerbo-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-agent",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-agent"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-backend"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-testkit",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-data"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-find"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-git"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-read"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-shell"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -569,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-testkit"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-tree"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-vaults"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "cerbruno-write"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cerbo-core",
  "cerbruno-backend",
