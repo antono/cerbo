@@ -15,4 +15,8 @@ for arg in "$@"; do
     done=1
   fi
 done
+# The dev shell names the libraries the prebuilt CLI needs (devenv.nix).
+if [ -n "${CERBO_TAURI_CLI_LIBRARY_PATH:-}" ]; then
+  export LD_LIBRARY_PATH="$CERBO_TAURI_CLI_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 exec tauri "${args[@]}"
