@@ -1,12 +1,14 @@
 <script lang="ts">
   /**
-   * Tool calls and thoughts that follow each other, as one line (changes
-   * `group-tool-calls`, `thinking-in-tool-group`): a brain spinner and what
-   * runs now, else a check or a cross with the count of calls. A tap opens
-   * the dense list of steps; one step is open at a time.
+   * Tool calls, thoughts and changed objects that follow each other, as one
+   * line (changes `group-tool-calls`, `thinking-in-tool-group`,
+   * `changes-in-tool-group`): a brain spinner and what runs now, else a check
+   * or a cross with the counts. A tap opens the dense list of steps; one step
+   * is open at a time. A changed object alone is its row, with no line above.
    */
   import { Brain, Check, ChevronRight, X } from 'lucide-svelte';
   import BrainSpinner from './BrainSpinner.svelte';
+  import ChangeRow from './ChangeRow.svelte';
   import ThoughtRow from './ThoughtRow.svelte';
   import ToolRow from './ToolRow.svelte';
   import { toolGroupSummary, type StepItem, type TitleOf } from './feed';
@@ -26,6 +28,8 @@
   /** The feed key of the step whose details are open: at most one. */
   let openKey = $state<number | null>(null);
   let summary = $derived(toolGroupSummary(steps, thinking));
+  /** The one changed object that is all of the group. */
+  let lone = $derived(steps.length === 1 && steps[0].kind === 'page' ? steps[0] : null);
 
   function toggleGroup() {
     expanded = !expanded;
@@ -38,32 +42,40 @@
   }
 </script>
 
-<div class="group" data-testid="agent-tools" data-running={summary.running} data-failed={summary.failed} data-count={summary.calls} data-open={expanded}>
-  <button class="line" data-testid="agent-tools-toggle" aria-expanded={expanded} onclick={toggleGroup}>
-    <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
-    {#if summary.running}
-      <BrainSpinner size={14} label="Running" />
-    {:else if summary.failed > 0}
-      <span class="state failed" role="img" aria-label="Some failed"><X size={13} /></span>
-    {:else if summary.calls === 0}
-      <span class="state" aria-hidden="true"><Brain size={13} /></span>
-    {:else}
-      <span class="state done" role="img" aria-label="Done"><Check size={13} /></span>
+{#if lone}
+  <div class="group" data-testid="agent-change">
+    <ChangeRow item={lone} {titleOf} />
+  </div>
+{:else}
+  <div class="group" data-testid="agent-tools" data-running={summary.running} data-failed={summary.failed} data-count={summary.calls} data-changed={summary.changed} data-open={expanded}>
+    <button class="line" data-testid="agent-tools-toggle" aria-expanded={expanded} onclick={toggleGroup}>
+      <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
+      {#if summary.running}
+        <BrainSpinner size={14} label="Running" />
+      {:else if summary.failed > 0}
+        <span class="state failed" role="img" aria-label="Some failed"><X size={13} /></span>
+      {:else if summary.calls === 0 && summary.changed === 0}
+        <span class="state" aria-hidden="true"><Brain size={13} /></span>
+      {:else}
+        <span class="state done" role="img" aria-label="Done"><Check size={13} /></span>
+      {/if}
+      <span class="text" data-testid="agent-tools-summary">{summary.text}</span>
+    </button>
+    {#if expanded}
+      <div class="list" data-testid="agent-tools-list">
+        {#each steps as step (step.key)}
+          {#if step.kind === 'tool'}
+            <ToolRow item={step} {titleOf} open={openKey === step.key} onToggle={() => toggleStep(step.key)} />
+          {:else if step.kind === 'page'}
+            <ChangeRow item={step} {titleOf} />
+          {:else}
+            <ThoughtRow item={step} open={openKey === step.key} onToggle={() => toggleStep(step.key)} />
+          {/if}
+        {/each}
+      </div>
     {/if}
-    <span class="text" data-testid="agent-tools-summary">{summary.text}</span>
-  </button>
-  {#if expanded}
-    <div class="list" data-testid="agent-tools-list">
-      {#each steps as step (step.key)}
-        {#if step.kind === 'tool'}
-          <ToolRow item={step} {titleOf} open={openKey === step.key} onToggle={() => toggleStep(step.key)} />
-        {:else}
-          <ThoughtRow item={step} open={openKey === step.key} onToggle={() => toggleStep(step.key)} />
-        {/if}
-      {/each}
-    </div>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
   .group {

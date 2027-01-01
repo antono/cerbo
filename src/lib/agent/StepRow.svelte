@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
    * One step of an agent's work in its group's dense list: a line (icon, name,
-   * preview, state) that opens to its details. Tool calls and thoughts share
-   * it, so they look the same (change `thinking-in-tool-group`).
+   * preview, state) that opens to its details, or, as a `link`, opens
+   * something elsewhere. All steps share it, so they look the same (changes
+   * `thinking-in-tool-group`, `changes-in-tool-group`).
    */
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
@@ -15,6 +16,7 @@
     preview = '',
     open = false,
     expandable = true,
+    link = false,
     onToggle,
     state,
     children,
@@ -28,10 +30,12 @@
     /** Its group decides: one step open at a time. */
     open?: boolean;
     expandable?: boolean;
+    /** A tap opens something outside the row, which has no details of its own. */
+    link?: boolean;
     onToggle?: () => void;
     /** What the line ends with. */
     state?: Snippet;
-    children: Snippet;
+    children?: Snippet;
   } & HTMLAttributes<HTMLDivElement> = $props();
 </script>
 
@@ -39,20 +43,20 @@
   <button
     class="head"
     data-testid="{part}-toggle"
-    aria-expanded={expandable ? open : undefined}
-    disabled={!expandable}
+    aria-expanded={expandable && !link ? open : undefined}
+    disabled={!expandable && !link}
     onclick={() => onToggle?.()}
   >
-    <span class="chevron" aria-hidden="true"><ChevronRight size={12} /></span>
+    <span class="chevron" class:none={link} aria-hidden="true"><ChevronRight size={12} /></span>
     <span class="kind" aria-hidden="true"><Icon size={12} /></span>
     <span class="name" data-testid="{part}-name">{label}</span>
     {#if preview}<span class="args">{preview}</span>{/if}
     {#if state}<span class="end">{@render state()}</span>{/if}
   </button>
 
-  {#if open && expandable}
+  {#if open && expandable && !link}
     <div class="body" data-testid="{part}-body">
-      {@render children()}
+      {@render children?.()}
     </div>
   {/if}
 </div>
@@ -102,7 +106,8 @@
     transition: transform 0.12s ease;
   }
 
-  .head:disabled .chevron {
+  .head:disabled .chevron,
+  .chevron.none {
     visibility: hidden;
   }
 

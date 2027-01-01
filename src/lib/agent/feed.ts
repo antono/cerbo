@@ -406,12 +406,16 @@ export type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
 /** A thought of the feed. */
 export type ThoughtItem = Extract<FeedItem, { kind: 'thought' }>;
 
-/** What a group holds: the agent's calls and the thoughts between them. */
-export type StepItem = ToolItem | ThoughtItem;
+/** An object the agent changed, as the feed holds it. */
+export type ChangeItem = Extract<FeedItem, { kind: 'page' }>;
+
+/** What a group holds: the agent's calls, its thoughts and the objects it changed. */
+export type StepItem = ToolItem | ThoughtItem | ChangeItem;
 
 /**
- * Tool calls and thoughts that follow each other, drawn as one line (changes
- * `group-tool-calls`, `thinking-in-tool-group`).
+ * Tool calls, thoughts and changed objects that follow each other, drawn as
+ * one line (changes `group-tool-calls`, `thinking-in-tool-group`,
+ * `changes-in-tool-group`).
  */
 export interface ToolGroupEntry {
   kind: 'tools';
@@ -424,13 +428,13 @@ export interface ToolGroupEntry {
 export type FeedEntry = Exclude<FeedItem, StepItem> | ToolGroupEntry;
 
 /**
- * The feed with every run of consecutive tool calls and thoughts folded into
- * one group. Any other item (a message, an approval, a notice) ends a run.
+ * The feed with every run of consecutive tool calls, thoughts and changed
+ * objects folded into one group. Any other item (a message, an approval, a notice) ends a run.
  */
 export function groupFeed(items: readonly FeedItem[]): FeedEntry[] {
   const out: FeedEntry[] = [];
   for (const item of items) {
-    if (item.kind !== 'tool' && item.kind !== 'thought') {
+    if (item.kind !== 'tool' && item.kind !== 'thought' && item.kind !== 'page') {
       out.push(item);
       continue;
     }
@@ -452,7 +456,9 @@ export interface ToolGroupSummary {
   /** Tool calls in the group; its thoughts are not counted. */
   calls: number;
   failed: number;
-  /** "Read page · 3 calls" while one runs, "7 tool calls · 1 failed" after. */
+  /** Objects the agent changed, counted apart from the calls. */
+  changed: number;
+  /** "Read page · 3 calls" while one runs, "7 tool calls · 1 failed · 2 changed" after. */
   text: string;
 }
 
@@ -460,15 +466,19 @@ export interface ToolGroupSummary {
 export function toolGroupSummary(steps: readonly StepItem[], thinking = false): ToolGroupSummary {
   const tools = steps.filter((s) => s.kind === 'tool');
   const calls = tools.length;
+  const changed = steps.filter((s) => s.kind === 'page').length;
   const states = tools.map((t) => toolStatusKind(t.status));
   const failed = states.filter((s) => s === 'failed').length;
   const runningAt = states.lastIndexOf('running');
   if (runningAt >= 0) {
     const label = toolLabel(tools[runningAt].title);
-    return { running: true, calls, failed, text: calls === 1 ? label : `${label} · ${calls} calls` };
+    return { running: true, calls, failed, changed, text: calls === 1 ? label : `${label} · ${calls} calls` };
   }
-  if (calls === 0) return { running: thinking, calls, failed, text: 'Thinking' };
-  if (thinking) return { running: true, calls, failed, text: `Thinking · ${calls === 1 ? '1 call' : `${calls} calls`}` };
-  const done = calls === 1 ? '1 tool call' : `${calls} tool calls`;
-  return { running: false, calls, failed, text: failed > 0 ? `${done} · ${failed} failed` : done };
+  if (calls === 0 && (thinking || changed === 0)) return { running: thinking, calls, failed, changed, text: 'Thinking' };
+  if (thinking) return { running: true, calls, failed, changed, text: `Thinking · ${calls === 1 ? '1 call' : `${calls} calls`}` };
+  if (calls === 0) return { running: false, calls, failed, changed, text: changed === 1 ? '1 object changed' : `${changed} objects changed` };
+  const parts = [calls === 1 ? '1 tool call' : `${calls} tool calls`];
+  if (failed > 0) parts.push(`${failed} failed`);
+  if (changed > 0) parts.push(`${changed} changed`);
+  return { running: false, calls, failed, changed, text: parts.join(' · ') };
 }
