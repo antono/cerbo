@@ -8,5 +8,5 @@
 - [x] 1.6 Move the identifiers, the Kotlin packages and the GResource prefix to `info.antono.cerbo`
 - [x] 2.1 Build `.#cerbo-tauri` and run its Rust tests
 - [x] 2.2 Build `.#cerbo-gtk` and run the tests of its crate
-- [ ] 2.3 Build the Android app
+- [x] 2.3 Build the Android app
 - [x] 2.4 Run the e2e suite
