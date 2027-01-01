@@ -7,7 +7,7 @@ use cerbo_core::vault::VaultObject;
 use cerbo_services::{AppEvent, ServiceResult};
 use cerbo_ui::actions::KeyPress;
 use cerbo_ui::{
-    AppMsg, AreaCx, Change, MainView, Mode, News, SelectionSource, Subscription, TextSelection, TextSource,
+    AppMsg, AreaCx, Change, MainView, News, SelectionSource, Subscription, TextSelection, TextSource,
 };
 use cerbo_ui_markdown::{
     Context, Enlarge, Heading, LinkTarget, MarkdownView, Task, ViewEvent, ViewKind, listed,
@@ -239,7 +239,6 @@ impl Page {
         match event {
             ViewEvent::Link(target) => self.follow(target),
             ViewEvent::Task(task) => self.tick(task),
-            ViewEvent::Edit(_) => self.cx.send(AppMsg::SetMode(Mode::Write)),
             ViewEvent::Enlarge(what) => self.enlarge(what),
             ViewEvent::UnknownObject(uuid) => {
                 if self.looked_for.insert(uuid) && !std::mem::replace(&mut self.looking, true) {

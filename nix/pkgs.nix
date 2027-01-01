@@ -332,6 +332,19 @@ let
     '';
   };
 
+  # The pages that `cerbo-gtk` shows in WebKit (`web-views/`).
+  cerbo-web-views = cerbo-frontend.overrideAttrs {
+    pname = "cerbo-web-views";
+    buildPhase = ''
+      bun install --no-save
+      bunx --bun svelte-kit sync
+      bun run build:web-views
+    '';
+    installPhase = ''
+      cp -r build-web-views $out
+    '';
+  };
+
   cerbo-desktop = rustPackage {
     pname = "cerbo-desktop";
     # Build only the desktop crate.
@@ -380,7 +393,7 @@ let
   };
 
   # The native desktop (desktop/README.md): GTK 4 and libadwaita instead of
-  # GTK 3 and WebKit, so it has its own inputs and dependency build. Without
+  # GTK 3, so it has its own inputs and dependency build. Without
   # the feature `test-driver`: the package has no test socket.
   gtkCommon = removeAttrs common [ "TAURI_ENV_DEBUG" ] // {
     pname = "cerbo-gtk";
@@ -417,6 +430,8 @@ let
       install -Dm644 desktop/app/data/io.cerbo.gtk.desktop -t $out/share/applications
       desktop-file-validate $out/share/applications/io.cerbo.gtk.desktop
       install -Dm644 src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/io.cerbo.gtk.svg
+      mkdir -p $out/share/cerbo-gtk
+      cp -r --no-preserve=mode ${cerbo-web-views} $out/share/cerbo-gtk/web-views
     '';
 
     preFixup = ''
@@ -428,6 +443,7 @@ let
       runHook preInstallCheck
       grep -qa ORT_DYLIB_PATH $out/bin/cerbo-gtk
       HOME=$TMPDIR $out/bin/cerbo-gtk --info
+      test -f $out/share/cerbo-gtk/web-views/canvas/index.html
       ! grep -qa CERBO_TEST_DRIVER $out/bin/.cerbo-gtk-wrapped
       runHook postInstallCheck
     '';

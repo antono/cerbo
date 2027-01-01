@@ -296,14 +296,12 @@ fn links_and_annotations_act() {
     );
 }
 
-fn a_double_click_says_where_to_edit() {
-    let text = "# One\n\nfirst **words** here\n\n[link](https://x.test)\n";
-    let page = Page::new(text);
+fn a_double_click_opens_a_link_once() {
+    let page = Page::new("# One\n\nfirst **words** here\n\n[link](https://x.test)\n");
     page.click("words", 2);
-    let at = text.find("words").unwrap() + 1;
-    assert_eq!(page.take(), [ViewEvent::Edit(at)]);
+    assert_eq!(page.take(), []);
     page.click("link", 2);
-    assert!(!page.take().iter().any(|e| matches!(e, ViewEvent::Edit(_))));
+    assert_eq!(page.take(), [ViewEvent::Link(LinkTarget::Web("https://x.test".into()))]);
 }
 
 fn a_task_box_follows_the_text() {
@@ -814,6 +812,132 @@ fn a_closed_view_is_freed() {
     }
 }
 
+/// With the animations of the desktop, which the other tests turn off.
+fn a_jump_with_animations_comes_to_rest() {
+    let settings = gtk::Settings::default().unwrap();
+    settings.set_gtk_enable_animations(true);
+    let long = format!("{}\n\n", "Проверка длинного текста, a few words more. ".repeat(9));
+    let short: String = (0..4).map(|n| format!("## Part {n}\n\n{long}")).collect();
+    let mut busy = Vec::new();
+    for (text, slug) in [(large_page(), "section-100"), (large_page(), "section-2"), (short.clone(), "part-3"), (short, "part-1")] {
+        for height in [500, 701] {
+            let page = Page::sized(&text, ViewKind::Page, 900, height);
+            page.view.scroll_to_heading(slug);
+            turn(Duration::from_millis(1500));
+            let layouts = Rc::new(Cell::new(0));
+            let heard = layouts.clone();
+            page.window.frame_clock().unwrap().connect_layout(move |_| heard.set(heard.get() + 1));
+            turn(Duration::from_millis(300));
+            if layouts.get() > 2 {
+                busy.push((slug, height, layouts.get(), page.scroll().value()));
+            }
+        }
+    }
+    settings.set_gtk_enable_animations(false);
+    assert!(busy.is_empty(), "{busy:?}");
+}
+
+fn copied_russian_text_and_markdown() {
+    let text = "Слово **важное слово** и [ссылка на неё](https://x.test) в тексте &amp; `код тут` &copy;ещё\n\n- пункт первый\n- второй\n\n> цитата вся\n\nпо следнее\n";
+    let page = Page::new(text);
+    let buffer = page.view.text_view().buffer();
+    let end = buffer.end_iter().offset();
+    for from in 0..end {
+        for to in from + 1..=end {
+            buffer.select_range(&buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
+            page.view.selected_markdown();
+        }
+    }
+}
+
+/// A page that goes out of sight while it still scrolls to its place, as when
+/// another object is opened at once.
+fn a_hidden_page_asks_for_no_layout() {
+    let mut busy = Vec::new();
+    for (animations, slug, wait) in
+        [(true, "section-100", 0), (true, "section-100", 40), (false, "section-100", 0), (false, "section-100", 40), (true, "section-2", 5), (false, "section-2", 5)]
+    {
+        gtk::Settings::default().unwrap().set_gtk_enable_animations(animations);
+        let page = Page::new("x");
+        let stack = gtk::Stack::new();
+        let other = gtk::Label::new(Some("other"));
+        page.window.set_content(None::<&gtk::Widget>);
+        stack.add_named(page.view.widget(), Some("page"));
+        stack.add_named(&other, Some("other"));
+        page.window.set_content(Some(&stack));
+        turn(Duration::from_millis(60));
+        page.view.open(&large_page());
+        page.view.scroll_to_heading(slug);
+        if wait > 0 {
+            turn(Duration::from_millis(wait));
+        }
+        stack.set_visible_child(&other);
+        turn(Duration::from_millis(1200));
+        let layouts = Rc::new(Cell::new(0));
+        let heard = layouts.clone();
+        page.window.frame_clock().unwrap().connect_layout(move |_| heard.set(heard.get() + 1));
+        other.set_label("another");
+        turn(Duration::from_millis(300));
+        if layouts.get() > 4 {
+            busy.push((animations, slug, wait, layouts.get()));
+        }
+    }
+    gtk::Settings::default().unwrap().set_gtk_enable_animations(false);
+    assert!(busy.is_empty(), "{busy:?}");
+}
+
+/// Once laid out, nothing may ask for another layout: a view that does keeps
+/// the frame clock busy for good, and nothing of lower priority runs any more.
+fn a_text_at_rest_asks_for_no_layout() {
+    let prose = "Проверка длинного текста: **важно**, `код` и [ссылка](https://x.test). A few words more. ";
+    let texts = [
+        prose.repeat(3),
+        format!("# Заголовок\n\n{}\n\n- один\n- два\n\n> цитата\n\n```sh\nls -la\n```\n", prose.repeat(6)),
+        format!("{}\n\n| a | b |\n|---|---|\n| 1 | {} |\n", prose.repeat(2), prose),
+        format!("{}\n\n", prose.repeat(9)).repeat(30),
+    ];
+    let mut busy = Vec::new();
+    for zoom in [1.25] {
+        let settings = gtk::Settings::default().unwrap();
+        let dpi = settings.gtk_xft_dpi();
+        settings.set_gtk_xft_dpi((96.0 * 1024.0 * zoom) as i32);
+        for (n, text) in texts.iter().enumerate() {
+            for width in [333] {
+                for kind in [ViewKind::Chat, ViewKind::Card] {
+                    let page = Page::sized(text, kind, width, 500);
+                    let layouts = Rc::new(Cell::new(0));
+                    let count = |page: &Page, what: &str| {
+                        turn(Duration::from_millis(80));
+                        layouts.set(0);
+                        turn(Duration::from_millis(120));
+                        if layouts.get() > 2 {
+                            eprintln!("text {n} {kind:?} width {width} zoom {zoom} {what}: {}", layouts.get());
+                        }
+                        let _ = page;
+                        layouts.get() > 2
+                    };
+                    let heard = layouts.clone();
+                    let clock = page.window.frame_clock().unwrap();
+                    let id = clock.connect_layout(move |_| heard.set(heard.get() + 1));
+                    let mut bad = count(&page, "opened");
+                    page.window.set_default_size(width + 61, 500);
+                    bad |= count(&page, "wider");
+                    page.window.set_default_size(width - 23, 500);
+                    bad |= count(&page, "narrower");
+                    page.view.set_text(&format!("{text} ещё"));
+                    bad |= count(&page, "grown");
+                    clock.disconnect(id);
+                    if bad {
+                        busy.push((n, width, kind, zoom));
+                    }
+                }
+            }
+        }
+        settings.set_gtk_xft_dpi(dpi);
+    }
+    assert!(busy.is_empty(), "{busy:?}");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let _display = Display::start();
@@ -836,7 +960,7 @@ fn main() {
     let tests = tests![
         blocks_become_text_and_widgets
         links_and_annotations_act
-        a_double_click_says_where_to_edit
+        a_double_click_opens_a_link_once
         a_task_box_follows_the_text
         the_agents_messages_have_no_page
         a_message_that_comes_at_once_has_its_height
@@ -858,6 +982,10 @@ fn main() {
         overlays_for_the_editor
         zoom_scales_everything
         dark_and_light
+        a_text_at_rest_asks_for_no_layout
+        a_jump_with_animations_comes_to_rest
+        copied_russian_text_and_markdown
+        a_hidden_page_asks_for_no_layout
         a_closed_view_is_freed
     ];
     let wanted = args.iter().find(|a| !a.starts_with('-'));

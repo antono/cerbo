@@ -10,8 +10,12 @@ use gtk::{gdk, glib};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// Above and below a line of text, at least.
+const EDGE: i32 = 9;
+
 struct Inner {
     root: gtk::Overlay,
+    hint: gtk::Label,
     view: gtk::TextView,
     buffer: gtk::TextBuffer,
     pills: RefCell<Vec<(gtk::TextChildAnchor, Mention)>>,
@@ -35,8 +39,6 @@ fn pill(title: &str) -> gtk::Label {
 impl Field {
     /// `files` is called for a paste that may bring files or a picture.
     pub fn new(files: impl Fn(&gdk::Clipboard) + 'static) -> Self {
-        // One line stands in the middle beside the buttons.
-        const EDGE: i32 = 9;
         let view = gtk::TextView::builder()
             .name("agent-input")
             .wrap_mode(gtk::WrapMode::WordChar)
@@ -91,8 +93,9 @@ impl Field {
         hint.set_accessible_role(gtk::AccessibleRole::Presentation);
         let root = gtk::Overlay::builder().child(&scroll).hexpand(true).build();
         root.add_overlay(&hint);
-        buffer.connect_changed(move |b| hint.set_visible(b.char_count() == 0));
-        let me = Self(Rc::new(Inner { root, view, buffer, pills: RefCell::default() }));
+        let shown = hint.clone();
+        buffer.connect_changed(move |b| shown.set_visible(b.char_count() == 0));
+        let me = Self(Rc::new(Inner { root, hint, view, buffer, pills: RefCell::default() }));
         me.connect(files);
         me
     }
@@ -140,6 +143,33 @@ impl Field {
 
     pub fn widget(&self) -> &gtk::Widget {
         self.0.root.upcast_ref()
+    }
+
+    /// Keep `buttons` in the middle of a line of text, as far from the end of
+    /// the field as from its edges; of several lines it is the last one. The
+    /// height of a line changes with the size of the text.
+    pub fn align(&self, buttons: &gtk::Box) {
+        let (me, buttons) = (Rc::downgrade(&self.0), buttons.downgrade());
+        let fit = move || {
+            let (Some(me), Some(buttons)) = (me.upgrade(), buttons.upgrade()) else { return };
+            let (_, line) = me.view.create_pango_layout(Some("X")).pixel_size();
+            let button = buttons.first_child().map_or(0, |b| b.measure(gtk::Orientation::Vertical, -1).1);
+            let edge = EDGE.max((button - line + 1) / 2);
+            me.view.set_top_margin(edge);
+            me.view.set_bottom_margin(edge);
+            me.hint.set_margin_top(edge);
+            let height = line + 2 * edge;
+            buttons.set_height_request(height);
+            buttons.set_margin_end((height - button) / 2);
+        };
+        fit();
+        // Not while the window is being laid out.
+        let later = move |_: &gtk::Adjustment| {
+            glib::idle_add_local_once(fit.clone());
+        };
+        if let Some(adjustment) = self.0.view.vadjustment() {
+            adjustment.connect_upper_notify(later);
+        }
     }
 
     pub fn view(&self) -> &gtk::TextView {

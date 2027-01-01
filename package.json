@@ -15,7 +15,8 @@
     "test:e2e": "e2e/run.sh",
     "test:e2e:parallel": "e2e/parallel.sh",
     "test:e2e:local": "scripts/e2e-local.sh",
-    "catalog": "vite --config catalog/vite.config.ts"
+    "catalog": "vite --config catalog/vite.config.ts",
+    "build:web-views": "vite build --config web-views/vite.config.ts"
   },
   "license": "LGPL-3.0-or-later",
   "dependencies": {

@@ -65,6 +65,33 @@ impl Movable {
     }
 }
 
+/// The bar under the tabs of the right panel: its title, and the buttons of
+/// the tab that is shown.
+struct PanelBar {
+    bar: gtk::CenterBox,
+    start: gtk::Box,
+    end: gtk::Box,
+}
+
+impl PanelBar {
+    fn new(title: &adw::WindowTitle) -> Self {
+        let side = || gtk::Box::builder().spacing(6).build();
+        let (start, end) = (side(), side());
+        // As high as with buttons: the title must not jump from tab to tab.
+        let bar = gtk::CenterBox::builder().name("right-title-bar").css_classes(["toolbar"]).height_request(46).build();
+        bar.set_start_widget(Some(&start));
+        bar.set_center_widget(Some(title));
+        bar.set_end_widget(Some(&end));
+        Self { bar, start, end }
+    }
+
+    /// In the order of a header bar, whose last one at the end is the innermost.
+    fn pack(&self, items: &HeaderItems) {
+        items.start.iter().for_each(|w| self.start.append(w));
+        items.end.iter().for_each(|w| self.end.prepend(w));
+    }
+}
+
 fn pack(header: &adw::HeaderBar, items: &HeaderItems) {
     items.start.iter().for_each(|w| header.pack_start(w));
     items.end.iter().for_each(|w| header.pack_end(w));
@@ -144,6 +171,8 @@ impl Frame {
         let panels = adw::ViewStack::builder().name("right-panels").vexpand(true).build();
         let right = adw::ToolbarView::builder().name("right-panel").build();
         right.add_top_bar(&right_header);
+        let panel_bar = PanelBar::new(&right_title);
+        right.add_top_bar(&panel_bar.bar);
         right.set_content(Some(&panels));
 
         // The width is exactly what `set_widths` says.
@@ -201,7 +230,7 @@ impl Frame {
                     main_items.push((view, part.header));
                 }
                 Slot::Panel(panel) => {
-                    pack(&right_header, &part.header);
+                    panel_bar.pack(&part.header);
                     panel_items.push((panel, part.header));
                     panel_parts.push((panel, part.widget));
                 }
@@ -217,11 +246,7 @@ impl Frame {
             }
         }
         let tabs = Tabs::new(cx, panels, sender.input_sender());
-        // Beside the window's buttons there is no room for them.
-        let bar = gtk::CenterBox::builder().css_classes(["toolbar"]).build();
-        bar.set_center_widget(Some(tabs.widget()));
-        right.add_top_bar(&bar);
-        right_header.set_title_widget(Some(&right_title));
+        right_header.set_title_widget(Some(tabs.widget()));
         for split in [&outer, &inner] {
             let input = sender.input_sender().clone();
             split.connect_show_sidebar_notify(move |_| input.emit(Msg::PaneMoved));

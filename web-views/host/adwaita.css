@@ -1,0 +1,38 @@
+/* The web desktop's tokens in the colours of libadwaita, so that the page looks
+   like the window around it. The accent comes from the application. */
+:root {
+  --bg: #ffffff;
+  --fg: rgb(0 0 6 / 80%);
+  --editor-bg: #ffffff;
+  --border: rgb(0 0 6 / 15%);
+  --accent: #f3f3f5;
+  --accent-hover: #e7e7ea;
+  --muted-foreground: rgb(0 0 6 / 58%);
+  --danger: #c30000;
+}
+
+:root.dark {
+  --bg: #36363a;
+  --fg: #ffffff;
+  --editor-bg: #1d1d20;
+  --border: rgb(255 255 255 / 15%);
+  --accent: #2e2e32;
+  --accent-hover: #47474b;
+  --muted-foreground: rgb(255 255 255 / 60%);
+  --danger: #ff938c;
+}
+
+/* WebKit enlarges the page with the zoom of the interface by itself. */
+:root {
+  font-size: 15px;
+}
+
+body {
+  border-radius: 0;
+  font-family: "Adwaita Sans", "Inter", system-ui, sans-serif;
+  background: var(--editor-bg);
+}
+
+#app {
+  height: 100%;
+}

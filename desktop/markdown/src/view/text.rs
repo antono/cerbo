@@ -21,6 +21,9 @@ pub trait Owner {
 mod imp {
     use super::*;
 
+    /// How often in a row the text may ask to be laid out once more.
+    const MOST_TRIES: u32 = 8;
+
     #[derive(Default)]
     pub struct PageText {
         pub owner: RefCell<Option<std::rc::Weak<dyn Owner>>>,
@@ -29,6 +32,8 @@ mod imp {
         asked: Cell<i32>,
         /// The text got another height while it was given its place.
         again: Cell<bool>,
+        /// How often in a row that was so.
+        tries: Cell<u32>,
         /// A widget in the text is being pressed.
         pub pressed_child: Cell<bool>,
     }
@@ -84,7 +89,12 @@ mod imp {
             // New text would keep the height 0.
             if self.owner().is_some_and(|o| !o.scrolls()) {
                 let now = self.text_height();
-                if now > height || now < self.asked.get() {
+                let fits = now <= height && now >= self.asked.get();
+                // A size that never comes to rest would keep the whole window
+                // laying out, and nothing else would get its turn.
+                let tries = if fits { 0 } else { self.tries.get() + 1 };
+                self.tries.set(tries);
+                if !fits && tries <= MOST_TRIES {
                     self.again.set(true);
                 }
             }

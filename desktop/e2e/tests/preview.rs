@@ -118,18 +118,24 @@ fn keys_scroll_on_a_layout_without_latin_letters() {
 }
 
 #[test]
-fn a_double_click_on_text_starts_writing() {
+fn a_double_click_selects_the_word() {
     let it = alone(&[("Preview Sample", SAMPLE)]);
     let app = &it.app;
     it.open_page(0);
-    let at = middle(text_at(app, "a city"));
-    app.press_at(1, at);
-    app.wait_state("open", &json!(TEST_PAGE));
-    app.wait_state("mode", &json!("Preview"));
-    it.open_page(0);
-    let at = middle(text_at(app, "Double"));
-    double_click_at(app, at);
-    app.wait_state("mode", &json!("Write"));
+    let selects = |line: &str, word: &str| {
+        let [x, y, _, h] = text_at(app, line);
+        double_click_at(app, (x + 6.0, y + h / 2.0));
+        app.screenshot("preview-double-click.png");
+        app.key("ctrl+c");
+        app.wait(word, || (app.copied().trim() == word).then_some(()));
+        assert_eq!(app.state("mode"), json!("Preview"));
+    };
+    selects("Double click", "Double");
+    app.as_phone();
+    // The page is laid out anew.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    app.copy("text/plain", b"nothing");
+    selects("Double click", "Double");
 }
 
 #[test]
@@ -371,6 +377,9 @@ fn a_table_sorts_and_scrolls_alone() {
             .map(|edge| edge.into_iter().any(|x| at(x) != ground))
     };
     let wide = |name: &str| shadows("Cell 1 of the row", name);
+    // The tooltip of the header must not cover the table.
+    app.move_to(450.0, 500.0);
+    app.settle();
     assert_eq!(shadows("Rome", "preview-table-start.png"), [false, false], "all of it is there");
     assert_eq!(wide("preview-table-start.png"), [false, true]);
 

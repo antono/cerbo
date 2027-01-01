@@ -619,6 +619,12 @@ export function onEditorLeave(hook: () => Promise<void> | void): () => void {
   return () => editorLeaveHooks.delete(hook);
 }
 
+/**
+ * An editor says whether it holds changes that are not saved. The native
+ * desktop shows it and does not close such an object; here nobody asks.
+ */
+export function reportUnsaved(_uuid: string, _unsaved: boolean): void {}
+
 export async function runEditorLeaveHooks(): Promise<void> {
   await Promise.allSettled([...editorLeaveHooks].map(async (hook) => hook()));
 }

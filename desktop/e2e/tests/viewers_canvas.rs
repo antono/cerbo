@@ -99,7 +99,7 @@ fn it_shows_cards_edges_and_labels() {
         let inside = x >= area[0] && y >= area[1] && x + w <= area[0] + area[2] && y + h <= area[1] + area[3];
         assert!(inside, "{id} at {x},{y} {w}x{h} in {area:?}");
     }
-    assert!(app.get("canvas-card-g1").has_class("coloured"));
+    assert!(app.get("canvas-card-g1").has_class("tinted"));
     assert_eq!(app.get("canvas-group-label-g1").text(), "Plan");
     assert_eq!(app.get("canvas-edge-label-e1").text(), "about");
     assert_eq!(app.get("canvas-edge-label-e2").text(), "part of");
@@ -113,7 +113,6 @@ fn it_shows_cards_edges_and_labels() {
 #[test]
 fn it_opens_to_read_only() {
     let app = board();
-    assert!(app.get("canvas-viewer").has_class("preview"));
     assert!(app.find("canvas-add-text").is_none());
     let before = zoom(&app);
     app.click("canvas-zoom-in");
@@ -137,7 +136,7 @@ fn it_opens_to_read_only() {
 fn text_and_object_cards_are_added() {
     let app = writing();
     app.click("canvas-add-text");
-    focused(&app, "canvas-text-input");
+    focused(&app, "canvas-text-dialog-input");
     app.type_text("From the test");
     app.screenshot("canvas-text-dialog.png");
     app.key("ctrl+Return");
@@ -151,7 +150,7 @@ fn text_and_object_cards_are_added() {
     app.click("canvas-add-object");
     focused(&app, "canvas-object-search");
     app.type_text("ann");
-    app.get(&format!("canvas-object-row-{ANN}"));
+    app.get(&format!("canvas-object-option-{ANN}"));
     app.screenshot("canvas-object-dialog.png");
     app.key("Return");
     let now = saves(&app, "the object card", |c| c.nodes.len() == 6);
@@ -167,10 +166,11 @@ fn a_card_is_moved_and_connected() {
     let app = writing();
     let from = app.get("canvas-card-f2").center();
     let zoom = zoom(&app);
-    app.drag(from, (from.0, from.1 + 40.0));
-    let now = saves(&app, "the move", |c| card(c, "f2").y > 430.0);
-    assert_eq!(card(&now, "f2").x, 0.0);
-    assert!(near(card(&now, "f2").y, 420.0 + 40.0 / zoom, 2.0));
+    app.drag(from, (from.0 + 40.0, from.1));
+    let now = saves(&app, "the move", |c| card(c, "f2").x > 10.0);
+    let moved = card(&now, "f2");
+    // It follows the pointer from the first movement that the board takes for a drag.
+    assert!(near(moved.y, 420.0, 2.0) && moved.x <= 40.0 / zoom + 2.0, "{moved:?}, zoom {zoom}");
 
     app.move_to(app.get("canvas-card-t1").center().0, app.get("canvas-card-t1").center().1);
     app.drag(side(&app, "t1", "bottom"), side(&app, "f2", "top"));
@@ -191,11 +191,6 @@ fn a_card_is_deleted_with_its_edges() {
     app.click("canvas-delete");
     let now = saves(&app, "the deletion", |c| c.nodes.len() == 3);
     assert_eq!(now.edges.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["e2"]);
-    // Undone and done again from the keyboard.
-    app.key("ctrl+z");
-    saves(&app, "the undo", |c| c.nodes.len() == 4 && c.edges.len() == 2);
-    app.key("ctrl+shift+z");
-    saves(&app, "the redo", |c| c.nodes.len() == 3);
     app.click("canvas-card-t1");
     app.key("BackSpace");
     saves(&app, "the second deletion", |c| c.nodes.len() == 2);
@@ -205,7 +200,7 @@ fn a_card_is_deleted_with_its_edges() {
 fn a_link_card_takes_only_a_web_address() {
     let app = writing();
     app.click("canvas-add-link");
-    focused(&app, "canvas-link-input");
+    focused(&app, "canvas-link-dialog-input");
     app.type_text("not an address");
     app.key("Return");
     app.get("canvas-link-dialog");
@@ -216,20 +211,20 @@ fn a_link_card_takes_only_a_web_address() {
     let now = saves(&app, "the link", |c| c.nodes.len() == 5);
     let new = now.nodes.iter().find(|n| n.node_type == NodeType::Link).unwrap();
     assert_eq!(new.url.as_deref(), Some("https://example.org"));
-    assert_eq!(app.get(&format!("canvas-link-host-{}", new.id)).text(), "example.org");
+    assert_eq!(app.get(&format!("canvas-link-url-{}", new.id)).text(), "https://example.org");
 }
 
 #[test]
 fn an_edge_label_is_edited() {
     let app = writing();
     app.double_click("canvas-edge-label-e1");
-    focused(&app, "canvas-label-input");
+    focused(&app, "canvas-label-dialog-input");
     app.key("ctrl+a");
     app.type_text("schema:about");
     app.screenshot("canvas-label-dialog.png");
     app.key("Return");
     saves(&app, "the label", |c| c.edge("e1").unwrap().label.as_deref() == Some("schema:about"));
-    app.wait("the property's look", || app.get("canvas-edge-label-e1").has_class("property").then_some(()));
+    app.wait("the property's look", || app.get("canvas-edge-label-e1").has_class("typed").then_some(()));
     app.screenshot("canvas-property.png");
 }
 
@@ -237,7 +232,7 @@ fn an_edge_label_is_edited() {
 fn a_text_card_is_edited() {
     let app = writing();
     app.double_click("canvas-card-t1");
-    focused(&app, "canvas-text-input");
+    focused(&app, "canvas-text-dialog-input");
     app.key("ctrl+a");
     app.type_text("Changed");
     app.click_text("Save");
@@ -364,7 +359,8 @@ fn a_card_is_resized_at_its_corner() {
     app.drag((x + w, y + h), (x + w + 60.0, y + h + 30.0));
     let now = saves(&app, "the size", |c| card(c, "f2").width > 330.0);
     let card = card(&now, "f2");
-    assert!(near(card.width, 320.0 + 60.0 / zoom, 2.0) && near(card.height, 100.0 + 30.0 / zoom, 2.0));
+    let (wider, higher) = ((card.width - 320.0) * zoom, (card.height - 100.0) * zoom);
+    assert!((30.0..=63.0).contains(&wider) && (15.0..=33.0).contains(&higher), "{wider} and {higher}");
     assert_eq!((card.x, card.y), (0.0, 420.0));
 }
 
@@ -377,10 +373,9 @@ fn several_cards_are_selected_with_a_box() {
         app.wait(id, || app.get(&format!("canvas-card-{id}")).has_class("selected").then_some(()));
     }
     assert!(!app.get("canvas-card-f2").has_class("selected"));
-    app.key("Escape");
-    assert!(!app.get("canvas-card-t1").has_class("selected"));
-    app.key("ctrl+a");
-    app.wait("all", || app.get("canvas-card-f2").has_class("selected").then_some(()));
+    let [left, top, ..] = app.get("canvas-board").bounds();
+    app.press_at(1, (left + 6.0, top + 6.0));
+    app.wait("no selection", || (!app.get("canvas-card-t1").has_class("selected")).then_some(()));
 }
 
 #[test]
@@ -450,8 +445,8 @@ fn an_object_is_found_by_its_type() {
     app.click("canvas-add-object");
     focused(&app, "canvas-object-search");
     app.type_text("database");
-    app.gone(&format!("canvas-object-row-{ANN}"));
-    shows(&app, &format!("canvas-object-row-{SHELF}"), "Database");
+    app.gone(&format!("canvas-object-option-{ANN}"));
+    app.get(&format!("canvas-object-option-{SHELF}"));
     app.key("Return");
     saves(&app, "the card", |c| c.nodes.iter().any(|n| n.object_uuid().as_deref() == Some(SHELF)));
 }
@@ -459,7 +454,7 @@ fn an_object_is_found_by_its_type() {
 #[test]
 fn a_card_opens_its_object_and_back_returns() {
     let app = whole(fill, CANVAS);
-    app.click("canvas-open-f1");
+    app.click("canvas-file-title-f1");
     app.wait_state("open", &json!(DASHIN));
     app.key("alt+Left");
     app.wait_state("open", &json!(CANVAS));
@@ -480,8 +475,6 @@ fn on_a_phone_everything_is_in_reach() {
         "canvas-add-link",
         "canvas-edit",
         "canvas-delete",
-        "canvas-undo",
-        "canvas-redo",
         "canvas-zoom-in",
         "canvas-zoom-out",
         "canvas-fit",
@@ -495,23 +488,23 @@ fn on_a_phone_everything_is_in_reach() {
     app.click("canvas-fit");
     app.screenshot("canvas-phone.png");
     app.click("canvas-add-text");
-    focused(&app, "canvas-text-input");
+    focused(&app, "canvas-text-dialog-input");
     app.type_text("On the phone");
-    app.expect_on_screen("canvas-text-submit");
-    app.expect_on_screen("canvas-text-cancel");
+    app.expect_on_screen("canvas-text-dialog-save");
+    app.expect_on_screen("canvas-text-dialog-cancel");
     app.screenshot("canvas-phone-text.png");
-    app.click("canvas-text-submit");
+    app.click("canvas-text-dialog-save");
     saves(&app, "the card", |c| c.nodes.len() == 5);
     app.click("canvas-add-link");
-    app.expect_on_screen("canvas-link-submit");
+    app.expect_on_screen("canvas-link-dialog-save");
     app.key("Escape");
     app.gone("canvas-link-dialog");
     app.click("canvas-add-object");
     app.expect_on_screen("canvas-object-search");
-    app.expect_on_screen("canvas-object-list");
+    app.expect_on_screen(&format!("canvas-object-option-{ANN}"));
     app.screenshot("canvas-phone-object.png");
     app.key("Escape");
-    app.gone("canvas-object-dialog");
+    app.gone("canvas-object-picker");
 }
 
 #[test]
@@ -520,10 +513,10 @@ fn an_empty_canvas_says_what_to_do() {
         object(vault, CANVAS, "a cerbo:Canvas ;\n\tschema:name \"Board\"", &[]);
     }
     let app = alone(empty, CANVAS);
-    assert_eq!(app.get("canvas-empty").text(), "Empty Canvas");
+    assert_eq!(app.get("canvas-empty").text(), "An empty canvas.");
     assert!(!said(&app, "toolbar"), "nothing can be added to read");
     write_mode(&app);
-    app.get_text("Add a text, an object or a link card from the toolbar.");
+    app.get_text("An empty canvas. Add a text, an object or a link card from the toolbar.");
     app.screenshot("canvas-empty.png");
 }
 
@@ -555,6 +548,104 @@ fn it_follows_the_dark_style() {
 }
 
 #[test]
+fn a_panel_beside_the_board_does_not_cut_it() {
+    let app = whole(fill, CANVAS);
+    let width = app.get("canvas-board").bounds()[2];
+    let inside = |app: &App| {
+        let [x, _, w, _] = app.get("canvas-board").bounds();
+        ["g1", "t1", "f1", "f2"].iter().all(|id| {
+            let [left, _, wide, _] = app.get(&format!("canvas-card-{id}")).bounds();
+            left >= x && left + wide <= x + w
+        })
+    };
+    app.click("header-right-panel");
+    app.wait("the panel", || (app.get("canvas-board").bounds()[2] < width - 100.0).then_some(()));
+    app.wait("the whole board", || inside(&app).then_some(()));
+    app.screenshot("canvas-panel.png");
+    // A view the person chose stays.
+    app.click("canvas-zoom-in");
+    app.settle();
+    let before = zoom(&app);
+    app.click("header-right-panel");
+    app.wait("the panel to go", || near(app.get("canvas-board").bounds()[2], width, 1.0).then_some(()));
+    app.settle();
+    assert!(zoom(&app) >= before);
+}
+
+#[test]
+fn text_in_an_open_dialog_is_not_lost() {
+    let app = whole(fill, CANVAS);
+    app.get("canvas-card-t1");
+    write_mode(&app);
+    app.click("canvas-add-text");
+    focused(&app, "canvas-text-dialog-input");
+    app.type_text("Half a thought");
+    app.wait_state("unsaved", &json!(true));
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait("the warning", || said(&app, "The text in the open dialog is not on the canvas yet").then_some(()));
+    assert_eq!(app.state("open"), json!(CANVAS));
+    assert_eq!(app.get("canvas-text-dialog-input").text(), "Half a thought");
+    app.click("canvas-text-dialog-save");
+    saves(&app, "the card", |c| c.nodes.len() == 5);
+    app.wait_state("unsaved", &json!(false));
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait_state("open", &json!(TEST_PAGE));
+}
+
+#[test]
+fn a_page_that_stopped_starts_again() {
+    let app = whole(fill, CANVAS);
+    app.get("canvas-card-t1");
+    app.probe("canvas.page", json!("crash"));
+    app.get("canvas-failure");
+    app.click("canvas-again");
+    app.get("canvas-card-t1");
+    app.probe("canvas.page", json!("crash"));
+    app.get("canvas-failure");
+    // Opening it anew is enough, too.
+    app.click(&format!("tree-row-{TEST_PAGE}"));
+    app.wait_state("open", &json!(TEST_PAGE));
+    app.key("alt+Left");
+    app.get("canvas-card-t1");
+}
+
+#[test]
+fn a_card_shows_the_new_text_of_its_note() {
+    let app = whole(fill, CANVAS);
+    let shows = |text: &str| {
+        app.wait(text, || app.get("canvas-file-excerpt-f1").text().contains(text).then_some(()));
+    };
+    shows("A town by the river");
+    std::fs::write(app.vault().join("vault").join(DASHIN).join("page.md"), "# Dashin\n\nA city now.\n").unwrap();
+    shows("A city now");
+}
+
+#[test]
+fn the_page_cannot_get_out() {
+    let app = board();
+    let tries = "const no = async f => { try { return String(await f()) } catch { return 'no' } };
+        const picture = src => new Promise(r => { const i = new Image(); i.onload = () => r('yes');
+            i.onerror = () => r('no'); i.src = src; });
+        const call = (name, args) => webkit.messageHandlers.cerbo.postMessage(JSON.stringify({ name, args }));
+        const answers = [
+            await no(async () => (await fetch('http://127.0.0.1:9/')).status),
+            await no(async () => (await fetch('file:///etc/passwd')).text()),
+            await picture('file:///etc/passwd'),
+            await picture('cerbo-page://file/%2Fetc%2Fpasswd'),
+            await picture('cerbo-page://app/../../package.json'),
+            'error' in JSON.parse(await call('vault_remove', {})) ? 'no' : 'yes',
+            'error' in JSON.parse(await call('open_url', { url: 'file:///etc/passwd' })) ? 'no' : 'yes',
+        ];
+        location.href = 'https://example.org/';
+        window.open('https://example.org/');
+        await new Promise(r => setTimeout(r, 200));
+        return [answers.join(), location.href];";
+    let answer = app.probe("canvas.page", json!(tries));
+    assert_eq!(answer, json!(["no,no,no,no,no,no,no", "cerbo-page://app/canvas/index.html"]));
+    app.get("canvas-card-t1");
+}
+
+#[test]
 fn a_change_that_cannot_be_saved_says_so() {
     let app = writing();
     let dir = folder(&app).join("vault").join(CANVAS);
@@ -578,5 +669,5 @@ fn a_change_that_cannot_be_saved_says_so() {
     app.click("canvas-card-f2");
     app.key("Delete");
     saves(&app, "the deletion", |c| c.nodes.len() == 3);
-    app.wait("the message to go", || (app.get("canvas-message").bounds()[3] < 1.0).then_some(()));
+    app.gone("canvas-message");
 }

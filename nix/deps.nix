@@ -30,6 +30,9 @@
     dav1d
     graphene
     at-spi2-core
+    # Views made of HTML and JavaScript (web-views/).
+    webkitgtk_6_0
+    libsoup_3
   ];
   dev-deps = with pkgs; [
     bun

@@ -26,8 +26,6 @@ pub enum ViewEvent {
     /// A task box was pressed. Change the text with [`crate::toggle_task`] and
     /// set it.
     Task(Task),
-    /// A double click on text, at this byte of the source.
-    Edit(usize),
     Enlarge(Enlarge),
     /// A picture of an object the lists do not have.
     UnknownObject(String),

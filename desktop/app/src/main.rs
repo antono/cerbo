@@ -130,6 +130,10 @@ impl Component for App {
         #[cfg(feature = "test-driver")]
         cerbo_test_driver::register_probe("editor", cerbo_ui_editor::probe);
         #[cfg(feature = "test-driver")]
+        cerbo_test_driver::register_probe("canvas.page", |body| {
+            cerbo_ui_viewers::ask_canvas(body.as_str().unwrap_or_default())
+        });
+        #[cfg(feature = "test-driver")]
         cerbo_test_driver::register_probe("knowledge.requests", |_| {
             let asked = cerbo_ui_knowledge::requests();
             serde_json::json!({ "backlinks": asked.backlinks, "outgoing": asked.outgoing, "similar": asked.similar })

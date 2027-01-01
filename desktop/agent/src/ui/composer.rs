@@ -146,6 +146,7 @@ impl Composer {
             let send = icon_button("agent-send", icons::SEND, "Send (Enter)");
             send.remove_css_class("flat");
             send.add_css_class("suggested-action");
+            send.add_css_class("circular");
             let on = weak.clone();
             send.connect_clicked(move |_| {
                 if let Some(me) = on.upgrade() {
@@ -156,8 +157,10 @@ impl Composer {
             let buttons = row("agent-field-buttons", 6);
             buttons.set_valign(gtk::Align::End);
             for button in [&attach, &cancel, &send] {
+                button.set_valign(gtk::Align::Center);
                 buttons.append(button);
             }
+            field.align(&buttons);
             frame.append(&buttons);
             Inner {
                 root,

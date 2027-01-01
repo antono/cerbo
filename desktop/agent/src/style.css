@@ -93,7 +93,7 @@
 
 /* The buttons in it stay clear of the ring that shows the focus. */
 .agent-field {
-  padding: 3px;
+  padding: 4px;
   border-radius: 12px;
   background-color: color-mix(in srgb, currentColor 8%, transparent);
 }

@@ -10,14 +10,13 @@
 #
 # KEEP_GOING=1 runs the remaining tests after one failed.
 #
-# Compiling takes the machine-wide build lock with at most four jobs (AGENTS.md,
-# "Builds"); the tests themselves run without it.
+# Compiling takes one of the machine's build slots with at most four jobs
+# (AGENTS.md, "Builds"); the tests themselves run without it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
-locked() { flock "${CERBO_BUILD_LOCK:-/tmp/cerbo-build.lock}" "$@"; }
 keep=() failed=
 [ -z "${KEEP_GOING:-}" ] || keep=(--no-fail-fast)
 # run_tests <arguments of cargo test> [-- <arguments of the tests>]
@@ -27,7 +26,7 @@ run_tests() {
     [ "$arg" != -- ] || break
     build+=("$arg")
   done
-  locked cargo test --locked --no-run "${build[@]}"
+  scripts/build-slot.sh cargo test --locked --no-run "${build[@]}"
   cargo test --locked "${keep[@]}" "$@" || { failed=1; [ -n "${KEEP_GOING:-}" ] || exit 1; }
 }
 
@@ -42,9 +41,13 @@ fi
 area="${1:-}"
 [ $# -eq 0 ] || shift
 
+# The pages that WebKit shows inside the program.
+bun run build:web-views
+export CERBO_WEB_VIEWS=$PWD/build-web-views
+
 target=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 # The daemon of the tests, with the scripted agent beside it.
-locked cargo build --locked -p cerboid -p cerbo --bins
+scripts/build-slot.sh cargo build --locked -p cerboid -p cerbo --bins
 export CERBOID_BIN=$target/debug/cerboid
 
 if [ -n "$unit" ]; then
@@ -66,8 +69,8 @@ if [ -n "$unit" ]; then
   fi
 fi
 
-locked cargo build --locked -p cerbo-gtk --features cerbo-gtk/test-driver
-locked cargo build --locked "${crates[@]/#/-p}" --examples
+scripts/build-slot.sh cargo build --locked -p cerbo-gtk --features cerbo-gtk/test-driver
+scripts/build-slot.sh cargo build --locked "${crates[@]/#/-p}" --examples
 
 tests=()
 if [ -z "$area" ]; then

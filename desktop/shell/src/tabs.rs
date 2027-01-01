@@ -109,9 +109,6 @@ impl Tab {
         };
         if let Some(sign) = sign {
             content.append(sign);
-            // A toggle with a child of its own has no room at its sides.
-            content.set_margin_start(6);
-            content.set_margin_end(6);
         }
         let key = cx.actions.get(&format!("panel.right.{}", panel.id())).and_then(|a| a.hotkey);
         let tooltip = key.map_or(String::new(), |k| format!(" ({})", k.text()));
@@ -128,7 +125,11 @@ impl Tab {
 
 impl Tabs {
     pub fn new(cx: &AreaCx, stack: adw::ViewStack, input: &relm4::Sender<Msg>) -> Self {
-        let group = adw::ToggleGroup::builder().name("right-tabs").halign(gtk::Align::Center).build();
+        let group = adw::ToggleGroup::builder()
+            .name("right-tabs")
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .build();
         group.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label("Right panel")]);
         let tabs =
             Panel::ALL.into_iter().filter(|p| stack.child_by_name(p.id()).is_some()).map(|p| Tab::new(cx, p)).collect();
