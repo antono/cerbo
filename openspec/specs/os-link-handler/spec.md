@@ -8,15 +8,15 @@ TBD - created by archiving change open-cerbo-links-from-os. Update Purpose after
 
 ### Requirement: Cerbo handles cerbo links on Linux
 
-The Linux desktop package SHALL declare `cerbo-desktop` as the handler of the `cerbo` URL scheme (`x-scheme-handler/cerbo`), passing the link as the program's argument.
+The Linux desktop package SHALL declare `cerbo-tauri` as the handler of the `cerbo` URL scheme (`x-scheme-handler/cerbo`), passing the link as the program's argument.
 
 #### Scenario: Desktop file declares the scheme
 - **WHEN** the desktop package is built
-- **THEN** `share/applications/cerbo-desktop.desktop` SHALL contain `MimeType=x-scheme-handler/cerbo;` and an `Exec` line ending in `%u`, and SHALL pass `desktop-file-validate`
+- **THEN** `share/applications/cerbo-tauri.desktop` SHALL contain `MimeType=x-scheme-handler/cerbo;` and an `Exec` line ending in `%u`, and SHALL pass `desktop-file-validate`
 
 ### Requirement: Open a link given at launch
 
-`cerbo-desktop <link>` SHALL open the object the link names once the app has loaded, the way a `cerbo:` link in a page opens it. `cerbo://<vault>/<uuid>` of another registered vault SHALL switch to that vault first; `cerbo:///<uuid>` SHALL name an object of the vault that opens.
+`cerbo-tauri <link>` SHALL open the object the link names once the app has loaded, the way a `cerbo:` link in a page opens it. `cerbo://<vault>/<uuid>` of another registered vault SHALL switch to that vault first; `cerbo:///<uuid>` SHALL name an object of the vault that opens.
 
 #### Scenario: Start with a link
 - **WHEN** no Cerbo window runs and the person opens `cerbo://W/P`, `W` a registered vault and `P` a page in it

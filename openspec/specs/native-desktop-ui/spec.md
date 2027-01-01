@@ -2,16 +2,16 @@
 
 ## Purpose
 
-`cerbruno` is a desktop app for Cerbo vaults that draws its own interface natively, without a webview. It is experimental and lives beside `cerbo-desktop`, working on the same vaults.
+`cerbruno` is a desktop app for Cerbo vaults that draws its own interface natively, without a webview. It is experimental and lives beside `cerbo-tauri`, working on the same vaults.
 
 ## Requirements
 
 ### Requirement: Lives beside the current desktop app
 
-`cerbruno` SHALL be a separate program from `cerbo-desktop`. Building or running it SHALL NOT change how `cerbo-desktop` builds, starts or behaves, and both SHALL be able to have the same vault open at once.
+`cerbruno` SHALL be a separate program from `cerbo-tauri`. Building or running it SHALL NOT change how `cerbo-tauri` builds, starts or behaves, and both SHALL be able to have the same vault open at once.
 
 #### Scenario: Both apps on one vault
-- **WHEN** a vault is open in `cerbo-desktop` and the person opens it in `cerbruno`
+- **WHEN** a vault is open in `cerbo-tauri` and the person opens it in `cerbruno`
 - **THEN** both SHALL keep running and show the vault's objects
 
 ### Requirement: Open a vault

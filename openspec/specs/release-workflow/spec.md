@@ -37,7 +37,7 @@ The system SHALL update all release version metadata before creating the release
 - **THEN** the workflow SHALL update the repository version files so the source tree matches the release version
 
 ### Requirement: Linux release artifacts
-The system SHALL build a Linux `deb` release artifact of the desktop app, named `cerbo-desktop_<version>_amd64.deb`.
+The system SHALL build a Linux `deb` release artifact of the desktop app, named `cerbo-tauri_<version>_amd64.deb`.
 
 #### Scenario: Linux artifacts are built
 - **WHEN** the workflow runs on a Linux runner for a release tag
@@ -65,7 +65,7 @@ The system SHALL publish a GitHub Release for the new tag and upload all built a
 - **THEN** the workflow SHALL create or update the GitHub Release for the tag and upload all artifacts
 
 ### Requirement: Installation instructions included
-The system SHALL include concise installation instructions for the `cerbo-desktop` application and the `cerbo` CLI in the GitHub Release body.
+The system SHALL include concise installation instructions for the `cerbo-tauri` application and the `cerbo` CLI in the GitHub Release body.
 
 #### Scenario: Instructions are shown
 - **WHEN** the GitHub Release is created
