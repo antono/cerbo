@@ -8,7 +8,7 @@ use rune_kit::Kit;
 use crate::window::{self, Window};
 
 /// Set by the package; a build in the checkout has only the version.
-const VERSION: &str = match option_env!("CERBO_VERSION") {
+pub const VERSION: &str = match option_env!("CERBO_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
 };

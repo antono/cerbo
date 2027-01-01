@@ -362,7 +362,8 @@ let
     doInstallCheck = true;
     installCheckPhase = ''
       runHook preInstallCheck
-      test -x $out/bin/cerbo-tauri
+      # Every desktop says the version of the package.
+      test "$(HOME=$TMPDIR $out/bin/cerbo-tauri --version)" = "cerbo-tauri ${version}"
       grep -qa XDG_DATA_DIRS $out/bin/cerbo-tauri
       grep -qa ORT_DYLIB_PATH $out/bin/cerbo-tauri
       runHook postInstallCheck
@@ -444,6 +445,7 @@ let
       runHook preInstallCheck
       grep -qa ORT_DYLIB_PATH $out/bin/cerbo-gtk
       HOME=$TMPDIR $out/bin/cerbo-gtk --info
+      test "$(HOME=$TMPDIR $out/bin/cerbo-gtk --version)" = "cerbo-gtk ${version}"
       test -f $out/share/cerbo-gtk/web-views/canvas/index.html
       ! grep -qa CERBO_TEST_DRIVER $out/bin/.cerbo-gtk-wrapped
       runHook postInstallCheck
@@ -526,7 +528,7 @@ let
     doInstallCheck = true;
     installCheckPhase = ''
       runHook preInstallCheck
-      HOME=$TMPDIR $out/bin/cerbo-rune --version
+      test "$(HOME=$TMPDIR $out/bin/cerbo-rune --version)" = "cerbo-rune ${version}"
       runHook postInstallCheck
     '';
   });

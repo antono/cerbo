@@ -3,11 +3,9 @@
 
 use clap::Parser;
 
-const VERSION: &str = "0.1.0";
-
 #[derive(Parser)]
 #[command(name = "cerbo-tauri")]
-#[command(version = VERSION)]
+#[command(version = env!("CERBO_VERSION"))]
 #[command(about = "Local-first markdown wiki desktop app")]
 struct Args {
     #[arg(short, long, help = "Show verbose debug info")]
