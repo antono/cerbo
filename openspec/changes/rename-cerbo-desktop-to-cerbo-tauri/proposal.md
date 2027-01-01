@@ -32,6 +32,7 @@ The app's visible name (Cerbo) and where the desktop keeps vaults stay the same.
 - `os-link-handler`: the name of the program and of its desktop entry.
 - `release-workflow`: the name of the `deb` file and of the app in the
   installation instructions.
+- `native-desktop-ui`: the name of the app the Rune client lives beside.
 
 ## Impact
 

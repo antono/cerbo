@@ -1,0 +1,19 @@
+[package]
+name = "cerbruno-find"
+description = "Search, commands, links and console of cerbruno"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cerbo-core.workspace = true
+cerbruno-backend.workspace = true
+cerbruno-shell.workspace = true
+chrono.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+cerbruno-testkit.workspace = true
+tempfile.workspace = true

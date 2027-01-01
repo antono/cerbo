@@ -1,0 +1,12 @@
+{
+"nodes": [
+{"id":"g1","type":"group","x":-40,"y":-60,"width":800,"height":360,"color":"1","label":"Plan"},
+{"id":"t1","type":"text","x":0,"y":0,"width":250,"height":60,"text":"**Start** here"},
+{"id":"f1","type":"file","x":400,"y":0,"width":320,"height":200,"file":"cerbo:///{dashin}"},
+{"id":"f2","type":"file","x":0,"y":420,"width":320,"height":100,"file":"cerbo:///{missing}"}
+],
+"edges": [
+{"id":"e1","fromNode":"t1","fromSide":"right","toNode":"f1","toSide":"left","label":"about"},
+{"id":"e2","fromNode":"f2","toNode":"g1","label":"part of"}
+]
+}

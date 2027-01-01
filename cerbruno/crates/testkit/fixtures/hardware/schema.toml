@@ -1,0 +1,47 @@
+[[table]]
+name = "computers"
+class = "hw:Computer"
+[[table.column]]
+name = "id"
+[[table.column]]
+name = "name"
+[[table.column]]
+name = "price"
+type = "number"
+unit = "EUR"
+[[table.column]]
+name = "status"
+type = "enum"
+[[table.column.options]]
+value = "planned"
+[[table.column.options]]
+value = "built"
+[[table.column]]
+name = "tags"
+type = "enum"
+multiple = true
+[[table.column.options]]
+value = "gpu"
+[[table.column.options]]
+value = "linux"
+[[table.column.options]]
+value = "portable"
+[[table.column]]
+name = "homepage"
+type = "url"
+[[table.column]]
+name = "contact"
+type = "email"
+[[table.column]]
+name = "assembled"
+type = "datetime"
+[[table.column]]
+name = "uptime"
+type = "duration"
+[[table.column]]
+name = "gpu"
+type = "page"
+class = "hw:GPU"
+property = "hw:gpu"
+multiple = true
+

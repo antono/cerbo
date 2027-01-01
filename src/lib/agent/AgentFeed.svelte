@@ -6,7 +6,7 @@
    */
   import { tick } from 'svelte';
   import { ArrowDown, Paperclip } from 'lucide-svelte';
-  import { app, openCerboObject, openDiff } from '../stores.svelte';
+  import { app } from '../stores.svelte';
   import { FEED_WINDOW, clipText, TEXT_LIMIT, groupFeed, windowItems, type FeedItem } from './feed';
   import { contextKey } from './composer';
   import { formatSize } from './attachments';
@@ -89,12 +89,7 @@
     return expanded[key] ? text : clipText(text).text;
   }
 
-  /** The title of a changed object: a note, a database, any object of the vault. */
-  function pageTitle(path: string): string {
-    return titleOf(path) ?? path;
-  }
-
-  // Titles of the open vault's objects by UUID, for tool rows: pages, other
+  // Titles of the open vault's objects by UUID, for the steps' rows: pages, other
   // objects and views.
   let titles = $derived.by(() => {
     const map = new Map<string, string>();
@@ -175,21 +170,6 @@
         <ToolGroup steps={item.steps} thinking={item.steps[item.steps.length - 1].key === thinkingKey} {titleOf} />
       {:else if item.kind === 'approval'}
         <ApprovalCard {item} {onAnswer} live={pendingIds === null || pendingIds.has(item.approval.id)} />
-      {:else if item.kind === 'page'}
-        <!-- With the turn's texts the row opens what the agent changed as a
-             diff (spec `object-types`), else the object itself. -->
-        <button
-          class="page-link"
-          data-testid="agent-page-link"
-          data-page={item.path}
-          data-diff={item.files !== undefined}
-          onclick={() =>
-            item.files !== undefined
-              ? openDiff(item.path, item.files, 'Changes by the agent')
-              : openCerboObject(item.path)}
-        >
-          Changed: <span class="page-title">{pageTitle(item.path)}</span>
-        </button>
       {:else if item.kind === 'notice'}
         <div class="notice" data-level={item.level} data-testid="agent-notice" role={item.level === 'error' ? 'alert' : 'status'}>
           <span>{item.text}</span>
@@ -355,32 +335,6 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     opacity: 1;
-  }
-
-  .page-link {
-    align-self: flex-start;
-    max-width: 100%;
-    padding: 0.2rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--fg);
-    font-size: 0.75rem;
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .page-title {
-    color: var(--primary);
-    font-weight: 600;
-  }
-
-  .page-link:hover,
-  .page-link:focus-visible {
-    background: var(--accent-hover);
-    outline: none;
   }
 
   .notice {

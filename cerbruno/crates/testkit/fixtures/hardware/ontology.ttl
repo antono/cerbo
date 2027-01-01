@@ -1,0 +1,8 @@
+@prefix hw: <{namespace}> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+hw:Computer a rdfs:Class ; rdfs:label "Computer" .
+hw:GPU a rdfs:Class ; rdfs:label "GPU" .
+hw:CPU a rdfs:Class ; rdfs:label "CPU" .
+hw:gpu a owl:ObjectProperty ; rdfs:label "gpu" .
+hw:weight a owl:DatatypeProperty ; rdfs:label "weight" .

@@ -1,0 +1,3 @@
+id,name,price,status,tags,homepage,contact,assembled,uptime,gpu
+c1,Workstation,1200,planned,gpu\nlinux,https://example.org/ws,ops@example.org,2026-03-01T09:30,PT2H30M,cerbo:///{gpu}
+c2,Laptop,850,built,portable,,,,,cerbo:///{cpu}

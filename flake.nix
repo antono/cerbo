@@ -54,7 +54,7 @@
           # Commits up to this one; absent for a `github:` input.
           revCount = self.revCount or null;
         };
-        inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk tauri-driver;
+        inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk cerbo-rune tauri-driver;
 
         src = builtins.path { path = ./.; name = "cerbo-src"; };
         releaseWorkflowCheck = pkgs.writeShellApplication {
@@ -80,7 +80,7 @@
       {
         packages = {
           default = cerbo;
-          inherit cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk tauri-driver;
+          inherit cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk cerbo-rune tauri-driver;
           release-workflow-check = releaseWorkflowCheck;
           inherit screenshot;
         };

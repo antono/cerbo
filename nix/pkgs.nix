@@ -297,6 +297,7 @@ let
       ../cerboid
       ../src-tauri
       ../desktop
+      ../cerbruno
       ../Cargo.toml
       ../Cargo.lock
       ../docs
@@ -449,8 +450,89 @@ let
     '';
   });
 
+  # The experimental native desktop on Rune (cerbruno/README.md). It is a Cargo
+  # workspace of its own, with its own lock file, and uses `core` by path.
+  cerbrunoSrc = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      (lib.fileset.difference ../cerbruno (lib.fileset.maybeMissing ../cerbruno/target))
+      ../core
+      # `core` belongs to the main workspace, whose manifest cargo reads.
+      ../Cargo.toml
+      # The logo in the window.
+      ../src/favicon.svg
+    ];
+  };
+
+  # Rune loads these at run time instead of linking them.
+  cerbrunoLibraries = lib.makeLibraryPath [
+    pkgs.fontconfig
+    pkgs.libxkbcommon
+    pkgs.vulkan-loader
+    pkgs.wayland
+    pkgs.libx11
+    pkgs.libxcb
+  ];
+
+  # Its tests need a daemon, a display and cargo-nextest: they run in the dev
+  # shell and not here.
+  cerbo-rune = craneLib.buildPackage (removeAttrs common [ "TAURI_ENV_DEBUG" ] // revEnv // {
+    pname = "cerbo-rune";
+    inherit version;
+    src = cerbrunoSrc;
+    cargoLock = ../cerbruno/Cargo.lock;
+    cargoToml = ../cerbruno/Cargo.toml;
+    cargoExtraArgs = "--locked -p cerbruno";
+    # The unpacked source is the repository; cargo runs in `cerbruno`.
+    postUnpack = ''
+      cd $sourceRoot/cerbruno
+      sourceRoot="."
+    '';
+    # The dummy sources of a dependency build do not cover a path outside the
+    # workspace (`core`), so everything is built in one step.
+    cargoArtifacts = null;
+    doCheck = false;
+    nativeBuildInputs = [
+      pkgs.pkg-config
+      pkgs.rustPlatform.bindgenHook
+      pkgs.makeWrapper
+      pkgs.desktop-file-utils
+    ];
+    buildInputs = [
+      pkgs.oniguruma
+      pkgs.openssl
+      pkgs.libgit2
+      pkgs.libssh2
+      pkgs.rocksdb
+      pkgs.zlib
+      pkgs.fontconfig
+      pkgs.libxkbcommon
+      pkgs.wayland
+      pkgs.libx11
+      pkgs.libxcb
+    ];
+    meta.mainProgram = "cerbo-rune";
+
+    # The name of the desktop file is the app id of the window.
+    postInstall = ''
+      install -Dm644 data/cerbo-rune.desktop -t $out/share/applications
+      desktop-file-validate $out/share/applications/cerbo-rune.desktop
+      install -Dm644 ../src/favicon.svg $out/share/icons/hicolor/scalable/apps/cerbo-rune.svg
+      wrapProgram $out/bin/cerbo-rune \
+        --prefix LD_LIBRARY_PATH : ${cerbrunoLibraries} \
+        --set-default ORT_DYLIB_PATH ${ortDylibPath}
+    '';
+
+    doInstallCheck = true;
+    installCheckPhase = ''
+      runHook preInstallCheck
+      HOME=$TMPDIR $out/bin/cerbo-rune --version
+      runHook postInstallCheck
+    '';
+  });
+
   tauri-driver = import ./tauri-driver.nix { inherit pkgs; };
 in
 {
-  inherit cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk tauri-driver tests;
+  inherit cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk cerbo-rune tauri-driver tests;
 }

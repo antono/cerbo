@@ -1,0 +1,9 @@
+@prefix my: <{namespace}> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix schema: <https://schema.org/> .
+my:Dish a rdfs:Class ; rdfs:label "Dish" ; rdfs:comment "Something cooked to be eaten" .
+my:Soup a rdfs:Class ; rdfs:label "Soup" ; rdfs:subClassOf my:Dish .
+my:Food a rdfs:Class ; rdfs:label "Food" .
+my:Idea a rdfs:Class ; rdfs:label "Idea" ; rdfs:subClassOf schema:CreativeWork .
+my:ingredient a owl:ObjectProperty ; rdfs:label "ingredient" ; rdfs:domain my:Dish ; rdfs:range my:Food .

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipText, TEXT_LIMIT, diffLines, groupFeed, mergeEvents, buildSessionView, prettyToolText, thoughtPreview, toolGroupSummary, toolLabel, toolPreview, toolStatusKind, windowItems, type FeedItem, type ThoughtItem, type ToolGroupEntry, type ToolItem } from './feed';
+import { clipText, TEXT_LIMIT, diffLines, groupFeed, mergeEvents, buildSessionView, prettyToolText, thoughtPreview, toolGroupSummary, toolLabel, toolPreview, toolStatusKind, windowItems, type FeedItem, type ChangeItem, type ThoughtItem, type ToolGroupEntry, type ToolItem } from './feed';
 import { EDIT_APPROVAL, EDIT_TURN, TOOL_APPROVAL, log } from './fixtures';
 
 describe('buildSessionView', () => {
@@ -394,6 +394,16 @@ describe('groupFeed', () => {
     expect(entries[0].key).toBe(1);
   });
 
+  it('keeps changed objects in the group, and one alone as a group of its own', () => {
+    const change = (key: number): ChangeItem => ({ kind: 'page', key, path: `p${key}` });
+    const entries = groupFeed([tool(1), change(2), tool(3), { kind: 'agent', key: 4, text: 'done' }, change(5)]);
+    expect(entries.map((e) => (e.kind === 'tools' ? e.steps.map((s) => `${s.kind}:${s.key}`) : e.kind))).toEqual([
+      ['tool:1', 'page:2', 'tool:3'],
+      'agent',
+      ['page:5'],
+    ]);
+  });
+
   it('starts a new group after a message or a notice', () => {
     const items: FeedItem[] = [tool(1), { kind: 'agent', key: 2, text: 'hm' }, tool(3), { kind: 'notice', key: 4, level: 'info', text: 'x' }, tool(5)];
     expect(groupFeed(items).map((e) => (e.kind === 'tools' ? `tools:${e.key}` : e.kind))).toEqual(['tools:1', 'agent', 'tools:3', 'notice', 'tools:5']);
@@ -417,24 +427,40 @@ describe('toolGroupSummary', () => {
 
   it('names the running call and the count', () => {
     const s = toolGroupSummary([tool(1, 'completed'), tool(2, 'completed'), tool(3, 'in_progress', 'mcp__cerbo__search_text')]);
-    expect(s).toEqual({ running: true, calls: 3, failed: 0, text: 'Search text · 3 calls' });
+    expect(s).toEqual({ running: true, calls: 3, failed: 0, changed: 0, text: 'Search text · 3 calls' });
     expect(toolGroupSummary([tool(1, 'pending')]).text).toBe('Read page');
   });
 
   it('counts the calls and the failures once all are done', () => {
     const tools = [1, 2, 3, 4, 5, 6].map((k) => tool(k, 'completed')).concat(tool(7, 'failed'));
-    expect(toolGroupSummary(tools)).toEqual({ running: false, calls: 7, failed: 1, text: '7 tool calls · 1 failed' });
+    expect(toolGroupSummary(tools)).toEqual({ running: false, calls: 7, failed: 1, changed: 0, text: '7 tool calls · 1 failed' });
     expect(toolGroupSummary([tool(1, 'completed')]).text).toBe('1 tool call');
   });
 
   it('counts calls only, and says when the agent thinks', () => {
     const thought: ThoughtItem = { kind: 'thought', key: 9, text: 'hm' };
     const steps = [tool(1, 'completed'), thought];
-    expect(toolGroupSummary(steps)).toEqual({ running: false, calls: 1, failed: 0, text: '1 tool call' });
-    expect(toolGroupSummary(steps, true)).toEqual({ running: true, calls: 1, failed: 0, text: 'Thinking · 1 call' });
+    expect(toolGroupSummary(steps)).toEqual({ running: false, calls: 1, failed: 0, changed: 0, text: '1 tool call' });
+    expect(toolGroupSummary(steps, true)).toEqual({ running: true, calls: 1, failed: 0, changed: 0, text: 'Thinking · 1 call' });
     expect(toolGroupSummary([tool(1, 'pending'), thought], true).text).toBe('Read page');
-    expect(toolGroupSummary([thought])).toEqual({ running: false, calls: 0, failed: 0, text: 'Thinking' });
-    expect(toolGroupSummary([thought], true)).toEqual({ running: true, calls: 0, failed: 0, text: 'Thinking' });
+    expect(toolGroupSummary([thought])).toEqual({ running: false, calls: 0, failed: 0, changed: 0, text: 'Thinking' });
+    expect(toolGroupSummary([thought], true)).toEqual({ running: true, calls: 0, failed: 0, changed: 0, text: 'Thinking' });
+  });
+
+  it('counts changed objects apart from the calls, once nothing runs', () => {
+    const change = (key: number): ChangeItem => ({ kind: 'page', key, path: `p${key}` });
+    const thought: ThoughtItem = { kind: 'thought', key: 9, text: 'hm' };
+    expect(toolGroupSummary([tool(1, 'completed'), change(2), tool(3, 'failed')])).toEqual({
+      running: false,
+      calls: 2,
+      failed: 1,
+      changed: 1,
+      text: '2 tool calls · 1 failed · 1 changed',
+    });
+    expect(toolGroupSummary([change(2), tool(3, 'pending')]).text).toBe('Read page');
+    expect(toolGroupSummary([change(1), change(2)])).toMatchObject({ running: false, calls: 0, text: '2 objects changed' });
+    expect(toolGroupSummary([change(1), thought]).text).toBe('1 object changed');
+    expect(toolGroupSummary([change(1), thought], true)).toMatchObject({ running: true, text: 'Thinking' });
   });
 });
 

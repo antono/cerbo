@@ -1,0 +1,90 @@
+# A workspace of its own: the packages of the main one must not fetch and lock
+# Rune (design D1 of the change `add-cerbruno-native-ui`). One crate per part of
+# the app, so a broken feature does not stop the tests of another one: see
+# openspec/changes/port-desktop-features-to-cerbruno/design.md.
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.2.23"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+
+[workspace.dependencies]
+cerbo-core = { path = "../core", features = ["embeddings", "ssh"] }
+cerbruno-backend = { path = "crates/backend" }
+cerbruno-shell = { path = "crates/shell" }
+cerbruno-testkit = { path = "crates/testkit" }
+cerbruno-tree = { path = "crates/tree" }
+cerbruno-write = { path = "crates/write" }
+cerbruno-read = { path = "crates/read" }
+cerbruno-find = { path = "crates/find" }
+cerbruno-vaults = { path = "crates/vaults" }
+cerbruno-data = { path = "crates/data" }
+cerbruno-agent = { path = "crates/agent" }
+cerbruno-git = { path = "crates/git" }
+chrono = "0.4"
+libc = "0.2"
+notify = "8"
+notify-rust = "4"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+regex = "1"
+# Pre-release: every Rune crate must be pinned to the same revision.
+rune = { git = "https://github.com/anomalyco/rune", rev = "81485f63ea61d5a818ba020873cd4478aef8242e", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "81485f63ea61d5a818ba020873cd4478aef8242e", features = ["markdown", "mermaid", "math"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+similar = "2"
+tempfile = "3"
+toml = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+uuid = { version = "1", features = ["v4", "v7"] }
+
+[package]
+name = "cerbruno"
+description = "Native GPU-rendered desktop UI for Cerbo (experimental)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The program as it is installed, beside `cerbo-tauri` and `cerbo-gtk`.
+[[bin]]
+name = "cerbo-rune"
+path = "src/main.rs"
+
+[features]
+# The inspect socket and `--snap` in a release build, for the smoke tests. Never
+# ship it: a local program could then drive the app.
+e2e = ["rune/tooling"]
+
+[dependencies]
+cerbo-core.workspace = true
+cerbruno-backend.workspace = true
+cerbruno-shell.workspace = true
+cerbruno-tree.workspace = true
+cerbruno-write.workspace = true
+cerbruno-read.workspace = true
+cerbruno-find.workspace = true
+cerbruno-vaults.workspace = true
+cerbruno-data.workspace = true
+cerbruno-agent.workspace = true
+cerbruno-git.workspace = true
+rune.workspace = true
+
+[dev-dependencies]
+cerbruno-testkit.workspace = true
+libc.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
