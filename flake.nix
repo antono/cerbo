@@ -54,7 +54,7 @@
           # Commits up to this one; absent for a `github:` input.
           revCount = self.revCount or null;
         };
-        inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-desktop cerbo-gtk tauri-driver;
+        inherit (cerbo-pkgs) cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk tauri-driver;
 
         src = builtins.path { path = ./.; name = "cerbo-src"; };
         releaseWorkflowCheck = pkgs.writeShellApplication {
@@ -74,13 +74,13 @@
           install -Dm755 ${./scripts/screenshot.sh} $out/bin/cerbo-screenshot
           wrapProgram $out/bin/cerbo-screenshot \
             --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.xvfb-run pkgs.xdotool pkgs.imagemagick pkgs.xcompmgr ]} \
-            --set-default CERBO_DESKTOP_BIN ${cerbo-desktop}/bin/cerbo-desktop
+            --set-default CERBO_TAURI_BIN ${cerbo-tauri}/bin/cerbo-tauri
         '';
       in
       {
         packages = {
           default = cerbo;
-          inherit cerbo cerboid cerbo-frontend cerbo-desktop cerbo-gtk tauri-driver;
+          inherit cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk tauri-driver;
           release-workflow-check = releaseWorkflowCheck;
           inherit screenshot;
         };
@@ -89,7 +89,7 @@
         # themselves build without running them.
         checks.cerbo-tests = cerbo-pkgs.tests.cerbo-tests;
         checks.cerboid-tests = cerbo-pkgs.tests.cerboid-tests;
-        checks.cerbo-desktop-tests = cerbo-pkgs.tests.cerbo-desktop-tests;
+        checks.cerbo-tauri-tests = cerbo-pkgs.tests.cerbo-tauri-tests;
 
         checks.release-workflow = pkgs.runCommand "release-workflow-check" {
           nativeBuildInputs = [ pkgs.actionlint ];

@@ -100,15 +100,15 @@ merges (day-to-day cargo builds in the dev shell are fine):
 nix build .#cerbo
 
 # Build the Desktop App
-nix build .#cerbo-desktop
+nix build .#cerbo-tauri
 
 # Build the daemon
 nix build .#cerboid
 
 # Before a merge: build the packages, then run the checks. The Rust tests are
-# checks (cerbo-tests, cerboid-tests, cerbo-desktop-tests); a package build
+# checks (cerbo-tests, cerboid-tests, cerbo-tauri-tests); a package build
 # does not run them.
-nix build .#cerbo .#cerbo-desktop .#cerboid
+nix build .#cerbo .#cerbo-tauri .#cerboid
 nix flake check
 ```
 
@@ -120,7 +120,7 @@ The backend is split into four crates:
 - `cli`: Standalone `cerbo` binary.
 - `cerboid`: The daemon that owns the vaults, with the MCP server and the
   agent sessions.
-- `src-tauri`: Desktop GUI (`cerbo-desktop`).
+- `src-tauri`: Desktop GUI (`cerbo-tauri`).
 
 ### Builds: a few at a time, cap the linkers, reuse targets
 

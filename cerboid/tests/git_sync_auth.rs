@@ -87,7 +87,7 @@ fn a_person_s_sync_asks_for_credentials_and_stores_them_after_it_worked() {
         LazyEmbedder::new(dim, || Ok(Box::new(MockEmbedder::default())))
     });
     let _daemon = cerboid::spawn(config).unwrap().expect("no other daemon runs");
-    let mut app = Client::connect(&paths.socket, ClientKind::App, Some("cerbo-desktop")).unwrap();
+    let mut app = Client::connect(&paths.socket, ClientKind::App, Some("cerbo-tauri")).unwrap();
     let stored = || std::fs::read_to_string(&store).unwrap_or_default();
 
     // Nothing stored: the desktop is told the remote wants credentials.

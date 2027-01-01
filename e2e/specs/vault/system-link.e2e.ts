@@ -6,7 +6,7 @@ import { FIXTURE_VAULT_ID, sessionRoot } from '../../session.ts';
 import { asDesktop, asPhone, expectOnScreen } from '../phone.ts';
 
 // cerbo: links from other applications (spec `os-link-handler`): a second
-// `cerbo-desktop <link>` hands the link to the running window, which opens
+// `cerbo-tauri <link>` hands the link to the running window, which opens
 // the object, and exits without a window of its own. The session's launcher
 // gives the second launch the same cache directory, so it finds the socket.
 
@@ -34,7 +34,7 @@ function pageUuid(title: string): Promise<string | null> {
 /** Open `link` the way the system does: run the handler with it. */
 function openFromSystem(link: string): void {
   // Returns once the link is handed over: the second launch has no window.
-  execFileSync(join(sessionRoot(), 'cerbo-desktop'), [link], { timeout: 30_000 });
+  execFileSync(join(sessionRoot(), 'cerbo-tauri'), [link], { timeout: 30_000 });
 }
 
 describe('cerbo: links from other applications', () => {

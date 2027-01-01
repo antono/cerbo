@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/io/cerbo/gtk">
+  <gresource prefix="/info/antono/cerbo/gtk">
     <file>icons/scalable/actions/ai-symbolic.svg</file>
     <file>icons/scalable/actions/arrows-circle-symbolic.svg</file>
     <file>icons/scalable/actions/brain-symbolic.svg</file>
@@ -33,6 +33,6 @@
     <file>icons/scalable/actions/sun-symbolic.svg</file>
     <file>icons/scalable/actions/tag-symbolic.svg</file>
     <file>icons/scalable/actions/word-search-symbolic.svg</file>
-    <file>icons/scalable/apps/io.cerbo.gtk.svg</file>
+    <file>icons/scalable/apps/info.antono.cerbo.gtk.svg</file>
   </gresource>
 </gresources>

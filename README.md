@@ -15,7 +15,7 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
 `cerbo` command-line tool that share the same vault format.
 
 <p align="center">
-  <img src="docs/images/cerbo-desktop.png" alt="The Cerbo desktop app: folders in the sidebar, a page with annotated places and people, backlinks on the right" width="900">
+  <img src="docs/images/cerbo-tauri.png" alt="The Cerbo desktop app: folders in the sidebar, a page with annotated places and people, backlinks on the right" width="900">
 </p>
 
 ## Features
@@ -54,7 +54,7 @@ query with SPARQL or search by meaning. It ships as a desktop app and as a
 
 ```bash
 devenv shell                       # dev shell with Rust, Bun, Tauri (or `direnv allow`)
-nix build .#cerbo-desktop          # desktop app  -> result/bin/cerbo-desktop
+nix build .#cerbo-tauri            # desktop app  -> result/bin/cerbo-tauri
 nix build .#cerbo -o result-cli    # CLI          -> result-cli/bin/cerbo
 ```
 

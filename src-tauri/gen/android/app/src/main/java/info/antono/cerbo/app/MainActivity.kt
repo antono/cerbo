@@ -1,4 +1,4 @@
-package io.cerbo.app
+package info.antono.cerbo.app
 
 import android.os.Bundle
 import android.view.View

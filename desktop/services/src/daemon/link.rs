@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// The name the daemon logs and shows for this client.
-const CLIENT_NAME: &str = "cerbo-desktop";
+const CLIENT_NAME: &str = "cerbo-gtk";
 
 /// Said once after the app replaced a daemon of an older protocol version.
 const HANDOVER_NOTE: &str = "Restarted Cerbo's background service after an update";

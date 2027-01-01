@@ -1,6 +1,6 @@
 //! `cerbo:` links from the rest of the system (spec `os-link-handler`).
 //!
-//! The desktop file makes `cerbo-desktop %u` the handler of `cerbo:` URLs.
+//! The desktop file makes `cerbo-tauri %u` the handler of `cerbo:` URLs.
 //! A launch with a link first tries to hand it to a running app over a Unix
 //! socket in Cerbo's cache directory ([`hand_off`]); when nothing listens, the
 //! app starts and keeps the link until the frontend takes it ([`link_take`]).

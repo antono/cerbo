@@ -51,7 +51,7 @@ impl Env {
     }
 
     fn person(&self) -> Client {
-        Client::connect(&self.paths.socket, ClientKind::App, Some("cerbo-desktop")).unwrap()
+        Client::connect(&self.paths.socket, ClientKind::App, Some("cerbo-tauri")).unwrap()
     }
 
     /// A registered vault with one page, not git-backed: its id and root.

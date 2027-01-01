@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_desktop_entry_stands_beside_the_other_app_and_leaves_it_the_links() {
-        let entry = include_str!("../data/io.cerbo.gtk.desktop");
+        let entry = include_str!("../data/info.antono.cerbo.gtk.desktop");
         let id = cerbo_ui::APP_ID;
         for line in [
             "Name=Cerbo GTK",

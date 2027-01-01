@@ -6,7 +6,7 @@ use clap::Parser;
 const VERSION: &str = "0.1.0";
 
 #[derive(Parser)]
-#[command(name = "cerbo-desktop")]
+#[command(name = "cerbo-tauri")]
 #[command(version = VERSION)]
 #[command(about = "Local-first markdown wiki desktop app")]
 struct Args {

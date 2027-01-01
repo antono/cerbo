@@ -40,7 +40,7 @@ pub const EVENT_EVENT: &str = "agent-event";
 pub const GIT_EVENT: &str = "git-event";
 
 /// The name the daemon logs and shows in approval prompts for this client.
-const CLIENT_NAME: &str = "cerbo-desktop";
+const CLIENT_NAME: &str = "cerbo-tauri";
 
 /// What the status area says after the app replaced a daemon of an older
 /// protocol version (change `restart-stale-daemon` D3).

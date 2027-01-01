@@ -1,5 +1,5 @@
 [package]
-name = "cerbo-desktop"
+name = "cerbo-tauri"
 
 
 version = "0.2.23"

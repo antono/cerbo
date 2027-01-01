@@ -1,6 +1,6 @@
 # Desktop app
 
-`cerbo-desktop` is a Tauri 2 app with a Svelte 5 frontend and the CodeMirror
+`cerbo-tauri` is a Tauri 2 app with a Svelte 5 frontend and the CodeMirror
 Markdown editor. It opens the vaults registered with `cerbo vault add` (or from
 its own vault selector) and edits the same vault files the CLI uses. A vault
 still in the old `.cerbo/` layout opens a migration dialog first. For a vault in
@@ -138,18 +138,18 @@ the window.
 
 ## Links from other applications
 
-On Linux the Nix package registers `cerbo-desktop` as the handler of
+On Linux the Nix package registers `cerbo-tauri` as the handler of
 `cerbo:` URLs (`x-scheme-handler/cerbo` in its `.desktop` file), so a click on
 `cerbo://<vault>/<uuid>` in a browser, a terminal or an agent's chat opens the
 object in Cerbo, switching to that vault first. `cerbo:///<uuid>` opens in the
-vault Cerbo has open. If Cerbo already runs, `cerbo-desktop <link>` hands the
+vault Cerbo has open. If Cerbo already runs, `cerbo-tauri <link>` hands the
 link to the running window over `$XDG_CACHE_HOME/cerbo/desktop-links.sock`,
 brings it to the front and exits; otherwise Cerbo starts and opens the link.
 Started without a link it opens a window of its own, as before.
 
 When another application is the default for `x-scheme-handler/cerbo` in
 `mimeapps.list`, make Cerbo the default there (`xdg-mime default
-cerbo-desktop.desktop x-scheme-handler/cerbo`, or on home-manager
+cerbo-tauri.desktop x-scheme-handler/cerbo`, or on home-manager
 `xdg.mimeApps.defaultApplications`).
 
 ## Testing

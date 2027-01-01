@@ -55,4 +55,4 @@
 ## 8. Verification
 
 - [ ] 8.1 Update and extend e2e tests (start with and without a running daemon, agent edit reaches the open page)
-- [ ] 8.2 Run cargo tests, vitest and `nix build .#cerbo .#cerbo-desktop`
+- [ ] 8.2 Run cargo tests, vitest and `nix build .#cerbo .#cerbo-tauri`

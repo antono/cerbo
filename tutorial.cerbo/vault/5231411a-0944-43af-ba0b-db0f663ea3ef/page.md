@@ -6,7 +6,7 @@ The fastest way to use [Cerbo]{schema:SoftwareApplication} is to **talk to an [a
 
 ## Step 1. Open your vault
 
-Start [cerbo-desktop]{schema:SoftwareApplication} and open a [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42): `Ctrl+O` opens the vault selector, and `Ctrl+Shift+O` adds a vault. **New vault** makes an empty one, **Add vault from git** clones one (with a progress bar), and **Import vault…** brings notes in from another app (the last two are in the command list, `Ctrl+Shift+P`).
+Start [cerbo-tauri]{schema:SoftwareApplication} and open a [vault](cerbo:///0eee6ec5-6f8b-4075-a07a-2a2562e26d42): `Ctrl+O` opens the vault selector, and `Ctrl+Shift+O` adds a vault. **New vault** makes an empty one, **Add vault from git** clones one (with a progress bar), and **Import vault…** brings notes in from another app (the last two are in the command list, `Ctrl+Shift+P`).
 
 A new or cloned vault goes into Cerbo's vault storage as a folder named after it: *My Notes* becomes `my-notes.cerbo`. You never have to pick a folder, but you can.
 

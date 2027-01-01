@@ -83,7 +83,7 @@ jobs:
             ${{ runner.os }}-bun-
 
       # Built with cargo inside the dev shell (as release.yml does) rather than
-      # `nix build .#cerbo-desktop`, so target/ is cached between runs and the
+      # `nix build .#cerbo-tauri`, so target/ is cached between runs and the
       # workspace test suite is not rerun here.
       - name: Build desktop app
         run: |
@@ -97,7 +97,7 @@ jobs:
 
       - name: Run e2e tests
         env:
-          CERBO_DESKTOP_BIN: target/release/cerbo-desktop
+          CERBO_TAURI_BIN: target/release/cerbo-tauri
         run: |
           devenv shell -- bash -euo pipefail <<'BASH'
           unset DISPLAY

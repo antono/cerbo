@@ -776,27 +776,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cerbo-desktop"
-version = "0.2.23"
-dependencies = [
- "cerbo-core",
- "cerboid",
- "clap",
- "gtk",
- "notify",
- "notify-rust",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tempfile",
- "ureq",
-]
-
-[[package]]
 name = "cerbo-gtk"
 version = "0.2.23"
 dependencies = [
@@ -845,6 +824,27 @@ dependencies = [
  "toml 1.1.8+spec-1.1.0",
  "ureq",
  "uuid",
+]
+
+[[package]]
+name = "cerbo-tauri"
+version = "0.2.23"
+dependencies = [
+ "cerbo-core",
+ "cerboid",
+ "clap",
+ "gtk",
+ "notify",
+ "notify-rust",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-package io.cerbo.app
+package info.antono.cerbo.app
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
