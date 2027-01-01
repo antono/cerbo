@@ -1,6 +1,6 @@
 [package]
 name = "cerbo-ui-editor"
-version = "0.2.23"
+version = "0.3.0"
 description = "Write mode of the native desktop"
 edition = "2024"
 license = "LGPL-3.0-or-later"
