@@ -1025,11 +1025,12 @@
   }
 
   async function overwriteCurrentPage() {
-    noteOwnWrite(uuid, content);
     showConflictPrompt = false;
     previewDiffFile = null;
     lastConflictKey = '';
-    await savePage(uuid, content);
+    // As the autosave does: the page then counts as saved, and the next outside
+    // change does not ask about edits that are in the file already.
+    await persistPage(uuid, content);
   }
 </script>
 

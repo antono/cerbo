@@ -61,6 +61,8 @@ function suite(size: 'desktop' | 'phone') {
       timeout: 10_000,
       timeoutMsg: 'the kept edit was not written',
     });
+    // The page counts as saved again, so the next outside change does not ask.
+    await $('[data-testid="toolbar-more"][title="More actions"]').waitForExist({ timeout: 10_000 });
   });
 }
 
