@@ -137,12 +137,12 @@ pub fn popup(s: &Shell, k: &Kit, layer: &mut Vec<El>) {
 
 /// What to choose from, and how many are left out.
 fn choices(known: &[Term], value: &str, search: &Search) -> (Vec<Choice>, usize) {
-    let typed = search.query();
+    let typed = &search.query();
     let mut choices = Vec::new();
     if !value.is_empty() {
         choices.push(Choice::none());
     }
-    let new = (!typed.is_empty() && !known.iter().any(|t| t.name == typed))
+    let new = (!typed.is_empty() && !known.iter().any(|t| t.name == *typed))
         .then(|| Choice::new(format!("{TYPED}{typed}"), format!("Use “{typed}”")));
     // Enter takes a name that was typed in full, else the first that matches.
     let (first, last) = if vocabulary::is_name(typed) {

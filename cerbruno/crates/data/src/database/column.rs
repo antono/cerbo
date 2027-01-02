@@ -126,16 +126,16 @@ impl ColumnDialog {
     fn draft(&self) -> Draft {
         let options = self.options.iter().map(|o| OptionLine {
             before: o.before.clone(),
-            value: o.value.text.clone(),
-            iri: o.iri.text.clone(),
+            value: o.value.text_with_preedit().into_owned(),
+            iri: o.iri.text_with_preedit().into_owned(),
         });
         Draft {
-            name: self.name.text.clone(),
+            name: self.name.text_with_preedit().into_owned(),
             kind: self.kind.clone(),
             table: self.points_to.clone(),
             multiple: self.multiple,
-            unit: self.unit.text.clone(),
-            unit_iri: self.unit_iri.text.clone(),
+            unit: self.unit.text_with_preedit().into_owned(),
+            unit_iri: self.unit_iri.text_with_preedit().into_owned(),
             property: self.property.clone(),
             class: self.class.clone(),
             options: options.collect(),
@@ -151,10 +151,11 @@ impl ColumnDialog {
     pub fn view(&self, s: &Shell, k: &Kit, layer: &mut Vec<El>) {
         let is_new = self.column.is_none();
         let wrong = self.draft().problem(is_new);
-        let told = !is_new || !self.name.text.is_empty();
+        let told = !is_new || !self.name.text_with_preedit().is_empty();
         let mut fields = Vec::new();
         if is_new {
             let name = TextInput::new(&self.name)
+                .autocorrect(false)
                 .label("Name")
                 .width(None)
                 .invalid(wrong.is_some() && told)
@@ -176,6 +177,7 @@ impl ColumnDialog {
         }
         if self.kind == "number" {
             let unit = TextInput::new(&self.unit)
+                .autocorrect(false)
                 .label("Unit")
                 .placeholder("GiB, EUR…")
                 .width(None)
@@ -274,6 +276,7 @@ impl ColumnDialog {
         let lines = self.options.iter().enumerate().map(|(i, option)| {
             let (n, number) = (i + 1, option.number);
             let value = TextInput::new(&option.value)
+                .autocorrect(false)
                 .label(format!("Option {n}"))
                 .width(None)
                 .on_edit_opt(move |s: &mut Shell| Some(&mut line(s, number)?.value))
@@ -335,6 +338,7 @@ impl ColumnDialog {
                 );
             let iri = self.meaning.then(|| {
                 TextInput::new(&option.iri)
+                    .autocorrect(false)
                     .label(format!("IRI of option {n}"))
                     .placeholder("IRI of the individual, e.g. hw:RTX4090")
                     .width(None)
@@ -403,6 +407,7 @@ impl ColumnDialog {
         match self.kind.as_str() {
             "number" => {
                 let iri = TextInput::new(&self.unit_iri)
+                    .autocorrect(false)
                     .label("Unit IRI")
                     .placeholder("e.g. qudt:GigaBYTE")
                     .width(None)

@@ -433,6 +433,7 @@ mod tests {
             vault: VaultChoice::Folder(vault.path().into()),
             page: Some(id.clone()),
             wait: true,
+            mobile: false,
         };
         let shell = Shell::new(home.backend(), &[], start);
         let mut rt = app(shell).headless_runtime((800.0, 600.0), Env::new(true, 1.0));

@@ -43,11 +43,10 @@ fn open_asset(s: &mut Shell, name: String, from: Option<&str>) {
         Lane::Files,
         move |_| file.filter(|f| f.is_file()),
         move |s, file, tx| {
-            let opened = file
-                .ok_or_else(|| format!("This page has no file {name}."))
-                .and_then(|f| tx.open_path(f).map_err(|e| e.to_string()));
-            if let Err(e) = opened {
-                s.fail("Could not open the file", e);
+            const WHAT: &str = "Could not open the file";
+            match file {
+                Some(file) => s.open_file(file, WHAT, tx),
+                None => s.fail(WHAT, format!("This page has no file {name}.")),
             }
         },
     );
@@ -58,6 +57,9 @@ fn open_outside(s: &mut Shell, address: String, tx: &mut Tx) {
     let telegram = address
         .get(..3)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("tg:"));
+    if telegram && s.is_mobile() {
+        return s.fail(WHAT, "tg: links do not open on a phone yet.");
+    }
     if telegram {
         // Rune refuses the scheme, so ask the system directly.
         return s.spawn(

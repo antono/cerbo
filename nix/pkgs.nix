@@ -441,7 +441,9 @@ let
     fileset = lib.fileset.unions [
       (lib.fileset.difference ../cerbruno (lib.fileset.maybeMissing ../cerbruno/target))
       ../core
-      # `core` belongs to the main workspace, whose manifest cargo reads.
+      # Only for Android, but cargo reads its manifest.
+      ../cerboid
+      # Both belong to the main workspace, whose manifest cargo reads.
       ../Cargo.toml
       # The logo in the window.
       ../src/favicon.svg

@@ -1,6 +1,8 @@
 //! The search window: objects by title, pages by text after `?`, commands
 //! after `>`.
 
+use std::borrow::Cow;
+
 use cerbo_core::object::ObjectEntry;
 use cerbo_core::search_history::{self, Ranked};
 use cerbo_core::semantic::hybrid::HybridHit;
@@ -22,6 +24,8 @@ const FIELD: &str = "find-search-field";
 #[derive(Default)]
 pub struct Search {
     edit: TextEdit,
+    /// The query the results are for.
+    asked: String,
     selected: usize,
     /// What was opened from here on this device, the best first.
     history: Vec<Ranked>,
@@ -41,8 +45,8 @@ impl Search {
         }
     }
 
-    fn query(&self) -> &str {
-        &self.edit.text
+    fn query(&self) -> Cow<'_, str> {
+        self.edit.text_with_preedit()
     }
 }
 
@@ -135,7 +139,7 @@ fn list(s: &Shell) -> List<'_> {
     let listed = |e: &&ObjectEntry| {
         !objects.is_temporary(&e.uuid) && search.default_view.as_ref() != Some(&e.uuid)
     };
-    match Mode::of(search.query()) {
+    match Mode::of(&search.query()) {
         (Mode::Commands, term) => List::Commands(commands::find(s, term, &search.recent)),
         // Nothing typed: the pages opened before.
         (Mode::Text, term) if term.trim().is_empty() => {
@@ -188,21 +192,28 @@ fn typed(s: &mut Shell, tx: &mut Tx) {
     let search = s.get_mut::<Search>();
     search.selected = 0;
     tx.scroll_to_instant("find-results", 0.0, 0.0);
-    let term = match Mode::of(&search.edit.text) {
+    let query = search.edit.text_with_preedit();
+    let term = match Mode::of(&query) {
         (Mode::Text, term) => term.trim(),
         _ => "",
     };
     search.text.typed(term, tx);
+    search.asked = query.into_owned();
 }
 
-pub fn tick(s: &mut Shell, clock: f64, _: &mut Tx) -> bool {
+pub fn tick(s: &mut Shell, clock: f64, tx: &mut Tx) -> bool {
+    // Rune does not tell about a word that the keyboard has not finished.
+    let search = s.get::<Search>();
+    if search.edit.focused && search.query() != search.asked {
+        typed(s, tx);
+    }
     texts::tick(s, clock);
     false
 }
 
 fn switch(s: &mut Shell, mode: Mode, tx: &mut Tx) {
     let query = s.get::<Search>().query();
-    let term = match Mode::of(query) {
+    let term = match Mode::of(&query) {
         (Mode::Objects, term) => term,
         (_, term) => term.trim_start(),
     };
@@ -215,7 +226,8 @@ fn switch(s: &mut Shell, mode: Mode, tx: &mut Tx) {
 fn key(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let search = s.get::<Search>();
     let selected = search.selected;
-    let (mode, term) = Mode::of(search.query());
+    let query = search.query();
+    let (mode, term) = Mode::of(&query);
     let title = term.trim().to_owned();
     match ev.key {
         Key::Down | Key::Up => {
@@ -350,7 +362,8 @@ fn hit_key(index: usize) -> String {
 
 pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
     let search = s.get::<Search>();
-    let (mode, term) = Mode::of(search.query());
+    let query = search.query();
+    let (mode, term) = Mode::of(&query);
     let list = list(s);
     let count = list.len();
     let mut results = col()
@@ -427,6 +440,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
 fn field(search: &Search, mode: Mode, count: usize, k: &Kit) -> El {
     let (label, placeholder) = mode.field();
     let input = TextInput::new(&search.edit)
+        .autocorrect(false)
         .plain()
         .label(label)
         .placeholder(placeholder)

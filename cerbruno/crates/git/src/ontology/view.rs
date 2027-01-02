@@ -186,6 +186,7 @@ fn left(ontology: &Ontology, k: &Kit) -> El {
 fn search(ontology: &Ontology, k: &Kit) -> El {
     let label = "Search classes and properties";
     let field = TextInput::new(&ontology.query)
+        .autocorrect(false)
         .label(label)
         .placeholder(label)
         .on_edit(|s: &mut Shell| &mut state(s).query)
@@ -193,7 +194,7 @@ fn search(ontology: &Ontology, k: &Kit) -> El {
         .width(None)
         .build(k)
         .key("ontology-search");
-    let clear = (!ontology.query.text.is_empty()).then(|| {
+    let clear = (!ontology.query.text_with_preedit().is_empty()).then(|| {
         IconButton::new(&icons::X)
             .variant(IconButtonVariant::Ghost)
             .label("Clear search")
@@ -302,7 +303,7 @@ fn class_line(ontology: &Ontology, class: &ClassLine, k: &Kit) -> El {
                 .expanded(open)
                 .focusable(true)
                 // A search shows all it finds.
-                .disabled(!ontology.query.text.trim().is_empty())
+                .disabled(!ontology.query.text_with_preedit().trim().is_empty())
                 .on_press(move |s: &mut Shell, _: &mut Tx| toggle(s, &key))
                 .child(mark(open, k))
         }

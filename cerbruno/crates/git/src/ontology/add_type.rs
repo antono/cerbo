@@ -75,9 +75,9 @@ fn save(s: &mut Shell, _: &mut Tx) {
         return;
     };
     let given = Given {
-        name: adding.name.text.trim().to_owned(),
-        label: adding.label.text.trim().to_owned(),
-        comment: adding.comment.text.trim().to_owned(),
+        name: adding.name.text_with_preedit().trim().to_owned(),
+        label: adding.label.text_with_preedit().trim().to_owned(),
+        comment: adding.comment.text_with_preedit().trim().to_owned(),
         parent: adding.parent.clone(),
     };
     if adding.saving || model::wrong_name(&given.name).is_some() {
@@ -174,15 +174,18 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         return;
     };
     let k = cx.kit();
-    let typed = adding.name.text.trim();
+    let typed = adding.name.text_with_preedit();
+    let typed = typed.trim();
     let wrong = model::wrong_name(typed);
     let name = TextInput::new(&adding.name)
+        .autocorrect(false)
         .label("Name")
         .placeholder("Recipe")
         .disabled(adding.saving)
         .on_edit_opt(|s: &mut Shell| Some(&mut dialog(s)?.name))
         .on_submit(save);
     let label = TextInput::new(&adding.label)
+        .autocorrect(false)
         .label("Label")
         .placeholder(if typed.is_empty() { "Optional" } else { typed })
         .disabled(adding.saving)
@@ -226,7 +229,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .child(ui::field(&k, "Label", "ontology-type-label", label))
         .child(field("Description", comment).key("ontology-type-comment-field"))
         .child(field("Parent", parent).key("ontology-type-parent-field"));
-    if let Some(why) = wrong.filter(|_| !adding.name.text.is_empty()) {
+    if let Some(why) = wrong.filter(|_| !adding.name.text_with_preedit().is_empty()) {
         body = body.child(ui::error(&k, why).key("ontology-type-wrong"));
     }
     if !adding.error.is_empty() {

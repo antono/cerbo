@@ -87,7 +87,10 @@ pub(crate) fn field(k: &Kit, label: &str, control: El, below: impl IntoIterator<
 
 /// A text field as wide as the dialog.
 pub(crate) fn input(edit: &TextEdit, label: &str) -> TextInput {
-    TextInput::new(edit).label(label.to_owned()).width(None)
+    TextInput::new(edit)
+        .autocorrect(false)
+        .label(label.to_owned())
+        .width(None)
 }
 
 /// A text field with a button beside it.

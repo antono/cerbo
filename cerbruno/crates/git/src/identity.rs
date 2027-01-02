@@ -71,8 +71,8 @@ pub fn open(s: &mut Shell, tx: &mut Tx) {
         |s, known, _| {
             if let Some((name, email)) = known
                 && let Some(open) = &mut s.get_mut::<Identity>().open
-                && open.name.text.is_empty()
-                && open.email.text.is_empty()
+                && open.name.text_with_preedit().is_empty()
+                && open.email.text_with_preedit().is_empty()
             {
                 // The first field has the focus and keeps it.
                 open.name.replace_text(name);
@@ -129,8 +129,8 @@ fn save(s: &mut Shell, _: &mut Tx) {
 
 impl Open {
     fn given(&self) -> Option<(String, String)> {
-        let name = self.name.text.trim().to_owned();
-        let email = self.email.text.trim().to_owned();
+        let name = self.name.text_with_preedit().trim().to_owned();
+        let email = self.email.text_with_preedit().trim().to_owned();
         (!self.saving && !name.is_empty() && is_email(&email)).then_some((name, email))
     }
 }
@@ -158,10 +158,12 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
             .to_owned(),
     };
     let name = TextInput::new(&open.name)
+        .autocorrect(false)
         .label("Name")
         .on_edit_opt(|s: &mut Shell| Some(&mut s.get_mut::<Identity>().open.as_mut()?.name))
         .on_submit(save);
     let email = TextInput::new(&open.email)
+        .autocorrect(false)
         .label("Email")
         .on_edit_opt(|s: &mut Shell| Some(&mut s.get_mut::<Identity>().open.as_mut()?.email))
         .on_submit(save);

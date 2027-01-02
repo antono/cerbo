@@ -132,6 +132,24 @@ fn a_folder_is_renamed_and_moved_from_its_menu() {
 }
 
 #[test]
+fn folders_are_offered_for_a_word_that_is_not_finished() {
+    let mut app = App::new(garden);
+    app.ui.phone();
+    app.hold_and_choose("Beans", "Move to…");
+    app.type_by_touch("");
+    let word = Ime::Preedit("gar".into(), Some((3, 3)), Vec::new());
+    app.ui.rt.ime(word);
+    app.ui.frame(0.0);
+    app.ui.frame(0.5);
+    app.ui.tap("option", "garden");
+    app.ui.frame(0.0);
+    app.ui.tap_key("tree-dialog-yes");
+    app.until("the move", |ui| {
+        folder_of(ui, "Beans").as_deref() == Some("garden")
+    });
+}
+
+#[test]
 fn a_finger_on_the_empty_space_opens_its_menu() {
     let mut app = App::new(garden);
     app.ui.phone();

@@ -12,7 +12,7 @@ use cerbo_core::object::ObjectType;
 use cerbo_core::ui_settings::{self, UiSettings};
 use cerbo_core::vault::Vault;
 use cerbruno_backend::{Backend, Gate, Lane, LinkStatus, Notice, VaultSession};
-use rune::Tx;
+use rune::{TextEdit, Tx};
 
 use crate::ahead::Ahead;
 use crate::commands::ACTIONS;
@@ -42,6 +42,8 @@ pub struct Start {
     /// Finish loading before the first frame. For snapshots, which draw one
     /// frame and exit.
     pub wait: bool,
+    /// The app runs on a phone, see [`Shell::is_mobile`].
+    pub mobile: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -95,6 +97,7 @@ pub struct Shell {
     /// Jobs whose answer has not come yet.
     running: usize,
     wait: bool,
+    mobile: bool,
     /// The window's clock at the last poll.
     pub(crate) clock: f64,
 
@@ -175,6 +178,7 @@ impl Shell {
             answers: channel(),
             running: 0,
             wait: start.wait,
+            mobile: start.mobile,
             clock: 0.0,
             vault: None,
             objects: Objects::default(),
@@ -272,6 +276,13 @@ impl Shell {
     pub fn actions(&self) -> impl Iterator<Item = &'static Action> + use<> {
         let plugins = self.plugins.iter().flat_map(|p| p.actions);
         ACTIONS.iter().chain(plugins)
+    }
+
+    /// Whether the app runs on a phone: it has no window to close, its vaults
+    /// are in its own storage, and folders of other programs are out of reach.
+    /// Not whether the window is small or used with fingers.
+    pub fn is_mobile(&self) -> bool {
+        self.mobile
     }
 
     // Vault, objects, navigation.
@@ -451,6 +462,21 @@ impl Shell {
     fn save_open(&mut self) {
         self.save_title();
         self.doc_save_now();
+    }
+
+    /// Start saving everything: a phone may end an app in the background
+    /// without a word.
+    pub(crate) fn save_in_background(&mut self, tx: &mut Tx) {
+        // Rune does this in the next frame, which an app in the background may
+        // never draw.
+        if let Some(title) = &mut self.title_edit {
+            title.edit.finish_composition();
+        }
+        if self.doc_edit().is_some_and(TextEdit::finish_composition) {
+            self.doc_typed(tx);
+        }
+        self.save_open();
+        self.flush(tx);
     }
 
     /// Start saving what is not saved yet. The person is told of a failure by

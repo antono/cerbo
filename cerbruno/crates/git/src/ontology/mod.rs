@@ -48,6 +48,8 @@ pub struct Ontology {
     tree: Vec<Node>,
     lines: Vec<Line>,
     query: TextEdit,
+    /// The query `lines` are for.
+    arranged_for: String,
     /// The keys of the open places in the tree.
     open: HashSet<String>,
     properties_open: bool,
@@ -80,8 +82,9 @@ impl Ontology {
         let Some(data) = &self.data else {
             return;
         };
-        let query = &self.query.text;
-        self.lines = model::lines(data, &self.tree, query, &self.open, self.properties_open);
+        let query = self.query.text_with_preedit().into_owned();
+        self.lines = model::lines(data, &self.tree, &query, &self.open, self.properties_open);
+        self.arranged_for = query;
     }
 }
 
@@ -114,6 +117,11 @@ pub fn tick(s: &mut Shell, clock: f64, tx: &mut Tx) -> bool {
         });
     }
     let ontology = state(s);
+    // Rune does not tell about a word that the keyboard has not finished.
+    if ontology.data.is_some() && ontology.query.text_with_preedit() != ontology.arranged_for {
+        ontology.arrange();
+        return true;
+    }
     // What is typed into the dialog is about the list as it is.
     if ontology.old && !ontology.reading && ontology.adding.is_none() {
         read(s, None);

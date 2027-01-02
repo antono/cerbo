@@ -225,18 +225,19 @@ impl Rename {
         tx.focus_when_shown(NAME, true);
     }
 
-    fn name(&self) -> &str {
-        self.edit.text.trim()
+    fn name(&self) -> String {
+        self.edit.text_with_preedit().trim().to_owned()
     }
 
     fn typed(&self) -> Option<String> {
         let before = self.column.as_ref().unwrap_or(&self.table);
-        (self.name() != before).then(|| format!("\"{}\"", self.name()))
+        (self.name() != *before).then(|| format!("\"{}\"", self.name()))
     }
 
     fn view(&self, s: &Shell, k: &Kit, layer: &mut Vec<El>) {
         let blocked = self.name().is_empty();
         let name = TextInput::new(&self.edit)
+            .autocorrect(false)
             .label("Name")
             .width(None)
             .on_edit_opt(|s: &mut Shell| match &mut s.get_mut::<Databases>().dialog {

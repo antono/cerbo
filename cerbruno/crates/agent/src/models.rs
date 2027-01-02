@@ -227,7 +227,7 @@ const SEARCH: &str = "agent-model-search";
 impl Models {
     fn list(&self, list: Vec<Choice>, current: String, k: &Kit) -> El {
         let of = self.of;
-        let found = choices::search(&list, &self.edit.text);
+        let found = choices::search(&list, &self.edit.text_with_preedit());
         let more = found.len().saturating_sub(ROWS);
         let shown: Vec<&Choice> = found.iter().take(ROWS).map(|i| &list[*i]).collect();
         let at = self.at.min(shown.len().saturating_sub(1));
@@ -255,6 +255,7 @@ impl Models {
         let choose = Rc::new(choose);
         let by_key = choose.clone();
         let field = TextInput::new(&self.edit)
+            .autocorrect(false)
             .label("Find a model")
             .placeholder("Find a model…")
             .width(None)

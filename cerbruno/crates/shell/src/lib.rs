@@ -9,6 +9,7 @@ mod commands;
 mod dialogs;
 mod doc;
 mod event;
+mod files;
 mod frame;
 mod header;
 pub mod icons;

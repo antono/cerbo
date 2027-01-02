@@ -408,3 +408,42 @@ fn the_list_of_another_vault_has_its_own_objects() {
     typed(&mut n.ui, "[");
     assert_eq!(listed(&n.ui), ["Elsewhere"]);
 }
+
+/// The keyboard of a phone keeps each word to itself until a space.
+#[test]
+fn the_list_follows_a_word_that_the_keyboard_has_not_finished() {
+    let mut n = notes("# Page\nSee .\n");
+    caret(&mut n.ui, "# Page\nSee ".len());
+    typed(&mut n.ui, "[");
+    for word in ["B", "Be", "Ber"] {
+        let end = Some((word.len(), word.len()));
+        n.ui.rt
+            .ime(rune::Ime::Preedit(word.into(), end, Vec::new()));
+        n.ui.frame(0.0);
+        assert_eq!(listed(&n.ui), ["Berlin", "Amber"], "{word}");
+    }
+    let field = n.ui.look("write-picker-query");
+    assert_eq!(field.description.as_deref(), Some("Ber"));
+    n.ui.frame(0.5);
+    n.ui.tap("option", "Berlin");
+    n.ui.frame(0.0);
+    let link = format!("[Berlin](cerbo:///{})", n.berlin);
+    assert_eq!(text(&n.ui), format!("# Page\nSee {link}.\n"));
+    assert!(!n.ui.shows(LIST));
+    // Enter of such a keyboard finishes the word first.
+    let end = text(&n.ui).len();
+    caret(&mut n.ui, end);
+    typed(&mut n.ui, "[");
+    n.ui.rt
+        .ime(rune::Ime::Preedit("Amb".into(), Some((3, 3)), Vec::new()));
+    n.ui.frame(0.0);
+    assert_eq!(listed(&n.ui), ["Amber"]);
+    n.ui.rt.finish_composition();
+    n.ui.keys("enter");
+    n.ui.frame(0.0);
+    assert!(
+        text(&n.ui).contains("\n[Amber](cerbo:///"),
+        "{}",
+        text(&n.ui)
+    );
+}

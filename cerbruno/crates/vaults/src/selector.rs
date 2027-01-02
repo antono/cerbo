@@ -60,7 +60,11 @@ fn on_key(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         (Key::Enter, None) => {
-            list::add(s, tx);
+            if s.is_mobile() {
+                new_vault::show(s, tx);
+            } else {
+                list::add(s, tx);
+            }
             return true;
         }
         (_, None) => return false,
@@ -295,13 +299,13 @@ fn foot(s: &Shell, k: &Kit) -> El {
                 .build(k)
                 .key("vaults-selector-new"),
         )
-        .child(
+        .children((!s.is_mobile()).then(|| {
             widgets::secondary(if adding { "Adding…" } else { "Add vault" })
                 .disabled(adding)
                 .on_press(list::add)
                 .build(k)
-                .key("vaults-selector-add"),
-        )
+                .key("vaults-selector-add")
+        }))
         .children((missing > 0).then(|| {
             widgets::secondary(format!("Remove missing ({missing})"))
                 .help("Remove every vault whose folder no longer exists")
@@ -313,7 +317,7 @@ fn foot(s: &Shell, k: &Kit) -> El {
                 .key("vaults-selector-remove-missing")
         }))
         .child(el().grow(1.0))
-        .children(s.vault().map(|_| {
+        .children(s.vault().filter(|_| !s.is_mobile()).map(|_| {
             widgets::secondary("Show folder")
                 .help("Open the vault's folder in the file manager")
                 .on_press(|s: &mut Shell, tx: &mut Tx| {

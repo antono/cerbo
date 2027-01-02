@@ -11,7 +11,7 @@ use crate::{Flush, Lane, Shell, icons, widgets};
 /// The title being edited.
 pub(crate) struct TitleEdit {
     uuid: String,
-    edit: TextEdit,
+    pub(crate) edit: TextEdit,
 }
 
 /// New titles on their way into the vault.
@@ -213,9 +213,10 @@ impl Shell {
             Lane::Files,
             move |_, vault| vault.attachment_file(&uuid),
             |s, file, tx| {
-                let opened = file.and_then(|f| tx.open_path(f).map_err(|e| e.to_string()));
-                if let Err(e) = opened {
-                    s.fail("Could not open the attachment", e);
+                const WHAT: &str = "Could not open the attachment";
+                match file {
+                    Ok(file) => s.open_file(file, WHAT, tx),
+                    Err(e) => s.fail(WHAT, e),
                 }
             },
         );

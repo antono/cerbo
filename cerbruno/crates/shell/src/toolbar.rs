@@ -69,6 +69,12 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     }
     end.push(more_menu(s, &k, layer));
 
+    let close = (!s.is_mobile()).then(|| {
+        [
+            el().size(1.0, 20.0).ml(4.0).fill(k.c.border_base),
+            close_button(&k).no_window_drag(),
+        ]
+    });
     row()
         .key("toolbar")
         .role("toolbar")
@@ -84,8 +90,7 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
         .children(start.into_iter().map(El::no_window_drag))
         .child(el().grow(1.0))
         .children(end.into_iter().map(El::no_window_drag))
-        .child(el().size(1.0, 20.0).ml(4.0).fill(k.c.border_base))
-        .child(close_button(&k).no_window_drag())
+        .children(close.into_iter().flatten())
 }
 
 /// What the drawer of the tree starts with in a narrow window.
@@ -142,7 +147,12 @@ fn vault_button(s: &Shell, k: &Kit) -> El {
 
 /// Show the vaults, or with none in the list the way to get one.
 fn choose_vault(s: &mut Shell, tx: &mut Tx) {
-    let add = s.actions().find(|a| a.id == "vault.add");
+    let id = if s.is_mobile() {
+        "vault.new"
+    } else {
+        "vault.add"
+    };
+    let add = s.actions().find(|a| a.id == id);
     match add.filter(|_| s.vault().is_none() && !s.knows_vaults) {
         Some(add) => s.run(add, tx),
         None => s.emit(Event::ShowVaults, tx),

@@ -33,6 +33,9 @@ pub fn app(shell: Shell) -> App<Shell> {
         .on_focus(|s, focused, tx| {
             if !focused {
                 s.window.menu = None;
+                if s.is_mobile() {
+                    s.save_in_background(tx);
+                }
             } else if s.vault.is_none() {
                 // Another window may have added or removed one.
                 s.look_for_vaults();

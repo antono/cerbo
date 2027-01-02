@@ -5,7 +5,7 @@ use cerbo_core::class_pages;
 use cerbo_core::database::Column;
 use cerbo_core::object::{self, ObjectEntry};
 use cerbruno_shell::{Colors, Lane, Shell, icons, widgets};
-use rune::{El, FileDialogOptions, FileDialogResult, Key, KeyEvent, TextEdit, Tx, el, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit, Popover};
 
 use super::dialogs::Dialog;
@@ -423,13 +423,13 @@ fn add_file(s: &mut Shell, tx: &mut Tx) {
     let Some(column) = active(s).map(|p| p.column.name.clone()) else {
         return;
     };
-    let options = FileDialogOptions::default();
-    tx.open_file(
-        options,
-        move |s: &mut Shell, chosen: FileDialogResult, _| {
+    s.pick_files(
+        "",
+        false,
+        move |s, chosen, _| {
             let path = match chosen {
-                Ok(path) => path,
-                Err(e) => return fail(s, e.to_string()),
+                Ok(paths) => paths.into_iter().next(),
+                Err(e) => return fail(s, e),
             };
             let (Some(path), Some(uuid)) = (path, s.get::<Databases>().uuid.clone()) else {
                 return;
@@ -442,5 +442,6 @@ fn add_file(s: &mut Shell, tx: &mut Tx) {
                 );
             });
         },
+        tx,
     );
 }

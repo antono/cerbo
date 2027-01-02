@@ -121,12 +121,12 @@ impl Remote {
     }
 
     pub fn kind(&self) -> Kind {
-        kind(&self.url.text).unwrap_or(self.chosen)
+        kind(&self.url.text_with_preedit()).unwrap_or(self.chosen)
     }
 
     fn choose(&mut self, kind: Kind) {
         self.chosen = kind;
-        self.url = TextEdit::new(convert(&self.url.text, kind));
+        self.url = TextEdit::new(convert(&self.url.text_with_preedit(), kind));
     }
 
     /// The field, with its switch before it, or above it without the room.

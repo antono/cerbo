@@ -35,15 +35,17 @@ pub(crate) struct Clone {
 
 impl Clone {
     fn problem(&self) -> Option<&'static str> {
-        url_problem(&self.remote.url.text).or_else(|| new_vault::folder_problem(&self.folder.text))
+        url_problem(&self.remote.url.text_with_preedit())
+            .or_else(|| new_vault::folder_problem(&self.folder.text_with_preedit()))
     }
 
     /// The name follows the folder, or else the address.
     fn follow(&mut self) {
         if !self.named {
-            let folder = self.folder.text.trim();
+            let folder = self.folder.text_with_preedit();
+            let folder = folder.trim();
             self.name = TextEdit::new(if folder.is_empty() {
-                vault_folder::name_from_url(self.remote.url.text.trim())
+                vault_folder::name_from_url(self.remote.url.text_with_preedit().trim())
             } else {
                 list::name_of(Path::new(folder))
             });
@@ -199,9 +201,9 @@ fn start(s: &mut Shell, init_empty: bool) {
     dialog.progress = None;
     dialog.feed = Feed::default();
     let job = Job {
-        url: dialog.remote.url.text.trim().to_owned(),
-        folder: dialog.folder.text.trim().to_owned(),
-        name: dialog.name.text.trim().to_owned(),
+        url: dialog.remote.url.text_with_preedit().trim().to_owned(),
+        folder: dialog.folder.text_with_preedit().trim().to_owned(),
+        name: dialog.name.text_with_preedit().trim().to_owned(),
         init_empty,
         answers: dialog.answers.clone(),
         feed: dialog.feed.clone(),
@@ -263,6 +265,11 @@ pub(crate) fn tick(s: &mut Shell) -> bool {
     let Some(dialog) = slot::get_mut::<Clone>(s) else {
         return false;
     };
+    // Rune does not tell about a word that the keyboard has not finished.
+    let typing = [&dialog.remote.url, &dialog.folder];
+    if typing.iter().any(|edit| edit.preedit().is_some()) {
+        dialog.follow();
+    }
     let Some(news) = dialog.feed.take() else {
         return false;
     };
@@ -280,7 +287,7 @@ fn back(s: &mut Shell, _: &mut Tx) {
 fn choose(_: &mut Shell, tx: &mut Tx) {
     let chosen = |s: &mut Shell, folder: std::path::PathBuf, _: &mut Tx| {
         if let Some(dialog) = slot::get_mut::<Clone>(s) {
-            let name = vault_folder::name_from_url(dialog.remote.url.text.trim());
+            let name = vault_folder::name_from_url(dialog.remote.url.text_with_preedit().trim());
             dialog.folder = TextEdit::new(new_vault::in_folder(&folder, &name));
             dialog.follow();
         }
@@ -308,9 +315,11 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     let k = cx.kit();
     let busy = dialog.busy;
     let mut body = if dialog.empty {
-        let folder = dialog.folder.text.trim();
+        let folder = dialog.folder.text_with_preedit();
+        let folder = folder.trim();
         let place = if folder.is_empty() {
-            let name = vault_folder::folder_name(&dialog.name.text).unwrap_or_default();
+            let name =
+                vault_folder::folder_name(&dialog.name.text_with_preedit()).unwrap_or_default();
             let storage = &s.get::<list::Vaults>().storage;
             Path::new(storage).join(name).display().to_string()
         } else {
@@ -367,7 +376,8 @@ fn sentence(words: &str) -> String {
 
 fn form(s: &Shell, dialog: &Clone, k: &Kit) -> Vec<El> {
     let busy = dialog.busy;
-    let url = dialog.remote.url.text.trim();
+    let url = dialog.remote.url.text_with_preedit();
+    let url = url.trim();
     let address = dialog.remote.field(
         remote::Look {
             key: "vaults-clone-url",
@@ -400,10 +410,10 @@ fn form(s: &Shell, dialog: &Clone, k: &Kit) -> Vec<El> {
         .on_press(choose)
         .build(k)
         .key("vaults-clone-choose");
-    let about_folder = if dialog.folder.text.trim().is_empty() {
-        new_vault::storage_hint(s, &dialog.name.text)
+    let about_folder = if dialog.folder.text_with_preedit().trim().is_empty() {
+        new_vault::storage_hint(s, &dialog.name.text_with_preedit())
     } else {
-        new_vault::folder_problem(&dialog.folder.text).map(str::to_owned)
+        new_vault::folder_problem(&dialog.folder.text_with_preedit()).map(str::to_owned)
     };
     let name = parts::input(&dialog.name, "Name")
         .disabled(busy)
@@ -416,28 +426,29 @@ fn form(s: &Shell, dialog: &Clone, k: &Kit) -> Vec<El> {
         .on_submit(submit)
         .build(k)
         .key("vaults-clone-name");
-    vec![
-        parts::hint(
-            k,
-            "Clone a vault repository into Cerbo's vault storage, or into a folder that is missing or empty. Its attachments are downloaded too.",
-        ),
-        parts::field(
+    let about = if s.is_mobile() {
+        "Clone a vault repository into Cerbo's vault storage. Its attachments are downloaded too."
+    } else {
+        "Clone a vault repository into Cerbo's vault storage, or into a folder that is missing or empty. Its attachments are downloaded too."
+    };
+    let folder = (!s.is_mobile()).then(|| {
+        let hints = about_folder.map(|h| parts::hint(k, h));
+        new_vault::folder_field(k, folder, choose, hints.into_iter().collect())
+    });
+    [
+        Some(parts::hint(k, about)),
+        Some(parts::field(
             k,
             "Repository URL",
             address,
             about_url.map(|words| parts::hint(k, words)),
-        ),
-        new_vault::folder_field(
-            k,
-            folder,
-            choose,
-            about_folder
-                .map(|h| parts::hint(k, h))
-                .into_iter()
-                .collect(),
-        ),
-        parts::field(k, "Name", name, None),
+        )),
+        folder,
+        Some(parts::field(k, "Name", name, None)),
     ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn running(progress: Option<&CloneProgress>, k: &Kit) -> El {

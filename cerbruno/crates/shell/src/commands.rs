@@ -172,6 +172,7 @@ pub(crate) const QUIT: Action = Action {
     icon: &icons::LOG_OUT,
     synonyms: &["exit", "close", "quit cerbo"],
     keys: &[Chord::ctrl('q')],
+    when: |s| !s.is_mobile(),
     place: Some(ToolbarSpot::MoreMenu(100)),
     run: Shell::ask_quit,
     ..Action::EMPTY

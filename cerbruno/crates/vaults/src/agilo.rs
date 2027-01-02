@@ -81,7 +81,7 @@ impl Agilo {
     fn address(&self) -> String {
         match self.provider {
             Provider::OpenRouter => openrouter(),
-            Provider::Other => self.url.text.trim().to_owned(),
+            Provider::Other => self.url.text_with_preedit().trim().to_owned(),
         }
     }
 
@@ -121,7 +121,7 @@ impl Agilo {
                 let model = stored.map(|s| s.model.trim()).filter(|m| !m.is_empty());
                 model.unwrap_or(OPENROUTER_MODEL).to_owned()
             }
-            Provider::Other => self.model.text.trim().to_owned(),
+            Provider::Other => self.model.text_with_preedit().trim().to_owned(),
         };
         Form {
             url: self.address(),

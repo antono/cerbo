@@ -1,12 +1,18 @@
 //! Small parts that look the same in every feature.
 
-use rune::{Cx, El, Icon, TextStyle, col, el, icon, row, text};
+use rune::{Cx, El, Icon, TextEdit, TextStyle, col, el, icon, row, text};
 use rune_kit::{Button, ButtonSkin, ButtonVariant, Dialog, Kit, TreeStyle};
 
 use crate::{Colors, Objects, Shell, Width};
 
 /// The room a finger needs to hit something.
 const FINGER: f32 = 44.0;
+
+/// Whether nothing is written in `edit`. A word that the keyboard has not
+/// finished counts: on a phone that is every word until the space after it.
+pub fn is_blank(edit: &TextEdit) -> bool {
+    edit.text.trim().is_empty() && edit.preedit().is_none_or(|(word, _)| word.is_empty())
+}
 
 /// The height or width of something that is pressed: `points` for a mouse, more
 /// while the person uses fingers.

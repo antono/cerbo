@@ -128,7 +128,7 @@ fn rename_now(s: &mut Shell, tx: &mut Tx) {
     let Some(form) = renaming(s).filter(|r| !r.busy) else {
         return;
     };
-    let name = form.name.text.trim().to_owned();
+    let name = form.name.text_with_preedit().trim().to_owned();
     if vault_folder::slug(&name).is_err() {
         form.error = Some("The name needs a letter or a digit.".to_owned());
         return;
@@ -163,7 +163,7 @@ fn rename_view(form: &Rename, k: &Kit) -> El {
         .on_submit(rename)
         .build(k)
         .key("vaults-info-name");
-    let hint = vault_folder::folder_name(form.name.text.trim())
+    let hint = vault_folder::folder_name(form.name.text_with_preedit().trim())
         .map(|folder| {
             format!("Its folder becomes {folder} (a vault inside a code project keeps its folder).")
         })

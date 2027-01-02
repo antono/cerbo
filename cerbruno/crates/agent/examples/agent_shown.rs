@@ -77,6 +77,7 @@ fn main() {
         vault: VaultChoice::Folder(vault.path().into()),
         page: Some(page),
         wait: true,
+        mobile: false,
     };
     let backend = home.backend();
     if has("none") {

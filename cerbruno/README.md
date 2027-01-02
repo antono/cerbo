@@ -71,6 +71,20 @@ built binary by hand: `./run.sh target/release/cerbo-rune`.
 On a machine without a GPU, set `VK_DRIVER_FILES=$CERBRUNO_SOFTWARE_VULKAN` (from
 the dev shell) to draw with software Vulkan.
 
+## Android
+
+The same client is an app for 64-bit ARM phones with Android 8 or later. From the root
+of the repository:
+
+```bash
+devenv --profile android shell -- cerbruno/android.sh
+```
+
+It prints the path of the APK. `crates/android` is the library Android loads; the daemon
+runs inside it, with Agilo as the only agent. Vaults are in the storage of the app: make
+one, or add one from git over https. Folders, importing and the file manager are not
+offered there. Notifications and semantic search do not work on a phone yet.
+
 ## Test
 
 Tests with the daemon need the programs of the main workspace. Build them once, and
@@ -104,7 +118,7 @@ cargo nextest run --workspace --locked
 cargo run --locked -p cerbruno-testkit --bin parity    # fails below 414 of 459
 ```
 
-In the last full run (2027-01-02) all 1375 tests passed and 447 of 459 behaviours
+In the last full run (2027-01-02) all 1384 tests passed and 447 of 459 behaviours
 (97 %) were covered. The other twelve are left out on purpose, see section 9 of the
 design.
 
@@ -180,7 +194,8 @@ libraries the Nix package takes 481 MiB.
 ## Limits
 
 - It is experimental. Keep a backup or a git remote of a vault you open with it.
-- Linux only. The Nix package (`nix build .#cerbo-rune`) runs no tests, and there is no CI
+- Linux and Android only. The Android app has not been tried on a real phone, only on
+  an emulator. The Nix package (`nix build .#cerbo-rune`) runs no tests, and there is no CI
   job.
 - Moving, resizing and maximizing the window have not been checked by hand on Wayland
   and X11.

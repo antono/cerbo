@@ -11,6 +11,10 @@ notify.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
+# As in `cerboid`: on Android remotes are reached over HTTPS only.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cerbo-core = { workspace = true, features = ["ssh"] }
+
 [dev-dependencies]
 cerbruno-testkit.workspace = true
 tempfile.workspace = true

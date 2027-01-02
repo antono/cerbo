@@ -80,6 +80,7 @@ fn main() {
         vault: VaultChoice::Folder(vault.path().into()),
         page: Some(if has("temporary") { draft } else { page }),
         wait: true,
+        mobile: false,
     };
     app(Shell::new(backend, PLUGINS, start)).run();
 }

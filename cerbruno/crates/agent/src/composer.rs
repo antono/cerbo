@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use cerbo_core::rpc::PageRef;
-use cerbruno_shell::Images;
+use cerbruno_shell::{Images, widgets};
 use rune::TextEdit;
 
 use crate::attachments::{Attachment, Loaded, Room};
@@ -46,7 +46,7 @@ impl Composer {
     }
 
     pub fn is_blank(&self) -> bool {
-        self.edit.text.trim().is_empty() && self.context.is_empty() && self.files.is_empty()
+        widgets::is_blank(&self.edit) && self.context.is_empty() && self.files.is_empty()
     }
 
     fn id(&mut self) -> u64 {
@@ -106,6 +106,13 @@ impl Composer {
         let mut pills = self.edit.pills();
         let is_pill = pills.any(|(pill, _)| pill.start < at.end && at.start < pill.end);
         (!is_pill && self.mention_closed != Some(at.start)).then_some(at)
+    }
+
+    /// What the person looks for: the `@word` without its `@`, with the part
+    /// that the keyboard of a phone has not finished.
+    pub fn mentioned(&self, at: &Range<usize>) -> String {
+        let unfinished = self.edit.preedit().map_or("", |(word, _)| word);
+        format!("{}{unfinished}", &self.edit.text[at.start + 1..at.end])
     }
 
     /// The text changed: the list starts at its first row again, and a closed

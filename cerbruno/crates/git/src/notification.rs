@@ -2,11 +2,10 @@
 //! vault, changed in place, sent by a thread of its own because the desktop
 //! may be slow to answer.
 
-use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use notify_rust::{Notification, NotificationHandle};
-
+// Nobody reads them on Android.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 enum Ask {
     Show {
         vault: String,
@@ -47,7 +46,18 @@ impl Notifications {
     }
 }
 
+/// None on Android yet: the window tells about the commits.
+#[cfg(target_os = "android")]
 fn serve(asked: &Receiver<Ask>) {
+    while asked.recv().is_ok() {}
+}
+
+#[cfg(not(target_os = "android"))]
+fn serve(asked: &Receiver<Ask>) {
+    use std::collections::HashMap;
+
+    use notify_rust::{Notification, NotificationHandle};
+
     // A handle holds the connection that sent its notification: some desktops
     // close a notification when its sender is gone.
     let mut shown: HashMap<String, NotificationHandle> = HashMap::new();

@@ -113,7 +113,7 @@ fn forget(s: &mut Shell, host: String) {
 }
 
 fn forget_typed(s: &mut Shell, _: &mut Tx) {
-    let host = state(s).map(|open| open.host.text.to_string());
+    let host = state(s).map(|open| open.host.text_with_preedit().into_owned());
     forget(s, host.unwrap_or_default());
 }
 
@@ -171,6 +171,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         }
     }
     let typed = TextInput::new(&open.host)
+        .autocorrect(false)
         .label("Other host")
         .placeholder("forge.example")
         .width(None)
@@ -179,7 +180,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .build(&k)
         .key("git-credentials-host")
         .grow(1.0);
-    let nothing = open.host.text.trim().is_empty();
+    let nothing = open.host.text_with_preedit().trim().is_empty();
     let button = ui::small("Forget")
         .disabled(open.busy || nothing)
         .on_press(forget_typed)

@@ -48,6 +48,10 @@ pub(crate) fn clear_temporary(backend: &Backend) -> Result<(), String> {
 /// Trying the exclusive lock would not tell: `cerboid` holds the shared one as
 /// long as it runs, and it outlives the apps. So look at who holds it.
 fn is_only_app(cache: &Path, daemon: &DaemonPaths) -> bool {
+    // No other app gets at this storage, and the list is out of reach.
+    if cfg!(target_os = "android") {
+        return true;
+    }
     use std::os::unix::fs::MetadataExt;
     let Ok(file) = std::fs::metadata(app_lock::lock_path(cache)) else {
         return false;

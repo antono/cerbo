@@ -305,7 +305,7 @@ fn dialog(comment: &Comment, k: &Kit, layer: &mut Vec<El>) {
         None => "The agent chat".to_owned(),
     };
     let quote = comment.item.quote.clone().unwrap_or_default();
-    let blank = comment.edit.text.trim().is_empty();
+    let blank = widgets::is_blank(&comment.edit);
     let fingers = k.touch_controls();
     let hint = if fingers {
         "Comment for the agent…"

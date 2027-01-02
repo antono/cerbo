@@ -154,6 +154,7 @@ fn main() {
         vault: VaultChoice::Folder(vault.path().into()),
         page: Some(page),
         wait: true,
+        mobile: false,
     };
     let plugins: &[&Plugin] = &[&OPENER, &common::MODES, &cerbruno_read::PLUGIN];
     app(Shell::new(home.backend(), plugins.to_vec().leak(), start)).run();

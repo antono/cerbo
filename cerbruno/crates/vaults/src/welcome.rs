@@ -112,12 +112,12 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         widgets::primary(add)
     };
     let buttons = buttons
-        .child(
+        .children((!s.is_mobile()).then(|| {
             add.disabled(vaults.adding)
                 .on_press(list::add)
                 .build(&k)
-                .key("vaults-welcome-add"),
-        )
+                .key("vaults-welcome-add")
+        }))
         .child(button("New vault", "vaults-welcome-new", new_vault::show))
         .child(button(
             "Add vault from git",
@@ -156,6 +156,10 @@ pub(crate) fn sidebar(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         let switch = widgets::secondary("Switch vault").on_press(selector::toggle);
         let switch = switch.build(&k).key("vaults-sidebar-switch");
         ("No vault is open.", switch)
+    } else if s.is_mobile() {
+        let new = widgets::secondary("New vault").on_press(new_vault::show);
+        let new = new.build(&k).key("vaults-sidebar-new");
+        ("Make a vault to get started.", new)
     } else {
         let add = widgets::secondary("Add Vault").on_press(list::add);
         let add = add.build(&k).key("vaults-sidebar-add");

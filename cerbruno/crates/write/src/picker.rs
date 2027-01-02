@@ -26,6 +26,8 @@ pub struct Picker {
     index: Option<Vec<Entry>>,
     /// The change was no typing: something was undone.
     pub undoing: bool,
+    /// The word that the keyboard had not finished at the last look.
+    unfinished: Option<String>,
 }
 
 struct Open {
@@ -180,6 +182,19 @@ fn starting_first<T>(
     first
 }
 
+/// Rune does not tell about a word that the keyboard has not finished.
+pub fn follow_unfinished(s: &mut Shell, tx: &mut Tx) -> bool {
+    let word = s.doc().and_then(|d| d.edit().preedit()).map(|(w, _)| w);
+    if word == s.get::<Write>().picker.unfinished.as_deref() {
+        return false;
+    }
+    let word = word.map(str::to_owned);
+    let typed = word.is_some();
+    s.get_mut::<Write>().picker.unfinished = word;
+    follow(s, typed, tx);
+    true
+}
+
 /// The text or the caret changed. Only typing opens a list.
 pub fn follow(s: &mut Shell, typed: bool, tx: &mut Tx) {
     let trigger = wanted(s);
@@ -250,13 +265,16 @@ fn wanted(s: &Shell) -> Option<Trigger> {
     let doc = s.doc()?;
     let edit = doc.edit();
     let (from, to) = edit.range();
-    if from != to || edit.preedit().is_some() || edit.has_extra_carets() {
+    // An unfinished word stands in the place of what is selected.
+    let word = edit.preedit().map(|(word, _)| word);
+    if (from != to && word.is_none()) || edit.has_extra_carets() {
         return None;
     }
-    let trigger = trigger::at(doc.text(), to)?;
+    let caret = from + word.map_or(0, str::len);
+    let trigger = trigger::at(&edit.text_with_preedit(), caret)?;
     let mut sheet = s.get::<Write>().sheet.borrow_mut();
     sheet.show(doc.text());
-    (!sheet.preview().in_code(to)).then_some(trigger)
+    (!sheet.preview().in_code(from)).then_some(trigger)
 }
 
 pub fn close(s: &mut Shell) {
@@ -310,6 +328,10 @@ pub fn on_key(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn choose(s: &mut Shell, row: usize, tx: &mut Tx) {
+    // The choice replaces the word too, so it has to be in the text.
+    if let Some(edit) = s.doc_edit() {
+        edit.finish_composition();
+    }
     let Some(open) = s.get_mut::<Write>().picker.open.take() else {
         return;
     };

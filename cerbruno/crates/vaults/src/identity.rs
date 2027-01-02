@@ -68,14 +68,17 @@ fn open(s: &mut Shell) -> Option<&mut Open> {
 }
 
 fn ready(open: &Open) -> bool {
-    !open.name.text.trim().is_empty() && open.email.text.contains('@')
+    !open.name.text_with_preedit().trim().is_empty() && open.email.text_with_preedit().contains('@')
 }
 
 fn save(s: &mut Shell, _: &mut Tx) {
     let Some(open) = open(s).filter(|open| ready(open)) else {
         return;
     };
-    let (name, email) = (open.name.text.clone(), open.email.text.clone());
+    let (name, email) = (
+        open.name.text_with_preedit().into_owned(),
+        open.email.text_with_preedit().into_owned(),
+    );
     s.spawn(
         Lane::Files,
         move |b| git::set_cerbo_identity(&b.dirs().config_dir, &name, &email),

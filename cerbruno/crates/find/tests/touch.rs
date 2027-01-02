@@ -6,7 +6,7 @@ mod common;
 use cerbruno_shell::{Plugin, Viewer};
 use cerbruno_testkit::{TestHome, TestVault, Ui};
 use common::{hits, press, text_of, until_open, write};
-use rune::{Key, PhysicalKeyCode, el};
+use rune::{Ime, Key, PhysicalKeyCode, el};
 
 /// Shows nothing of a page but the tab beside it: what stands around this
 /// crate in its other tests is not made for fingers.
@@ -177,4 +177,27 @@ fn the_links_take_taps() {
     ui.fits_fingers("the links");
     ui.tap("button", "House");
     until_open(&mut ui, &house);
+}
+
+#[test]
+fn a_word_is_searched_before_the_keyboard_has_finished_it() {
+    let home = TestHome::new();
+    let vault = home.vault("notes");
+    let start = vault.page("Start", "");
+    vault.page("Plans", "The boiler was serviced in May.");
+    let mut ui = phone(&home, &vault, &start);
+    let unfinished = |ui: &mut Ui, word: &str| {
+        let end = Some((word.len(), word.len()));
+        ui.rt.ime(Ime::Preedit(word.into(), end, Vec::new()));
+        ui.frame(0.0);
+    };
+    ui.keys("ctrl+p");
+    unfinished(&mut ui, "Plan");
+    assert_eq!(hits(&ui), ["Plans"], "by title");
+    unfinished(&mut ui, "");
+    write(&mut ui, "?");
+    unfinished(&mut ui, "boiler");
+    ui.frame(0.2);
+    ui.until_shown("option", "Plans");
+    assert_eq!(hits(&ui), ["Plans"], "by text");
 }

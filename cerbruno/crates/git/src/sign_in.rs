@@ -109,6 +109,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     };
     let secret = |name: &str| {
         let input = TextInput::new(&open.secret)
+            .autocorrect(false)
             .label(name)
             .secure()
             .on_edit_opt(|s: &mut Shell| Some(&mut s.get_mut::<SignIn>().open.as_mut()?.secret))
@@ -119,6 +120,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         SignInQuestion::Https { host, url, refused } => {
             let host = if host.is_empty() { "the remote" } else { host };
             let user = TextInput::new(&open.user)
+                .autocorrect(false)
                 .label("User name")
                 .on_edit_opt(|s: &mut Shell| Some(&mut s.get_mut::<SignIn>().open.as_mut()?.user))
                 .on_submit(|s: &mut Shell, tx| {

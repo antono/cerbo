@@ -117,7 +117,7 @@ pub fn put_away(s: &mut Shell) {
     let put = dialog.put(d);
     s.modal(false);
     if let Err(why) = put {
-        let typed = &dialog.edit.text;
+        let typed = &dialog.edit.text_with_preedit();
         s.fail(
             "The canvas did not take what you typed",
             format!("{why}\n{typed}"),
@@ -134,7 +134,7 @@ pub fn keep(s: &mut Shell) -> Result<(), String> {
         return Ok(());
     };
     let put = dialog.put(d);
-    let typed = dialog.edit.text.clone();
+    let typed = dialog.edit.text_with_preedit().into_owned();
     d.dialog = Some(dialog);
     put.map_err(|why| format!("\"{typed}\" is still in the open dialog. {why}"))
 }
@@ -203,7 +203,7 @@ impl Dialog {
     /// from the list.
     fn is_blocked(&self) -> bool {
         match self.ask {
-            Ask::NewText | Ask::Link => self.edit.text.trim().is_empty(),
+            Ask::NewText | Ask::Link => self.edit.text_with_preedit().trim().is_empty(),
             Ask::Object => true,
             Ask::Text(_) | Ask::Label(_) => false,
         }
@@ -211,7 +211,7 @@ impl Dialog {
 
     /// Put what is typed on the board, if it is not there yet.
     fn put(&mut self, d: &mut Canvases) -> Result<(), &'static str> {
-        let typed = self.edit.text.clone();
+        let typed = self.edit.text_with_preedit().into_owned();
         if self.is_blocked() || typed == self.kept {
             return Ok(());
         }
@@ -320,6 +320,7 @@ fn text_field(k: &Kit, dialog: &Dialog) -> El {
 
 fn line_field(k: &Kit, dialog: &Dialog, label: &str, placeholder: &str) -> El {
     let line = TextInput::new(&dialog.edit)
+        .autocorrect(false)
         .label(label)
         .placeholder(placeholder)
         .width(None)
@@ -360,7 +361,7 @@ fn object_field(s: &Shell, k: &Kit, dialog: &Dialog) -> El {
         label: "Search objects",
         placeholder: "Search objects…",
         search: &dialog.search,
-        choices: objects(s, dialog.search.query()),
+        choices: objects(s, &dialog.search.query()),
         current: None,
         note: None,
         empty: "Nothing matches.",

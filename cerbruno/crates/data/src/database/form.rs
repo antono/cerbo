@@ -216,6 +216,7 @@ impl RowForm {
                 .build(k),
             Field::Typed(Editor::Text(edit)) => {
                 let input = TextInput::new(edit)
+                    .autocorrect(false)
                     .label(column.name.clone())
                     .placeholder(placeholder(column))
                     .width(None)

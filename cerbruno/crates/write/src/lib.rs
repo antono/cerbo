@@ -201,7 +201,7 @@ fn shown(s: &mut Shell, tx: &mut Tx) {
     place::restore(s, tx);
 }
 
-fn tick(s: &mut Shell, clock: f64, _: &mut Tx) -> bool {
+fn tick(s: &mut Shell, clock: f64, tx: &mut Tx) -> bool {
     let due = |at: &mut Option<f64>| at.take_if(|at| clock >= *at).is_some();
     let write = s.get_mut::<Write>();
     let (quiet, store) = (due(&mut write.quiet), due(&mut write.store));
@@ -227,7 +227,9 @@ fn tick(s: &mut Shell, clock: f64, _: &mut Tx) -> bool {
     title::write(s);
     attach::write(s);
     notice::tick(s);
-    picker::left(s) | pictures::show_read(&mut s.get_mut::<Write>().pictures)
+    picker::follow_unfinished(s, tx)
+        | picker::left(s)
+        | pictures::show_read(&mut s.get_mut::<Write>().pictures)
 }
 
 fn flush(s: &mut Shell, _: &mut Tx) -> Flush {

@@ -81,8 +81,18 @@ devenv --profile android shell
 devenv --profile android shell -- bash -c 'bun tauri android build --apk --target aarch64 --debug'
 ```
 
-The profile adds the Android SDK and NDK, JDK 17 and a Rust toolchain with
-the Android target to the same shell.
+The profile adds the Android SDK and NDK, JDK 17, `kotlinc` and a Rust
+toolchain with the Android target to the same shell.
+
+`cerbo-rune`, the native client, has an APK of its own, built without Gradle:
+
+```bash
+devenv --profile android shell -- cerbruno/android.sh           # release
+devenv --profile android shell -- cerbruno/android.sh --debug   # debuggable
+```
+
+The head of the script says how to sign it with a key of your own. The two
+apps install side by side and keep their vaults apart.
 
 ## Change the shell
 

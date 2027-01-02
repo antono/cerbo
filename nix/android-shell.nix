@@ -41,7 +41,11 @@ let
 
   # The nixpkgs rustc has no Android standard library; this one does.
   rust = pkgs.rust-bin.stable.latest.default.override {
-    targets = [ "aarch64-linux-android" ];
+    targets = [
+      "aarch64-linux-android"
+      # For an emulator on a PC.
+      "x86_64-linux-android"
+    ];
     extensions = [ "rust-src" ];
   };
 
@@ -69,6 +73,8 @@ in
     rustup-shim
     android.androidsdk
     pkgs.jdk17
+    # Rune packs its APK without Gradle (cerbruno/android.sh).
+    pkgs.kotlin
   ];
 
   env = {

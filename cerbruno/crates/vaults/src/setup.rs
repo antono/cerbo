@@ -80,7 +80,8 @@ pub(crate) fn cancel(s: &mut Shell, _: &mut Tx) {
 }
 
 fn ready(setup: &Setup) -> bool {
-    !setup.busy && (setup.step == Step::Enable || !setup.remote.url.text.trim().is_empty())
+    !setup.busy
+        && (setup.step == Step::Enable || !setup.remote.url.text_with_preedit().trim().is_empty())
 }
 
 /// Everything is saved before git looks at the vault, so that the first commit
@@ -109,7 +110,7 @@ fn run(s: &mut Shell, _: &mut Tx) {
     setup.busy = true;
     setup.error = None;
     let step = setup.step;
-    let url = setup.remote.url.text.trim().to_owned();
+    let url = setup.remote.url.text_with_preedit().trim().to_owned();
     let of = vault.clone();
     s.spawn(
         Lane::Free,

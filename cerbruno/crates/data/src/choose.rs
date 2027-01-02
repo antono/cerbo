@@ -22,8 +22,8 @@ impl Search {
         }
     }
 
-    pub fn query(&self) -> &str {
-        self.edit.text.trim()
+    pub fn query(&self) -> String {
+        self.edit.text_with_preedit().trim().to_owned()
     }
 
     /// Whether `label` has what was typed in it.
@@ -100,6 +100,7 @@ impl List<'_> {
             .map(|last| self.search.at.min(last));
         let muted = k.c.icon_muted;
         let field = TextInput::new(&self.search.edit)
+            .autocorrect(false)
             .label(self.label)
             .placeholder(self.placeholder)
             .width(None)

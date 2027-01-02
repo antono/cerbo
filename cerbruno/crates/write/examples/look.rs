@@ -80,6 +80,7 @@ fn main() {
         vault: VaultChoice::Folder(vault.path().into()),
         page: Some(page),
         wait: true,
+        mobile: false,
     };
     static PLUGINS: [&Plugin; 2] = [&PATIENCE, &cerbruno_write::PLUGIN];
     app(Shell::new(home.backend(), &PLUGINS, start)).run();

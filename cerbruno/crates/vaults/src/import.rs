@@ -149,13 +149,13 @@ impl Import {
         Some(if vault_folder::has_suffix(folder) {
             folder.clone()
         } else {
-            new_vault::in_folder(folder, &self.name.text).into()
+            new_vault::in_folder(folder, &self.name.text_with_preedit()).into()
         })
     }
 
     fn target(&self, vaults: &Vaults) -> Option<Target> {
         if self.new {
-            let name = self.name.text.trim().to_owned();
+            let name = self.name.text_with_preedit().trim().to_owned();
             vault_folder::slug(&name).ok()?;
             let folder = self.new_folder()?;
             return Some(Target::New { folder, name });
@@ -643,7 +643,7 @@ fn target_view(
             .on_submit(next)
             .build(k)
             .key("vaults-import-name");
-        let problem = vault_folder::slug(&dialog.name.text).is_err();
+        let problem = vault_folder::slug(&dialog.name.text_with_preedit()).is_err();
         let problem = problem.then(|| parts::hint(k, "The name needs a letter or a digit."));
         body.push(parts::field(k, "Folder", field, whole));
         body.push(parts::field(k, "Vault name", name, problem));

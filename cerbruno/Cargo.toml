@@ -12,7 +12,9 @@ edition = "2024"
 license = "LGPL-3.0-or-later"
 
 [workspace.dependencies]
-cerbo-core = { path = "../core", features = ["embeddings", "ssh"] }
+# `ssh` is added by the backend, for every system but Android.
+cerbo-core = { path = "../core", features = ["embeddings"] }
+cerboid = { path = "../cerboid" }
 cerbruno-backend = { path = "crates/backend" }
 cerbruno-shell = { path = "crates/shell" }
 cerbruno-testkit = { path = "crates/testkit" }
@@ -24,8 +26,10 @@ cerbruno-vaults = { path = "crates/vaults" }
 cerbruno-data = { path = "crates/data" }
 cerbruno-agent = { path = "crates/agent" }
 cerbruno-git = { path = "crates/git" }
+cerbruno = { path = "." }
 chrono = "0.4"
 libc = "0.2"
+ndk-context = "0.1"
 notify = "8"
 notify-rust = "4"
 pulldown-cmark = { version = "0.13.6", default-features = false }

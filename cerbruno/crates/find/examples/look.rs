@@ -84,6 +84,7 @@ fn main() {
         vault: VaultChoice::Folder(vault.path().into()),
         page: Some(house),
         wait: true,
+        mobile: false,
     };
     let mut shell = Shell::new(home.backend(), PLUGINS, start);
     shell.insert(Drive {

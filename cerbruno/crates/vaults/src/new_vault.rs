@@ -74,7 +74,7 @@ pub(crate) fn folder_field(k: &Kit, input: El, choose: El, hints: Vec<El>) -> El
 fn choose(_: &mut Shell, tx: &mut Tx) {
     let chosen = |s: &mut Shell, folder: std::path::PathBuf, _: &mut Tx| {
         if let Some(dialog) = slot::get_mut::<NewVault>(s) {
-            dialog.folder = TextEdit::new(in_folder(&folder, &dialog.name.text));
+            dialog.folder = TextEdit::new(in_folder(&folder, &dialog.name.text_with_preedit()));
         }
     };
     parts::choose_folder("Folder for the vault", chosen, tx);
@@ -93,7 +93,10 @@ fn create(s: &mut Shell, _: &mut Tx) {
     let Some(dialog) = slot::get_mut::<NewVault>(s) else {
         return;
     };
-    let (name, folder) = (dialog.name.text.clone(), dialog.folder.text.clone());
+    let (name, folder) = (
+        dialog.name.text_with_preedit().into_owned(),
+        dialog.folder.text_with_preedit().into_owned(),
+    );
     if dialog.busy || problem(&name, &folder).is_some() {
         return;
     }
@@ -140,7 +143,10 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     };
     let k = cx.kit();
     let busy = dialog.busy;
-    let problem = problem(&dialog.name.text, &dialog.folder.text);
+    let problem = problem(
+        &dialog.name.text_with_preedit(),
+        &dialog.folder.text_with_preedit(),
+    );
     let name = parts::input(&dialog.name, "Name")
         .placeholder("Notes")
         .disabled(busy)
@@ -161,19 +167,20 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .on_press(choose)
         .build(&k)
         .key("vaults-new-choose");
-    let hint = if dialog.folder.text.trim().is_empty() {
-        storage_hint(s, &dialog.name.text)
+    let hint = if dialog.folder.text_with_preedit().trim().is_empty() {
+        storage_hint(s, &dialog.name.text_with_preedit())
     } else {
         Some("The folder must be missing or empty, and its name must end in .cerbo.".to_owned())
     };
     let hint = hint.map(|h| parts::hint(&k, h));
-    let shown = problem.filter(|_| !dialog.name.text.trim().is_empty());
+    let shown = problem.filter(|_| !dialog.name.text_with_preedit().trim().is_empty());
     let body = parts::body(
         [
-            parts::field(&k, "Name", name, None),
-            folder_field(&k, folder, choose, hint.into_iter().collect()),
+            Some(parts::field(&k, "Name", name, None)),
+            (!s.is_mobile()).then(|| folder_field(&k, folder, choose, hint.into_iter().collect())),
         ]
         .into_iter()
+        .flatten()
         .chain(shown.map(|p| parts::hint(&k, p)))
         .chain(dialog.error.as_ref().map(|e| parts::error(&k, e))),
     );

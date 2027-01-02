@@ -123,6 +123,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
     let field = text_input(&console.edit, MONO)
         .key("find-query")
         .label("SPARQL query")
+        .autocorrect(false)
         .w_full()
         .min_h(6.0 * MONO.line_height)
         .color(k.c.text_base)
@@ -139,7 +140,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
         .border(1.0, k.c.border_base)
         .scroll(ScrollSpec::default())
         .child(field);
-    let empty = console.edit.text.trim().is_empty();
+    let empty = widgets::is_blank(&console.edit);
     let button = widgets::primary(if console.running { "Running…" } else { "Run" })
         .icon(&icons::PLAY)
         .disabled(console.running || empty)

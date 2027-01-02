@@ -29,6 +29,8 @@ struct Asking {
     /// The person did something with the text, so what is wrong with it may be
     /// told: "New folder here" starts with "box/", which is not yet a folder.
     touched: bool,
+    /// The word that the keyboard had not finished at the last look.
+    unfinished: Option<String>,
     /// What the vault answered.
     error: Option<String>,
     busy: bool,
@@ -129,13 +131,13 @@ impl Ask {
 }
 
 impl Asking {
-    fn typed(&self) -> &str {
-        self.edit.text.trim()
+    fn typed(&self) -> String {
+        self.edit.text_with_preedit().trim().to_owned()
     }
 
     /// What is wrong with the text, before anything is tried.
     fn wrong(&self) -> Option<String> {
-        let typed = self.typed();
+        let typed = &self.typed();
         let path = |path: &str| validate_virtual_path(path).err().map(|e| e.to_string());
         match &self.ask {
             Ask::Move { .. } | Ask::NewFolder => path(typed),
@@ -178,6 +180,7 @@ fn show(s: &mut Shell, ask: Ask, edit: TextEdit, tx: &mut Tx) {
         list: false,
         at: None,
         touched: false,
+        unfinished: None,
         error: None,
         busy: false,
     });
@@ -423,7 +426,7 @@ fn key(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let found = if asking.list {
-        suggestions(s, asking.typed())
+        suggestions(s, &asking.typed())
     } else {
         Vec::new()
     };
@@ -466,6 +469,23 @@ fn changed(s: &mut Shell, _: &mut Tx) {
     }
 }
 
+/// Rune does not tell about a word that the keyboard has not finished.
+pub fn tick(s: &mut Shell, tx: &mut Tx) -> bool {
+    let Some(asking) = &mut s.get_mut::<Dialogs>().0 else {
+        return false;
+    };
+    let word = asking.edit.preedit().map(|(word, _)| word.to_owned());
+    if word == asking.unfinished {
+        return false;
+    }
+    let typed = word.is_some();
+    asking.unfinished = word;
+    if typed {
+        changed(s, tx);
+    }
+    typed
+}
+
 pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     let Some(asking) = &s.get::<Dialogs>().0 else {
         return;
@@ -478,6 +498,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     }
     let wrong = asking.wrong().filter(|_| asking.touched);
     let input = TextInput::new(&asking.edit)
+        .autocorrect(false)
         .label(words.field)
         .placeholder(words.placeholder)
         .width(None)
@@ -539,7 +560,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .build(k, layer);
 
     if asking.list {
-        let found = suggestions(s, asking.typed());
+        let found = suggestions(s, &asking.typed());
         if !found.is_empty() {
             PopupList::new("tree-folders", FIELD)
                 .label("Folders")
@@ -561,7 +582,7 @@ fn hint(asking: &Asking) -> Option<String> {
             Some("The folder stays in the sidebar while empty, until you delete it.".to_owned())
         }
         Ask::RenameFolder(old) => {
-            let new = model::join(model::parent_path(old), asking.typed());
+            let new = model::join(model::parent_path(old), &asking.typed());
             (new != *old).then(|| format!("Every page under {old} moves to {new}."))
         }
         _ => None,

@@ -174,7 +174,10 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     match (&settings.read, s.vault()) {
         (Some(read), Some(_)) => {
             body.push(permission_view(read.permission, &k));
-            body.push(host::view(settings, &read.host, &k));
+            // An app on a phone sees no files but its own.
+            if !s.is_mobile() {
+                body.push(host::view(settings, &read.host, &k));
+            }
             body.push(mcp::view(settings, &read.servers, &k));
         }
         (None, Some(_)) => body.push(parts::hint(&k, "Loading…")),

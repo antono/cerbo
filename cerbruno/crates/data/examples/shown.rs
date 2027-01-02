@@ -32,6 +32,7 @@ fn main() {
         vault: VaultChoice::Folder(vault.path().into()),
         page: Some(page.to_owned()),
         wait: true,
+        mobile: false,
     };
     app(Shell::new(home.backend(), PLUGINS, start)).run();
 }

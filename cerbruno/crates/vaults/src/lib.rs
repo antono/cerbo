@@ -96,6 +96,7 @@ const ACTIONS: &[Action] = &[
         synonyms: &["new vault", "register vault"],
         keys: &[Chord::ctrl_shift('o')],
         over_dialogs: true,
+        when: |s| !s.is_mobile(),
         run: list::add,
         ..Action::EMPTY
     },
@@ -132,6 +133,7 @@ const ACTIONS: &[Action] = &[
             "import notes",
             "import obsidian vault",
         ],
+        when: |s| !s.is_mobile(),
         run: import::show,
         ..Action::EMPTY
     },
@@ -168,7 +170,7 @@ const ACTIONS: &[Action] = &[
             "vault storage",
             "where",
         ],
-        when: |s| s.vault().is_some(),
+        when: |s| s.vault().is_some() && !s.is_mobile(),
         run: list::show_folder,
         ..Action::EMPTY
     },

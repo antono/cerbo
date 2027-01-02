@@ -81,7 +81,7 @@ fn reset(s: &mut Shell) {
 fn tick(s: &mut Shell, clock: f64, tx: &mut Tx) -> bool {
     writes::tick(s, clock, tx);
     state::tick(s, clock, tx);
-    trash::tick(s, clock, tx)
+    trash::tick(s, clock, tx) | dialogs::tick(s, tx)
 }
 
 fn on_event(s: &mut Shell, event: &Event, tx: &mut Tx) {

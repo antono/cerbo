@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use cerbo_core::rpc::PageRef;
 use cerbruno_shell::{Lane, Shell, icons, widgets};
 use rune::{
-    ClipboardContent, Cx, El, FileDialogOptions, Key, KeyEvent, PillStyle, ScrollSpec, Tx,
-    auto_grow, col, el, icon, row, text, text_input,
+    ClipboardContent, Cx, El, Key, KeyEvent, PillStyle, ScrollSpec, Tx, auto_grow, col, el, icon,
+    row, text, text_input,
 };
 use rune_kit::{IconButtonVariant, Kit, KitCx, PopupItem, PopupList};
 
@@ -144,16 +144,12 @@ fn field(chat: &Chat, k: &Kit) -> El {
         .center_y()
         .child(
             tool(k, &icons::PAPERCLIP, "Attach files")
-                .on_press(|_: &mut Shell, tx: &mut Tx| {
-                    let options = FileDialogOptions {
-                        title: "Attach files".to_owned(),
-                        ..FileDialogOptions::default()
+                .on_press(|s: &mut Shell, tx: &mut Tx| {
+                    let then = |s: &mut Shell, files, _: &mut Tx| match files {
+                        Ok(files) => attach(s, files),
+                        Err(e) => self::chat(s).composer.problem = Some(e),
                     };
-                    tx.open_files(options, |s: &mut Shell, answer, _| match answer {
-                        Ok(Some(files)) => attach(s, files),
-                        Ok(None) => {}
-                        Err(e) => self::chat(s).composer.problem = Some(e.to_string()),
-                    });
+                    s.pick_files("Attach files", true, then, tx);
                 })
                 .build(k)
                 .key("agent-attach"),
@@ -208,8 +204,8 @@ fn keys(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(at) = s.get::<Chat>().composer.mention() else {
         return false;
     };
-    let query = &s.get::<Chat>().composer.edit.text[at.start + 1..at.end];
-    let found = message::mentions(s.objects(), query);
+    let query = s.get::<Chat>().composer.mentioned(&at);
+    let found = message::mentions(s.objects(), &query);
     let count = found.len();
     if count == 0 {
         return false;
@@ -239,7 +235,7 @@ fn mentions(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
     let (Some(at), Some(caret)) = (composer.mention(), cx.caret(FIELD)) else {
         return;
     };
-    let found = message::mentions(s.objects(), &composer.edit.text[at.start + 1..at.end]);
+    let found = message::mentions(s.objects(), &composer.mentioned(&at));
     if found.is_empty() {
         return;
     }
