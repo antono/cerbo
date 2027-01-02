@@ -1374,6 +1374,8 @@ export function initVaultObjectEvents(): Promise<UnlistenFn> {
 
 export interface OpenPageOptions {
   pushToHistory?: boolean;
+  /** Leave the vault history or the trash open over the page. */
+  keepMainView?: boolean;
 }
 
 /** Record `uuid` as the current back/forward step (spec `navigation-history`). */
@@ -1391,7 +1393,7 @@ export async function openPage(uuid: string, options?: OpenPageOptions): Promise
 
   // Opening any object closes the diff (change `agent-change-diff`).
   app.diff = null;
-  app.mainView = null;
+  if (!options?.keepMainView) app.mainView = null;
   try {
     const content = await invoke<string>('page_read', { uuid });
     app.viewer = null;
@@ -1456,11 +1458,10 @@ export function toggleMainView(view: 'history' | 'trash'): void {
  * After object `uuid` changed on disk under the window (a discard, a restore
  * from the trash): the lists again, and the open object when it is that one,
  * with its content as it is now, or the page behind it when it left the
- * vault. The vault-wide view in the main area stays.
+ * vault. The vault-wide view in the main area is not touched: the person may
+ * open or close one while the lists are read.
  */
 export async function refreshAfterObjectChange(uuid: string): Promise<void> {
-  const view = app.mainView;
-  const commit = app.historyCommit;
   await Promise.all([loadPages(), loadVaultObjects()]);
   const exists = canOpenObject(uuid);
   if (app.viewer?.uuid === uuid && !exists) app.viewer = null;
@@ -1472,7 +1473,7 @@ export async function refreshAfterObjectChange(uuid: string): Promise<void> {
         setError(String(e));
       }
     } else if (app.pages.length > 0) {
-      await openPage(app.pages[0].uuid, { pushToHistory: false });
+      await openPage(app.pages[0].uuid, { pushToHistory: false, keepMainView: true });
     } else {
       app.currentUuid = null;
       app.currentContent = '';
@@ -1480,8 +1481,6 @@ export async function refreshAfterObjectChange(uuid: string): Promise<void> {
       app.outgoingLinks = [];
     }
   }
-  app.mainView = view;
-  app.historyCommit = commit;
 }
 
 export function closeMainView(): void {

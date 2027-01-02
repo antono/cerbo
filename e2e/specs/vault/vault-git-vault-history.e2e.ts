@@ -110,7 +110,14 @@ describe('Vault history and trash', () => {
   });
 
   afterEach(async function () {
-    if (this.currentTest?.state === 'failed') await closeViews().catch(() => {});
+    if (this.currentTest?.state !== 'failed') return;
+    const error = byTestId('trash-error');
+    if (await error.isExisting()) console.log(`[vault-history] the trash view says: ${await error.getText()}`);
+    await closeViews().catch(() => {});
+    // Put the vault back to its last commit, so one failure stays one failure.
+    git('reset', '--quiet', '--hard');
+    git('clean', '--quiet', '-d', '--force');
+    await waitForChanges(0).catch(() => {});
   });
 
   it('opens the vault history from the toolbar and closes it', async () => {
@@ -168,6 +175,35 @@ describe('Vault history and trash', () => {
       timeout: 10_000,
       timeoutMsg: 'the editor still shows the discarded edit',
     });
+  });
+
+  it('keeps the trash open when it is opened while a discard still runs', async () => {
+    editIndex('scribble two');
+    await waitForChanges(1);
+    await openHistory();
+    await $(`${uncommitted(INDEX_UUID)} [data-testid="vault-history-discard"]`).click();
+    await byTestId('vault-history-discard-confirm').waitForDisplayed({ timeout: 10_000 });
+    // The lists are read again after the discard: open the trash right then.
+    await browser.execute(() => {
+      const press = (id: string) => (document.querySelector(`[data-testid="${id}"]`) as HTMLElement).click();
+      const real = window.fetch;
+      window.fetch = (...args) => {
+        if (String(args[0]).endsWith('/page_list')) {
+          window.fetch = real;
+          document.documentElement.dataset.trashPressed = 'true';
+          press('trash-button');
+        }
+        return real.apply(window, args);
+      };
+      press('vault-history-discard-yes');
+    });
+    await $('html[data-trash-pressed]').waitForExist({ timeout: 15_000, timeoutMsg: 'the page list was not read again' });
+    await browser.waitUntil(() => readFileSync(indexFile(), 'utf8') === indexAtHead(), { timeout: 15_000 });
+    await waitForChanges(0);
+    await browser.pause(500);
+    await expect(byTestId('trash-view')).toBeDisplayed();
+    await expect(byTestId('vault-history')).not.toExist();
+    await closeViews();
   });
 
   it('lists commits newest first and previews an object of an opened commit', async () => {
