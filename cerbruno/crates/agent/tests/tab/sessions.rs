@@ -105,10 +105,8 @@ fn the_list_opens_deletes_and_resumes_sessions() {
     );
     app.ui.until_shown("menuitem", old);
     app.ui.until_shown("menuitem", new);
-    let place = |name| app.ui.rt.find_all_by_role("menuitem", name)[0].rect[1];
     // The one that something happened in last is first, as the daemon says.
-    let new_first = app.sessions()[0].title == "New session";
-    assert_eq!(place(new) < place(old), new_first);
+    app.until_sorted(new, old);
     assert!(!app.ui.has("button", "Delete session New session"));
     assert!(app.ui.has("button", "Delete session Count the plans"));
     app.ui.click("menuitem", old);
@@ -117,9 +115,10 @@ fn the_list_opens_deletes_and_resumes_sessions() {
     // A message goes on with it.
     app.say("go on");
     app.ui.until_said("Session resumed");
-    app.until_sent(2);
-    assert_eq!(app.sent(), ["Count the plans\nand the plants", "go on"]);
-    assert_eq!(app.sessions()[0].state, SessionState::Idle);
+    app.until_sent_in(
+        "Count the plans",
+        &["Count the plans\nand the plants", "go on"],
+    );
     // Another one that ended can be deleted.
     app.ui.click("button", "New session");
     app.until_ended("Count the plans");

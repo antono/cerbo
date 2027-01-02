@@ -15,7 +15,7 @@ use crate::ui::{Panel, box_height, chip, copy, fold, panel, quiet, small_icon, t
 use crate::{comment, links, status, tools};
 
 /// Without a session there is no key of one.
-fn scroller(chat: &Chat) -> String {
+pub fn scroller(chat: &Chat) -> String {
     format!("agent-feed-{}", chat.open.as_deref().unwrap_or("new"))
 }
 

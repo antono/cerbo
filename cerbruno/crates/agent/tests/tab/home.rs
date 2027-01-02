@@ -209,6 +209,21 @@ impl App {
         }
     }
 
+    /// Wait until the list has the sessions called `new` and `old` in the
+    /// order of the daemon. The window hears of a change a moment later.
+    pub fn until_sorted(&mut self, new: &str, old: &str) {
+        let begin = Instant::now();
+        loop {
+            let place = |name| self.ui.rt.find_all_by_role("menuitem", name)[0].rect[1];
+            let new_first = self.sessions()[0].title == "New session";
+            if (place(new) < place(old)) == new_first {
+                return;
+            }
+            assert!(begin.elapsed() < Duration::from_secs(20), "never sorted");
+            self.ui.frame(0.0);
+        }
+    }
+
     pub fn until_gone(&mut self, role: &str, name: &str) {
         let begin = Instant::now();
         while self.ui.has(role, name) {
@@ -219,7 +234,11 @@ impl App {
 
     /// What the daemon stored of the newest session.
     pub fn stored(&self) -> Vec<SessionEvent> {
-        let session = self.sessions()[0].id.clone();
+        self.stored_of(&self.sessions()[0])
+    }
+
+    fn stored_of(&self, session: &SessionInfo) -> Vec<SessionEvent> {
+        let session = session.id.clone();
         let events = self.call(Call::SessionEvents {
             session,
             after_seq: None,
@@ -230,12 +249,28 @@ impl App {
 
     /// The messages the agent got, as the daemon stored them.
     pub fn sent(&self) -> Vec<String> {
-        let events = self.stored().into_iter();
-        let texts = events.filter_map(|e| match e.body {
-            SessionEventBody::UserMessage { text, .. } => Some(text),
-            _ => None,
-        });
-        texts.collect()
+        messages(self.stored())
+    }
+
+    /// Wait until the session called `title` has these messages. It need not be
+    /// the newest: one that is left ends a moment later.
+    pub fn until_sent_in(&mut self, title: &str, wanted: &[&str]) {
+        let begin = Instant::now();
+        loop {
+            let sessions = self.sessions();
+            let session = sessions.iter().find(|s| s.title == title);
+            let sent = messages(self.stored_of(session.expect(title)));
+            if sent == wanted {
+                return;
+            }
+            if begin.elapsed() > Duration::from_secs(20) {
+                let texts = self.ui.rt.elements().into_iter().filter_map(|e| e.text);
+                panic!("{sent:?}: {:?}", texts.collect::<Vec<_>>());
+            }
+            // The tab looks again at an agent that starts, by the window's clock.
+            self.ui.frame(0.1);
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Everything the agent wrote, as the daemon stored it.
@@ -258,4 +293,13 @@ impl App {
         std::fs::write(&path, bytes).expect("written");
         path
     }
+}
+
+fn messages(events: Vec<SessionEvent>) -> Vec<String> {
+    let events = events.into_iter();
+    let texts = events.filter_map(|e| match e.body {
+        SessionEventBody::UserMessage { text, .. } => Some(text),
+        _ => None,
+    });
+    texts.collect()
 }

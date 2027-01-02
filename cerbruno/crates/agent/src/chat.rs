@@ -19,8 +19,10 @@ use serde::de::DeserializeOwned;
 use crate::choices;
 use crate::composer::Composer;
 use crate::feed::{self, Feed};
+use crate::feed_view;
 use crate::queue::{self, Message, Queues};
 use crate::status;
+use crate::ui;
 
 /// The daemon answers so many events at once.
 const PAGE: usize = 500;
@@ -67,6 +69,8 @@ enum Step {
         session: String,
         until: f64,
         look: f64,
+        /// It seems to have ended, and the daemon was asked whether that is so.
+        doubted: bool,
     },
     Send(String),
 }
@@ -112,6 +116,11 @@ pub struct Chat {
     pub options: Option<(AgentKind, AgentOptionsInfo)>,
     pub options_saved: bool,
     news: Vec<(String, SessionEvent)>,
+    /// The feed was at its end when the person answered a question.
+    at_end: bool,
+    /// Go back to that end. Rune may let go of it when the question goes in the
+    /// same frame in which the next words come.
+    to_end: bool,
     /// The window's clock at the last poll.
     clock: f64,
 }
@@ -266,7 +275,7 @@ impl Chat {
 
     fn answered(&mut self, approval: u64) {
         self.approvals.retain(|a| a.id != approval);
-        self.answering.remove(&approval);
+        self.to_end |= self.answering.remove(&approval) && self.at_end;
     }
 
     fn facts(&self) -> AgentFacts {
@@ -454,6 +463,9 @@ pub fn tick(s: &mut Shell, clock: f64, tx: &mut Tx) -> bool {
     }
     changed |= start_steps(s, tx);
     changed |= send_waiting(s);
+    if std::mem::take(&mut chat(s).to_end) {
+        tx.scroll_to_bottom(feed_view::scroller(chat(s)));
+    }
     let facts = chat(s).facts();
     if s.facts().agent != facts {
         s.facts_mut().agent = facts;
@@ -567,6 +579,7 @@ fn created(s: &mut Shell, info: Result<SessionInfo, String>, _: &mut Tx) {
                         session: session.clone(),
                         until,
                         look,
+                        doubted: false,
                     };
                 }
             }
@@ -766,6 +779,7 @@ fn start_steps(s: &mut Shell, tx: &mut Tx) -> bool {
             session,
             until,
             look,
+            doubted,
         } = &mut outgoing.step
         else {
             self::chat(s).outgoing.push(outgoing);
@@ -779,6 +793,17 @@ fn start_steps(s: &mut Shell, tx: &mut Tx) -> bool {
                     look_again = true;
                 }
                 tx.wake_at(look.min(*until));
+                chat.outgoing.push(outgoing);
+                continue;
+            }
+            // Older news may come late: that a session ended, which is resumed
+            // by now. So the daemon is asked before the message comes back.
+            Some(SessionState::Ended) | None if !*doubted || now < *look => {
+                if !std::mem::replace(doubted, true) {
+                    *look = now + START_LOOK;
+                    look_again = true;
+                }
+                tx.wake_at(*look);
                 chat.outgoing.push(outgoing);
                 continue;
             }
@@ -875,7 +900,9 @@ fn open_view(vault: &VaultSession, chosen: Option<&str>) -> Option<OpenRef> {
 // ── Approvals, models ────────────────────────────────────────────────────────
 
 pub fn answer(s: &mut Shell, approval: u64, approve: bool) {
+    let at_end = !ui::panel(s).away;
     let chat = chat(s);
+    chat.at_end = at_end;
     chat.error = None;
     chat.answering.insert(approval);
     s.spawn_vault(
