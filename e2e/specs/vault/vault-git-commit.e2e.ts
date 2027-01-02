@@ -41,10 +41,11 @@ describe('git status indicator and Commit dialog', () => {
     await waitForChanges(0);
     await expect(indicator()).toHaveAttribute('data-ahead', '0');
     await expect(indicator()).toHaveAttribute('data-behind', '0');
-    // Never fetched yet: the tooltip says so; the toolbar shows no time.
+    // The tooltip says when the last fetch was; the toolbar shows no time. The
+    // daemon of a git session fetches every second, maybe already since the push.
     await expect(byTestId('git-status-fetched')).not.toExist();
     expect(await indicator().getAttribute('title')).toContain('up to date with the remote');
-    expect(await indicator().getAttribute('title')).toContain('last fetch never');
+    expect(await indicator().getAttribute('title')).toMatch(/last fetch (never|just now)$/);
 
     editIndex('day two 137');
     await waitForChanges(1);
