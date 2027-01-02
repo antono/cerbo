@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use cerbo_core::rpc::Call;
-use cerbruno_shell::{Confirm, How, Lane, Shell, Target, Viewer, icons, widgets};
+use cerbruno_shell::{Confirm, How, Lane, Shell, Target, Viewer, Width, icons, widgets};
 use rune::{Cx, El, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit, KitCx};
 
@@ -462,7 +462,9 @@ fn opened(s: &Shell, history: &VaultHistory, entry: &LogEntry, k: &Kit) -> El {
                 let uuid = uuid.clone();
                 s.open(Target::Object { uuid, at: None }, How::Push, tx);
             };
-            ui::link(k, object.title.clone(), open).key(format!("git-open-{row}"))
+            ui::link(k, object.title.clone(), open)
+                .shrink()
+                .key(format!("git-open-{row}"))
         } else {
             title_text(&object.title, k)
         };
@@ -541,7 +543,7 @@ fn line(kind: &str, title: El, what: String, k: &Kit) -> El {
         row()
             .grow(1.0)
             .min_w(220.0)
-            .h(28.0)
+            .h(widgets::target(k, 28.0))
             .gap(8.0)
             .center_y()
             .child(quiet(kind.to_owned()).w(80.0))
@@ -554,12 +556,14 @@ fn line(kind: &str, title: El, what: String, k: &Kit) -> El {
 pub fn button(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
     let k = cx.kit();
     let on = is_open(s);
-    IconButton::new(&icons::HISTORY)
+    let mut button = IconButton::new(&icons::HISTORY)
         .variant(IconButtonVariant::Ghost)
         .label("Vault history")
         .help("Vault history")
         .pressed(on)
-        .on_press(toggle)
-        .build(&k)
-        .key("git-vault-history-button")
+        .on_press(toggle);
+    if k.touch_controls() && s.width() == Width::Narrow {
+        button = button.size_px(ui::TIGHT, widgets::target(&k, 0.0));
+    }
+    button.build(&k).key("git-vault-history-button")
 }

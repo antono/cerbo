@@ -104,7 +104,7 @@ cargo nextest run --workspace --locked
 cargo run --locked -p cerbruno-testkit --bin parity    # fails below 414 of 459
 ```
 
-In the last full run (2027-01-02) all 1293 tests passed and 447 of 459 behaviours
+In the last full run (2027-01-02) all 1375 tests passed and 447 of 459 behaviours
 (97 %) were covered. The other twelve are left out on purpose, see section 9 of the
 design.
 

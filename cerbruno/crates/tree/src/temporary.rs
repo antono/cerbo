@@ -6,8 +6,8 @@ use cerbo_core::rpc::{Call, TemporaryChange};
 use cerbo_core::{CerboContext, temporary};
 use cerbruno_backend::{Backend, Notice, no_panic};
 use cerbruno_shell::{
-    Colors, Confirm, How, Lane, Part, Place, QuitCheck, Shell, Target, Temporary, Toast, icons,
-    widgets,
+    Colors, Confirm, How, Lane, Part, Place, QuitCheck, Shell, Target, Temporary, Toast, Width,
+    icons, widgets,
 };
 use rune::{Cx, El, PointerPress, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit, KitCx, Menu, MenuItem, context_menu};
@@ -328,26 +328,36 @@ fn bar(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
                 .color(k.c.text_muted)
                 .wrap(),
         );
-    row()
-        .key("tree-temporary-bar")
+    let mark = icon(&icons::HOURGLASS, 16.0).color(look.fg).a11y_hidden();
+    let discard = discard.build(k).key("tree-temporary-discard");
+    let save = save.build(k).key("tree-temporary-save");
+    let bar = if k.touch_controls() && s.width() == Width::Narrow {
+        // Beside the buttons the words have no room there.
+        let words = row().w_full().gap(12.0).center_y().child(mark).child(words);
+        let buttons = row().w_full().gap(12.0).child(el().grow(1.0));
+        col().child(words).child(buttons.child(discard).child(save))
+    } else {
+        row()
+            .center_y()
+            .child(mark)
+            .child(words)
+            .child(discard)
+            .child(save)
+    };
+    bar.key("tree-temporary-bar")
         .role("status")
         .label(format!("Temporary {}", kind_name(object.kind)))
         .w_full()
         .px(16.0)
         .py(8.0)
         .gap(12.0)
-        .center_y()
         .fill(look.bar)
         .border_sides([0.0, 0.0, 1.0, 0.0], look.border)
-        .child(icon(&icons::HOURGLASS, 16.0).color(look.fg).a11y_hidden())
-        .child(words)
-        .child(discard.build(k).key("tree-temporary-discard"))
-        .child(save.build(k).key("tree-temporary-save"))
 }
 
 fn section(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     let k = &cx.kit();
-    let (_, height) = cx.window_size();
+    let (_, height) = widgets::room(cx);
     let list = &s.facts().temporary;
     let head = row()
         .w_full()
@@ -402,7 +412,7 @@ fn line(s: &Shell, object: &Temporary, k: &Kit, layer: &mut Vec<El>) -> El {
         .variant(IconButtonVariant::Ghost)
         .label(name.clone())
         .help(name)
-        .side(20.0)
+        .side(widgets::target(k, 20.0))
         .on_press(move |s: &mut Shell| {
             s.get_mut::<Temporaries>().menu = Some((more.clone(), None));
         })
@@ -417,7 +427,7 @@ fn line(s: &Shell, object: &Temporary, k: &Kit, layer: &mut Vec<El>) -> El {
         .role("button")
         .label(object.title.clone())
         .w_full()
-        .h(28.0)
+        .h(widgets::target(k, 28.0))
         .pl(12.0)
         .pr(4.0)
         .gap(6.0)

@@ -5,7 +5,7 @@ mod common;
 use cerbruno_git::PLUGIN;
 use cerbruno_shell::{Event, How, Target};
 use cerbruno_testkit::{TestHome, TestVault, Ui, covers};
-use common::{settle, typed, until, until_said};
+use common::{in_reach, settle, tap_and_type, typed, until, until_said};
 
 const LIST: &str = "ontology-list";
 /// The page that mentions a soup.
@@ -469,6 +469,50 @@ fn a_refused_type_stays_in_the_dialog() {
     ui.click_key("ontology-type-add");
     until(&mut ui, "the card", |ui| {
         article(ui).as_deref() == Some("my:Pan")
+    });
+    assert_eq!(part(&ui, "Parents").unwrap(), ["my:Food"]);
+}
+
+#[test]
+fn a_finger_finds_its_way_in_an_ontology() {
+    let home = TestHome::new();
+    let (_vault, mut ui, id) = kitchen(&home);
+    let dish = line(id, &["Dish"]);
+    ui.phone();
+    settle(&mut ui);
+    ui.fits_fingers("the tree");
+    // The list counts with the height the rows have.
+    let top = |ui: &Ui, path: &[&str]| ui.look(&line(id, path)).rect[1];
+    assert_eq!(top(&ui, &["Dish", "Soup"]) - top(&ui, &["Dish"]), 44.0);
+
+    ui.tap("button", "Collapse");
+    settle(&mut ui);
+    assert!(!listed(&ui).contains(&"my:Soup".to_owned()));
+    ui.tap_key(&dish);
+    settle(&mut ui);
+    assert_eq!(article(&ui).as_deref(), Some("my:Dish"));
+    ui.fits_fingers("the card");
+    ui.tap("button", "Back");
+    settle(&mut ui);
+    tap_and_type(&mut ui, "ontology-search", "soup");
+    settle(&mut ui);
+    ui.fits_fingers("the search");
+    ui.tap("button", "Clear search");
+    settle(&mut ui);
+
+    ui.tap("button", "Add type");
+    settle(&mut ui);
+    ui.fits_fingers("the dialog");
+    in_reach(&ui, "ontology-type-cancel", 640.0);
+    tap_and_type(&mut ui, NAME, "Stew");
+    ui.tap_key("ontology-type-parent-trigger");
+    settle(&mut ui);
+    ui.fits_fingers("the parents");
+    ui.tap("option", "my:Food");
+    settle(&mut ui);
+    ui.tap_key("ontology-type-add");
+    until(&mut ui, "the card", |ui| {
+        article(ui).as_deref() == Some("my:Stew")
     });
     assert_eq!(part(&ui, "Parents").unwrap(), ["my:Food"]);
 }

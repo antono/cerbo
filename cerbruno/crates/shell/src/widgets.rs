@@ -1,9 +1,53 @@
 //! Small parts that look the same in every feature.
 
-use rune::{El, Icon, TextStyle, col, el, icon, row, text};
+use rune::{Cx, El, Icon, TextStyle, col, el, icon, row, text};
 use rune_kit::{Button, ButtonSkin, ButtonVariant, Dialog, Kit, TreeStyle};
 
-use crate::{Colors, Objects};
+use crate::{Colors, Objects, Shell, Width};
+
+/// The room a finger needs to hit something.
+const FINGER: f32 = 44.0;
+
+/// The height or width of something that is pressed: `points` for a mouse, more
+/// while the person uses fingers.
+pub fn target(k: &Kit, points: f32) -> f32 {
+    if k.touch_controls() {
+        points.max(FINGER)
+    } else {
+        points
+    }
+}
+
+/// How far around something of `points` a press still counts, for
+/// [`El::hit_slop`]. For what has to stay small, and has nothing beside it.
+pub fn slop(k: &Kit, points: f32) -> f32 {
+    (target(k, points) - points) / 2.0
+}
+
+/// The space at each side of the text of a page, the same for reading and
+/// writing. A phone has none to waste.
+pub fn page_side(s: &Shell, k: &Kit) -> f32 {
+    if k.touch_controls() && s.width() == Width::Narrow {
+        16.0
+    } else {
+        32.0
+    }
+}
+
+/// The size of the window without what the phone covers: its bars, the cutout
+/// of its screen and its keyboard.
+pub fn room(cx: &Cx<Shell>) -> (f32, f32) {
+    let (w, h) = cx.window_size();
+    let [top, right, bottom, left] = insets(cx);
+    (w - left - right, h - top - bottom)
+}
+
+/// What the phone covers at the top, right, bottom and left.
+pub(crate) fn insets(cx: &Cx<Shell>) -> [f32; 4] {
+    let [top, right, bottom, left] = cx.safe_area();
+    // The keyboard stands on the edge of the screen, over the bar there.
+    [top, right, bottom.max(cx.keyboard_inset()), left]
+}
 
 /// `text`, which the person can select. Without its colour the selection cannot
 /// be seen.
@@ -22,8 +66,10 @@ pub fn dialog(key: impl Into<String>, title: impl Into<String>) -> Dialog {
         .body_padded(true)
 }
 
-/// The row at the bottom of a dialog: what the keys do, then the buttons.
+/// The row at the bottom of a dialog: what the keys do, then the buttons. With
+/// fingers there are no keys, and the buttons need the room.
 pub fn footer(k: &Kit, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
+    let hint = if k.touch_controls() { "" } else { hint };
     row()
         .w_full()
         .gap(8.0)
@@ -121,7 +167,7 @@ impl Row {
         let accent = k.ext::<Colors>().accent;
         let mut line = row()
             .w_full()
-            .h(32.0)
+            .h(target(k, 32.0))
             .px(8.0)
             .gap(8.0)
             .center_y()
@@ -142,6 +188,7 @@ impl Row {
         }
         line.child(el().grow(1.0)).children(
             self.keys
+                .filter(|_| !k.touch_controls())
                 .map(|keys| text(keys).font(k.ty.small).color(k.c.text_muted).nowrap()),
         )
     }
@@ -150,7 +197,7 @@ impl Row {
 /// Rows of a tree with the highlight all lists have.
 pub fn tree_style(k: &Kit) -> TreeStyle {
     let mut style = TreeStyle::from_kit(k);
-    style.row_height = 28.0;
+    style.row_height = target(k, 28.0);
     style.selected = k.ext::<Colors>().accent;
     style
 }

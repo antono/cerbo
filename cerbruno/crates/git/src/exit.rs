@@ -170,6 +170,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     let waits = matches!(s.get::<Exit>(), Exit::Committing);
     widgets::dialog("git-exit", title)
         .child(col().w_full().child(ui::plain(&k, body)))
+        .body_scrollable(true)
         .footer(widgets::footer(&k, "", buttons))
         .close_button(false)
         .click_outside(false)

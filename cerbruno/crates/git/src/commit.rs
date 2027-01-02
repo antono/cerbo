@@ -484,9 +484,11 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         Mode::Nothing => "esc to close".to_owned(),
         _ => format!("ctrl+enter {} · esc to close", title.to_lowercase()),
     };
+    let footer = widgets::footer(&k, &hint, buttons(s, open, mode, &k));
     widgets::dialog("git-commit", title)
         .child(body)
-        .footer(widgets::footer(&k, &hint, buttons(s, open, mode, &k)))
+        .body_scrollable(true)
+        .footer(ui::fold(&k, footer).justify_end())
         .on_close_tx(close)
         .on_key(|s: &mut Shell, ev, tx| {
             let sends = ev.key == Key::Enter && ev.mods.ctrl;

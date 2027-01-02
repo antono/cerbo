@@ -98,15 +98,28 @@ fn server_row(server: &McpServerInfo, k: &Kit) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(text(server.name.clone()).font(k.ty.ui).color(k.c.text_base))
         .child(
-            text(from)
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .truncate()
+            // Where it is from goes below a name that leaves no room.
+            row()
                 .grow(1.0)
                 .min_w(0.0)
-                .shrink(),
+                .flex_wrap()
+                .gaps(2.0, 8.0)
+                .center_y()
+                .child(
+                    text(server.name.clone())
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .truncate(),
+                )
+                .child(
+                    text(from)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(120.0),
+                ),
         )
         .child(
             Switch::new(server.enabled)

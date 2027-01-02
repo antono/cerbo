@@ -10,7 +10,7 @@ use cerbo_core::rpc::Call;
 use cerbruno_git::PLUGIN;
 use cerbruno_shell::{Plugin, Shell, Viewer};
 use cerbruno_testkit::{TestHome, TestVault, Ui, covers};
-use common::{Synced, alert, open, run, settle, synced, until, until_said};
+use common::{Synced, alert, bring, in_reach, open, run, settle, synced, until, until_said};
 use rune::{TextEdit, TextStyle, text_input};
 use serde_json::json;
 
@@ -435,4 +435,61 @@ fn without_an_agent_the_person_decides() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!ui.has("button", "Merge with agent…"));
+}
+
+#[test]
+fn a_finger_decides_every_place() {
+    let home = TestHome::new();
+    home.agent(json!({}));
+    let notes = texts(
+        &home,
+        &long("first", "last"),
+        &long("my first", "my last"),
+        &long("their first", "their last"),
+    );
+    let mut ui = stopped(&home, &notes);
+    ui.until_shown("button", "Merge with agent…");
+    ui.phone();
+    settle(&mut ui);
+    ui.fits_fingers("the conflicts");
+    for key in ["abort", "agent", "close"] {
+        in_reach(&ui, &format!("git-conflicts-{key}"), 640.0);
+    }
+
+    ui.tap("button", "Abort sync…");
+    settle(&mut ui);
+    ui.fits_fingers("the question");
+    for key in ["abort-yes", "keep", "close"] {
+        in_reach(&ui, &format!("git-conflicts-{key}"), 640.0);
+    }
+    ui.tap("button", "Keep");
+    settle(&mut ui);
+
+    ui.tap("button", "Merge with agent…");
+    settle(&mut ui);
+    ui.fits_fingers("the comment");
+    bring(&mut ui, "git-conflicts-agent-cancel");
+    ui.tap_key("git-conflicts-agent-cancel");
+    settle(&mut ui);
+    assert!(!ui.says("Comment for the agent"));
+
+    let key = |what: &str| format!("git-{what}-{}", notes.berlin);
+    for (button, said) in [
+        ("accept-0", "1 of 2 decided"),
+        ("reject-1", "2 of 2 decided"),
+    ] {
+        bring(&mut ui, &key(button));
+        ui.tap_key(&key(button));
+        settle(&mut ui);
+        assert!(ui.says(said));
+    }
+    ui.fits_fingers("what is decided");
+    bring(&mut ui, &key("use"));
+    ui.tap_key(&key("use"));
+    take_my_readme(&mut ui);
+    until_synced(&mut ui, &notes);
+    assert_eq!(
+        notes.remote.read(&notes.berlin),
+        long("their first", "my last")
+    );
 }

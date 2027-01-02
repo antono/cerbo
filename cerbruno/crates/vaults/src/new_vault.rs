@@ -188,6 +188,7 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     widgets::dialog(KEY, "New vault")
         .child(body)
         .footer(widgets::footer(&k, "Esc to cancel", buttons))
+        .body_scrollable(true)
         .close_disabled(busy)
         .click_outside(!busy)
         .on_close_tx(close)

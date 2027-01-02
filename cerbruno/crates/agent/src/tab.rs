@@ -1,7 +1,7 @@
 //! The Agent tab from its header down to the composer.
 
 use cerbo_core::rpc::{AgentInfo, AgentKind};
-use cerbruno_shell::{LinkStatus, Shell, icons, selectable};
+use cerbruno_shell::{LinkStatus, Shell, icons, selectable, widgets};
 use rune::{Cx, El, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, KitCx, Spinner};
 
@@ -9,6 +9,9 @@ use crate::chat::{self, Chat};
 use crate::ui::{self, Panel, panel, quiet, tool};
 use crate::{feed_view, field, models, sessions, settings, status};
 use status::Screen;
+
+/// The tab shows less over the keyboard in a window with less height than this.
+const CRAMPED: f32 = 500.0;
 
 pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     let k = cx.kit();
@@ -22,8 +25,17 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .on_drop_files(|s: &mut Shell, files: &[std::path::PathBuf], _: &mut Tx| {
             field::attach(s, files.to_vec());
-        })
-        .child(header(s, &k));
+        });
+    // An on-screen keyboard leaves a small phone room for the feed and the
+    // field only.
+    let typing = chat.composer.edit.focused && cx.keyboard_inset() > 0.0;
+    if typing && screen == Screen::Chat && widgets::room(cx).1 < CRAMPED {
+        return body
+            .child(feed_view::view(s, cx, layer))
+            .children(chat.error.as_deref().map(|e| error(&k, e)))
+            .child(field::view(s, cx, layer));
+    }
+    body = body.child(header(s, &k));
     if let LinkStatus::Connected {
         note: Some(note), ..
     } = s.link()
@@ -66,7 +78,8 @@ fn header(s: &Shell, k: &Kit) -> El {
     row()
         .key("agent-header")
         .w_full()
-        .h(40.0)
+        // The line below belongs to the height.
+        .h(widgets::target(k, 39.0) + 1.0)
         .pl(12.0)
         .pr(6.0)
         .gap(8.0)
@@ -97,7 +110,7 @@ fn header(s: &Shell, k: &Kit) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            tool(&icons::PLUS, "New session")
+            tool(k, &icons::PLUS, "New session")
                 .disabled(!ready || chat.is_creating())
                 .on_press(|s: &mut Shell, tx: &mut Tx| {
                     chat::new_session(s, None);
@@ -107,7 +120,7 @@ fn header(s: &Shell, k: &Kit) -> El {
                 .key("agent-new"),
         )
         .child(
-            tool(&icons::HISTORY, "Sessions")
+            tool(k, &icons::HISTORY, "Sessions")
                 .expanded(panel.sessions)
                 .on_press(|s: &mut Shell| {
                     let panel = ui::panel(s);
@@ -120,7 +133,7 @@ fn header(s: &Shell, k: &Kit) -> El {
                 .key("agent-sessions"),
         )
         .child(
-            tool(&icons::SETTINGS, "Agent settings")
+            tool(k, &icons::SETTINGS, "Agent settings")
                 .help(settings::help(s))
                 .expanded(panel.settings)
                 .on_press(|s: &mut Shell| {

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use cerbo_core::object::{self, AttachmentInfo};
 use cerbruno_shell::{
     Badge, BadgeKind, Colors, Confirm, Event, Flush, Lane, Shell, Tab, Toast, icons, message,
+    widgets,
 };
 use rune::{Cx, El, Tx, col, icon, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit, KitCx};
@@ -129,6 +130,7 @@ fn line(attachment: &AttachmentInfo, k: &Kit) -> El {
         .focusable(true)
         .grow(1.0)
         .min_w(0.0)
+        .min_h(widgets::target(k, 0.0))
         .gap(8.0)
         .center_y()
         .child(icon(&icons::FILE, 16.0).color(k.c.icon_muted).a11y_hidden())

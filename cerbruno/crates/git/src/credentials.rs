@@ -217,6 +217,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .key("git-credentials-done");
     widgets::dialog("git-credentials", "Git credentials")
         .child(body)
+        .body_scrollable(true)
         .footer(widgets::footer(&k, "esc to close", [done]))
         .on_close_tx(close)
         .build(&k, layer);
@@ -230,7 +231,7 @@ fn host_row(k: &Kit, host: &credentials::HostCredentials, busy: bool) -> El {
         "No token stored"
     };
     let whole = host.host.clone();
-    row()
+    let line = row()
         .key(format!("git-host-{name}"))
         .role("listitem")
         .label(name.clone())
@@ -238,9 +239,7 @@ fn host_row(k: &Kit, host: &credentials::HostCredentials, busy: bool) -> El {
         .gap(12.0)
         .center_y()
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
+            ui::beside(k, col())
                 .child(
                     text(name.clone())
                         .font(k.ty.ui)
@@ -262,5 +261,6 @@ fn host_row(k: &Kit, host: &credentials::HostCredentials, busy: bool) -> El {
                 .build(k)
                 .key(format!("git-forget-{name}"))
                 .label(format!("Forget {name}")),
-        )
+        );
+    ui::fold(k, line)
 }

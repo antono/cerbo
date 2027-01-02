@@ -1,7 +1,7 @@
 //! Above the tree: which view the sidebar shows, and which types of objects.
 
 use cerbo_core::object::ObjectType;
-use cerbruno_shell::{Shell, icons};
+use cerbruno_shell::{Shell, icons, widgets};
 use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{
     IconButton, IconButtonVariant, Kit, KitCx, Menu, MenuItem, MenuState, Select, SelectAppearance,
@@ -38,12 +38,20 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     }
     let error = tree.view.as_ref().and_then(|v| v.error.clone());
     let error = error.map(|why| {
-        text("This view could not be loaded.")
-            .key("tree-view-error")
-            .font(k.ty.small)
-            .color(k.c.danger.fg)
-            .px(8.0)
-            .help(why)
+        let said = "This view could not be loaded.";
+        let line = |words: String| {
+            text(words)
+                .key("tree-view-error")
+                .font(k.ty.small)
+                .color(k.c.danger.fg)
+                .px(8.0)
+        };
+        if k.touch_controls() {
+            // A finger cannot ask for the help.
+            line(format!("{said} {why}")).wrap_anywhere()
+        } else {
+            line(said.to_owned()).help(why)
+        }
     });
     col().w_full().gap(4.0).child(line).children(error)
 }
@@ -76,16 +84,17 @@ fn select(s: &Shell, tree: &Tree, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k, layer)
 }
 
-fn trigger(icon: &'static rune::Icon, label: String, help: &str) -> IconButton {
+fn trigger(icon: &'static rune::Icon, label: String, help: &str, k: &Kit) -> IconButton {
     IconButton::new(icon)
         .variant(IconButtonVariant::Ghost)
         .label(label)
         .help(help)
-        .side(28.0)
+        .side(widgets::target(k, 28.0))
 }
 
 fn view_menu(s: &Shell, title: &str, k: &Kit, layer: &mut Vec<El>) -> El {
-    let button = trigger(&icons::ELLIPSIS, format!("View menu: {title}"), "View menu");
+    let label = format!("View menu: {title}");
+    let button = trigger(&icons::ELLIPSIS, label, "View menu", k);
     Menu::new("tree-view-menu")
         .label("View menu")
         .trigger(button.build(k))
@@ -135,7 +144,8 @@ fn filter(s: &Shell, k: &Kit, layer: &mut Vec<El>) -> El {
     } else {
         k.c.icon_muted
     };
-    let button = trigger(&icons::LIST_FILTER, "Show types".to_owned(), "Show types")
+    let label = "Show types";
+    let button = trigger(&icons::LIST_FILTER, label.to_owned(), label, k)
         .skin_with(move |skin| skin.icon(ink));
     let menu = Menu::new("tree-filter")
         .label("Show types")

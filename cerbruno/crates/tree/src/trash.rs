@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use cerbo_core::rpc::Call;
 use cerbo_core::trash;
 use cerbruno_shell::{
-    Colors, Confirm, How, Lane, Part, Place, Shell, Target, Viewer, icons, widgets,
+    Colors, Confirm, How, Lane, Part, Place, Shell, Target, Viewer, Width, icons, widgets,
 };
 use chrono::{NaiveDateTime, Utc};
 use rune::{Cx, El, ScrollSpec, Tx, col, el, icon, row, text};
@@ -173,9 +173,10 @@ fn button(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         .label(count_text(count))
         .help(count_text(count))
         .checked(open)
-        .h(28.0)
-        .min_w(28.0)
-        .px(6.0)
+        .h(widgets::target(&k, 28.0))
+        // As wide as its neighbours in the toolbar of a phone.
+        .min_w(widgets::target(&k, 28.0).min(40.0))
+        .px(if k.touch_controls() { 2.0 } else { 6.0 })
         .gap(4.0)
         .center()
         .radius(k.radius.md)
@@ -345,9 +346,10 @@ fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
     }
     let now = Utc::now().naive_utc();
     let mut seen = HashSet::new();
+    let small = k.touch_controls() && s.width() == Width::Narrow;
     for entry in &state.entries {
         let newest = seen.insert(&entry.uuid);
-        list = list.child(line(entry, newest, &state.busy, now, k));
+        list = list.child(line(entry, newest, &state.busy, now, small, k));
     }
     let list = col()
         .key("tree-trash-list")
@@ -367,7 +369,15 @@ fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         .child(k.scroll_bar(list))
 }
 
-fn line(entry: &Entry, newest: bool, busy: &Option<Busy>, now: NaiveDateTime, k: &Kit) -> El {
+/// `small` is for a phone: there the kind and the time stand below the title.
+fn line(
+    entry: &Entry,
+    newest: bool,
+    busy: &Option<Busy>,
+    now: NaiveDateTime,
+    small: bool,
+    k: &Kit,
+) -> El {
     let quiet = |words: String| text(words).font(k.ty.small).color(k.c.text_muted).nowrap();
     let line = row()
         .key(format!("tree-trash-{}", entry.name))
@@ -379,18 +389,26 @@ fn line(entry: &Entry, newest: bool, busy: &Option<Busy>, now: NaiveDateTime, k:
         .gap(12.0)
         .center_y()
         .radius(k.radius.md)
-        .border(1.0, k.c.border_base)
-        .child(quiet(entry.kind.to_owned()).w(88.0))
-        .child(
-            text(entry.title.clone())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .truncate()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
-        .child(quiet(when(&entry.deleted, now)));
+        .border(1.0, k.c.border_base);
+    let title = text(entry.title.clone())
+        .font(k.ty.ui)
+        .color(k.c.text_base)
+        .truncate();
+    let when = when(&entry.deleted, now);
+    let line = if small {
+        let about = [entry.kind, when.as_str()].into_iter();
+        let about: Vec<&str> = about.filter(|w| !w.is_empty()).collect();
+        let about = text(about.join(" · "))
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .truncate();
+        let words = col().grow(1.0).min_w(0.0).child(title).child(about);
+        line.py(6.0).child(words)
+    } else {
+        line.child(quiet(entry.kind.to_owned()).w(88.0))
+            .child(title.grow(1.0).shrink().min_w(0.0))
+            .child(quiet(when))
+    };
     if !newest {
         // Restoring takes the newest copy, so an older one has no button.
         let help = "Restore brings back the newest copy of an object";

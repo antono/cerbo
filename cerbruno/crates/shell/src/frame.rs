@@ -2,31 +2,37 @@
 //! each filled by the plugins.
 
 use rune::{
-    Color, Cursor, Cx, El, Key, KeyEvent, LoopSpec, ScrollSpec, TextStyle, Tx, col, el, icon, row,
-    text,
+    Color, Cursor, Cx, Drag, El, Key, KeyEvent, LoopSpec, Phase, ScrollSpec, SwipeEdge, TextStyle,
+    Tx, col, el, icon, row, text,
 };
 use rune_kit::{Kit, KitCx};
 
 use crate::layout::{RIGHT_WIDTH, Side, TREE_WIDTH, Width};
 use crate::plugin::{Badge, BadgeKind, DotColor};
 use crate::theme::help_look;
-use crate::{Colors, Place, Shell, Tab, Target, commands, dialogs, message, toolbar};
+use crate::{
+    Colors, Place, Shell, Tab, Target, commands, dialogs, message, toolbar, toolbar_height, widgets,
+};
 
 /// The width of the line beside a docked panel.
 const LINE: f32 = 1.0;
+/// How near to the edge of the window a swipe for the tree begins, and how far
+/// it has to go.
+const SWIPE_FROM: f32 = 20.0;
+const SWIPE: f32 = 48.0;
 /// The key of the main area.
 pub(crate) const MAIN: &str = "main";
 
 pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>) -> El {
     let zoom = s.zoom() as f32;
     cx.zoom(zoom);
-    cx.titlebar_height(toolbar::HEIGHT * zoom);
     s.window.look(cx, zoom);
     cx.with_kit(s.window.themes.get(s.theme()), |cx| themed(s, cx))
 }
 
 fn themed(s: &Shell, cx: &mut Cx<Shell>) -> El {
     let k = cx.kit();
+    cx.titlebar_height(toolbar_height(&k) * s.zoom() as f32);
     cx.help_look(help_look(&k));
     cx.focus_ring(2.0, 0.0, k.c.border_focus);
     cx.foreground(k.c.text_base);
@@ -63,7 +69,40 @@ fn themed(s: &Shell, cx: &mut Cx<Shell>) -> El {
         .fill(k.c.page)
         .child(bar)
         .child(body);
-    rune_kit::root(window, layer)
+    // Only on a window that hides the tree: elsewhere a button of the toolbar
+    // does it, and the edge belongs to what is there.
+    let window = if s.panel_shown(Side::Tree) || s.vault().is_none() {
+        window
+    } else {
+        window.on_edge_drag(SwipeEdge::Left, SWIPE_FROM, |s: &mut Shell, drag, _| {
+            if drag.phase == Phase::Up && !drag.cancelled() && drag.dx > SWIPE {
+                s.show_panel(Side::Tree, true);
+            }
+        })
+    };
+    let root = rune_kit::root(window, layer);
+    let [top, right, bottom, left] = widgets::insets(cx);
+    if [top, right, bottom, left] == [0.0; 4] {
+        return root;
+    }
+    // The bars of a phone stand on the colour of the toolbar. Dialogs are
+    // inside too, so the keyboard covers nothing of them.
+    el().key("insets")
+        .w_full()
+        .h_full()
+        .pt(top)
+        .pr(right)
+        .pb(bottom)
+        .pl(left)
+        .fill(k.ext::<Colors>().sidebar)
+        .child(root)
+}
+
+/// A swipe to the left over the drawer of the tree closes it.
+fn swiped_away(s: &mut Shell, drag: &mut Drag, _: &mut Tx) {
+    if drag.phase == Phase::Up && !drag.cancelled() && drag.dx < -SWIPE {
+        s.show_panel(Side::Tree, false);
+    }
 }
 
 pub(crate) fn parts(s: &Shell, place: Place, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> Vec<El> {
@@ -110,7 +149,7 @@ fn handle(s: &Shell, side: Side, k: &Kit) -> El {
         .w(LINE)
         .h_full()
         .fill(k.c.border_base)
-        .hit_slop(4.0)
+        .hit_slop(if k.touch_controls() { 12.0 } else { 4.0 })
         .hover_group()
         .cursor(Cursor::ResizeColumn)
         .on_drag(move |s: &mut Shell, drag, _| s.drag_panel(side, drag))
@@ -120,8 +159,8 @@ fn handle(s: &Shell, side: Side, k: &Kit) -> El {
 /// A panel over the main area: the tree from the left, the right panel from the
 /// right or, in a narrow window, from below. A click beside it closes it.
 fn floating(s: &Shell, side: Side, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) -> El {
-    let (w, h) = cx.window_size();
-    let top = toolbar::HEIGHT;
+    let (w, h) = widgets::room(cx);
+    let top = toolbar_height(k);
     let (panel, left, top, width, height) = match (side, s.width()) {
         (Side::Tree, _) => {
             let width = TREE_WIDTH.max(280.0).min(w - 48.0);
@@ -130,7 +169,9 @@ fn floating(s: &Shell, side: Side, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<
             let drawer = col()
                 .fill(k.ext::<Colors>().sidebar)
                 .child(el().w_full().px(8.0).pt(8.0).child(head.grow(1.0)))
-                .child(rest);
+                .child(rest)
+                .on_drag(swiped_away)
+                .claims_drag_axis(true);
             (drawer, 0.0, top, width, h - top)
         }
         (Side::Right, Width::Narrow) => {
@@ -208,7 +249,7 @@ fn right_panel(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) -> E
         .role("tablist")
         .label("Right panel")
         .w_full()
-        .h(33.0)
+        .h(widgets::target(k, 32.0) + 1.0)
         .px(4.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
@@ -272,7 +313,7 @@ fn tab(s: &Shell, tab: &'static Tab, selected: bool, k: &Kit) -> El {
         .label(label)
         .help(help)
         .checked(selected)
-        .size(36.0, 32.0)
+        .size(widgets::target(k, 36.0), widgets::target(k, 32.0))
         .center()
         .hover_fill(colors.accent)
         .focusable(true)

@@ -14,4 +14,5 @@ mod note;
 mod open;
 mod sessions;
 mod states;
+mod touch;
 mod usage;

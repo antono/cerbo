@@ -3,7 +3,7 @@
 
 use cerbo_core::agent::{self, AgentPermission};
 use cerbo_core::rpc::{AgentChoiceKind, AgentKind};
-use cerbruno_shell::{Event, Lane, Shell};
+use cerbruno_shell::{Event, Lane, Shell, widgets};
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, KitCx, Select, SelectAppearance, SelectOption};
 
@@ -52,35 +52,39 @@ pub fn help(s: &Shell) -> String {
 
 pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     let k = cx.kit();
-    let height = cx.window_size().1;
-    col()
+    let height = widgets::room(cx).1;
+    let mut area = col()
         .key("agent-setup")
         .role("region")
         .label("Agent settings")
         .w_full()
         .max_h(height * 0.5)
         .scroll(ScrollSpec::default())
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(
-            col()
-                .w_full()
-                .padding(12.0)
-                .gap(10.0)
-                .child(labelled(&k, "Agent", picker(s, &k, layer)))
-                .child(
-                    row().child(
-                        Button::new("Permission and access…")
-                            .help("Permission, host access and MCP servers")
-                            .variant(ButtonVariant::Outline)
-                            .on_press(|s: &mut Shell, tx: &mut Tx| {
-                                s.emit(Event::ShowAgentSettings, tx);
-                            })
-                            .build(&k)
-                            .key("agent-access"),
-                    ),
-                )
-                .children(defaults(s, &k, layer)),
-        )
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
+    if k.touch_controls() {
+        // As for the list of sessions.
+        area = area.shrink().min_h(0.0);
+    }
+    area.child(
+        col()
+            .w_full()
+            .padding(12.0)
+            .gap(10.0)
+            .child(labelled(&k, "Agent", picker(s, &k, layer)))
+            .child(
+                row().child(
+                    Button::new("Permission and access…")
+                        .help("Permission, host access and MCP servers")
+                        .variant(ButtonVariant::Outline)
+                        .on_press(|s: &mut Shell, tx: &mut Tx| {
+                            s.emit(Event::ShowAgentSettings, tx);
+                        })
+                        .build(&k)
+                        .key("agent-access"),
+                ),
+            )
+            .children(defaults(s, &k, layer)),
+    )
 }
 
 fn labelled(k: &Kit, label: &str, field: El) -> El {

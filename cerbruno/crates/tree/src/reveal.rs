@@ -1,14 +1,12 @@
 //! The hidden sidebar slides over the page while the pointer is at the left
 //! edge of the window.
 
-use cerbruno_shell::{Colors, Place, Shell, Side, Width};
+use cerbruno_shell::{Colors, Place, Shell, Side, Width, toolbar_height};
 use rune::{Cx, El, Spring, SpringPair, Transition, col, el};
 use rune_kit::KitCx;
 
 /// How near the edge the pointer must be.
 const EDGE: f32 = 8.0;
-/// The toolbar stays above it.
-const TOP: f32 = 43.0;
 /// The width of a sidebar nobody changed.
 const WIDTH: f32 = 260.0;
 /// It slides this long, in seconds.
@@ -31,11 +29,18 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     if !waits(s) {
         return;
     }
+    let k = &cx.kit();
+    // The toolbar stays above it.
+    let top = toolbar_height(k);
     if !is_out(s) {
+        if k.touch_controls() {
+            // A finger has no hover. It swipes from the edge instead.
+            return;
+        }
         // It only watches the pointer: the page below still gets the clicks.
         layer.push(
             el().key("tree-edge")
-                .pin(Some(0.0), Some(TOP), None, Some(0.0))
+                .pin(Some(0.0), Some(top), None, Some(0.0))
                 .w(EDGE)
                 .on_hover_change(|s: &mut Shell, over, _| {
                     if over && !s.dialog_open() {
@@ -45,7 +50,6 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         );
         return;
     }
-    let k = &cx.kit();
     let colors = k.ext::<Colors>();
     let width = s.settings().sidebar_width.map_or(WIDTH, f32::from);
     let mut above = Vec::new();
@@ -75,7 +79,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     // The shadow does not fall on the toolbar.
     layer.push(
         el().key("tree-below-toolbar")
-            .pin(Some(0.0), Some(TOP), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(top), Some(0.0), Some(0.0))
             .clip_y()
             .child(panel),
     );

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use cerbo_core::rpc::{AgentChoice, AgentChoiceKind, AgentKind};
-use cerbruno_shell::{Shell, icons};
+use cerbruno_shell::{Shell, icons, widgets};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     ControlSize, Kit, KitCx, Popover, PopupItem, PopupList, Select, SelectAppearance, SelectOption,
@@ -175,7 +175,7 @@ pub fn pick_model(
             .help(help)
             .expanded(open.is_some())
             .focusable(true)
-            .h(26.0)
+            .h(widgets::target(k, 26.0))
             .px(8.0)
             .gap(4.0)
             .shrink()
@@ -298,6 +298,8 @@ impl Models {
             .build_list(k);
         col()
             .w_full()
+            .shrink()
+            .min_h(0.0)
             .gap(6.0)
             .child(field)
             .child(popup)

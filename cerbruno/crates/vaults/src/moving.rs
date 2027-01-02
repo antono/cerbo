@@ -147,6 +147,7 @@ pub(crate) fn bar(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         .role("status")
         .label(title.clone())
         .w_full()
+        .flex_wrap()
         .px(16.0)
         .py(10.0)
         .gap(12.0)
@@ -161,7 +162,8 @@ pub(crate) fn bar(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         .child(
             col()
                 .grow(1.0)
-                .min_w(0.0)
+                // With less than that the button goes below.
+                .min_w(200.0)
                 .gap(2.0)
                 .child(parts::heading(&k, &title))
                 .child(parts::hint(

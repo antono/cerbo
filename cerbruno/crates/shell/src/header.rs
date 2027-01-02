@@ -6,7 +6,7 @@ use cerbo_core::object::{self, ObjectType};
 use rune::{Cx, El, Key, TextEdit, TextStyle, Tx, el, icon, row, text, text_input};
 use rune_kit::{IconButton, IconButtonVariant, Kit, KitCx};
 
-use crate::{Flush, Lane, Shell, icons};
+use crate::{Flush, Lane, Shell, icons, widgets};
 
 /// The title being edited.
 pub(crate) struct TitleEdit {
@@ -87,6 +87,7 @@ fn name(title: &str, k: &Kit) -> El {
         .font(font())
         .color(k.c.text_base)
         .truncate()
+        .hit_slop_xy(0.0, widgets::slop(k, 28.0))
         .focusable(true)
         .on_press(Shell::edit_title)
 }
@@ -95,6 +96,7 @@ fn field(title: &TitleEdit, k: &Kit) -> El {
     text_input(&title.edit, font())
         .key(FIELD)
         .label("Title")
+        .hit_slop_xy(0.0, widgets::slop(k, 28.0))
         .color(k.c.text_base)
         .on_edit_opt(|s: &mut Shell| s.title_edit.as_mut().map(|t| &mut t.edit))
         .on_input_key(|s: &mut Shell, ev, tx| {

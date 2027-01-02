@@ -1,6 +1,6 @@
 //! Which window of this crate is open. There is one at a time.
 
-use cerbruno_shell::Shell;
+use cerbruno_shell::{Shell, widgets};
 use rune::{Cx, El, Tx, col, el};
 use rune_kit::{Kit, headless};
 
@@ -56,7 +56,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn build(self, cx: &Cx<Shell>, k: &Kit, content: El, layer: &mut Vec<El>) {
-        let (w, h) = cx.window_size();
+        let (w, h) = widgets::room(cx);
         // Without the shield a press on a text would give the focus back to the
         // field, and with that the selection would be gone at once.
         let panel = col()

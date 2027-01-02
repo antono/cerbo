@@ -1,7 +1,9 @@
 //! The toolbar and the board: dots, groups, edges, cards.
 
 use cerbo_core::canvas::{Edge, Node, NodeType};
-use cerbruno_shell::{Colors, How, MarkdownSpec, Shell, Target, Width, icons, widgets};
+use cerbruno_shell::{
+    Colors, How, MarkdownSpec, Shell, Target, Width, icons, toolbar_height, widgets,
+};
 use rune::{
     Color, Cursor, Cx, El, Icon, LineCap, Path, Shape, TextDecoration, TextStyle, Tx, canvas, col,
     el, icon, row, text,
@@ -104,17 +106,18 @@ fn line(k: &Kit, words: &str) -> El {
 fn toolbar(s: &Shell, k: &Kit) -> El {
     let d = state(s);
     let narrow = s.width() == Width::Narrow;
-    // In a narrow window there are often fingers. All of them fit in the
-    // smallest one.
-    let (size, height, side) = if narrow {
-        (36.0, 45.0, 8.0)
-    } else {
-        (28.0, 41.0, 12.0)
+    // All of them fit in the narrowest window: for fingers that is 360 points,
+    // with nothing between the buttons.
+    let (size, height, side, gap) = match (k.touch_controls(), narrow) {
+        (true, true) => ([40.0, 44.0], toolbar_height(k), 8.0, 0.0),
+        (true, false) => ([44.0, 44.0], toolbar_height(k), 12.0, 2.0),
+        (false, true) => ([36.0, 36.0], 45.0, 8.0, 2.0),
+        (false, false) => ([28.0, 28.0], 41.0, 12.0, 2.0),
     };
     let small = |icon: &'static Icon, label: &str, help: &str| {
         IconButton::new(icon)
             .variant(IconButtonVariant::Ghost)
-            .size_px(size, size)
+            .size_px(size[0], size[1])
             .label(label.to_owned())
             .help(help.to_owned())
     };
@@ -126,7 +129,7 @@ fn toolbar(s: &Shell, k: &Kit) -> El {
         // As high without the tools, so that the board stays where it is.
         .h(height)
         .px(side)
-        .gap(2.0)
+        .gap(gap)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .on_magnify(input::on_magnify_above);

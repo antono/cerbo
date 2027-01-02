@@ -190,6 +190,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     ];
     widgets::dialog("git-identity", "Git name and email")
         .child(body)
+        .body_scrollable(true)
         .footer(widgets::footer(&k, "esc to cancel", buttons))
         .on_close_tx(close)
         .build(&k, layer);

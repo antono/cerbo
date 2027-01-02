@@ -9,8 +9,8 @@ use cerbruno_shell::{Event, Plugin, Shell, Start, VaultChoice, app};
 use rune::clipboard::{self, MemoryClipboard};
 use rune::memo::MemoVerifyMode;
 use rune::{
-    CloseResponse, ElementInfo, Env, FileDialogKind, Ime, Key, KeyEvent, Mods, PathAction,
-    PhysicalInput, PhysicalKeyCode, Runtime, TouchPhase,
+    A11yAuditOptions, A11yAuditRule, CloseResponse, ElementInfo, Env, FileDialogKind, Ime, Key,
+    KeyEvent, Mods, PathAction, PhysicalInput, PhysicalKeyCode, Runtime, TouchPhase,
 };
 
 use crate::{TestHome, TestVault};
@@ -330,6 +330,67 @@ impl Ui {
     pub fn tap(&mut self, role: &str, name: &str) {
         let at = self.middle(role, name);
         self.tap_at(at);
+    }
+
+    /// Tap the element with this key.
+    pub fn tap_key(&mut self, key: &str) {
+        let [x, y, w, h] = self.look(key).visible;
+        assert!(w > 0.0 && h > 0.0, "{key} cannot be seen");
+        self.tap_at((x + w / 2.0, y + h / 2.0));
+    }
+
+    /// Hold a finger on an element until what it opens is there.
+    pub fn long_press(&mut self, role: &str, name: &str) {
+        let at = self.middle(role, name);
+        self.finger(1, TouchPhase::Started, at);
+        for _ in 0..40 {
+            self.frame(1.0 / 60.0);
+        }
+        self.finger(1, TouchPhase::Ended, at);
+    }
+
+    /// The window of a small phone in a hand. A click or another move of the
+    /// mouse makes the targets small again: go on with [`Ui::tap`].
+    pub fn phone(&mut self) {
+        self.rt.set_touch_controls(true);
+        self.resize(360.0, 640.0);
+        self.frame(0.5);
+    }
+
+    /// Check what is on screen now for a finger: everything that is pressed is
+    /// large enough, and nothing stands beside the window.
+    #[track_caller]
+    pub fn fits_fingers(&self, place: &str) {
+        let options = A11yAuditOptions::new().min_target_size(40.0);
+        let small = self.rt.a11y_audit_with(&options).into_iter();
+        let small = small
+            .filter(|issue| issue.rule == A11yAuditRule::SmallTarget)
+            // The text in a field of the kit that is only read. Nobody presses it.
+            .filter(|issue| issue.key.as_deref() != Some("input"))
+            .map(|issue| format!("{} {:?}: {}", issue.role, issue.key, issue.detail));
+        let all = self.rt.elements();
+        let width = self.rt.viewport().0;
+        let beside = all.iter().filter(|e| {
+            let [x, _, w, h] = e.rect;
+            let within = |mut at: Option<usize>| {
+                while let Some(i) = at {
+                    if all[i].scroll_axes[0] {
+                        return true;
+                    }
+                    at = all[i].parent;
+                }
+                false
+            };
+            let pressed = e.focusable || e.role == "button";
+            let out = x < -0.5 || x + w > width + 0.5;
+            pressed && out && w > 0.0 && h > 0.0 && !e.exiting && !e.inert && !within(e.parent)
+        });
+        let beside = beside.map(|e| {
+            let name = e.key.as_deref().or(e.label.as_deref()).unwrap_or_default();
+            format!("{} {name:?} is beside the window: {:?}", e.role, e.rect)
+        });
+        let wrong: Vec<_> = small.chain(beside).collect();
+        assert!(wrong.is_empty(), "{place}:\n{}", wrong.join("\n"));
     }
 
     /// Drag with one finger.

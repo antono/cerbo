@@ -554,6 +554,36 @@ fn a_long_list_scrolls_and_the_buttons_stay_in_the_window() {
 }
 
 #[test]
+fn a_finger_reaches_everything_about_them() {
+    let (mut app, agent) = app();
+    let draft = agent.note("Draft");
+    app.until_target(&draft);
+    app.ui.phone();
+    app.fits("button", "Save to Vault");
+    app.drawer();
+    app.ui.fits_fingers("the section");
+    app.ui.long_press("button", "Draft");
+    app.fits("menuitem", "Discard");
+    assert_eq!(app.menu(), ["Open", "Save to Vault", "Discard"]);
+    app.ui.keys("escape");
+    app.drawer();
+    app.ui.tap("button", "Actions for Draft");
+    app.fits("menuitem", "Discard");
+    app.ui.tap("menuitem", "Discard");
+    app.until("the question", |ui| ui.shows("confirm-no"));
+    app.ui.frame(0.5);
+    app.ui.fits_fingers("the question");
+    app.ui.tap_key("confirm-no");
+    app.ui.frame(0.5);
+    assert!(!app.ui.close());
+    app.ui.frame(0.5);
+    app.ui.fits_fingers("the question before the end");
+    app.ui.tap_key(&format!("tree-quit-save-{draft}"));
+    app.until_rows(&["Draft", "First", "Second"]);
+    assert!(app.vault.object(&draft).exists());
+}
+
+#[test]
 fn nothing_is_left_after_a_crash() {
     covers!("tree-51");
     let (mut app, agent) = app();

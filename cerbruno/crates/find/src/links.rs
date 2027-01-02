@@ -4,7 +4,7 @@
 use cerbo_core::object::ObjectType;
 use cerbo_core::semantic::BacklinkEntry;
 use cerbruno_backend::index::{self, ASK_AGAIN, IndexError};
-use cerbruno_shell::{Colors, Event, How, Lane, Shell, Tab, Target, icons};
+use cerbruno_shell::{Colors, Event, How, Lane, Shell, Tab, Target, icons, widgets};
 use rune::{Cx, El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{Kit, KitCx};
 
@@ -221,7 +221,7 @@ pub fn line(k: &Kit) -> El {
         .role("button")
         .focusable(true)
         .w_full()
-        .h(28.0)
+        .h(widgets::target(k, 28.0))
         .px(8.0)
         .gap(6.0)
         .center_y()

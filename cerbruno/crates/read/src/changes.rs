@@ -288,7 +288,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         return;
     }
     let k = cx.kit();
-    let (w, h) = cx.window_size();
+    let (w, h) = widgets::room(cx);
     let asks = matches!(changes.diff, Diff::Hidden);
     let body = match asks {
         true => col()
@@ -327,13 +327,16 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .width(if asks { 460.0 } else { (w - 32.0).min(1200.0) })
         .header(false)
         .click_outside(true)
+        // Above the keyboard of a phone there is little room.
+        .body_scrollable(true)
         .child(
             col()
                 .w_full()
                 .padding(20.0)
                 .gap(16.0)
                 .child(body)
-                .child(row().w_full().gap(8.0).children(buttons)),
+                // In a narrow window they take two lines.
+                .child(row().w_full().flex_wrap().gap(8.0).children(buttons)),
         )
         .on_close(close)
         .on_key(on_key)

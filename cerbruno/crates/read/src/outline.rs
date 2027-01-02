@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use cerbruno_shell::{Badge, Event, Heading, Mode, Shell, Tab, icons, message};
+use cerbruno_shell::{Badge, Event, Heading, Mode, Shell, Tab, icons, message, widgets};
 use rune::text::Affinity;
 use rune::{Color, Current, Cx, El, ScrollSource, TextStyle, Tx, col, row, text};
 use rune_kit::{Kit, KitCx};
@@ -248,6 +248,8 @@ fn item(index: usize, heading: &str, depth: usize, current: bool, k: &Kit) -> El
         .label(heading.to_owned())
         .help(heading.to_owned())
         .w_full()
+        .min_h(widgets::target(k, 0.0))
+        .center_y()
         .py(4.0)
         .pr(8.0)
         .focusable(true)

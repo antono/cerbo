@@ -6,8 +6,8 @@ use cerbo_core::git;
 use cerbruno_shell::Event;
 use cerbruno_testkit::{GitRemote, TestHome, covers};
 use common::{
-    Synced, has_caret, open, open_page, retype, run, settle, synced, synced_with, type_on,
-    type_secret, typed, until,
+    Synced, has_caret, in_reach, open, open_page, retype, run, settle, synced, synced_with,
+    tap_and_type, type_on, type_secret, typed, until,
 };
 
 /// A commit of the notes that the remote does not have.
@@ -275,4 +275,66 @@ fn a_remote_without_a_host_needs_no_token() {
     run(&mut ui, "git.credentials");
     ui.until_said("No vault has a remote that signs in with a token.");
     assert!(!ui.says("No vault has a remote yet."));
+}
+
+#[test]
+fn a_finger_signs_in_and_forgets_the_token() {
+    let home = TestHome::new();
+    home.git_identity();
+    let notes = synced_with(&home, |remote| remote.with_password("ann", "tok-137"));
+    let host = notes.remote.url().split('/').nth(2).unwrap().to_owned();
+    commit_here(&notes);
+    let mut ui = open(&home, &notes.vault);
+    ui.phone();
+    run(&mut ui, "git.sync");
+    ui.until("the question", |s| s.dialog_open());
+    settle(&mut ui);
+    ui.fits_fingers("the sign-in");
+    tap_and_type(&mut ui, "git-sign-in-user", "ann");
+    // The keyboard of the phone leaves the buttons in reach.
+    ui.rt.set_keyboard_inset(300.0);
+    settle(&mut ui);
+    in_reach(&ui, "git-sign-in-cancel", 340.0);
+    in_reach(&ui, "git-sign-in-submit", 340.0);
+    ui.rt.set_keyboard_inset(0.0);
+    settle(&mut ui);
+    ui.tap_key("git-sign-in-secret");
+    for key in "tok-137".chars() {
+        ui.keys(&key.to_string());
+    }
+    ui.tap_key("git-sign-in-submit");
+    ui.until_said("Synced: local commits pushed.");
+
+    run(&mut ui, "git.credentials");
+    ui.until_said("Token stored");
+    settle(&mut ui);
+    ui.fits_fingers("the credentials");
+    ui.tap("button", &format!("Forget {host}"));
+    ui.until_said(&format!("Forgot the credentials for {host}."));
+    settle(&mut ui);
+    in_reach(&ui, "git-credentials-done", 640.0);
+    ui.tap_key("git-credentials-done");
+    ui.until("it closes", |s| !s.dialog_open());
+}
+
+#[test]
+fn the_name_and_a_new_server_fit_a_phone() {
+    let home = TestHome::new();
+    let notes = synced_with(&home, GitRemote::over_ssh);
+    commit_here(&notes);
+    let mut ui = open(&home, &notes.vault);
+    ui.phone();
+    run(&mut ui, "git.sync");
+    ui.until_shown("dialog", "Git name and email");
+    settle(&mut ui);
+    ui.fits_fingers("the name");
+    tap_and_type(&mut ui, "git-identity-name", "Ann");
+    tap_and_type(&mut ui, "git-identity-email", "ann@example.com");
+    ui.tap_key("git-identity-save");
+    ui.until_said("Cerbo has not connected to this server before.");
+    settle(&mut ui);
+    ui.fits_fingers("the new server");
+    in_reach(&ui, "git-sign-in-trust", 640.0);
+    ui.tap_key("git-sign-in-cancel");
+    ui.until_shown("button", "Try again");
 }

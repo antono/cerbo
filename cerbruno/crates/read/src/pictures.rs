@@ -1,7 +1,7 @@
 //! The viewer of image attachments.
 
 use cerbo_core::object::{ObjectEntry, ObjectType};
-use cerbruno_shell::{Colors, Event, Shell, Target, Viewer, message, object_header};
+use cerbruno_shell::{Colors, Event, Shell, Target, Viewer, message, object_header, widgets};
 use rune::{Cursor, Cx, El, Image, Pixels, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, KitCx};
 
@@ -66,7 +66,10 @@ fn header(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
     let buttons = size.map(|[w, h]| {
         let button = |label: &str| Button::new(label).variant(ButtonVariant::Ghost);
         let full = s.get::<Pictures>().full;
-        [
+        // A tap on the picture does the same, and the title needs the room.
+        let fullscreen =
+            (!k.touch_controls()).then(|| button("Fullscreen").on_press(fullscreen).build(&k));
+        let always = [
             text(format!("{w} × {h}"))
                 .key("read-image-size")
                 .font(k.ty.text_small)
@@ -77,8 +80,8 @@ fn header(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
                     pictures.full = !pictures.full;
                 })
                 .build(&k),
-            button("Fullscreen").on_press(fullscreen).build(&k),
-        ]
+        ];
+        always.into_iter().chain(fullscreen)
     });
     object_header(s, cx, buttons.into_iter().flatten().collect())
 }
@@ -132,6 +135,7 @@ fn drawn(s: &Shell, image: &Image, label: &str, room: Option<[f32; 2]>, k: &Kit)
         .role("img")
         .label(label.to_owned())
         .size(w * scale, h * scale)
+        .hit_slop(widgets::slop(k, w.min(h) * scale))
         .pixels(image.pixels())
         .cursor(Cursor::ZoomIn)
         .on_press(fullscreen);

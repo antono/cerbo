@@ -449,7 +449,7 @@ fn new_key(agilo: &Agilo, key: &dyn Fn(&str) -> String, k: &Kit) -> El {
 fn stored_key(agilo: &Agilo, key: &dyn Fn(&str) -> String, k: &Kit) -> El {
     let hint = agilo.stored.as_ref().and_then(|s| s.key_hint.clone());
     let hint = hint.unwrap_or_else(|| "••••".to_owned());
-    let line = row().w_full().gap(8.0).center_y().child(
+    let line = row().w_full().flex_wrap().gap(8.0).center_y().child(
         text(hint.clone())
             .key(key("hint"))
             .label(format!("Stored key {hint}"))

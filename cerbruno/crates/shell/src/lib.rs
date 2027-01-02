@@ -47,6 +47,7 @@ pub use shell::{SaveHold, Shell, Start, VaultChoice};
 pub use talk::{Confirm, Toast, ToastKind};
 pub use target::{DiffSource, How, Mode, Target};
 pub use theme::{Colors, ContextColors, TemporaryColors, Theme};
+pub use toolbar::toolbar_height;
 pub use widgets::{message, selectable};
 
 /// Pictures decoded once and shared by every feature.

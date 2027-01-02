@@ -4,7 +4,7 @@ use cerbruno_backend::index::{self, IndexError, Latest};
 use cerbruno_shell::{Chord, Colors, How, Lane, Shell, Target, icons, selectable, widgets};
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, hairline, row};
 use rune::{text, text_input};
-use rune_kit::Kit;
+use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use crate::answers::{Answer, Cell};
 use crate::search::keycap;
@@ -18,6 +18,7 @@ ORDER BY ?title";
 const READ_ONLY: &str = "SPARQL updates are not allowed";
 
 const MONO: TextStyle = TextStyle::new(13.0, 400.0).mono().lh(20.0);
+/// How high a row is for a mouse.
 const ROW: f32 = 30.0;
 
 #[derive(Default)]
@@ -155,13 +156,18 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
         Some(Ok(Answer::Table { rows, .. })) => format!("{} rows", rows.len()),
         _ => String::new(),
     };
+    let touch = k.touch_controls();
+    let hint = match touch {
+        true => "read-only, prefixes predeclared",
+        false => "to run · read-only, prefixes predeclared",
+    };
     let bar = row()
         .w_full()
         .gap(8.0)
         .center_y()
         .child(button)
-        .child(keycap("Ctrl + ↵", k))
-        .child(small("to run · read-only, prefixes predeclared").truncate())
+        .children((!touch).then(|| keycap("Ctrl + ↵", k)))
+        .child(small(hint).truncate())
         .child(el().grow(1.0))
         .child(small(&count).key("find-count").role("status").nowrap());
     let content = col()
@@ -187,8 +193,17 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
     frame.build(cx, k, content, layer);
 }
 
-/// The key that closes a window, which can be pressed as well.
+/// The key that closes a window, which can be pressed as well. Fingers get a
+/// button instead.
 pub fn close_key(key: &'static str, k: &Kit) -> El {
+    if k.touch_controls() {
+        return IconButton::new(&icons::X)
+            .variant(IconButtonVariant::Ghost)
+            .label("Close")
+            .on_press(window::close)
+            .build(k)
+            .key(key);
+    }
     keycap("Esc", k)
         .key(key)
         .role("button")
@@ -277,7 +292,8 @@ fn scrolled(content: El) -> El {
 }
 
 fn table(names: &[String], rows: &[Vec<Cell>], k: &Kit) -> El {
-    let line = || row().w_full().h(ROW).px(16.0).gap(16.0).center_y();
+    let height = widgets::target(k, ROW);
+    let line = move || row().w_full().h(height).px(16.0).gap(16.0).center_y();
     let head = line().role("row").children(names.iter().map(|name| {
         text(name.clone())
             .role("columnheader")
@@ -290,7 +306,7 @@ fn table(names: &[String], rows: &[Vec<Cell>], k: &Kit) -> El {
     let (kit, border) = (k.clone(), k.c.border_base);
     let body = col().w_full().virtual_rows(
         rows.len(),
-        ROW,
+        height,
         |_: &Shell, i| format!("find-row-{i}").into(),
         move |s: &Shell, i| {
             let Some(Ok(Answer::Table { rows, .. })) = &s.get::<Console>().answer else {
@@ -314,7 +330,7 @@ fn table(names: &[String], rows: &[Vec<Cell>], k: &Kit) -> El {
             col()
                 .key("find-rows")
                 .w_full()
-                .h(rows.len() as f32 * ROW)
+                .h(rows.len() as f32 * height)
                 .min_h(0.0)
                 .shrink()
                 .scroll(ScrollSpec::default())
@@ -358,6 +374,8 @@ fn cell(s: &Shell, cell: &Cell, key: String, k: &Kit) -> El {
                     .font(k.ty.ui)
                     .color(k.ext::<Colors>().link)
                     .truncate()
+                    // The words are 18 high, in a row with room for a finger.
+                    .hit_slop(widgets::slop(k, 18.0))
                     .on_press(move |s: &mut Shell, tx: &mut Tx| {
                         window::close(s);
                         s.open(Target::object(uuid.clone()), How::Push, tx);

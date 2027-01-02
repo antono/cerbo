@@ -5,7 +5,7 @@ use cerbo_core::object::ObjectEntry;
 use cerbo_core::search_history::{self, Ranked};
 use cerbo_core::semantic::hybrid::HybridHit;
 use cerbo_core::{page, tree};
-use cerbruno_shell::widgets::Row;
+use cerbruno_shell::widgets::{self, Row};
 use cerbruno_shell::{
     Action, Colors, How, Lane, Mode as PageMode, Shell, Target, TypingHold, icons,
 };
@@ -305,16 +305,21 @@ pub fn forget(s: &mut Shell, _: &mut Tx) {
     );
 }
 
-/// The page with exactly this title, or a new one.
+/// The page with exactly this title.
+fn page_named(s: &Shell, title: &str) -> Option<String> {
+    let objects = s.objects();
+    let mut same = objects.by_title(title).into_iter();
+    let page = same.find(|e| titles::is_page(e) && !objects.is_temporary(&e.uuid));
+    page.map(|e| e.uuid.clone())
+}
+
+/// That page, or a new one.
 fn open_or_create(s: &mut Shell, title: String, tx: &mut Tx) {
     if title.is_empty() {
         return;
     }
     window::close(s);
-    let objects = s.objects();
-    let same = objects.by_title(&title).into_iter();
-    let page = same.filter(|e| titles::is_page(e) && !objects.is_temporary(&e.uuid));
-    if let Some(uuid) = page.map(|e| e.uuid.clone()).next() {
+    if let Some(uuid) = page_named(s, &title) {
         s.open(Target::object(uuid), How::Push, tx);
         return;
     }
@@ -353,9 +358,11 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
         .role("listbox")
         .label("Results")
         .w_full()
-        .max_h((cx.window_size().1 * 0.5).round())
+        .max_h((widgets::room(cx).1 * 0.5).round())
         .padding(8.0)
         .min_h(0.0)
+        // Above the keyboard of a phone there is less room than that.
+        .shrink()
         .scroll(ScrollSpec::default());
     if count == 0 {
         let working = mode == Mode::Text && search.text.busy;
@@ -382,6 +389,16 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
         }
     }));
     let note = search.text.note.as_ref().filter(|_| mode == Mode::Text);
+    let foot = if k.touch_controls() {
+        // What Ctrl+Enter does. Without any hit the list offers it.
+        let title = term.trim();
+        let creates = mode == Mode::Objects && count > 0 && !title.is_empty();
+        (creates && page_named(s, title).is_none())
+            .then(|| row().w_full().padding(8.0).child(create_button(title, k)))
+    } else {
+        Some(hints(mode, k))
+    };
+    let foot = foot.map(|foot| [hairline(k.c.border_base), foot]);
     let content = col()
         .child(field(search, mode, count, k))
         .child(modes(mode, k))
@@ -396,8 +413,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
                 .pt(8.0)
         }))
         .child(results)
-        .child(hairline(k.c.border_base))
-        .child(hints(mode, k));
+        .children(foot.into_iter().flatten());
     let frame = Frame {
         key: "find-search",
         label: "Search",
@@ -447,6 +463,8 @@ fn field(search: &Search, mode: Mode, count: usize, k: &Kit) -> El {
 
 fn modes(current: Mode, k: &Kit) -> El {
     let colors = k.ext::<Colors>();
+    // All three have to fit beside each other on a phone.
+    let side = if k.touch_controls() { 10.0 } else { 14.0 };
     row()
         .role("group")
         .label("Search for")
@@ -465,11 +483,11 @@ fn modes(current: Mode, k: &Kit) -> El {
                 .label(name)
                 .checked(on)
                 .focusable(true)
-                .h(32.0)
-                .px(14.0)
+                .h(widgets::target(k, 32.0))
+                .px(side)
                 .gap(6.0)
                 .center_y()
-                .radius(16.0)
+                .radius(widgets::target(k, 32.0) / 2.0)
                 .border(1.0, border)
                 .hover_fill(colors.accent)
                 .on_press(move |s: &mut Shell, tx: &mut Tx| switch(s, mode, tx))
@@ -527,6 +545,7 @@ fn text_hit(s: &Shell, hit: &HybridHit, query: &str, k: &Kit) -> El {
     row()
         .label(hit.title.clone())
         .w_full()
+        .min_h(widgets::target(k, 0.0))
         .px(8.0)
         .py(6.0)
         .gap(8.0)
@@ -551,6 +570,27 @@ fn text_hit(s: &Shell, hit: &HybridHit, query: &str, k: &Kit) -> El {
         )
 }
 
+/// Makes a page with the title that is typed.
+fn create_button(title: &str, k: &Kit) -> El {
+    let words = format!("Create page \"{title}\"");
+    let button = rune_kit::Button::new(words.clone())
+        .variant(rune_kit::ButtonVariant::Outline)
+        .icon(&icons::FILE_TEXT)
+        .label_with(move |font, ink| text(words).font(font).color(ink).truncate())
+        .on_press(|s: &mut Shell, tx: &mut Tx| {
+            let title = s.get::<Search>().query().trim().to_owned();
+            open_or_create(s, title, tx);
+        })
+        .build(k)
+        .key("find-create");
+    // A long title is cut there.
+    if k.touch_controls() {
+        button.w_full()
+    } else {
+        button
+    }
+}
+
 fn nothing(mode: Mode, term: &str, k: &Kit) -> El {
     let term = if mode == Mode::Objects {
         term
@@ -563,17 +603,8 @@ fn nothing(mode: Mode, term: &str, k: &Kit) -> El {
         Mode::Text => format!("No page says \"{term}\""),
         Mode::Commands => format!("No commands match \"{term}\""),
     };
-    let create = (mode == Mode::Objects && !term.trim().is_empty()).then(|| {
-        rune_kit::Button::new(format!("Create page \"{term}\""))
-            .variant(rune_kit::ButtonVariant::Outline)
-            .icon(&icons::FILE_TEXT)
-            .on_press(|s: &mut Shell, tx: &mut Tx| {
-                let title = s.get::<Search>().query().trim().to_owned();
-                open_or_create(s, title, tx);
-            })
-            .build(k)
-            .key("find-create")
-    });
+    let creates = mode == Mode::Objects && !term.trim().is_empty();
+    let create = creates.then(|| create_button(term, k));
     col()
         .w_full()
         .padding(24.0)

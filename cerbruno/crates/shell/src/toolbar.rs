@@ -10,9 +10,32 @@ use crate::frame::parts;
 use crate::keys::with_keys;
 use crate::layout::{Side, Width};
 use crate::window::BarMenu;
-use crate::{Action, Colors, Event, Place, Shell, ToolbarSpot, icons};
+use crate::{Action, Colors, Event, Place, Shell, ToolbarSpot, icons, widgets};
 
 pub(crate) const HEIGHT: f32 = 43.0;
+/// With buttons for a finger, and the line below them.
+const TOUCH_HEIGHT: f32 = 49.0;
+/// How wide the buttons for a finger are in a narrow window. Up to eight of
+/// them stand side by side in 360 points.
+const TOUCH_WIDTH: f32 = 40.0;
+
+/// How high the toolbar is.
+pub fn toolbar_height(k: &Kit) -> f32 {
+    if k.touch_controls() {
+        TOUCH_HEIGHT
+    } else {
+        HEIGHT
+    }
+}
+
+/// The size of a button of the toolbar, where it is not that of the kit.
+fn sized(s: &Shell, k: &Kit, button: IconButton) -> IconButton {
+    if k.touch_controls() && s.width() == Width::Narrow {
+        button.size_px(TOUCH_WIDTH, widgets::target(k, 0.0))
+    } else {
+        button
+    }
+}
 
 pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     let k = cx.kit();
@@ -51,7 +74,7 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
         .role("toolbar")
         .label("Window")
         .w_full()
-        .h(HEIGHT)
+        .h(toolbar_height(&k))
         .pl(6.0)
         .gap(2.0)
         .center_y()
@@ -90,7 +113,7 @@ fn vault_button(s: &Shell, k: &Kit) -> El {
         .role("button")
         .label(label.clone())
         .help(label)
-        .h(28.0)
+        .h(widgets::target(k, 28.0))
         .px(6.0)
         .gap(6.0)
         .center_y()
@@ -128,11 +151,12 @@ fn choose_vault(s: &mut Shell, tx: &mut Tx) {
 
 fn button(s: &Shell, k: &Kit, label: String, action: &Action) -> IconButton {
     let help = with_keys(&label, action);
-    IconButton::new(action.icon(s))
+    let button = IconButton::new(action.icon(s))
         .variant(IconButtonVariant::Ghost)
         .label(label)
         .help(help)
-        .skin(ButtonSkin::for_variant(k, ButtonVariant::Ghost).disabled_opacity(0.4))
+        .skin(ButtonSkin::for_variant(k, ButtonVariant::Ghost).disabled_opacity(0.4));
+    sized(s, k, button)
 }
 
 fn toggle(s: &Shell, k: &Kit, label: &str, action: &Action, side: Side) -> El {
@@ -192,7 +216,7 @@ fn new_menu(s: &Shell, k: &Kit, layer: &mut Vec<El>) -> El {
     let menu = Menu::new("new").label("New").trigger(trigger);
     items
         .into_iter()
-        .fold(menu, |menu, a| menu.item(item(s, a)))
+        .fold(menu, |menu, a| menu.item(item(s, k, a)))
         .open(open && !s.is_asking())
         .min_width(220.0)
         .on_close(|s: &mut Shell| s.window.menu = None)
@@ -212,8 +236,8 @@ fn more_menu(s: &Shell, k: &Kit, layer: &mut Vec<El>) -> El {
         .label(label)
         .help(label)
         .expanded(open)
-        .on_press(|s: &mut Shell| s.toggle_menu(BarMenu::More))
-        .build(k);
+        .on_press(|s: &mut Shell| s.toggle_menu(BarMenu::More));
+    let button = sized(s, k, button).build(k);
     let mut trigger = el().child(button);
     if unsaved {
         trigger = trigger.child(
@@ -248,7 +272,7 @@ fn more_menu(s: &Shell, k: &Kit, layer: &mut Vec<El>) -> El {
             menu = menu.separator_keyed(format!("line-{i}"));
         }
         for action in group {
-            menu = menu.item(item(s, action));
+            menu = menu.item(item(s, k, action));
         }
     }
     menu.open(open && !s.is_asking())
@@ -257,13 +281,13 @@ fn more_menu(s: &Shell, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k, layer)
 }
 
-fn item(s: &Shell, action: &'static Action) -> MenuItem {
+fn item(s: &Shell, k: &Kit, action: &'static Action) -> MenuItem {
     let mut item = MenuItem::new((action.label)(s))
         .key(format!("action-{}", action.id))
         .icon(action.icon(s))
         .danger(action.destructive)
         .on_select_tx(move |s: &mut Shell, tx| s.run(action, tx));
-    if let Some(chord) = action.keys.first() {
+    if let Some(chord) = action.keys.first().filter(|_| !k.touch_controls()) {
         item = item.shortcut(chord.label());
     }
     item
@@ -280,7 +304,7 @@ fn close_button(k: &Kit) -> El {
         .label("Quit Cerbo")
         .help(with_keys("Quit Cerbo", &QUIT))
         .skin(skin)
-        .size_px(44.0, HEIGHT - 1.0)
+        .size_px(44.0, toolbar_height(k) - 1.0)
         .on_press(QUIT.run)
         .build(k)
         .radius(0.0)

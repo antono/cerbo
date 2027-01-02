@@ -20,6 +20,8 @@ pub enum Format {
     Wrap(&'static str),
     Lines(&'static str),
     Link,
+    Indent,
+    Outdent,
 }
 
 impl Format {
@@ -28,6 +30,8 @@ impl Format {
             Format::Wrap(mark) => wrap(text, selection, mark),
             Format::Lines(prefix) => prefix_lines(text, selection, prefix),
             Format::Link => link(text, selection),
+            Format::Indent => indent(text, selection),
+            Format::Outdent => outdent(text, selection),
         }
     }
 }
@@ -133,11 +137,11 @@ fn prefix_lines(text: &str, selection: (usize, usize), prefix: &'static str) -> 
 
 const INDENT: &str = "  ";
 
-pub fn indent(text: &str, selection: (usize, usize)) -> Change {
+fn indent(text: &str, selection: (usize, usize)) -> Change {
     each_line(text, selection, |_| (0, INDENT))
 }
 
-pub fn outdent(text: &str, selection: (usize, usize)) -> Change {
+fn outdent(text: &str, selection: (usize, usize)) -> Change {
     each_line(text, selection, |line| match line.as_bytes() {
         [b'\t', ..] => (1, ""),
         [b' ', b' ', ..] => (2, ""),

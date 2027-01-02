@@ -31,11 +31,30 @@ pub fn stand(s: &Shell) -> Option<Stand> {
     }
 }
 
-#[derive(Default)]
 pub struct Scroll {
     /// The place whose rows are laid out and scrolled to `y`.
     at: Cell<Option<Stand>>,
     y: f32,
+    /// How high the rows were when they were scrolled to `y`.
+    row_then: f32,
+    /// How high they are drawn now.
+    row: Cell<f32>,
+}
+
+impl Default for Scroll {
+    fn default() -> Scroll {
+        Scroll {
+            at: Cell::default(),
+            y: 0.0,
+            row_then: HEIGHT,
+            row: Cell::new(HEIGHT),
+        }
+    }
+}
+
+/// The rows are drawn this high: more for a finger than for the mouse.
+pub fn rows_are(s: &Shell, height: f32) {
+    s.get::<Scroll>().row.set(height);
 }
 
 /// Whether there are rows to scroll now.
@@ -67,21 +86,25 @@ pub fn moved(s: &mut Shell, pos: ScrollPos, tx: &mut Tx) {
         return;
     }
     let scroll = s.get_mut::<Scroll>();
+    let height = scroll.row.get();
     if scroll.at.replace(now) == now {
         scroll.y = pos.offset[1];
+        scroll.row_then = height;
         return;
     }
-    let mut y = scroll.y;
+    // The same rows, also when they have another height by now.
+    let mut y = scroll.y * (height / scroll.row_then);
     if let Some(row) = s.get_mut::<Tree>().take_reveal() {
-        y = with_row(y, pos.viewport[1], row);
+        y = with_row(y, pos.viewport[1], row, height);
     }
     tx.scroll_to_instant(ROWS, 0.0, y);
 }
 
-/// The smallest move from `y` that shows the whole row in `height`.
-fn with_row(y: f32, height: f32, row: usize) -> f32 {
-    let top = row as f32 * HEIGHT;
-    y.max(top + HEIGHT - height).min(top)
+/// The smallest move from `y` that shows the whole row in `view` points, where
+/// each row has `height`.
+fn with_row(y: f32, view: f32, row: usize, height: f32) -> f32 {
+    let top = row as f32 * height;
+    y.max(top + height - view).min(top)
 }
 
 #[cfg(test)]
@@ -90,9 +113,10 @@ mod tests {
 
     #[test]
     fn a_row_is_shown_by_the_smallest_move() {
-        assert_eq!(with_row(0.0, 280.0, 9), 0.0);
-        assert_eq!(with_row(0.0, 280.0, 10), 28.0);
-        assert_eq!(with_row(280.0, 280.0, 5), 140.0);
-        assert_eq!(with_row(280.0, 280.0, 137), 3584.0);
+        assert_eq!(with_row(0.0, 280.0, 9, 28.0), 0.0);
+        assert_eq!(with_row(0.0, 280.0, 10, 28.0), 28.0);
+        assert_eq!(with_row(280.0, 280.0, 5, 28.0), 140.0);
+        assert_eq!(with_row(280.0, 280.0, 137, 28.0), 3584.0);
+        assert_eq!(with_row(0.0, 440.0, 10, 44.0), 44.0);
     }
 }

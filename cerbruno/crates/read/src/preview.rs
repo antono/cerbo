@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use cerbruno_shell::{Colors, DocState, Event, MarkdownSpec, Mode, Shell, Target, Viewer};
+use cerbruno_shell::{Colors, DocState, Event, MarkdownSpec, Mode, Shell, Target, Viewer, widgets};
 use rune::{
     Cx, El, Key, KeyEvent, PhysicalKeyCode, ScrollGlide, ScrollPos, ScrollSpec, Tx, col, row, text,
 };
@@ -81,13 +81,19 @@ fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
             // themselves, so only the text and what is around it comes here.
             .on_double_press(|s: &mut Shell, tx: &mut Tx| s.set_mode(Mode::Write, tx))
             .child(
-                col().w_full().center().px(32.0).pt(32.0).pb(80.0).child(
-                    col()
-                        .key("read-column")
-                        .w_full()
-                        .max_w(WIDTH)
-                        .child(markdown.build(&k)),
-                ),
+                col()
+                    .w_full()
+                    .center()
+                    .px(widgets::page_side(s, &k))
+                    .pt(32.0)
+                    .pb(80.0)
+                    .child(
+                        col()
+                            .key("read-column")
+                            .w_full()
+                            .max_w(WIDTH)
+                            .child(markdown.build(&k)),
+                    ),
             ),
     )
 }

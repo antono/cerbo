@@ -220,6 +220,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     ];
     widgets::dialog("git-sign-in", title)
         .child(body)
+        .body_scrollable(true)
         .footer(widgets::footer(&k, "esc to cancel", buttons))
         .on_close_tx(cancel)
         .build(&k, layer);

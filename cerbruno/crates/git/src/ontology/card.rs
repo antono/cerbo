@@ -5,6 +5,7 @@ use rune::{El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use super::model::{self, Card, Kind, Term};
+use super::view::whole;
 use super::{COPIED, Ontology, select, state};
 use crate::ui;
 
@@ -88,9 +89,7 @@ fn address(card: &Card, copied: bool, k: &Kit) -> El {
         })
         .build(k)
         .key("ontology-copy");
-    let address = quiet(card.iri.clone())
-        .truncate()
-        .help(card.iri.clone())
+    let address = whole(quiet(card.iri.clone()), card.iri.clone(), k)
         .min_w(0.0)
         .shrink();
     row()

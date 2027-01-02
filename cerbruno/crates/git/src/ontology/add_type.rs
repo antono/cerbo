@@ -246,6 +246,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     widgets::dialog("ontology-type", "Add type")
         .width(460.0)
         .child(body)
+        .body_scrollable(true)
         .footer(widgets::footer(&k, "esc to cancel", buttons))
         .on_close_tx(close)
         .build(&k, layer);

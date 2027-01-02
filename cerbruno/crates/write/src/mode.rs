@@ -73,7 +73,10 @@ const SIZE: f32 = 44.0;
 
 fn button(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
     let k = cx.kit();
-    let label = format!("{} (Ctrl+E)", label(s));
+    let label = match k.touch_controls() {
+        true => label(s).to_owned(),
+        false => format!("{} (Ctrl+E)", label(s)),
+    };
     IconButton::new(icon(s))
         .skin(ButtonSkin::for_variant(&k, ButtonVariant::Submit))
         .label(label.clone())

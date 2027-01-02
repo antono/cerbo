@@ -2,10 +2,10 @@
 //! person has one: the bubble over a selection, the menu of the chat and the
 //! dialog.
 
-use cerbruno_shell::{ChatItem, Colors, Shell, icons};
+use cerbruno_shell::{ChatItem, Colors, Shell, icons, widgets};
 use rune::{
-    Cx, El, PointerButton, PointerEvent, PointerPress, ScrollSpec, TextEdit, Tx, auto_grow, col,
-    icon, row, text, text_input,
+    Cx, El, Icon, PointerButton, PointerEvent, PointerPress, ScrollSpec, TextEdit, Tx, auto_grow,
+    col, icon, row, text, text_input,
 };
 use rune_kit::{Button, ButtonVariant, IconButtonVariant, Kit, KitCx, MenuItem, context_menu};
 
@@ -16,6 +16,8 @@ use crate::ui::{Comment, Panel, panel, quiet, tool};
 
 const INPUT: &str = "agent-comment-field";
 const BUBBLE: [f32; 2] = [104.0, 28.0];
+/// The handles of a selection made with a finger hang this far below it.
+const HANDLES: f32 = 28.0;
 
 /// What a right click offers.
 pub struct Menu {
@@ -129,8 +131,12 @@ fn bubble(s: &Shell, cx: &mut Cx<Shell>) -> Option<El> {
     } else {
         "main"
     };
-    let [x, y, w, h] = match cx.selection_rects().first() {
-        Some(first) => *first,
+    let k = cx.kit();
+    let fingers = k.touch_controls();
+    let rects = cx.selection_rects();
+    let near = if fingers { rects.last() } else { rects.first() };
+    let [x, y, w, h] = match near {
+        Some(near) => *near,
         None => cx.field_selection_bounds(place)?,
     };
     // It leaves with the passage when that scrolls away.
@@ -138,44 +144,69 @@ fn bubble(s: &Shell, cx: &mut Cx<Shell>) -> Option<El> {
     if y + h < top || y > top + height {
         return None;
     }
-    let (width, _) = cx.window_size();
-    let left = (x + w / 2.0 - BUBBLE[0] / 2.0).clamp(4.0, (width - BUBBLE[0] - 4.0).max(4.0));
-    let above = y - BUBBLE[1] - 8.0;
-    let at = if above < 4.0 { y + h + 8.0 } else { above };
-    let k = cx.kit();
-    Some(
-        row()
-            .key("agent-bubble")
-            .role("button")
-            .label("Comment")
-            .absolute(left, at)
-            .size(BUBBLE[0], BUBBLE[1])
-            .center()
-            .gap(6.0)
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_raised)
-            .hover_fill(k.c.hover)
-            .keeps_text_selection()
-            .on_press(move |s: &mut Shell, tx: &mut Tx| ask(s, item.clone(), tx))
-            .child(
-                icon(&icons::MESSAGE_SQUARE_QUOTE, 14.0)
-                    .color(k.c.icon_muted)
-                    .a11y_hidden(),
-            )
-            .child(
-                text("Comment")
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_base)
-                    .a11y_hidden(),
-            ),
-    )
+    // The layer starts below the bars of a phone, the window above them.
+    let [bar, _, _, side] = cx.safe_area();
+    let (x, y) = (x - side, y - bar);
+    let (width, height) = widgets::room(cx);
+    let high = widgets::target(&k, BUBBLE[1]);
+    let wide = if fingers { 2.0 * BUBBLE[0] } else { BUBBLE[0] };
+    let left = (x + w / 2.0 - wide / 2.0).clamp(4.0, (width - wide - 4.0).max(4.0));
+    let above = y - high - 8.0;
+    let at = if fingers {
+        // The phone shows its own menu above the passage.
+        let below = y + h + HANDLES;
+        if below + high + 4.0 <= height {
+            below
+        } else {
+            above.max(4.0)
+        }
+    } else if above < 4.0 {
+        y + h + 8.0
+    } else {
+        above
+    };
+    let added = item.clone();
+    let comment = offer("Comment", &icons::MESSAGE_SQUARE_QUOTE, high, &k)
+        .key("agent-bubble")
+        .on_press(move |s: &mut Shell, tx: &mut Tx| ask(s, item.clone(), tx));
+    if !fingers {
+        return Some(comment.absolute(left, at));
+    }
+    // A mouse has this in the menu of a right click.
+    let add = offer("Add to chat", &icons::MESSAGE_SQUARE_PLUS, high, &k)
+        .key("agent-bubble-add")
+        .on_press(move |s: &mut Shell, tx: &mut Tx| add(s, &added, tx));
+    Some(row().absolute(left, at).child(add).child(comment))
+}
+
+fn offer(label: &'static str, mark: &'static Icon, high: f32, k: &Kit) -> El {
+    row()
+        .role("button")
+        .label(label)
+        .size(BUBBLE[0], high)
+        .center()
+        .gap(6.0)
+        .radius(k.radius.md)
+        .border(1.0, k.c.border_base)
+        .fill(k.c.surface_raised)
+        .hover_fill(k.c.hover)
+        .keeps_text_selection()
+        // It belongs to the sheet with the chat too, which is modal.
+        .modal_exempt(true)
+        .child(icon(mark, 14.0).color(k.c.icon_muted).a11y_hidden())
+        .child(
+            text(label)
+                .font(k.ty.small_medium)
+                .color(k.c.text_base)
+                .a11y_hidden(),
+        )
 }
 
 // ── The menu ─────────────────────────────────────────────────────────────────
 
 /// Fills the element it is in and hears each right click there. It takes no
-/// press, drag, drop or wheel from what is under it.
+/// press, drag, drop or wheel from what is under it. A finger that is held
+/// selects a word, and the bubble offers what the menu does.
 fn hears(key: &str, open: fn(&Shell, PointerPress) -> Option<Menu>) -> El {
     rune::el()
         .key(key)
@@ -183,7 +214,8 @@ fn hears(key: &str, open: fn(&Shell, PointerPress) -> Option<Menu>) -> El {
         .on_any_press(
             move |s: &mut Shell, button: PointerButton, at: PointerEvent, _: &mut Tx| {
                 let inside = (0.0..at.w).contains(&at.x) && (0.0..at.h).contains(&at.y);
-                if button == PointerButton::Secondary && inside && !s.dialog_open() {
+                let asked = button == PointerButton::Secondary && !at.touch();
+                if asked && inside && !s.dialog_open() {
                     panel(s).menu = open(s, at.window());
                 }
             },
@@ -274,24 +306,32 @@ fn dialog(comment: &Comment, k: &Kit, layer: &mut Vec<El>) {
     };
     let quote = comment.item.quote.clone().unwrap_or_default();
     let blank = comment.edit.text.trim().is_empty();
-    let input = text_input(&comment.edit, k.ty.ui)
+    let fingers = k.touch_controls();
+    let hint = if fingers {
+        "Comment for the agent…"
+    } else {
+        "Comment for the agent… (Enter sends)"
+    };
+    let mut input = text_input(&comment.edit, k.ty.ui)
         .key(INPUT)
         .label("Comment for the agent")
-        .placeholder(
-            "Comment for the agent… (Enter sends)",
-            k.field_placeholder_color(),
-        )
+        .placeholder(hint, k.field_placeholder_color())
         .w_full()
         .wrap_anywhere()
         .color(k.c.text_base)
         .on_edit_opt(|s: &mut Shell| panel(s).comment.as_mut().map(|c| &mut c.edit))
+        .return_inserts_newline(fingers)
         .on_submit(accept);
+    if fingers {
+        input = input.min_h(widgets::target(k, 0.0));
+    }
     let passage = col()
         .key("agent-comment-quote")
         .role("region")
         .label("Quote")
         .w_full()
-        .max_h(140.0)
+        // On a phone the keyboard takes half of the window.
+        .max_h(if fingers { 64.0 } else { 140.0 })
         .padding(10.0)
         .radius(k.radius.sm)
         .fill(k.ext::<Colors>().sidebar)
@@ -321,9 +361,8 @@ fn dialog(comment: &Comment, k: &Kit, layer: &mut Vec<El>) {
                 .child(auto_grow(input, 1, 4)),
         )
         .child(
-            tool(&icons::ARROW_UP, "Add to chat context")
+            tool(k, &icons::ARROW_UP, "Add to chat context")
                 .variant(IconButtonVariant::Contrast)
-                .side(28.0)
                 .disabled(blank)
                 .on_press(accept)
                 .build(k)

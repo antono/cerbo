@@ -165,6 +165,8 @@ pub fn view(s: &Shell, k: &Kit, layer: &mut Vec<El>) {
     widgets::dialog("find-about", "About Cerbo")
         .width(520.0)
         .click_outside(true)
+        // Long paths take many lines on a phone.
+        .body_scrollable(true)
         .child(col().w_full().gap(20.0).child(hero).child(content))
         .footer(widgets::footer(k, "", [copy, close]))
         .on_close_tx(|s: &mut Shell, _: &mut Tx| window::close(s))

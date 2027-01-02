@@ -1,6 +1,6 @@
 //! The address of a git remote, and a field for it that knows both forms.
 
-use cerbruno_shell::Shell;
+use cerbruno_shell::{Shell, widgets};
 use rune::{El, TextEdit, Tx, row};
 use rune_kit::{Kit, SegmentedControl};
 
@@ -129,7 +129,7 @@ impl Remote {
         self.url = TextEdit::new(convert(&self.url.text, kind));
     }
 
-    /// The field, with its switch before it.
+    /// The field, with its switch before it, or above it without the room.
     pub fn field(&self, look: Look, k: &Kit) -> El {
         let Look {
             key,
@@ -148,6 +148,8 @@ impl Remote {
             .segment_key(0, format!("{key}-https"))
             .segment_key(1, format!("{key}-ssh"))
             .aria_disabled(disabled)
+            // The width is that of `fit`; only the height counts.
+            .segment_size(44.0, widgets::target(k, 28.0))
             .fit()
             .on_pick(move |s: &mut Shell, i, tx: &mut Tx| {
                 if let Some(remote) = of(s).filter(|_| !disabled) {
@@ -168,10 +170,11 @@ impl Remote {
             .key(key);
         row()
             .w_full()
+            .flex_wrap()
             .gap(8.0)
             .center_y()
             .child(switch)
-            .child(input.grow(1.0).min_w(0.0))
+            .child(input.grow(1.0).min_w(200.0))
     }
 }
 

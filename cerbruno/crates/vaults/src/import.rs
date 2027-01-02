@@ -580,6 +580,7 @@ fn folder_view(dialog: &Import, k: &Kit) -> Vec<El> {
                 .color(k.c.text_base);
             row()
                 .w_full()
+                .flex_wrap()
                 .gap(8.0)
                 .center_y()
                 .child(
@@ -683,6 +684,7 @@ fn preview_view(dialog: &Import, k: &Kit) -> Vec<El> {
         body.push(
             Checkbox::new(dialog.again)
                 .label("Import again anyway (makes a second copy)")
+                .wrap()
                 .on_toggle(|s: &mut Shell| {
                     if let Some(dialog) = self::dialog(s) {
                         dialog.again = !dialog.again;
@@ -793,7 +795,8 @@ fn unfolding(dialog: &Import, title: (&'static str, String), lines: &[String], k
     } else {
         &icons::CHEVRON_RIGHT
     };
-    let head = Button::new(title)
+    let words = title.clone();
+    let mut head = Button::new(title)
         .leading(icon(arrow, 14.0).color(k.c.icon_muted).a11y_hidden())
         .variant(ButtonVariant::Ghost)
         .expanded(open)
@@ -805,9 +808,15 @@ fn unfolding(dialog: &Import, title: (&'static str, String), lines: &[String], k
                     dialog.open.push(key);
                 }
             }
-        })
-        .build(k)
-        .key(format!("vaults-import-list-{key}"));
+        });
+    if k.touch_controls() {
+        // A phone is narrower than some titles; the button has room for two lines.
+        head = head.label_with(|font, ink| text(words).font(font).color(ink).wrap().shrink());
+    }
+    let mut head = head.build(k).key(format!("vaults-import-list-{key}"));
+    if k.touch_controls() {
+        head = head.shrink();
+    }
     let shown = lines.iter().take(LINES).cloned();
     let more = lines.len().saturating_sub(LINES);
     let more = (more > 0).then(|| format!("and {more} more"));

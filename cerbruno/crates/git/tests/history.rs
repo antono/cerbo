@@ -6,7 +6,7 @@ use cerbo_core::page;
 use cerbruno_git::PLUGIN;
 use cerbruno_shell::{DiffSource, How, Plugin, Target, Viewer};
 use cerbruno_testkit::{TestHome, TestVault, Ui, covers, fixtures};
-use common::{changes, open_page, settle, synced, type_on, until, until_said};
+use common::{bring, changes, open_page, settle, synced, type_on, until, until_said};
 use rune::el;
 
 /// Stands for the views of the objects, which decide about the tabs.
@@ -629,5 +629,66 @@ fn an_open_commit_shows_its_objects() {
     ui.frame(0.0);
     assert!(ui.says("Why not."), "the commit is still open");
     ui.click("button", "Berlin");
+    ui.until("the page", |s| s.target().uuid() == Some(&berlin));
+}
+
+#[test]
+fn a_finger_opens_a_commit_in_the_tab() {
+    let home = TestHome::new();
+    home.git_identity();
+    let notes = synced(&home);
+    write_and_commit(&notes.vault, &notes.berlin, "day two\n", "Second day");
+    let mut ui = open_tab(&home, &notes.vault, &notes.berlin);
+    ui.phone();
+    // The panel that was beside the page is over it now.
+    ui.rt.update(|s, _| s.show_tab(Some("history")));
+    until_said(&mut ui, "Second day");
+    settle(&mut ui);
+    ui.tap("button", "Second day");
+    settle(&mut ui);
+    assert!(ui.has("button", "Restore"));
+    ui.fits_fingers("the tab");
+    bring(&mut ui, &format!("git-preview-{}", notes.vault.head()));
+    ui.tap("button", "Preview");
+    until_diff(&mut ui);
+}
+
+#[test]
+fn a_finger_uses_the_history_of_the_vault() {
+    let home = TestHome::new();
+    home.git_identity();
+    let notes = synced(&home);
+    let vault = &notes.vault;
+    let long = "A page with a name that is far too long for the window of a phone";
+    let rome = vault.page(long, "137\n");
+    vault.write(&notes.berlin, "day two\n");
+    let two = vault.commit("Two pages");
+    vault.write(&notes.berlin, "day three\n");
+    let berlin = notes.berlin.clone();
+    let mut ui = open_page(&home, vault, &rome);
+    ui.phone();
+    ui.tap_key("git-vault-history-button");
+    let discard = format!("git-discard-{berlin}");
+    until(&mut ui, "the rows", |ui| {
+        ui.shows(&discard) && ui.says("Two pages")
+    });
+    settle(&mut ui);
+    ui.fits_fingers("the history");
+
+    bring(&mut ui, &discard);
+    ui.tap_key(&discard);
+    settle(&mut ui);
+    ui.fits_fingers("the question");
+    ui.tap_key("confirm-no");
+    settle(&mut ui);
+
+    bring(&mut ui, &format!("git-commit-{two}"));
+    ui.tap("button", "Two pages");
+    let link = format!("git-open-{two}-{berlin}");
+    until(&mut ui, "its objects", |ui| ui.shows(&link));
+    settle(&mut ui);
+    ui.fits_fingers("an open commit");
+    bring(&mut ui, &link);
+    ui.tap_key(&link);
     ui.until("the page", |s| s.target().uuid() == Some(&berlin));
 }

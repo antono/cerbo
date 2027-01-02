@@ -14,7 +14,7 @@ use cerbo_core::vault;
 use cerbruno_backend::Backend;
 use cerbruno_shell::{
     Colors, Event, Lane, SaveHold, Shell, SignInAnswer, SignInAsk, SignInPurpose, SignInQuestion,
-    icons, widgets,
+    icons, toolbar_height, widgets,
 };
 use chrono::Utc;
 use rune::{Cx, El, Tx, col, icon, row, text};
@@ -33,9 +33,9 @@ const FEW_SUBJECTS: usize = 3;
 /// How far the cards stay from the bottom, so that the round button of a page
 /// (44 high, 16 from the bottom) can be pressed.
 const BOTTOM: f32 = 72.0;
-/// How far a message over a dialog stays from the top: below the toolbar, and
-/// away from the buttons of the dialog and the messages of the shell.
-const TOP: f32 = 59.0;
+/// How far a message over a dialog stays from the toolbar: away from the
+/// buttons of the dialog and the messages of the shell.
+const TOP: f32 = 16.0;
 /// How long a card says that all went well, in seconds.
 const DONE: f64 = 8.0;
 
@@ -641,7 +641,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     layer.push(
         col()
             .key("git-failures")
-            .pin(None, Some(TOP), Some(16.0), None)
+            .pin(None, Some(toolbar_height(&k) + TOP), Some(16.0), None)
             .w(340.0)
             .gap(8.0)
             .children(told),

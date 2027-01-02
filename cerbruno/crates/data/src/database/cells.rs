@@ -129,6 +129,18 @@ pub fn stored_time(picked: Option<NaiveDateTime>, original: &str) -> String {
     }
 }
 
+/// What a time typed as `2026-03-01 09:30` is stored as, by the rules of
+/// [`stored_time`].
+pub fn typed_time(typed: &str, original: &str) -> String {
+    let typed = typed.trim();
+    let iso = typed.replacen(' ', "T", 1);
+    match local_time(&iso) {
+        Some(_) if has_offset(&iso) => iso,
+        Some(time) => stored_time(Some(time), original),
+        None => typed.to_owned(),
+    }
+}
+
 fn time_words(stored: &str) -> String {
     match local_time(stored) {
         Some(time) => time.format("%Y-%m-%d %H:%M").to_string(),
@@ -162,6 +174,7 @@ pub fn words(column: &Column, value: &str) -> String {
 pub fn editor_text(column: &Column, stored: &str) -> String {
     match column.column_type.as_str() {
         "duration" => duration_input(stored),
+        "datetime" => time_words(stored),
         _ => stored.to_owned(),
     }
 }
@@ -242,6 +255,24 @@ mod tests {
             "{moved}"
         );
         assert_eq!(local_time(&moved), time("2026-03-01T10:00"));
+    }
+
+    #[test]
+    fn a_time_is_typed_in_words() {
+        for (typed, original, stored) in [
+            ("2026-03-01 09:30", "", "2026-03-01T09:30"),
+            (" 2026-03-01T09:30 ", "", "2026-03-01T09:30"),
+            (
+                "2026-03-01 09:30",
+                "2026-03-01T09:30:07",
+                "2026-03-01T09:30:07",
+            ),
+            ("2026-03-01 09:30Z", "", "2026-03-01T09:30Z"),
+            ("next week", "2026-03-01T09:30", "next week"),
+            ("", "2026-03-01T09:30", ""),
+        ] {
+            assert_eq!(typed_time(typed, original), stored);
+        }
     }
 
     #[test]

@@ -3,13 +3,13 @@
 
 use cerbo_core::git;
 use cerbo_core::rpc::Call;
-use cerbruno_shell::{Colors, Event, GitFacts, Lane, Shell, icons};
+use cerbruno_shell::{Colors, Event, GitFacts, Lane, Shell, Width, icons, widgets};
 use rune::{Cx, El, Tx, icon, row, text};
 use rune_kit::KitCx;
 use serde_json::Value;
 
 use crate::changed::Changes;
-use crate::{commit, json, sync, words};
+use crate::{commit, json, sync, ui, words};
 
 /// Between two looks when nothing else asks for one, in seconds.
 const EVERY: f64 = 15.0;
@@ -291,16 +291,24 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         k.c.icon_muted
     };
     let count = known.changes.len();
+    // A phone has no room for the arrows; the colour still tells of them.
+    let tight = k.touch_controls() && s.width() == Width::Narrow;
+    let (least, pad, gap) = if tight {
+        (ui::TIGHT, 2.0, 2.0)
+    } else {
+        (widgets::target(&k, 0.0), 6.0, 4.0)
+    };
     let mut button = row()
         .key("git-status")
         .role("button")
         .label(title.clone())
         .help(title)
         .expanded(commit::is_open(s))
-        .h(28.0)
-        .px(6.0)
-        .gap(4.0)
-        .center_y()
+        .h(widgets::target(&k, 28.0))
+        .min_w(least)
+        .px(pad)
+        .gap(gap)
+        .center()
         .radius(k.radius.md)
         .hover_fill(colors.accent)
         .press_fill(k.c.pressed)
@@ -327,6 +335,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
     button.children(
         known
             .arrows()
+            .filter(|_| !tight)
             .map(|a| text(a).font(k.ty.small_medium).color(k.c.text_accent)),
     )
 }

@@ -5,6 +5,7 @@ mod canvas;
 mod cells;
 mod columns;
 mod rows;
+mod touch;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

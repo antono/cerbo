@@ -17,6 +17,7 @@ use crate::scroll::{self, Stand};
 use crate::state::{self, DropSpot, ROWS, RowMenu, TREE, Tree};
 use crate::{create, remove};
 
+/// How high a row is for the mouse.
 pub const HEIGHT: f32 = 28.0;
 const PADDING: f32 = 8.0;
 const INDENT: f32 = 14.0;
@@ -24,14 +25,20 @@ const INDENT: f32 = 14.0;
 /// What is dragged: the id of the row.
 struct Dragged(String);
 
+/// How high a row is now.
+fn height(k: &Kit) -> f32 {
+    widgets::target(k, HEIGHT)
+}
+
 pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     let k = cx.kit();
+    scroll::rows_are(s, height(&k));
     let tree = s.get::<Tree>();
     let cursor = tree.cursor_at().map(|i| tree.rows[i].item.key());
     let kit = k.clone();
     let rows = col().key("rows").w_full().virtual_rows(
         tree.rows.len(),
-        HEIGHT,
+        height(&k),
         |s: &Shell, i| s.get::<Tree>().rows[i].item.key().into(),
         move |s: &Shell, i| draw(s, &s.get::<Tree>().rows[i], &kit),
     );
@@ -121,7 +128,7 @@ fn draw(s: &Shell, line: &Row, k: &Kit) -> El {
         .label(&label(s, item))
         .apply(row())
         .w_full()
-        .h(HEIGHT)
+        .h(height(k))
         .pl(start)
         .pr(4.0)
         .gap(6.0)
@@ -193,7 +200,9 @@ fn draw(s: &Shell, line: &Row, k: &Kit) -> El {
             .help(note);
         line_el = line_el.child(note);
     }
-    if tree.hovered.as_deref() == Some(&item.id) && tree.dragged.is_none() {
+    // A finger holds the row instead: its menu has all of them.
+    let hovered = tree.hovered.as_deref() == Some(&item.id) && !k.touch_controls();
+    if hovered && tree.dragged.is_none() {
         line_el = line_el.children(buttons(s, item, k));
     }
     // The line shows where a dropped row goes.
@@ -218,7 +227,7 @@ fn draw(s: &Shell, line: &Row, k: &Kit) -> El {
     } else {
         line_el
     };
-    with_drag(with_presses(line_el, item), item)
+    with_drag(with_presses(line_el, item), item, k)
 }
 
 fn with_presses(line: El, item: &Item) -> El {
@@ -246,10 +255,12 @@ fn with_presses(line: El, item: &Item) -> El {
     })
 }
 
-fn with_drag(line: El, item: &Item) -> El {
+fn with_drag(line: El, item: &Item, k: &Kit) -> El {
     // What a query found has no place of its own.
     let in_view = item.id.starts_with('~');
-    let line = if in_view && item.at.is_none() {
+    let fixed = in_view && item.at.is_none();
+    // Held by a finger, a row that can be dragged would not open its menu.
+    let line = if fixed || k.touch_controls() {
         line
     } else {
         let (id, started) = (item.id.clone(), item.id.clone());

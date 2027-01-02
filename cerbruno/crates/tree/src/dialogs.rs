@@ -42,6 +42,7 @@ enum Ask {
         from: String,
     },
     RenameFolder(String),
+    MoveFolder(String),
     NewFolder,
     RenamePage {
         uuid: String,
@@ -65,7 +66,7 @@ struct Words {
 
 impl Ask {
     fn is_path(&self) -> bool {
-        matches!(self, Ask::Move { .. } | Ask::NewFolder)
+        matches!(self, Ask::Move { .. } | Ask::MoveFolder(_) | Ask::NewFolder)
     }
 
     fn words(&self) -> Words {
@@ -94,6 +95,14 @@ impl Ask {
                 rename,
                 "Rename",
                 "Renaming…",
+            ),
+            Ask::MoveFolder(_) => words(
+                "Move Folder",
+                "Move to (empty = root)",
+                "notes/rust",
+                "↵ to move   esc to close",
+                "Move",
+                "Moving…",
             ),
             Ask::NewFolder => words(
                 "New Folder",
@@ -130,6 +139,10 @@ impl Asking {
         let path = |path: &str| validate_virtual_path(path).err().map(|e| e.to_string());
         match &self.ask {
             Ask::Move { .. } | Ask::NewFolder => path(typed),
+            Ask::MoveFolder(old) if model::is_under(typed, old) => {
+                Some("a folder cannot be in itself".to_owned())
+            }
+            Ask::MoveFolder(old) => path(&model::join(typed, name_of(old))),
             Ask::RenamePage { .. } => None,
             _ if typed.is_empty() => Some("name must not be empty".to_owned()),
             Ask::RenameFolder(old) => path(&model::join(model::parent_path(old), typed)),
@@ -202,9 +215,19 @@ pub fn move_object(s: &mut Shell, id: &str, tx: &mut Tx) {
     show(s, Ask::Move { uuid, title, from }, edit, tx);
 }
 
+/// The last part of the path of a folder.
+fn name_of(path: &str) -> &str {
+    &path[path.rfind('/').map_or(0, |i| i + 1)..]
+}
+
 pub fn rename_folder(s: &mut Shell, path: &str, tx: &mut Tx) {
-    let name = &path[path.rfind('/').map_or(0, |i| i + 1)..];
-    show(s, Ask::RenameFolder(path.to_owned()), selected(name), tx);
+    let edit = selected(name_of(path));
+    show(s, Ask::RenameFolder(path.to_owned()), edit, tx);
+}
+
+pub fn move_folder(s: &mut Shell, path: &str, tx: &mut Tx) {
+    let edit = selected(model::parent_path(path));
+    show(s, Ask::MoveFolder(path.to_owned()), edit, tx);
 }
 
 /// `inside` is the folder the new one starts in.
@@ -266,13 +289,11 @@ fn submit(s: &mut Shell, tx: &mut Tx) {
         }
         Ask::RenameFolder(old) => {
             let new = model::join(model::parent_path(&old), &typed);
-            if new == old {
-                return close(s);
-            }
-            working(s);
-            moves::rename_folder(s, old, new, |s, done| {
-                answered(s, done);
-            });
+            change_path(s, old, new);
+        }
+        Ask::MoveFolder(old) => {
+            let new = model::join(&typed, name_of(&old));
+            change_path(s, old, new);
         }
         Ask::NewFolder => {
             working(s);
@@ -315,6 +336,16 @@ fn submit(s: &mut Shell, tx: &mut Tx) {
             rename(s, uuid, typed, false);
         }
     }
+}
+
+fn change_path(s: &mut Shell, old: String, new: String) {
+    if new == old {
+        return close(s);
+    }
+    working(s);
+    moves::rename_folder(s, old, new, |s, done| {
+        answered(s, done);
+    });
 }
 
 fn rename(s: &mut Shell, uuid: String, title: String, open: bool) {
@@ -440,7 +471,11 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         return;
     };
     let k = &cx.kit();
-    let words = asking.ask.words();
+    let mut words = asking.ask.words();
+    if words.yes.is_empty() && k.touch_controls() {
+        // Without a button only Enter would do it.
+        words.yes = "Rename";
+    }
     let wrong = asking.wrong().filter(|_| asking.touched);
     let input = TextInput::new(&asking.edit)
         .label(words.field)
@@ -510,7 +545,8 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
                 .label("Folders")
                 .open(true)
                 .side(Side::Bottom)
-                .width(522.0)
+                // As wide as the field, also in a narrow window.
+                .width((widgets::room(cx).0 - 70.0).min(522.0))
                 .active(asking.at)
                 .items(found.into_iter().map(|p| PopupItem::new(p.clone(), p)))
                 .on_choose(|s: &mut Shell, path: &str, tx: &mut Tx| choose(s, path, tx))
@@ -539,7 +575,7 @@ fn facts(k: &Kit, ask: &Ask) -> Option<El> {
             let from = if from.is_empty() { "(root)" } else { from };
             vec![("Page:", title.as_str()), ("Now in:", from)]
         }
-        Ask::RenameFolder(path) => vec![("Folder:", path.as_str())],
+        Ask::RenameFolder(path) | Ask::MoveFolder(path) => vec![("Folder:", path.as_str())],
         Ask::RenamePage { title, .. } => vec![("Current Title:", title.as_str())],
         _ => return None,
     };

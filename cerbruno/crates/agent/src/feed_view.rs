@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use cerbo_core::rpc::{ApprovalInfo, ApprovalOutcome, AttachmentInfo, FileTexts, PageRef};
-use cerbruno_shell::{DiffSource, How, LinkStatus, Shell, Target, icons, selectable};
+use cerbruno_shell::{DiffSource, How, LinkStatus, Shell, Target, icons, selectable, widgets};
 use rune::{Cx, El, PillStyle, ScrollSpec, Span, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, KitCx, Spinner};
 
@@ -11,7 +11,7 @@ use crate::attachments;
 use crate::chat::{self, Chat};
 use crate::feed::{self, DiffLine, Entry, Item, ItemBody, TEXT_LIMIT, WINDOW};
 use crate::message::{self, Piece};
-use crate::ui::{Panel, chip, copy, fold, panel, quiet, small_icon, tool, word};
+use crate::ui::{Panel, box_height, chip, copy, fold, panel, quiet, small_icon, tool, word};
 use crate::{comment, links, status, tools};
 
 /// Without a session there is no key of one.
@@ -74,7 +74,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
                 .w_full()
                 .justify_center()
                 .child(
-                    tool(&icons::ARROW_DOWN, "Jump to the newest message")
+                    tool(&k, &icons::ARROW_DOWN, "Jump to the newest message")
                         .variant(rune_kit::IconButtonVariant::Neutral)
                         .on_press(move |_: &mut Shell, tx: &mut Tx| {
                             tx.scroll_to_bottom(end.clone());
@@ -114,7 +114,7 @@ fn earlier(hidden: usize, first: String, k: &Kit) -> El {
             .label(label.clone())
             .focusable(true)
             .px(8.0)
-            .h(24.0)
+            .h(widgets::target(k, 24.0))
             .center_y()
             .radius(k.radius.sm)
             .hover_fill(k.c.hover)
@@ -194,6 +194,7 @@ fn user(
                     .focusable(true)
                     .font(k.ty.small_medium)
                     .color(ink)
+                    .hit_slop(widgets::slop(k, 16.0))
                     .on_press(move |s: &mut Shell| panel(s).toggle(&what)),
             );
         }
@@ -316,6 +317,17 @@ fn source(s: &Shell, item: &PageRef, k: &Kit) -> El {
 fn agent(s: &Shell, id: u64, words: &str, cx: &mut Cx<Shell>) -> El {
     let k = cx.kit();
     let key = format!("agent-text-{id}");
+    // Below the text: over it, it would cover the words, maybe a link.
+    let mut actions = row().w_full().justify_end().child(copy(
+        s,
+        format!("agent-copy-{id}"),
+        "Copy message",
+        words,
+        &k,
+    ));
+    if !k.touch_controls() {
+        actions = actions.group_opacity(0.0, 1.0);
+    }
     col()
         .role("article")
         .label("Agent")
@@ -323,20 +335,7 @@ fn agent(s: &Shell, id: u64, words: &str, cx: &mut Cx<Shell>) -> El {
         .min_w(0.0)
         .hover_group()
         .child(links::words(s, &key, words, cx))
-        .child(
-            row()
-                // Below the text: over it, it would cover the words, maybe a link.
-                .w_full()
-                .justify_end()
-                .group_opacity(0.0, 1.0)
-                .child(copy(
-                    s,
-                    format!("agent-copy-{id}"),
-                    "Copy message",
-                    words,
-                    &k,
-                )),
-        )
+        .child(actions)
 }
 
 fn thought(s: &Shell, id: u64, words: &str, k: &Kit) -> El {
@@ -508,7 +507,7 @@ fn changes(id: u64, diff: &str, k: &Kit) -> El {
         .role("region")
         .label("Changes")
         .w_full()
-        .max_h(224.0)
+        .max_h(box_height(k, 224.0))
         .padding(8.0)
         .radius(k.radius.sm)
         .fill(k.ext::<cerbruno_shell::Colors>().sidebar)
@@ -538,7 +537,7 @@ fn changed(s: &Shell, id: u64, uuid: &str, files: Option<&[FileTexts]>, k: &Kit)
         })
         .focusable(true)
         .w_full()
-        .h(28.0)
+        .h(widgets::target(k, 28.0))
         .px(8.0)
         .gap(6.0)
         .center_y()

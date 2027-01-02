@@ -156,12 +156,15 @@ impl Picker {
 
     fn chips(&self, around: Around, k: &Kit) -> El {
         let last = self.values.len() - 1;
+        let side = widgets::target(k, 20.0);
+        // Three large buttons leave less of the popup.
+        let widest = if k.touch_controls() { 136.0 } else { 180.0 };
         let chips = self.values.iter().enumerate().map(|(i, value)| {
             let shown = look::look_of_one(&self.column, value, around).text;
             let button = |icon, label: String, off: bool, act: fn(&mut Vec<String>, usize)| {
                 IconButton::new(icon)
                     .variant(IconButtonVariant::Ghost)
-                    .size_px(20.0, 20.0)
+                    .size_px(side, side)
                     .label(label)
                     .disabled(off)
                     .on_press(move |s: &mut Shell| {
@@ -188,7 +191,7 @@ impl Picker {
                         .font(k.ty.small)
                         .color(k.c.text_base)
                         .truncate()
-                        .max_w(180.0),
+                        .max_w(widest),
                 )
                 .child(
                     button(

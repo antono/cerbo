@@ -5,8 +5,7 @@ use rune_kit::{Dialog, Kit, Toast, ToastRegion};
 
 use crate::layout::Width;
 use crate::talk::Shown;
-use crate::toolbar::HEIGHT;
-use crate::{Act, Colors, Shell, ToastKind, icons, widgets};
+use crate::{Act, Colors, Shell, ToastKind, icons, toolbar_height, widgets};
 
 /// How far messages stay from the bottom, so that the round button of a page
 /// (44 high, 16 from the bottom) can be pressed.
@@ -163,7 +162,7 @@ pub(crate) fn toasts(s: &Shell, k: &Kit) -> El {
     let region = ToastRegion::new();
     let region = match (s.dialog_open(), s.width()) {
         (false, _) => region.pin(None, None, Some(EDGE), Some(TOASTS_BOTTOM)),
-        (true, Width::Narrow) => region.pin(None, Some(HEIGHT + EDGE), Some(EDGE), None),
+        (true, Width::Narrow) => region.pin(None, Some(toolbar_height(k) + EDGE), Some(EDGE), None),
         (true, _) => region.pin(Some(EDGE), None, None, Some(EDGE)),
     };
     let toasts = s.talk.toasts.iter();

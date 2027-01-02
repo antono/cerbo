@@ -322,13 +322,19 @@ fn place(vault: &Vault, k: &Kit) -> El {
     let path = parts::path(k, &vault.path)
         .key("vaults-info-path")
         .help(format!("ID {}", vault.id));
-    row()
+    let line = row()
         .w_full()
         .gap(4.0)
         .center_y()
         .child(path.grow(1.0).min_w(0.0).shrink())
         .child(copy)
-        .child(show)
+        .child(show);
+    if !k.touch_controls() {
+        return line;
+    }
+    // A finger cannot rest on the path to see this.
+    let id = parts::hint(k, format!("ID {}", vault.id));
+    col().w_full().gap(4.0).child(line).child(id)
 }
 
 fn color(part: Part, k: &Kit) -> Color {
@@ -515,9 +521,11 @@ fn git_view(info: &Info, git: Option<&GitSummary>, facts: Option<&GitFacts>, k: 
     }
     let with_button = |words: &str, button: El| {
         row()
+            .flex_wrap()
             .gap(8.0)
             .items_baseline()
-            .child(value(words, k).grow(1.0).min_w(0.0).shrink())
+            // With less than that the button goes below.
+            .child(value(words, k).grow(1.0).min_w(120.0).shrink())
             .children((!asking).then_some(button))
     };
     for remote in &git.remotes {

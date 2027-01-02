@@ -96,15 +96,21 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         .child(body)
 }
 
+/// `text` in one line, and all of it under the pointer. A finger has nothing to
+/// rest on it, so there it takes the lines it needs.
+pub fn whole(text: El, words: String, k: &Kit) -> El {
+    if k.touch_controls() {
+        text.wrap_anywhere().shrink()
+    } else {
+        text.truncate().help(words)
+    }
+}
+
 /// What the vocabulary is.
 fn about(data: &OntologyData, k: &Kit) -> El {
     let quiet = |words: String| {
-        text(words.clone())
-            .font(k.ty.ui_compact)
-            .color(k.c.text_muted)
-            .truncate()
-            .help(words)
-            .min_w(0.0)
+        let shown = text(words.clone()).font(k.ty.ui_compact);
+        whole(shown, words, k).color(k.c.text_muted).min_w(0.0)
     };
     let prefix = data.prefix.as_ref().map(|p| {
         text(format!("{p}:"))
@@ -153,7 +159,7 @@ fn left(ontology: &Ontology, k: &Kit) -> El {
     let kit = k.clone();
     let rows = col().key("ontology-rows").w_full().virtual_rows(
         ontology.lines.len(),
-        HEIGHT,
+        widgets::target(k, HEIGHT),
         |s: &Shell, i| s.get::<Ontology>().lines[i].key().into(),
         move |s: &Shell, i| line(s.get::<Ontology>(), i, &kit),
     );
@@ -218,13 +224,13 @@ fn search(ontology: &Ontology, k: &Kit) -> El {
 
 fn line(ontology: &Ontology, i: usize, k: &Kit) -> El {
     match &ontology.lines[i] {
-        Line::Classes => heading(ui::section(k, "Classes")),
-        Line::NoClass(words) => heading(ui::hint(k, *words)),
+        Line::Classes => heading(ui::section(k, "Classes"), k),
+        Line::NoClass(words) => heading(ui::hint(k, *words), k),
         Line::Class(class) => class_line(ontology, class, k),
         Line::Properties(n) => {
             let open = ontology.properties_open;
             let name = format!("Properties ({n})");
-            heading(mark(open, k))
+            heading(mark(open, k), k)
                 .role("button")
                 .label(name.clone())
                 .expanded(open)
@@ -240,16 +246,16 @@ fn line(ontology: &Ontology, i: usize, k: &Kit) -> El {
             let selected = ontology.selected.as_ref() == Some(iri);
             let term = term(iri, name, label.as_deref(), None, k);
             filled(selected, k)
-                .child(row().w(MARK))
+                .child(row().w(widgets::target(k, MARK)))
                 .child(term.a11y_selected(selected))
         }
     }
 }
 
-fn heading(inside: El) -> El {
+fn heading(inside: El, k: &Kit) -> El {
     row()
         .w_full()
-        .h(HEIGHT)
+        .h(widgets::target(k, HEIGHT))
         .px(4.0)
         .gap(4.0)
         .center_y()
@@ -267,7 +273,11 @@ fn mark(open: bool, k: &Kit) -> El {
 
 fn filled(selected: bool, k: &Kit) -> El {
     let colors = k.ext::<Colors>();
-    let line = row().w_full().h(HEIGHT).center_y().radius(k.radius.sm);
+    let line = row()
+        .w_full()
+        .h(widgets::target(k, HEIGHT))
+        .center_y()
+        .radius(k.radius.sm);
     if selected {
         line.fill(colors.accent)
     } else {
@@ -278,13 +288,13 @@ fn filled(selected: bool, k: &Kit) -> El {
 fn class_line(ontology: &Ontology, class: &ClassLine, k: &Kit) -> El {
     let selected = !class.external && ontology.selected.as_ref() == Some(&class.iri);
     let twisty = match class.open {
-        None => row().w(MARK),
+        None => row().w(widgets::target(k, MARK)),
         Some(open) => {
             let label = if open { "Collapse" } else { "Expand" };
             let key = class.key.clone();
             row()
                 .key("mark")
-                .w(MARK)
+                .w(widgets::target(k, MARK))
                 .h_full()
                 .center()
                 .role("button")

@@ -135,6 +135,7 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     widgets::dialog("vaults-identity", "Git name and email")
         .child(parts::body(body.into_iter().chain(error)))
         .footer(widgets::footer(&k, "Esc to cancel", buttons))
+        .body_scrollable(true)
         .on_close_tx(close)
         .build(&k, layer);
 }

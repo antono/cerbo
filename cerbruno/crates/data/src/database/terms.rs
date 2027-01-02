@@ -1,7 +1,7 @@
 //! Choosing a class or a property by typing. A name the ontologies do not list
 //! can be typed in full.
 
-use cerbruno_shell::{Shell, icons};
+use cerbruno_shell::{Shell, icons, widgets};
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Kit, Popover};
 
@@ -72,7 +72,7 @@ pub fn field(k: &Kit, of: For, value: &str) -> El {
         .role("button")
         .label(format!("{}: {shown}", of.label()))
         .w_full()
-        .h(36.0)
+        .h(widgets::target(k, 36.0))
         .px(8.0)
         .gap(4.0)
         .center_y()
@@ -128,7 +128,7 @@ pub fn popup(s: &Shell, k: &Kit, layer: &mut Vec<El>) {
         .anchor_key(of.key())
         .label(of.label())
         .padding(8.0)
-        .width(384.0)
+        .width(if k.touch_controls() { 344.0 } else { 384.0 })
         .open(true)
         .on_close_tx(|s: &mut Shell, tx: &mut Tx| close(s, tx))
         .child(col().w_full().gap(6.0).child(list.build(k)).children(more))

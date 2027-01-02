@@ -3,7 +3,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use cerbo_core::rpc::UsageReport;
-use cerbruno_shell::{Colors, Shell};
+use cerbruno_shell::{Colors, Shell, widgets};
 use rune::{Color, El, LineCap, Path, ScrollSpec, Shape, TextStyle, canvas, canvas_with, col, el};
 use rune::{row, text};
 use rune_kit::{Kit, Placement, Popover};
@@ -46,6 +46,7 @@ pub fn pill(s: &Shell, u: &UsageReport, k: &Kit, layer: &mut Vec<El>) -> El {
         level => level_color(level, k),
     };
     let open = s.get::<Panel>().usage;
+    let high = widgets::target(k, 24.0);
     let mut pill = row()
         .key(PILL)
         .role("button")
@@ -53,11 +54,11 @@ pub fn pill(s: &Shell, u: &UsageReport, k: &Kit, layer: &mut Vec<El>) -> El {
         .help(title)
         .expanded(open)
         .focusable(true)
-        .h(24.0)
+        .h(high)
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .radius(12.0)
+        .radius(high / 2.0)
         .border(
             1.0,
             if level == Level::Fine {
@@ -168,6 +169,8 @@ fn summary(u: &UsageReport, k: &Kit) -> El {
         .key("agent-context-parts")
         .w_full()
         .max_h(420.0)
+        .shrink()
+        .min_h(0.0)
         .scroll(ScrollSpec::default())
         .child(
             col()

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use cerbruno_shell::{Colors, Shell};
+use cerbruno_shell::{Colors, Shell, widgets};
 use pulldown_cmark::Alignment;
 use rune::text::LineWidgetHeight;
 use rune::{
@@ -177,6 +177,7 @@ fn picture_view(
             rich(said, vec![look])
                 .font(TextStyle::new(paint::BODY, 400.0).lh(paint::LINE))
                 .color(k.c.text_muted)
+                .min_h(widgets::target(k, 0.0))
                 .help(
                     "Not downloaded: its bytes are still on the LFS server; the next sync \
                      downloads it",

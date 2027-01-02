@@ -3,7 +3,11 @@
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Field, Kit, TextInput};
 
-use cerbruno_shell::{Colors, Shell, selectable};
+use cerbruno_shell::{Colors, Shell, selectable, widgets};
+
+/// How wide a button for a finger is in the toolbar of a narrow window, as the
+/// shell has them.
+pub const TIGHT: f32 = 40.0;
 
 /// Quiet text of several lines.
 pub fn hint(k: &Kit, words: impl Into<String>) -> El {
@@ -66,6 +70,25 @@ pub fn small(words: impl Into<String>) -> Button {
     Button::new(words).variant(ButtonVariant::Outline)
 }
 
+/// What a text keeps in a [`fold`]ed line before the buttons go below it.
+const LEAST: f32 = 200.0;
+
+/// A line with a text and buttons. Those for a finger are too wide to stand
+/// side by side on a phone, so there they go on in the next line.
+pub fn fold(k: &Kit, line: El) -> El {
+    if k.touch_controls() {
+        line.flex_wrap()
+    } else {
+        line
+    }
+}
+
+/// The text of a [`fold`]ed line.
+pub fn beside(k: &Kit, text: El) -> El {
+    let least = if k.touch_controls() { LEAST } else { 0.0 };
+    text.grow(1.0).min_w(least)
+}
+
 /// Words that work like a button.
 pub fn link(
     k: &Kit,
@@ -80,7 +103,10 @@ pub fn link(
         .focusable(true)
         .on_press(press)
         .radius(k.radius.sm)
-        .child(text(words).font(k.ty.ui).color(ink))
+        // The line around it keeps its height.
+        .hit_slop_xy(0.0, widgets::slop(k, k.ty.ui.line_height))
+        .min_w(widgets::target(k, 0.0))
+        .child(text(words).font(k.ty.ui).color(ink).truncate())
 }
 
 /// One line to type in, below its name.

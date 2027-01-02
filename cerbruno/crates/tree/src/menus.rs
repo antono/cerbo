@@ -97,16 +97,16 @@ pub fn with_menu(s: &Shell, tree: El, k: &Kit, layer: &mut Vec<El>) -> El {
         .focus_return(TREE)
         .on_close(close);
     let menu = match &open.row {
-        None => empty_space(menu),
+        None => empty_space(menu, k),
         Some(id) => match state.row(id) {
-            Some(row) => of_row(s, &row.item, menu),
+            Some(row) => of_row(s, &row.item, menu, k),
             None => return tree,
         },
     };
     tree.child(menu.build(k, layer))
 }
 
-fn empty_space(menu: Menu) -> Menu {
+fn empty_space(menu: Menu, k: &Kit) -> Menu {
     const NEW: [&str; 5] = [
         "page.new",
         "object.new.view",
@@ -131,14 +131,14 @@ fn empty_space(menu: Menu) -> Menu {
                 close(s);
                 s.run(action, tx);
             });
-        if let Some(chord) = action.keys.first() {
+        if let Some(chord) = action.keys.first().filter(|_| !k.touch_controls()) {
             item = item.shortcut(chord.label());
         }
         menu.item(item)
     })
 }
 
-fn of_row(s: &Shell, item: &Item, menu: Menu) -> Menu {
+fn of_row(s: &Shell, item: &Item, menu: Menu, k: &Kit) -> Menu {
     let entries = Entries { menu, id: &item.id };
     let in_view = s.get::<Tree>().shown_view().is_some();
     let stored = item.at.is_some();
@@ -148,7 +148,7 @@ fn of_row(s: &Shell, item: &Item, menu: Menu) -> Menu {
             missing: false,
             ..
         } => of_object(s, uuid, entries, in_view, stored),
-        What::Folder { objects } if !in_view => of_folder(s, entries, *objects == 0),
+        What::Folder { objects } if !in_view => of_folder(s, entries, *objects == 0, k),
         _ if stored => entries.order(s).remove().menu,
         // What a query found and is gone by now.
         _ => entries.menu,
@@ -240,11 +240,11 @@ fn uuid_of(s: &Shell, id: &str) -> Option<String> {
     row.item.uuid().map(str::to_owned)
 }
 
-fn of_folder(s: &Shell, entries: Entries, empty: bool) -> Menu {
+fn of_folder(s: &Shell, entries: Entries, empty: bool, k: &Kit) -> Menu {
     fn here(s: &mut Shell, kind: ObjectType, id: &str, tx: &mut Tx) {
         create::object(s, kind, Some(id.to_owned()), tx);
     }
-    let e = entries
+    let mut e = entries
         .add(
             "folder-note",
             "New note here",
@@ -278,8 +278,17 @@ fn of_folder(s: &Shell, entries: Entries, empty: bool) -> Menu {
             "Rename folder",
             &icons::FOLDER_PEN,
             dialogs::rename_folder,
-        )
-        .order(s);
+        );
+    if k.touch_controls() {
+        // The mouse drags it there.
+        e = e.add(
+            "folder-move",
+            "Move to…",
+            &icons::FOLDER_INPUT,
+            dialogs::move_folder,
+        );
+    }
+    let e = e.order(s);
     if !empty {
         return e.menu;
     }

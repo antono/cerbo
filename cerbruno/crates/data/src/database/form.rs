@@ -54,7 +54,7 @@ impl RowForm {
             if is_bool(column) || look::is_picked(column) {
                 Field::Set(value.to_owned())
             } else {
-                Field::Typed(Editor::new(column, value, None))
+                Field::Typed(Editor::open(column, value, None, tx))
             }
         });
         let form = RowForm {
@@ -195,7 +195,7 @@ impl RowForm {
                     .role("button")
                     .label(format!("{}: {shown}", column.name))
                     .w_full()
-                    .min_h(36.0)
+                    .min_h(widgets::target(k, 36.0))
                     .px(10.0)
                     .center_y()
                     .radius(k.radius.sm)

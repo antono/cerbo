@@ -10,8 +10,8 @@ use cerbruno_git::PLUGIN;
 use cerbruno_shell::{Event, Plugin, Shell, Viewer};
 use cerbruno_testkit::{GitRemote, TestHome, Ui, covers, fixtures};
 use common::{
-    Synced, alert, changes, open, open_page, run, settle, synced, synced_with, type_on, until,
-    until_said,
+    Synced, alert, changes, in_reach, open, open_page, run, settle, synced, synced_with, type_on,
+    until, until_said,
 };
 use rune::{Tx, el};
 
@@ -572,4 +572,40 @@ fn a_sync_stopped_before_the_start_is_shown() {
     settle(&mut ui);
     ui.click("button", "Resolve conflicts");
     until_said(&mut ui, "Text conflict");
+}
+
+#[test]
+fn a_finger_closes_a_message_and_tries_again() {
+    let home = TestHome::new();
+    home.git_identity();
+    let notes = synced_with(&home, GitRemote::over_http);
+    let id = notes.vault.entry().id.clone();
+    let mut ui = open(&home, &notes.vault);
+    fail_under_a_dialog(&mut ui, &notes);
+    ui.phone();
+    settle(&mut ui);
+    ui.fits_fingers("the message");
+    let bar = ui.look("toolbar").rect;
+    let message = ui.look("git-failures").rect;
+    assert_eq!(
+        message[1],
+        bar[1] + bar[3] + 16.0,
+        "it is below the toolbar"
+    );
+    ui.tap_key(&format!("git-failure-close-{id}"));
+    settle(&mut ui);
+    assert!(!ui.says("Could not sync"));
+    ui.tap("button", "Done");
+    settle(&mut ui);
+    assert!(!ui.shell().dialog_open());
+
+    ui.fits_fingers("the card");
+    // The round button of a page is below it.
+    in_reach(&ui, &format!("git-card-sync-{id}"), 640.0 - 60.0);
+    ui.tap("button", "Try again");
+    until_said(&mut ui, "Already up to date.");
+    settle(&mut ui);
+    ui.tap("button", "Later");
+    settle(&mut ui);
+    assert!(!ui.shows("git-cards"));
 }

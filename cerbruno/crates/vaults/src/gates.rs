@@ -382,6 +382,7 @@ fn dialog(
     widgets::dialog("vaults-gate", title.to_owned())
         .child(body)
         .footer(widgets::footer(k, "", buttons).flex_wrap())
+        .body_scrollable(true)
         .click_outside(false)
         .close_disabled(busy)
         .on_close_tx(cancel)

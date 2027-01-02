@@ -15,7 +15,8 @@ use cerbruno_git::PLUGIN;
 use cerbruno_shell::{Event, Plugin};
 use cerbruno_testkit::{TestHome, Ui, covers};
 use common::{
-    changes, has_caret, open, open_page, run, settle, synced, type_on, typed, until, until_closed,
+    bring, changes, has_caret, in_reach, open, open_page, run, settle, synced, tap_and_type,
+    type_on, typed, until, until_closed,
 };
 use rune::Color;
 use serde_json::{Value, json};
@@ -761,4 +762,91 @@ fn selected_words_can_be_seen() {
     assert!(selected.is_some_and(|len| len > 0));
     ui.frame(0.0);
     assert!(selections(&ui) > before);
+}
+
+#[test]
+fn a_finger_commits() {
+    let home = TestHome::new();
+    home.git_identity();
+    let notes = synced(&home);
+    notes.vault.write(&notes.berlin, "day two\n");
+    let mut ui = open(&home, &notes.vault);
+    ui.phone();
+    ui.fits_fingers("the toolbar");
+    ui.tap_key("git-status");
+    ui.until_said("No agent is available.");
+    settle(&mut ui);
+    ui.fits_fingers("the dialog");
+    assert!(!ui.says("esc to close"), "there are no keys");
+    for key in ["git-commit-cancel", "git-commit-only", "git-commit-sync"] {
+        in_reach(&ui, key, 640.0);
+    }
+    tap_and_type(&mut ui, BODY, "From the phone.");
+    assert_eq!(typed(&ui, BODY), "From the phone.");
+    ui.tap_key("git-commit-only");
+    ui.until("the commit", |s| {
+        !s.dialog_open() && s.facts().git.as_ref().is_some_and(|g| g.changes == 0)
+    });
+    let message = notes.vault.git(&["log", "-1", "--format=%B"]);
+    assert!(message.contains("From the phone."), "{message}");
+
+    ui.tap_key("git-status");
+    ui.until_said("Nothing to commit.");
+    settle(&mut ui);
+    ui.fits_fingers("nothing to commit");
+}
+
+#[test]
+fn a_late_draft_and_the_way_to_a_remote_fit_a_phone() {
+    let home = TestHome::new();
+    home.agent(json!({}));
+    home.git_identity();
+    let vault = home.vault("notes");
+    let berlin = vault.page("Berlin", "day one\n");
+    vault.git_init();
+    let mut ui = open(&home, &vault);
+    ui.phone();
+    ui.tap_key("git-status");
+    ui.until_shown("button", "add a remote in Vault info");
+    settle(&mut ui);
+    ui.fits_fingers("no remote");
+    ui.tap_key("git-commit-cancel");
+    settle(&mut ui);
+
+    vault.write(&berlin, "day two\n");
+    until(&mut ui, "the change", |ui| changes(ui) == 1);
+    ui.tap_key("git-status");
+    ui.until_said("The agent is drafting a description…");
+    settle(&mut ui);
+    tap_and_type(&mut ui, BODY, "My own words.");
+    draft(&mut ui, Ok("Words of the agent."));
+    settle(&mut ui);
+    ui.fits_fingers("the late draft");
+    bring(&mut ui, "git-commit-use-draft");
+    ui.tap_key("git-commit-use-draft");
+    ui.frame(0.0);
+    assert_eq!(typed(&ui, BODY), "Words of the agent.");
+}
+
+#[test]
+fn a_failed_commit_at_the_end_fits_a_phone() {
+    let home = TestHome::new();
+    home.git_identity();
+    let vault = home.vault("notes");
+    let berlin = vault.page("Berlin", "day one\n");
+    vault.git_init_detached();
+    vault.write(&berlin, "day two\n");
+    let mut ui = open(&home, &vault);
+    ui.phone();
+    ui.keys("ctrl+q");
+    ui.until_said("Quit Application?");
+    settle(&mut ui);
+    ui.fits_fingers("the question");
+    ui.tap_key("quit-yes");
+    ui.until_shown("dialog", "Changes not committed");
+    settle(&mut ui);
+    ui.fits_fingers("the failure");
+    in_reach(&ui, "git-exit-anyway", 640.0);
+    ui.tap_key("git-exit-cancel");
+    ui.until("the app goes on", |s| !s.dialog_open());
 }

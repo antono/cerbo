@@ -1,11 +1,11 @@
 //! What the agent did with its tools, folded into one line for calls in a row.
 
-use cerbruno_shell::{Shell, icons, selectable};
+use cerbruno_shell::{Shell, icons, selectable, widgets};
 use rune::{El, Icon, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{Kit, Spinner};
 
 use crate::feed::{self, ToolCall, ToolStatus};
-use crate::ui::{Panel, copy, panel, quiet, small_icon, word};
+use crate::ui::{Panel, box_height, copy, panel, quiet, small_icon, word};
 
 /// The most a long input or output takes, in points.
 const PART: f32 = 288.0;
@@ -54,7 +54,7 @@ pub fn group(s: &Shell, key: u64, calls: &[&ToolCall], k: &Kit) -> El {
         .expanded(open)
         .focusable(true)
         .w_full()
-        .h(28.0)
+        .h(widgets::target(k, 28.0))
         .px(8.0)
         .gap(6.0)
         .center_y()
@@ -113,7 +113,7 @@ fn line(s: &Shell, call: &ToolCall, k: &Kit) -> El {
     let mut head = row()
         .key(format!("agent-call-{id}"))
         .w_full()
-        .h(24.0)
+        .h(if more { widgets::target(k, 24.0) } else { 24.0 })
         .pl(16.0)
         .pr(8.0)
         .gap(6.0)
@@ -237,7 +237,7 @@ pub fn pre(key: String, words: &str, k: &Kit) -> El {
     col()
         .key(key)
         .w_full()
-        .max_h(PART)
+        .max_h(box_height(k, PART))
         .padding(8.0)
         .radius(k.radius.sm)
         .fill(k.ext::<cerbruno_shell::Colors>().sidebar)

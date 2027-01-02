@@ -3,8 +3,10 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 
-use cerbruno_shell::{Colors, Event, Picture, Shell, icons};
-use rune::{Cursor, Cx, Drag, El, Image, Key, KeyEvent, Phase, Tx, WheelEvent, el, row, text};
+use cerbruno_shell::{Colors, Event, Picture, Shell, icons, widgets};
+use rune::{
+    Cursor, Cx, Drag, El, Image, Key, KeyEvent, MagnifyEvent, Phase, Tx, WheelEvent, el, row, text,
+};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, KitCx, mermaid};
 
 use crate::known;
@@ -17,6 +19,8 @@ const STEP: f32 = 1.25;
 const MARGIN: f32 = 16.0;
 /// A press that moved further is no click.
 const STILL: f32 = 2.0;
+/// The same for a finger, which is never as still.
+const STILL_FINGER: f32 = 8.0;
 
 /// Where the content stands in the window: its top left corner and its scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -199,11 +203,32 @@ fn on_key(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn on_wheel(s: &mut Shell, ev: WheelEvent, tx: &mut Tx) -> bool {
-    let factor = (ev.dy * 0.002).exp();
-    let at = [ev.x, ev.y];
     if let Some(open) = &mut s.get_mut::<Zoom>().0 {
         tx.instant();
-        open.put(open.now().zoomed(factor, at));
+        let now = open.now();
+        open.put(match ev.touch {
+            // Two fingers that move together.
+            true => Place {
+                x: now.x + ev.dx,
+                y: now.y + ev.dy,
+                ..now
+            },
+            false => now.zoomed((ev.dy * 0.002).exp(), [ev.x, ev.y]),
+        });
+    }
+    true
+}
+
+/// A pinch, or the wheel with Ctrl.
+fn on_magnify(s: &mut Shell, ev: MagnifyEvent, tx: &mut Tx) -> bool {
+    let factor = match ev.wheel && ev.ticks.is_none() {
+        // Rune divides the pixels of a touchpad by 200. As fast as the wheel.
+        true => (ev.delta * 200.0 * 0.002).exp(),
+        false => (1.0 + ev.delta).max(0.1),
+    };
+    if let Some(open) = &mut s.get_mut::<Zoom>().0 {
+        tx.instant();
+        open.put(open.now().zoomed(factor, [ev.x, ev.y]));
     }
     true
 }
@@ -214,7 +239,8 @@ fn on_drag(s: &mut Shell, drag: &mut Drag, tx: &mut Tx) {
     };
     tx.instant();
     let moved = [drag.x - drag.start_x, drag.y - drag.start_y];
-    let still = moved.iter().all(|d| d.abs() <= STILL);
+    let limit = if drag.touch() { STILL_FINGER } else { STILL };
+    let still = moved.iter().all(|d| d.abs() <= limit);
     match drag.phase {
         Phase::Down => open.drag = Some(open.now()),
         Phase::Move => {
@@ -226,12 +252,16 @@ fn on_drag(s: &mut Shell, drag: &mut Drag, tx: &mut Tx) {
                 });
             }
         }
+        // A second finger came down, for one: go on from where the picture is.
+        Phase::Up if drag.cancelled() => open.drag = None,
         Phase::Up => {
-            open.drag = None;
+            // It may have been moved and come back.
+            let from = open.drag.take();
+            let still = still && from == Some(open.now());
             let at = [drag.start_x, drag.start_y];
             let Shown { content, stage } = open.shown.get();
             let beside = !open.now().holds(content, at);
-            if still && beside && !drag.cancelled {
+            if still && beside {
                 close(s);
             } else if still && drag.clicks == 2 {
                 let is_fitted = (open.now().scale - fitted(content, stage).scale).abs() < 0.01;
@@ -249,7 +279,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         return;
     };
     let k = cx.kit();
-    let (w, h) = cx.window_size();
+    let (w, h) = widgets::room(cx);
     let content = content(&open.subject, &k);
     let size = content.as_ref().map_or([0.0, 0.0], |(_, size)| *size);
     open.shown.set(Shown {
@@ -267,6 +297,7 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
             None => Cursor::Grab,
         })
         .on_wheel(on_wheel)
+        .on_magnify(on_magnify)
         .on_drag(on_drag);
     let stage = match content {
         Ok((content, _)) => stage.child(

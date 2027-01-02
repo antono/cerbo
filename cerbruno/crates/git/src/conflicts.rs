@@ -506,13 +506,17 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     if open.commenting {
         body = body.child(comment_view(open, working, &k));
     }
-    let (_, height) = cx.window_size();
-    let body = col()
+    let (_, height) = widgets::room(cx);
+    let mut body = col()
         .key("git-conflicts-list")
         .w_full()
         .max_h((height - 180.0).max(200.0))
         .scroll(ScrollSpec::default())
         .child(body);
+    if k.touch_controls() {
+        // The buttons below may need several lines.
+        body = body.shrink().min_h(0.0);
+    }
     let mut dialog = widgets::dialog("git-conflicts", "Sync conflicts")
         .width(860.0)
         .child(body)
@@ -527,16 +531,28 @@ pub fn overlay(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
 }
 
 fn footer(s: &Shell, open: &Open, working: bool, k: &Kit) -> El {
-    let mut left = row().grow(1.0).gap(8.0).center_y();
+    let mut left = row().gap(8.0).center_y();
     let mut right = row().gap(8.0).center_y();
+    // With fingers both parts may need lines of their own. They stay the same
+    // elements: the first touch must not lose the button it is on.
+    let touch = k.touch_controls();
+    if touch {
+        left = left.flex_wrap();
+        right = right.flex_wrap().justify_end().grow(1.0);
+    } else {
+        left = left.grow(1.0);
+    }
     if let Some(list) = &open.list {
         if open.aborting {
+            let mut question = text("Put the vault back as it was before this sync?")
+                .font(k.ty.ui_compact)
+                .color(k.c.text_muted);
+            if touch {
+                question = question.wrap().w_full();
+                left = left.w_full();
+            }
             left = left
-                .child(
-                    text("Put the vault back as it was before this sync?")
-                        .font(k.ty.ui_compact)
-                        .color(k.c.text_muted),
-                )
+                .child(question)
                 .child(
                     widgets::danger(k, "Abort sync")
                         .disabled(working)
@@ -594,14 +610,14 @@ fn footer(s: &Shell, open: &Open, working: bool, k: &Kit) -> El {
             );
         }
     }
-    row().w_full().gap(8.0).center_y().child(left).child(
-        right.child(
-            widgets::secondary("Close")
-                .on_press(close)
-                .build(k)
-                .key("git-conflicts-close"),
-        ),
-    )
+    let right = right.child(
+        widgets::secondary("Close")
+            .on_press(close)
+            .build(k)
+            .key("git-conflicts-close"),
+    );
+    let both = row().w_full().gap(8.0).center_y();
+    ui::fold(k, both).child(left).child(right)
 }
 
 fn comment_view(open: &Open, working: bool, k: &Kit) -> El {
@@ -642,7 +658,7 @@ fn comment_view(open: &Open, working: bool, k: &Kit) -> El {
         .key("git-conflicts-comment")
         .w_full()
         .gap(8.0)
-        .child(ui::label(k, name))
+        .child(ui::label(k, name).wrap().w_full())
         .child(field)
         .child(row().w_full().gap(8.0).justify_end().children(buttons))
 }
@@ -662,9 +678,7 @@ fn conflict_view(open: &Open, c: &Conflict, working: bool, k: &Kit) -> El {
         .gap(8.0)
         .center_y()
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
+            ui::beside(k, col())
                 .child(
                     text(c.title.clone())
                         .font(k.ty.ui_medium)
@@ -689,7 +703,7 @@ fn conflict_view(open: &Open, c: &Conflict, working: bool, k: &Kit) -> El {
         .gap(8.0)
         .radius(k.radius.md)
         .border(1.0, k.c.border_base)
-        .child(head);
+        .child(ui::fold(k, head));
     if !c.segments.is_empty() {
         body = body.children(review(open, c, working, k));
     }
@@ -773,7 +787,7 @@ fn review(open: &Open, c: &Conflict, working: bool, k: &Kit) -> [El; 3] {
         })
         .build(k)
         .key(format!("git-use-{}", c.object));
-    [legend, page, last_line.child(button)]
+    [legend, page, ui::fold(k, last_line.child(button))]
 }
 
 /// One place of a page to decide.
@@ -796,12 +810,16 @@ impl Spot<'_> {
                 Choice::Both => " · Both kept",
             };
         }
-        let mut bar = row().w_full().gap(8.0).center_y().child(
-            text(name)
-                .font(k.ty.small_medium)
-                .color(k.c.text_base)
-                .grow(1.0),
-        );
+        let name = text(name)
+            .font(k.ty.small_medium)
+            .color(k.c.text_base)
+            .grow(1.0);
+        let name = if k.touch_controls() {
+            ui::beside(k, name.wrap())
+        } else {
+            name
+        };
+        let mut bar = row().w_full().gap(8.0).center_y().child(name);
         bar = if self.choice.is_some() {
             bar.child(self.button("Undo", "Decide again", Some(&icons::UNDO2), None, k))
         } else {
@@ -839,7 +857,7 @@ impl Spot<'_> {
             .gap(6.0)
             .radius(k.radius.sm)
             .border(1.0, edge)
-            .child(bar)
+            .child(ui::fold(k, bar))
             .child(
                 words
                     .font(k.ty.mono)

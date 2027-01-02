@@ -138,7 +138,7 @@ fn groups(s: &Shell) -> Vec<Group> {
 }
 
 pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
-    let (w, h) = cx.window_size();
+    let (w, h) = widgets::room(cx);
     let width = 1350_f32.min(w - 24.0);
     let mut groups = groups(s).into_iter().map(|g| group(g, k));
     let column = || col().w(0.0).grow(1.0).min_w(0.0).gap(24.0);
@@ -159,7 +159,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
         .child(quiet("Press", k))
         .child(keycap("Esc", k))
         .child(quiet("to close", k));
-    widgets::dialog("find-help", "Keyboard Shortcuts")
+    let dialog = widgets::dialog("find-help", "Keyboard Shortcuts")
         .width(width)
         .body_padded(false)
         .click_outside(true)
@@ -171,8 +171,12 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
                 .padding(20.0)
                 .scroll(ScrollSpec::default())
                 .child(columns.w_full()),
-        )
-        .footer(closing)
+        );
+    let dialog = match k.touch_controls() {
+        true => dialog,
+        false => dialog.footer(closing),
+    };
+    dialog
         .on_close_tx(|s: &mut Shell, _: &mut Tx| window::close(s))
         .build(k, layer);
 }

@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use cerbo_core::database::Column;
 use cerbo_core::database_edit::DatabaseEdit;
-use cerbruno_shell::Shell;
+use cerbruno_shell::{Shell, widgets};
 use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike};
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, text_input};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, text_input};
 use rune_kit::{
     DateTimeField, DateTimeFieldState, DateTimeValue, DateValue, HourCycle, Kit, TimeValue,
 };
@@ -59,11 +59,26 @@ impl Editor {
             let time = time.or_else(|| cells::local_time(value));
             Editor::Time(Box::new(DateTimeFieldState::new(time.and_then(to_field))))
         } else {
-            let text = typed.unwrap_or_else(|| cells::editor_text(column, value));
-            let mut edit = TextEdit::new(text);
-            edit.set_selection(edit.text.len(), edit.text.len());
-            Editor::Text(Box::new(edit))
+            Editor::text(column, value, typed)
         }
+    }
+
+    /// [`Editor::new`] for what the person just pressed. After a tap a date and
+    /// time is one text: phones show their keyboard only for a text field, and
+    /// its parts are none.
+    pub fn open(column: &Column, value: &str, typed: Option<String>, tx: &Tx) -> Editor {
+        if column.column_type == "datetime" && tx.touch_tap() {
+            Editor::text(column, value, typed)
+        } else {
+            Editor::new(column, value, typed)
+        }
+    }
+
+    fn text(column: &Column, value: &str, typed: Option<String>) -> Editor {
+        let text = typed.unwrap_or_else(|| cells::editor_text(column, value));
+        let mut edit = TextEdit::new(text);
+        edit.set_selection(edit.text.len(), edit.text.len());
+        Editor::Text(Box::new(edit))
     }
 
     /// What a typed editor would store in place of `original`; a picker stores
@@ -73,6 +88,9 @@ impl Editor {
             // An unchanged text keeps the stored form, such as `PT120M`.
             Editor::Text(edit) if edit.text == cells::editor_text(column, original) => {
                 Some(original.to_owned())
+            }
+            Editor::Text(edit) if column.column_type == "datetime" => {
+                Some(cells::typed_time(&edit.text, original))
             }
             Editor::Text(edit) => Some(cells::stored_text(column, &edit.text)),
             // What is stored is no time and nobody gave another one.
@@ -144,6 +162,7 @@ pub fn time_field(state: &DateTimeFieldState, key: &'static str, label: &str) ->
 pub fn placeholder(column: &Column) -> &'static str {
     match column.column_type.as_str() {
         "date" => "YYYY-MM-DD",
+        "datetime" => "YYYY-MM-DD hh:mm",
         "duration" => "h:mm or PT2H30M",
         _ => "",
     }
@@ -160,7 +179,7 @@ pub fn start(s: &mut Shell, at: Cell, typed: Option<String>, tx: &mut Tx) {
     if keys::is_bool(&column) {
         return save(s, at, keys::toggled(&value).to_owned());
     }
-    let mut editor = Editor::new(&column, &value, typed);
+    let mut editor = Editor::open(&column, &value, typed, tx);
     if let Editor::Pick(picker) = &mut editor {
         picker.highlight_current(s);
     }
@@ -390,8 +409,10 @@ pub fn on_cell_press(s: &mut Shell, at: Cell, tx: &mut Tx) {
     }
     let column = d.table().and_then(|t| t.columns.get(at.column));
     let is_bool = column.is_some_and(keys::is_bool);
+    // A finger has no Enter: the next tap edits, however late it comes.
+    let again = tx.touch_tap() && d.selected == Some(at);
     select(s, at, tx);
-    if is_bool {
+    if is_bool || again {
         start(s, at, None, tx);
     }
 }
@@ -459,6 +480,7 @@ pub fn view(editing: &Editing, column: &Column, k: &Kit) -> Option<El> {
                 .placeholder(hint, k.c.text_muted)
                 .invalid(refused.is_some())
                 .w_full()
+                .hit_slop(widgets::slop(k, grid::font().line_px()))
                 .on_edit_opt(text_of)
                 .on_input_key(on_editor_key)
                 .on_focus_change(on_focus);
@@ -490,6 +512,11 @@ pub fn view(editing: &Editing, column: &Column, k: &Kit) -> Option<El> {
             .role("alert")
             .label(why.to_owned())
     });
+    // A finger has no Escape to give it up.
+    let discard = refused.filter(|_| k.touch_controls()).map(|_| {
+        let button = widgets::secondary("Discard").on_press(cancel).build(k);
+        row().child(button.key("data-cell-discard"))
+    });
     Some(
         col()
             .key("data-cell-editor")
@@ -498,7 +525,8 @@ pub fn view(editing: &Editing, column: &Column, k: &Kit) -> Option<El> {
             .min_w(0.0)
             .gap(4.0)
             .child(editor)
-            .children(why),
+            .children(why)
+            .children(discard),
     )
 }
 

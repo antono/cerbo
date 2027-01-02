@@ -369,6 +369,7 @@ impl ColumnDialog {
             .role("button")
             .label("Meaning")
             .expanded(self.meaning)
+            .min_h(widgets::target(k, 0.0))
             .gap(4.0)
             .center_y()
             .focusable(true)

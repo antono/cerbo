@@ -108,6 +108,7 @@ pub(crate) fn link(k: &Kit, label: &str) -> El {
         .label(label.to_owned())
         .font(k.ty.ui_medium)
         .color(colors.link)
+        .hit_slop(widgets::slop(k, 20.0))
         .focusable(true)
 }
 

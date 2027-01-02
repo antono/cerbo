@@ -22,12 +22,14 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use cerbruno_shell::{ChatItem, Colors, Event, Flush, Mode, Plugin, Shell, Target, Viewer, icons};
-use rune::{
-    Cx, El, Icon, InputPress, Key, KeyEvent, ScrollPos, ScrollSpec, TextStyle, Tx, col, row,
-    text_input,
+use cerbruno_shell::{
+    ChatItem, Colors, Event, Flush, Mode, Plugin, Shell, Target, Viewer, icons, widgets,
 };
-use rune_kit::{IconButton, IconButtonVariant, KitCx};
+use rune::{
+    Cx, El, Icon, InputPress, Key, KeyEvent, ScrollPos, ScrollSpec, TextEdit, TextStyle, Tx, col,
+    row, text_input,
+};
+use rune_kit::{IconButton, IconButtonVariant, Kit, KitCx};
 
 use format::{Change, Format};
 use links::Prefixes;
@@ -63,6 +65,8 @@ const FIELD: &str = "write-field";
 const PAGE_WIDTH: f32 = 720.0;
 /// Above and beside the text.
 const PADDING: f32 = 32.0;
+/// Below the text with fingers, so that its end is not under the round button.
+const TOUCH_BOTTOM: f32 = 80.0;
 /// How long typing pauses before the slower work starts, in seconds.
 const QUIET: f64 = 0.15;
 /// After a pause this long, undo takes back only what is typed from then on.
@@ -282,13 +286,39 @@ const FORMATS: [(&str, &Icon, Format); 7] = [
     ("Quote", &icons::TEXT_QUOTE, Format::Lines("> ")),
 ];
 
-fn toolbar(_: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
+/// What the keyboard does with Tab.
+const INDENTS: [(&str, &Icon, Format); 2] = [
+    ("Outdent", &OUTDENT, Format::Outdent),
+    ("Indent", &INDENT, Format::Indent),
+];
+
+// Lucide's, as those of the shell.
+static REDO: Icon = Icon::svg(
+    "redo-2",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>"#,
+);
+static INDENT: Icon = Icon::svg(
+    "list-indent-increase",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H11"/><path d="M21 12H11"/><path d="M21 19H11"/><path d="m3 8 4 4-4 4"/></svg>"#,
+);
+static OUTDENT: Icon = Icon::svg(
+    "list-indent-decrease",
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H11"/><path d="M21 12H11"/><path d="M21 19H11"/><path d="m7 8-4 4 4 4"/></svg>"#,
+);
+
+fn tool(label: &str, icon: &'static Icon) -> IconButton {
+    IconButton::new(icon)
+        .variant(IconButtonVariant::Ghost)
+        .label(label)
+        .help(label)
+}
+
+fn toolbar(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
     let k = cx.kit();
-    let buttons = FORMATS.iter().map(|(label, icon, format)| {
-        IconButton::new(icon)
-            .variant(IconButtonVariant::Ghost)
-            .label(*label)
-            .help(*label)
+    let touch = k.touch_controls();
+    let indents: &'static [(&str, &Icon, Format)] = if touch { &INDENTS } else { &[] };
+    let buttons = FORMATS.iter().chain(indents).map(|(label, icon, format)| {
+        tool(label, icon)
             .on_press(|s: &mut Shell, tx: &mut Tx| {
                 press_format(s, *format, tx);
                 tx.focus(FIELD, false);
@@ -303,7 +333,61 @@ fn toolbar(_: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         .px(12.0)
         .py(4.0)
         .gap(2.0)
+        // Those for fingers need two lines on a phone.
+        .flex_wrap()
         .children(buttons)
+        .children(touch.then(|| touch_tools(s, &k)).into_iter().flatten())
+}
+
+type Step = fn(&mut TextEdit);
+
+/// What only keys do otherwise. The link comes last, so that nothing moves when
+/// the caret enters one.
+fn touch_tools(s: &Shell, k: &Kit) -> Vec<El> {
+    let (undo, redo) = s.doc().map_or((0, 0), |d| d.edit().history_len());
+    let steps: [(&str, &'static Icon, usize, Step); 2] = [
+        ("Undo", &icons::UNDO2, undo, TextEdit::undo),
+        ("Redo", &REDO, redo, TextEdit::redo),
+    ];
+    let steps = steps.into_iter().map(|(label, icon, left, step)| {
+        tool(label, icon)
+            .disabled(left == 0)
+            .on_press(move |s: &mut Shell, tx: &mut Tx| {
+                take_step(s, step, tx);
+                tx.focus(FIELD, false);
+            })
+            .build(k)
+    });
+    let link = link_at_caret(s).map(|aim| {
+        tool("Open link", &icons::EXTERNAL_LINK)
+            .on_press(move |s: &mut Shell, tx: &mut Tx| {
+                follow(s, &aim, tx);
+            })
+            .build(k)
+    });
+    steps.chain(link).collect()
+}
+
+/// Undo or redo, as their keys do in the field.
+fn take_step(s: &mut Shell, step: Step, tx: &mut Tx) {
+    let Some(edit) = s.doc_edit() else {
+        return;
+    };
+    step(edit);
+    s.get_mut::<Write>().picker.undoing = true;
+    typed(s, tx);
+}
+
+/// The link the caret is in, when it leads somewhere.
+fn link_at_caret(s: &Shell) -> Option<preview::Aim> {
+    let doc = s.doc()?;
+    let aim = {
+        // The toolbar is drawn before the text.
+        let mut sheet = s.get::<Write>().sheet.borrow_mut();
+        sheet.show(doc.text());
+        sheet.preview().link(doc.edit().range().0)?.aim.clone()
+    };
+    links::href(s, &aim).is_some().then_some(aim)
 }
 
 fn press_format(s: &mut Shell, format: Format, tx: &mut Tx) {
@@ -393,8 +477,8 @@ fn on_field_key(s: &mut Shell, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Command('i') if !mods.shift && !mods.alt => {
                 Some(Format::Wrap("*").change(text, selection))
             }
-            Key::Tab if plain && one && mods.shift => Some(format::outdent(text, selection)),
-            Key::Tab if plain && one => Some(format::indent(text, selection)),
+            Key::Tab if plain && one && mods.shift => Some(Format::Outdent.change(text, selection)),
+            Key::Tab if plain && one => Some(Format::Indent.change(text, selection)),
             Key::Enter if plain && one && !mods.shift && selection.0 == selection.1 => {
                 let code = s
                     .get::<Write>()
@@ -532,6 +616,10 @@ fn editor(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
         None => page,
     };
     let uuid = doc.uuid().to_owned();
+    let bottom = match k.touch_controls() {
+        true => TOUCH_BOTTOM,
+        false => PADDING,
+    };
     // What the format toolbar above it leaves.
     let editor = col().w_full().grow(1.0).min_h(0.0);
     editor.children(notice::view(s, doc, &k)).child(
@@ -548,8 +636,9 @@ fn editor(s: &Shell, cx: &mut Cx<Shell>, _: &mut Vec<El>) -> El {
                 col()
                     .w_full()
                     .center()
-                    .px(PADDING)
-                    .py(PADDING)
+                    .px(widgets::page_side(s, &k))
+                    .pt(PADDING)
+                    .pb(bottom)
                     // The field takes the clicks below a short text too.
                     .grow(1.0)
                     .child(col().w_full().max_w(PAGE_WIDTH).grow(1.0).child(field)),

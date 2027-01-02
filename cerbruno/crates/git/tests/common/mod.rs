@@ -146,3 +146,24 @@ pub fn until_closed(ui: &mut Ui) {
     }
     panic!("the window stays open");
 }
+
+/// Type into a field with a finger and the keyboard of the phone.
+pub fn tap_and_type(ui: &mut Ui, field: &str, text: &str) {
+    ui.tap_key(field);
+    ui.rt.ime(rune::Ime::Commit(text.into()));
+    ui.frame(0.0);
+}
+
+/// Scroll something on screen without a pointer.
+pub fn bring(ui: &mut Ui, key: &str) {
+    let key = key.to_owned();
+    ui.rt.update(move |_, tx| tx.scroll_into_view(key));
+    settle(ui);
+}
+
+/// A button can be seen whole above `bottom`.
+#[track_caller]
+pub fn in_reach(ui: &Ui, key: &str, bottom: f32) {
+    let [_, y, _, height] = ui.look(key).visible;
+    assert!(height > 40.0 && y + height <= bottom, "{key} {y} {height}");
+}

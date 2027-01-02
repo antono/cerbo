@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use cerbo_core::uri;
-use cerbruno_shell::Shell;
+use cerbruno_shell::{Shell, widgets};
 use rune::text::Affinity;
 use rune::{Align, Color, Cx, El, Key, KeyEvent, Side, TextStyle, Tx, el, row, text};
 use rune_kit::{Kit, KitCx, PopupItem, PopupList};
@@ -341,6 +341,11 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
     // chosen one is filled, and a pointer that moves chooses.
     let mut plain = Kit::clone(&k);
     plain.c.hover = Color::TRANSPARENT;
+    // For a finger five rows, none of them cut.
+    let height = match k.touch_controls() {
+        true => 5.0 * widgets::target(&k, 0.0),
+        false => 240.0,
+    };
     let rows = open.rows.iter().enumerate();
     let rows = rows.map(|(at, row)| item(row, at == open.selected, &k));
     let mut list = PopupList::new("write-picker", "")
@@ -348,7 +353,7 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .open(true)
         .label("Suggestions")
         .width(WIDTH)
-        .max_height(240.0)
+        .max_height(height)
         .empty_message("No objects found")
         .active((!open.rows.is_empty()).then_some(open.selected))
         .items(rows)

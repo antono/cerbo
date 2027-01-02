@@ -4,10 +4,10 @@
 use std::path::PathBuf;
 
 use cerbo_core::rpc::PageRef;
-use cerbruno_shell::{Lane, Shell, icons};
+use cerbruno_shell::{Lane, Shell, icons, widgets};
 use rune::{
-    ClipboardContent, Cx, El, FileDialogOptions, Key, KeyEvent, PillStyle, Tx, auto_grow, col, el,
-    icon, row, text, text_input,
+    ClipboardContent, Cx, El, FileDialogOptions, Key, KeyEvent, PillStyle, ScrollSpec, Tx,
+    auto_grow, col, el, icon, row, text, text_input,
 };
 use rune_kit::{IconButtonVariant, Kit, KitCx, PopupItem, PopupList};
 
@@ -21,6 +21,13 @@ pub const FIELD: &str = "agent-field";
 
 /// The field grows to this many lines, then it scrolls.
 const LINES: usize = 10;
+/// With fingers the tab is in a low sheet, and the feed must stay in sight.
+const LINES_TOUCH: usize = 3;
+/// There what goes with the text scrolls in a box this high: one row, and a part
+/// of the next one.
+const ABOVE_TOUCH: f32 = 60.0;
+/// The composer with one line of text and its buttons, for fingers.
+const LEAST_TOUCH: f32 = 128.0;
 
 fn chat(s: &mut Shell) -> &mut Chat {
     s.get_mut::<Chat>()
@@ -40,8 +47,9 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
         .padding(8.0)
         .gap(6.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base);
+    let mut above = Vec::new();
     if !waiting.is_empty() {
-        body = body.child(
+        above.push(
             col()
                 .role("list")
                 .label("Messages waiting for the agent")
@@ -64,20 +72,33 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
     let context = composer.context.iter().enumerate();
     let context = context.map(|(at, item)| context_chip(s, at, item, &k));
     let files = composer.files.iter().map(|file| file_chip(file, &k));
-    body.children(chips("Context", context.collect()))
-        .children(chips("Attachments", files.collect()))
-        .children(composer.problem.as_ref().map(|problem| {
-            quiet(&k, problem.clone())
-                .role("status")
-                .color(k.c.danger.fg)
-        }))
-        .child(field(chat, &k))
+    above.extend(chips("Context", context.collect()));
+    above.extend(chips("Attachments", files.collect()));
+    body = if k.touch_controls() && !above.is_empty() {
+        let above = col()
+            .key("agent-composer-above")
+            .w_full()
+            .max_h(ABOVE_TOUCH)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(col().w_full().gap(6.0).children(above));
+        body.shrink().min_h(LEAST_TOUCH).child(above)
+    } else {
+        body.children(above)
+    };
+    body.children(composer.problem.as_ref().map(|problem| {
+        quiet(&k, problem.clone())
+            .role("status")
+            .color(k.c.danger.fg)
+    }))
+    .child(field(chat, &k))
 }
 
 fn field(chat: &Chat, k: &Kit) -> El {
     let edit = &chat.composer.edit;
     let (bg, ink) = (k.c.layer_03, k.c.text_base);
-    let input = text_input(edit, k.ty.ui)
+    let mut input = text_input(edit, k.ty.ui)
         .key(FIELD)
         .label("Message to the agent")
         .placeholder(
@@ -91,7 +112,15 @@ fn field(chat: &Chat, k: &Kit) -> El {
         .on_edit(|s: &mut Shell| &mut self::chat(s).composer.edit)
         .on_input_change(|s: &mut Shell, _: &mut Tx| self::chat(s).composer.typed())
         .on_input_paste(paste)
+        // An on-screen keyboard has no other key for a new line.
+        .return_inserts_newline(k.touch_controls())
         .on_submit(|s: &mut Shell, _: &mut Tx| chat::submit(s));
+    let lines = if k.touch_controls() {
+        input = input.min_h(widgets::target(k, 0.0));
+        LINES_TOUCH
+    } else {
+        LINES
+    };
     let state = chat.state();
     let working = chat.is_working();
     let starting = chat.starting().is_some();
@@ -103,7 +132,7 @@ fn field(chat: &Chat, k: &Kit) -> El {
     } else {
         "Send"
     };
-    let help = if starting {
+    let help = if starting || k.touch_controls() {
         label.to_owned()
     } else {
         format!("{label} (Enter)")
@@ -114,7 +143,7 @@ fn field(chat: &Chat, k: &Kit) -> El {
         .gap(4.0)
         .center_y()
         .child(
-            tool(&icons::PAPERCLIP, "Attach files")
+            tool(k, &icons::PAPERCLIP, "Attach files")
                 .on_press(|_: &mut Shell, tx: &mut Tx| {
                     let options = FileDialogOptions {
                         title: "Attach files".to_owned(),
@@ -131,14 +160,14 @@ fn field(chat: &Chat, k: &Kit) -> El {
         )
         .child(el().grow(1.0))
         .children((working && state.is_some()).then(|| {
-            tool(&icons::SQUARE, "Cancel the agent's turn")
+            tool(k, &icons::SQUARE, "Cancel the agent's turn")
                 .help("Cancel")
                 .on_press(|s: &mut Shell| chat::cancel(s))
                 .build(k)
                 .key("agent-cancel")
         }))
         .child(
-            tool(&icons::SEND, label)
+            tool(k, &icons::SEND, label)
                 .variant(IconButtonVariant::Contrast)
                 .help(help)
                 .disabled(off)
@@ -164,7 +193,7 @@ fn field(chat: &Chat, k: &Kit) -> El {
                 .w_full()
                 .px(4.0)
                 .pt(2.0)
-                .child(auto_grow(input, 1, LINES)),
+                .child(auto_grow(input, 1, lines)),
         )
         .child(buttons)
 }
@@ -226,7 +255,8 @@ fn mentions(s: &Shell, cx: &mut Cx<Shell>, k: &Kit, layer: &mut Vec<El>) {
             item.description(folder)
         }
     });
-    PopupList::new("agent-mentions", "")
+    // Tied to the field, it also works in the sheet of a narrow window.
+    PopupList::new("agent-mentions", FIELD)
         .anchor_rect(caret)
         .label("Pages to mention")
         .open(true)
@@ -313,8 +343,8 @@ fn file_chip(file: &Attachment, k: &Kit) -> El {
 // ── Context ──────────────────────────────────────────────────────────────────
 
 fn remove(k: &Kit, label: String, act: impl Fn(&mut Shell) + 'static) -> El {
-    tool(&icons::X, label)
-        .side(18.0)
+    tool(k, &icons::X, label)
+        .side(widgets::target(k, 18.0))
         .on_press(move |s: &mut Shell| act(s))
         .build(k)
 }
@@ -390,11 +420,12 @@ fn waits(message: &Message, k: &Kit) -> El {
         )
         .child(
             tool(
+                k,
                 &icons::X,
                 format!("Do not send: {}", message::preview(&words, 40)),
             )
             .help("Do not send")
-            .side(20.0)
+            .side(widgets::target(k, 20.0))
             .on_press(move |s: &mut Shell| {
                 let chat = chat(s);
                 if let Some(session) = &chat.open {

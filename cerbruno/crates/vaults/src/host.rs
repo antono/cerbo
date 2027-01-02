@@ -162,23 +162,16 @@ fn path_row(i: usize, path: &HostPath, k: &Kit) -> El {
     } else {
         "read only"
     };
-    row()
-        .key(format!("vaults-host-path-{i}"))
-        .role("listitem")
-        .label(format!("{shown}, {mode}"))
-        .w_full()
+    let name = text(shown.clone()).font(k.ty.ui).color(k.c.text_base);
+    // A finger cannot rest on the path to see all of it.
+    let name = if k.touch_controls() {
+        name.wrap_anywhere()
+    } else {
+        name.truncate()
+    };
+    let controls = row()
         .gap(8.0)
         .center_y()
-        .child(
-            text(shown.clone())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0)
-                .shrink()
-                .help(shown.clone()),
-        )
         .child(quiet("Write"))
         .child(
             Switch::new(path.write)
@@ -198,7 +191,18 @@ fn path_row(i: usize, path: &HostPath, k: &Kit) -> El {
                 .on_press(move |s: &mut Shell| remove(s, &gone))
                 .build(k)
                 .key(format!("vaults-host-remove-{i}")),
-        )
+        );
+    row()
+        .key(format!("vaults-host-path-{i}"))
+        .role("listitem")
+        .label(format!("{shown}, {mode}"))
+        .w_full()
+        .flex_wrap()
+        .gap(8.0)
+        .center_y()
+        // With less than that the controls go below.
+        .child(name.grow(1.0).min_w(160.0).help(shown.clone()))
+        .child(controls)
 }
 
 fn form(settings: &Settings, k: &Kit) -> El {

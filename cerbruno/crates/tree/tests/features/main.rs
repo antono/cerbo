@@ -5,6 +5,7 @@ mod changing;
 mod moving;
 mod rows;
 mod temporary;
+mod touch;
 mod trash;
 mod views;
 

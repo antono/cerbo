@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use cerbo_core::database::{Column, Table};
 use cerbo_core::database_edit::DatabaseEdit;
-use cerbruno_shell::{Colors, Confirm, How, Shell, Target, Width, icons, message};
+use cerbruno_shell::{Colors, Confirm, How, Shell, Target, Width, icons, message, widgets};
 use rune::{
     Align, Color, Cursor, Cx, El, GrowthSpec, Icon, TextStyle, Tx, col, el, icon, row, text,
 };
@@ -28,9 +28,26 @@ pub const KEY: &str = "data-grid";
 const SIDE: f32 = 20.0;
 /// The columns of the row menus and of "Add column".
 const EDGE: f32 = 34.0;
+/// The buttons in the grid and beside the tabs.
+const BUTTON: f32 = 28.0;
 /// Under these a column is not readable; longer texts wrap or are cut.
 const NARROWEST: f32 = 110.0;
 const WIDEST: f32 = 320.0;
+
+fn edge_width(k: &Kit) -> f32 {
+    widgets::target(k, EDGE)
+}
+
+/// The least height of a row: that of its button, and the line under it.
+fn row_height(k: &Kit) -> f32 {
+    widgets::target(k, 30.0) + 3.0
+}
+
+/// How wide a column is drawn. Its name keeps its room beside a button for a
+/// finger.
+fn column_width(k: &Kit, width: f32) -> f32 {
+    width + widgets::target(k, BUTTON) - BUTTON
+}
 
 fn tint(color: u32) -> Color {
     Color::srgb(color).alpha(0.12)
@@ -115,10 +132,11 @@ pub fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) -> El {
         .children((!warnings.is_empty()).then(|| line(&warnings).key("data-warnings")))
 }
 
-fn small_button(icon: &'static Icon, label: String, help: &str) -> IconButton {
+fn small_button(k: &Kit, icon: &'static Icon, label: String, help: &str) -> IconButton {
+    let side = widgets::target(k, BUTTON);
     IconButton::new(icon)
         .variant(IconButtonVariant::Ghost)
-        .size_px(28.0, 28.0)
+        .size_px(side, side)
         .label(label)
         .help(help.to_owned())
 }
@@ -136,13 +154,13 @@ fn tabs(d: &Databases, k: &Kit) -> El {
                 .help(format!("Each row is a {class}"))
                 .child(text(class.clone()).font(k.ty.small).color(k.c.text_base))
         });
-        let tab = row()
+        let mut tab = row()
             .key(format!("data-tab-{i}"))
             .role("tab")
             .label(table.name.clone())
             .a11y_selected(active)
             .focusable(true)
-            .h(36.0)
+            .h(widgets::target(k, 36.0))
             .px(10.0)
             .gap(6.0)
             .center_y()
@@ -167,8 +185,13 @@ fn tabs(d: &Databases, k: &Kit) -> El {
                     select_table(s, i);
                 }
             });
+        if k.touch_controls() {
+            // A short name alone is narrower than a finger.
+            tab = tab.min_w(widgets::target(k, 0.0));
+        }
         let menu = active.then(|| {
             let button = small_button(
+                k,
                 &icons::ELLIPSIS,
                 format!("Table {} actions", table.name),
                 "Table actions",
@@ -192,7 +215,7 @@ fn tabs(d: &Databases, k: &Kit) -> El {
             .child(tab)
             .children(menu)
     });
-    let add = small_button(&icons::PLUS, "Add table".to_owned(), "Add table")
+    let add = small_button(k, &icons::PLUS, "Add table".to_owned(), "Add table")
         .on_press(add_table)
         .build(k)
         .key("data-add-table");
@@ -212,13 +235,14 @@ fn tabs(d: &Databases, k: &Kit) -> El {
 
 fn grid(d: &Databases, table: &Table, k: &std::rc::Rc<Kit>) -> El {
     let (rows, k2) = (table.rows.len(), k.clone());
-    let width = 2.0 * EDGE + d.widths.iter().sum::<f32>();
+    let columns = d.widths.iter().map(|width| column_width(k, *width));
+    let width = 2.0 * edge_width(k) + columns.sum::<f32>();
     let lines = col()
         .key("data-rows")
         .growth(GrowthSpec::default())
         .virtual_rows(
             rows,
-            33.0,
+            row_height(k),
             |s: &Shell, i| {
                 let table = s.get::<Databases>().table();
                 match table.and_then(|t| t.ids.get(i)).filter(|id| !id.is_empty()) {
@@ -258,7 +282,7 @@ fn grid(d: &Databases, table: &Table, k: &std::rc::Rc<Kit>) -> El {
         .key("data-add-row")
         .role("button")
         .label("Add row")
-        .h(36.0)
+        .h(widgets::target(k, 36.0))
         .px(12.0)
         .gap(6.0)
         .center_y()
@@ -306,7 +330,7 @@ fn head(d: &Databases, table: &Table, k: &Kit) -> El {
     let fill = k.ext::<Colors>().sidebar;
     let edge = || {
         row()
-            .w(EDGE)
+            .w(edge_width(k))
             .center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
     };
@@ -315,6 +339,7 @@ fn head(d: &Databases, table: &Table, k: &Kit) -> El {
         let kind = look::type_label(column);
         let menu = Menu::Column(column.name.clone());
         let button = small_button(
+            k,
             &icons::ELLIPSIS,
             format!("Column {} actions", column.name),
             "Column actions",
@@ -333,7 +358,7 @@ fn head(d: &Databases, table: &Table, k: &Kit) -> El {
             .key(format!("data-head-{i}"))
             .role("columnheader")
             .label(format!("{} {kind}", column.name))
-            .w(*width)
+            .w(column_width(k, *width))
             .px(10.0)
             .py(5.0)
             .gap(4.0)
@@ -357,7 +382,7 @@ fn head(d: &Databases, table: &Table, k: &Kit) -> El {
             )
             .child(button)
     });
-    let add = small_button(&icons::PLUS, "Add column".to_owned(), "Add column")
+    let add = small_button(k, &icons::PLUS, "Add column".to_owned(), "Add column")
         .on_press(|s: &mut Shell, tx: &mut Tx| ColumnDialog::open(s, None, tx))
         .build(k)
         .key("data-add-column");
@@ -377,6 +402,7 @@ fn line(s: &Shell, at: usize, k: &Kit) -> Option<El> {
     let (table, around) = (d.table()?, around(s)?);
     let values = table.rows.get(at)?;
     let button = small_button(
+        k,
         &icons::ELLIPSIS,
         format!("Row {} actions", at + 1),
         "Row actions",
@@ -388,20 +414,20 @@ fn line(s: &Shell, at: usize, k: &Kit) -> Option<El> {
         .trigger(button)
         .build_trigger(k);
     let edge = row()
-        .w(EDGE)
+        .w(edge_width(k))
         .pt(2.0)
         .center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     let columns = table.columns.iter().zip(values).zip(&d.widths).enumerate();
     let cells = columns.map(|(i, ((column, value), width))| {
         let at = Cell { row: at, column: i };
-        cell(d, at, column, value, around, k).w(*width)
+        cell(d, at, column, value, around, k).w(column_width(k, *width))
     });
     Some(
         row()
             .role("row")
             .items_stretch()
-            .min_h(33.0)
+            .min_h(row_height(k))
             .child(edge.child(button))
             .children(cells.collect::<Vec<_>>()),
     )
@@ -417,7 +443,8 @@ fn cell(d: &Databases, at: Cell, column: &Column, value: &str, around: Around, k
         .role("gridcell")
         .a11y_selected(selected)
         .px(10.0)
-        .py(6.0)
+        // One line of text is in the middle of the row.
+        .py(6.0 + widgets::slop(k, 30.0))
         .border_sides([top, right, bottom, first], k.c.border_base)
         .cursor(Cursor::Default)
         .on_press(move |s: &mut Shell, tx: &mut Tx| {
@@ -483,7 +510,8 @@ fn cell(d: &Databases, at: Cell, column: &Column, value: &str, around: Around, k
                 .grow(1.0)
                 .min_w(0.0)
                 .flex_wrap()
-                .gap(4.0)
+                // A finger must not hit the link in the line above.
+                .gaps(4.0 + 2.0 * widgets::slop(k, 24.0), 4.0)
                 .children(chips.collect::<Vec<_>>()),
         )
     }
@@ -503,9 +531,13 @@ fn value_text(look: &CellLook, k: &Kit) -> El {
             shown.color(k.c.text_base)
         };
     };
+    let reach = widgets::slop(k, font().line_px());
     shown
         .role("link")
         .label(look.text.clone())
+        // A short word is narrower than a finger.
+        .min_w(widgets::target(k, 0.0) - 2.0 * reach)
+        .hit_slop(reach)
         .color(k.ext::<Colors>().link)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut Shell, tx: &mut Tx| match &opens {

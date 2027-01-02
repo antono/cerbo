@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use cerbo_core::agilo;
 use cerbo_core::rpc::AgentKind;
-use cerbruno_shell::{ChatItem, Lane, LinkStatus, Shell};
+use cerbruno_shell::{ChatItem, Lane, LinkStatus, Shell, widgets};
 use rune::{El, Icon, TextEdit, Tx, icon, row, text};
 use rune_kit::{ControlSize, CopyButton, IconButton, IconButtonVariant, Kit, SelectState};
 
@@ -202,13 +202,23 @@ fn look_for_agilo(s: &mut Shell, clock: f64, tx: &mut Tx) {
 }
 
 /// A small button with only an icon; its name is also its tooltip.
-pub fn tool(icon: &'static Icon, label: impl Into<String>) -> IconButton {
+pub fn tool(k: &Kit, icon: &'static Icon, label: impl Into<String>) -> IconButton {
     let label = label.into();
     IconButton::new(icon)
         .variant(IconButtonVariant::Ghost)
-        .side(28.0)
+        .side(widgets::target(k, 28.0))
         .help(label.clone())
         .label(label)
+}
+
+/// The height of a box that scrolls inside the feed. On a phone the feed itself
+/// is hardly higher than that, and a finger must find a place beside the box.
+pub fn box_height(k: &Kit, points: f32) -> f32 {
+    if k.touch_controls() {
+        points.min(120.0)
+    } else {
+        points
+    }
 }
 
 /// Copies `value`. `key` is unique in the window.
@@ -250,7 +260,7 @@ pub fn chip(k: &Kit) -> El {
         .role("listitem")
         .shrink()
         .min_w(0.0)
-        .h(24.0)
+        .h(widgets::target(k, 24.0))
         .px(6.0)
         .gap(4.0)
         .center_y()
@@ -285,7 +295,7 @@ pub fn fold(what: String, label: &str, open: bool, k: &Kit) -> El {
         .center_y()
         .gap(4.0)
         .px(4.0)
-        .h(22.0)
+        .h(widgets::target(k, 22.0))
         .radius(k.radius.sm)
         .hover_fill(k.c.hover)
         .on_press(move |s: &mut Shell| panel(s).toggle(&what))

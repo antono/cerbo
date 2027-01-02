@@ -93,7 +93,7 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         return;
     };
     let k = cx.kit();
-    let (w, h) = cx.window_size();
+    let (w, h) = widgets::room(cx);
     let width = WIDTH.min(w - 32.0);
     let panel = col()
         .key("vaults-selector")
@@ -101,6 +101,8 @@ pub(crate) fn view(s: &Shell, cx: &mut Cx<Shell>, layer: &mut Vec<El>) {
         .label("Switch Vault")
         .absolute(((w - width) / 2.0).round(), (h * 0.2).round())
         .w(width)
+        // The list gives way before the buttons leave the window.
+        .max_h(h * 0.8 - 16.0)
         .fill(k.c.bg_base)
         .border(1.0, k.c.border_base)
         .radius(10.0)
@@ -133,7 +135,7 @@ fn head(k: &Kit) -> El {
                 .grow(1.0),
         )
         .child(
-            Button::new("Esc")
+            Button::new(if k.touch_controls() { "Close" } else { "Esc" })
                 .variant(ButtonVariant::Ghost)
                 .help("Close (Esc)")
                 .on_press(close)
@@ -152,6 +154,8 @@ fn rows(s: &Shell, at: usize, height: f32, k: &Kit) -> El {
         .label("Vaults")
         .w_full()
         .max_h(height)
+        .shrink()
+        .min_h(0.0)
         .px(8.0)
         .py(8.0)
         .gap(2.0)
