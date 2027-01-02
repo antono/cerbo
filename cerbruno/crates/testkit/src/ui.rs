@@ -10,7 +10,7 @@ use rune::clipboard::{self, MemoryClipboard};
 use rune::memo::MemoVerifyMode;
 use rune::{
     CloseResponse, ElementInfo, Env, FileDialogKind, Ime, Key, KeyEvent, Mods, PathAction,
-    PhysicalInput, PhysicalKeyCode, Runtime,
+    PhysicalInput, PhysicalKeyCode, Runtime, TouchPhase,
 };
 
 use crate::{TestHome, TestVault};
@@ -19,12 +19,17 @@ const SIZE: (f32, f32) = (1100.0, 760.0);
 /// How long [`Ui::until`] waits for threads and other programs.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// A place in the window.
+type Point = (f32, f32);
+
 pub struct Ui {
     /// For what this driver has no word for yet.
     pub rt: Runtime<Shell>,
     backend: Backend,
     clipboard: MemoryClipboard,
     outside: Outside,
+    /// The seconds of all frames so far, for the fingers.
+    time: f64,
 }
 
 /// What the app asked the system to show since it started. Notifications are
@@ -100,6 +105,7 @@ impl Ui {
             backend,
             clipboard,
             outside: Outside::default(),
+            time: 0.0,
         };
         ui.frame(0.0);
         ui
@@ -111,6 +117,7 @@ impl Ui {
     /// inside a widget of rune-kit, which repeats them.
     pub fn frame(&mut self, dt: f64) {
         self.rt.frame(dt);
+        self.time += dt;
         let plugins = self.shell().plugins();
         let of_app = |key: &str| {
             let owner = key.split('-').next();
@@ -292,6 +299,44 @@ impl Ui {
     pub fn drag(&mut self, from: (&str, &str), to: (&str, &str)) {
         let (from, to) = (self.middle(from.0, from.1), self.middle(to.0, to.1));
         self.drag_at(from, to);
+    }
+
+    /// One of several fingers comes down, moves or goes up.
+    pub fn finger(&mut self, id: u64, phase: TouchPhase, (x, y): (f32, f32)) {
+        self.rt.touch(id, phase, x, y, self.time);
+        self.frame(1.0 / 60.0);
+    }
+
+    /// Move fingers that are down in small steps, all at the same time. Each
+    /// goes from its first place to its second one.
+    pub fn move_fingers(&mut self, fingers: &[(u64, Point, Point)]) {
+        const STEPS: u8 = 8;
+        for step in 1..=STEPS {
+            let part = f32::from(step) / f32::from(STEPS);
+            let at = |a: f32, b: f32| a + (b - a) * part;
+            for (id, from, to) in fingers {
+                let (x, y) = (at(from.0, to.0), at(from.1, to.1));
+                self.rt.touch(*id, TouchPhase::Moved, x, y, self.time);
+            }
+            self.frame(1.0 / 60.0);
+        }
+    }
+
+    pub fn tap_at(&mut self, at: (f32, f32)) {
+        self.finger(1, TouchPhase::Started, at);
+        self.finger(1, TouchPhase::Ended, at);
+    }
+
+    pub fn tap(&mut self, role: &str, name: &str) {
+        let at = self.middle(role, name);
+        self.tap_at(at);
+    }
+
+    /// Drag with one finger.
+    pub fn swipe(&mut self, from: (f32, f32), to: (f32, f32)) {
+        self.finger(1, TouchPhase::Started, from);
+        self.move_fingers(&[(1, from, to)]);
+        self.finger(1, TouchPhase::Ended, to);
     }
 
     /// Drag from place to place, in small steps as a hand does.

@@ -1,7 +1,7 @@
 use cerbo_core::canvas::{Canvas, Edge, Node};
 use cerbruno_shell::{MarkdownSpec, Mode, Plugin};
 use cerbruno_testkit::covers;
-use rune::{Cx, El, MagnifyEvent, PhysicalInput, Tx};
+use rune::{Cx, El, MagnifyEvent, PhysicalInput, TouchPhase, Tx};
 use rune_kit::{KitCx, Markdown};
 use serde_json::json;
 
@@ -1518,4 +1518,305 @@ fn a_new_canvas_is_named_and_filled() {
     app.finish("Add");
     app.until_saved("the card", |c| c.nodes.len() == 1);
     assert!(!app.ui.says("An empty canvas."));
+}
+
+// Fingers and phone-sized windows.
+
+/// The place on the board that is drawn at this one, seen from card `a`.
+fn from_a(app: &App, (x, y): (f32, f32)) -> [f32; 2] {
+    let [ax, ay, ..] = app.place("a");
+    [(x - ax) / app.zoom(), (y - ay) / app.zoom()]
+}
+
+/// [`three`] from farther away, so that all of it stays on screen in a pinch.
+fn far(mode: Mode) -> App {
+    let mut app = three(mode);
+    for _ in 0..3 {
+        app.ui.click("button", "Zoom out");
+    }
+    app.ui.frame(0.6);
+    app
+}
+
+/// Empty board between the cards of [`three`].
+fn nowhere(app: &App) -> (f32, f32) {
+    (app.middle("b").0, app.middle("c").1)
+}
+
+#[test]
+fn a_finger_moves_the_board() {
+    let mut app = three(Mode::Read);
+    for mode in [Mode::Read, Mode::Write] {
+        app.set_mode(mode);
+        let before = app.file(FILE);
+        let (from, a) = (nowhere(&app), app.place("a"));
+        app.ui.swipe(from, (from.0 - 60.0, from.1 - 90.0));
+        let moved = app.place("a");
+        assert!(all_close(moved, [a[0] - 60.0, a[1] - 90.0, a[2], a[3]]));
+        app.let_time_pass();
+        assert_eq!(app.file(FILE), before);
+        app.ui.click("button", "Fit view");
+    }
+}
+
+#[test]
+fn a_finger_moves_a_card_but_not_while_reading() {
+    let mut app = three(Mode::Write);
+    let (from, zoom) = (app.middle("a"), app.zoom());
+    app.ui.swipe(from, (from.0, from.1 + 100.0 * zoom));
+    app.until_saved("the move", |c| c.nodes[0].y != 0.0);
+    let card = app.stored_card("a");
+    assert!((card.y - 100.0).abs() <= 1.0 && card.x == 0.0, "{card:?}");
+
+    app.set_mode(Mode::Read);
+    let (from, before) = (app.middle("a"), app.file(FILE));
+    app.ui.swipe(from, (from.0 + 50.0, from.1));
+    app.let_time_pass();
+    assert!(
+        close_to(app.middle("a").0, from.0 + 50.0),
+        "the board moves"
+    );
+    assert_eq!(app.file(FILE), before);
+}
+
+#[test]
+fn taps_select_and_edit() {
+    let mut app = three(Mode::Write);
+    app.ui.tap_at(app.middle("a"));
+    assert!(app.is_picked("Text: a") && app.can("Delete"));
+    app.ui.frame(0.6);
+    app.ui.tap_at(nowhere(&app));
+    assert!(!app.is_picked("Text: a"));
+    app.ui.frame(0.6);
+
+    // The second tap is never at the same place.
+    let (x, y) = app.middle("b");
+    app.ui.tap_at((x, y));
+    app.ui.tap_at((x + 7.0, y + 6.0));
+    app.ui.frame(0.5);
+    assert!(app.has_dialog());
+}
+
+#[test]
+fn a_tap_on_a_title_opens_the_object() {
+    let mut app = board(Mode::Read);
+    let title = app.ui.rt.elements().into_iter();
+    let mut title = title.filter(|e| e.role == "link" && e.key.as_deref() == Some("title"));
+    let [x, y, w, h] = title.next().expect("a card of an object").rect;
+    let canvas = app.object.clone();
+    app.ui.tap_at((x + w / 2.0, y + h / 2.0));
+    app.ui.until("the object is open", |s| {
+        s.target().uuid().is_some_and(|u| u != canvas)
+    });
+}
+
+#[test]
+fn two_fingers_zoom_and_move_the_board() {
+    let mut app = far(Mode::Read);
+    let (x, y) = nowhere(&app);
+    let (left, right) = ((x - 50.0, y), (x + 50.0, y));
+    let (held, zoom) = (from_a(&app, (x, y)), app.zoom());
+    app.ui.finger(1, TouchPhase::Started, left);
+    app.ui.finger(2, TouchPhase::Started, right);
+    // Apart, and both of them down.
+    let (to_left, to_right) = ((x - 100.0, y + 40.0), (x + 100.0, y + 40.0));
+    app.ui
+        .move_fingers(&[(1, left, to_left), (2, right, to_right)]);
+    app.ui.finger(1, TouchPhase::Ended, to_left);
+    app.ui.finger(2, TouchPhase::Ended, to_right);
+    let by = app.zoom() / zoom;
+    assert!((1.5..=2.1).contains(&by), "zoomed by {by}");
+    // What was between the fingers still is, but for where they began.
+    let now = from_a(&app, (x, y + 40.0));
+    let off = (now[0] - held[0]).hypot(now[1] - held[1]) * app.zoom();
+    assert!(off < 20.0, "{off} points away");
+}
+
+#[test]
+fn a_second_finger_goes_on_where_the_board_is() {
+    let mut app = far(Mode::Read);
+    for mode in [Mode::Read, Mode::Write] {
+        app.set_mode(mode);
+        let from = nowhere(&app);
+        let to = (from.0 - 80.0, from.1 - 60.0);
+        let zoom = app.zoom();
+        app.ui.finger(1, TouchPhase::Started, from);
+        app.ui.move_fingers(&[(1, from, to)]);
+        let moved = app.place("a");
+        let second = (to.0 + 80.0, to.1);
+        app.ui.finger(2, TouchPhase::Started, second);
+        assert!(all_close(app.place("a"), moved), "the board jumped");
+        let apart = (second.0 + 80.0, second.1);
+        app.ui.move_fingers(&[(1, to, to), (2, second, apart)]);
+        app.ui.finger(2, TouchPhase::Ended, apart);
+        app.ui.finger(1, TouchPhase::Ended, to);
+        assert!(app.zoom() > zoom * 1.3);
+        app.ui.click("button", "Fit view");
+        for _ in 0..3 {
+            app.ui.click("button", "Zoom out");
+        }
+    }
+}
+
+#[test]
+fn a_pinch_on_a_card_leaves_it_alone() {
+    let mut app = far(Mode::Write);
+    app.click_card("b");
+    let (before, zoom) = (app.file(FILE), app.zoom());
+    let (x, y) = app.middle("a");
+    // The first finger even drags the card a little.
+    let (one, dragged) = ((x - 20.0, y), (x - 20.0, y + 15.0));
+    app.ui.finger(1, TouchPhase::Started, one);
+    app.ui.move_fingers(&[(1, one, dragged)]);
+    let (two, apart) = ((x + 20.0, y), (x + 120.0, y));
+    app.ui.finger(2, TouchPhase::Started, two);
+    app.ui
+        .move_fingers(&[(1, dragged, dragged), (2, two, apart)]);
+    app.ui.finger(1, TouchPhase::Ended, dragged);
+    app.ui.finger(2, TouchPhase::Ended, apart);
+    assert!(app.zoom() > zoom * 1.3);
+    assert!(!app.is_picked("Text: a") && app.is_picked("Text: b"));
+    app.let_time_pass();
+    assert_eq!(app.file(FILE), before);
+}
+
+#[test]
+fn a_finger_catches_handles_and_corners_from_beside_them() {
+    let mut app = three(Mode::Write);
+    app.ui.tap_at(app.middle("a"));
+    app.ui.frame(0.6);
+    // Farther away than a mouse may be.
+    let (x, y) = app.on("a", [1.0, 0.5]);
+    let to = app.middle("c");
+    app.ui.swipe((x + 15.0, y), to);
+    app.until_saved("the edge", |c| c.edges.len() == 3);
+    let edge = app.stored().edges.pop().unwrap();
+    assert_eq!((&*edge.from_node, &*edge.to_node), ("a", "c"));
+    assert_eq!(edge.from_side.as_deref(), Some("right"));
+
+    app.ui.frame(0.6);
+    let ((x, y), zoom) = (app.on("a", [1.0, 1.0]), app.zoom());
+    let corner = (x + 12.0, y + 12.0);
+    let pulled = (corner.0 + 50.0 * zoom, corner.1 + 40.0 * zoom);
+    app.ui.swipe(corner, pulled);
+    app.until_saved("the size", |c| c.nodes[0].width != 200.0);
+    let card = app.stored_card("a");
+    let sized = (card.width - 250.0).abs() <= 1.0 && (card.height - 140.0).abs() <= 1.0;
+    assert!(sized, "{card:?}");
+}
+
+#[test]
+fn the_middle_of_a_small_card_moves_it() {
+    let mut app = three(Mode::Write);
+    for _ in 0..6 {
+        app.ui.click("button", "Zoom out");
+    }
+    app.ui.frame(0.6);
+    assert!(app.place("a")[3] < 44.0, "smaller than a finger");
+    app.ui.tap_at(app.middle("a"));
+    app.ui.frame(0.6);
+    let (x, y) = app.middle("a");
+    app.ui.swipe((x, y), (x, y + 30.0));
+    app.until_saved("the move", |c| c.nodes[0].y != 0.0);
+    let card = app.stored_card("a");
+    assert_eq!((card.width, card.height), (200.0, 100.0));
+    assert_eq!(app.stored().edges.len(), 2);
+}
+
+const TOOLS: [&str; 8] = [
+    "Add text",
+    "Add object",
+    "Add link",
+    "Edit",
+    "Delete",
+    "Zoom in",
+    "Zoom out",
+    "Fit view",
+];
+
+impl App {
+    /// All of these buttons are on screen, and large enough for a finger.
+    fn reaches(&self, buttons: &[&str], [width, height]: [f32; 2], least: f32) {
+        for name in buttons {
+            let mut found = self.ui.rt.find_all_by_role("button", name);
+            let button = found.pop().unwrap_or_else(|| panic!("no {name}"));
+            let [x, y, w, h] = button.rect;
+            let inside = x >= 0.0 && y >= 0.0 && x + w <= width && y + h <= height;
+            assert!(
+                inside && button.visible == button.rect,
+                "{name}: {button:?}"
+            );
+            assert!(w >= least && h >= least, "{name} is {w} by {h}");
+        }
+    }
+}
+
+#[test]
+fn a_phone_sized_window_has_everything() {
+    const PHONE: [f32; 2] = [360.0, 640.0];
+    let mut app = three(Mode::Write);
+    app.ui.resize(PHONE[0], PHONE[1]);
+    app.ui.frame(0.5);
+    app.reaches(&TOOLS, PHONE, 36.0);
+    let [x, _, w, h] = app.ui.look(BOARD).rect;
+    assert!(
+        x == 0.0 && w == PHONE[0] && h > PHONE[1] / 2.0,
+        "{w} by {h}"
+    );
+
+    app.ui.tap("button", "Add text");
+    app.ui.frame(0.5);
+    app.write("Idea");
+    app.reaches(&["Cancel", "Add"], PHONE, 0.0);
+    app.ui.tap("button", "Add");
+    app.ui.frame(0.5);
+    assert!(!app.has_dialog() && app.is_picked("Text: Idea"));
+    app.until_stored(FILE, "Idea");
+    app.reaches(&TOOLS, PHONE, 36.0);
+}
+
+#[test]
+fn every_dialog_is_reached_in_a_low_window() {
+    const LOW: [f32; 2] = [360.0, 300.0];
+    let mut app = three(Mode::Write);
+    app.ui.resize(360.0, 640.0);
+    app.ui.frame(0.5);
+    app.ui.tap("button", "Fit view");
+    app.ui.frame(0.6);
+    // For the two that change what is there, a double tap opens the dialog.
+    let text = app.middle("a");
+    let other = app.middle("b");
+    let edge = ((text.0 + other.0) / 2.0, text.1);
+    for at in [text, edge] {
+        app.ui.tap_at(at);
+        app.ui.tap_at(at);
+        app.ui.frame(0.5);
+        assert!(app.has_dialog(), "{at:?}");
+        app.ui.resize(LOW[0], LOW[1]);
+        app.ui.frame(0.5);
+        app.reaches(&["Cancel", "Save"], LOW, 0.0);
+        app.ui.tap("button", "Cancel");
+        app.ui.frame(0.5);
+        app.ui.resize(360.0, 640.0);
+        app.ui.frame(0.6);
+    }
+    let dialogs: [(&str, &[&str]); 3] = [
+        ("Add text", &["Cancel", "Add"]),
+        ("Add object", &["Cancel"]),
+        ("Add link", &["Cancel", "Add"]),
+    ];
+    for (tool, buttons) in dialogs {
+        app.ui.tap("button", tool);
+        app.ui.frame(0.5);
+        assert!(app.has_dialog(), "{tool}");
+        // A keyboard on screen leaves as much.
+        app.ui.resize(LOW[0], LOW[1]);
+        app.ui.frame(0.5);
+        app.reaches(buttons, LOW, 0.0);
+        app.ui.tap("button", "Cancel");
+        app.ui.frame(0.5);
+        assert!(!app.has_dialog(), "{tool}");
+        app.ui.resize(360.0, 640.0);
+        app.ui.frame(0.5);
+    }
 }

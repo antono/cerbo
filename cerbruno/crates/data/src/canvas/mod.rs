@@ -199,8 +199,8 @@ pub fn on_event(s: &mut Shell, event: &Event) {
         Event::ModeChanged(Mode::Read) => {
             dialogs::put_away(s);
             let d = state_mut(s);
-            d.selected = Picked::default();
             input::put_back(d);
+            d.selected = Picked::default();
         }
         Event::CloseDialogs => dialogs::put_away(s),
         _ => {}

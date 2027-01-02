@@ -17,6 +17,10 @@ use super::{Canvases, dialogs, editing, state, state_mut, view};
 const STILL: f32 = 3.0;
 /// How near to a handle or a line the pointer has to be, in points on screen.
 const NEAR: f64 = 8.0;
+/// The same for a finger, which covers what it points at.
+const NEAR_FINGER: f64 = 22.0;
+/// A finger that moves the board should seldom catch a line.
+const NEAR_LINE: f64 = 12.0;
 /// How near to the handle of another card a new edge has to end.
 const CATCH: f64 = 20.0;
 
@@ -62,6 +66,8 @@ pub struct Gesture {
     /// The board and the view before it, to put them back.
     pub before: Canvas,
     camera: Camera,
+    /// What was selected before a finger came down; none for a mouse.
+    touch: Option<Picked>,
     /// The pointer went far enough for a drag.
     moved: bool,
 }
@@ -100,11 +106,19 @@ impl Canvases {
     }
 }
 
-/// End the gesture as if it never was.
+/// End the gesture as if it never was. When a second finger ends that of the
+/// first, the view stays, or the board would jump under the fingers.
 pub fn put_back(d: &mut Canvases) {
-    if let Some(gesture) = d.gesture.take() {
-        d.board = gesture.before;
-        d.camera = gesture.camera;
+    let Some(gesture) = d.gesture.take() else {
+        return;
+    };
+    d.board = gesture.before;
+    match gesture.touch {
+        Some(selected) => {
+            d.selected = selected;
+            d.selected.keep_in(&d.board);
+        }
+        None => d.camera = gesture.camera,
     }
 }
 
@@ -112,7 +126,7 @@ pub fn on_drag(s: &mut Shell, drag: &mut Drag, tx: &mut Tx) {
     let at = [f64::from(drag.x), f64::from(drag.y)];
     match drag.phase {
         Phase::Down => {
-            press(s, at, drag.press_mods(), drag.clicks);
+            press(s, at, drag);
             // The keys are about what is selected here.
             tx.focus(view::KEY, false);
         }
@@ -126,13 +140,17 @@ pub fn on_drag(s: &mut Shell, drag: &mut Drag, tx: &mut Tx) {
     }
 }
 
-fn press(s: &mut Shell, at: [f64; 2], mods: Mods, clicks: u32) {
+fn press(s: &mut Shell, at: [f64; 2], drag: &Drag) {
     let editing = editing(s);
     let d = state_mut(s);
     let place = d.camera.to_board(at);
+    let touch = drag.touch().then(|| d.selected.clone());
     let does = if editing {
-        let near = NEAR / d.camera.zoom;
-        begin(d, place, near, mods, clicks)
+        let reach = Reach {
+            zoom: d.camera.zoom,
+            finger: drag.touch(),
+        };
+        begin(d, place, reach, drag.press_mods(), drag.clicks)
     } else {
         Does::Pan
     };
@@ -140,24 +158,54 @@ fn press(s: &mut Shell, at: [f64; 2], mods: Mods, clicks: u32) {
         does,
         before: d.board.clone(),
         camera: d.camera,
+        touch,
         moved: false,
     });
 }
 
+/// How near to something a press has to be, on the board.
+#[derive(Clone, Copy)]
+struct Reach {
+    zoom: f64,
+    finger: bool,
+}
+
+impl Reach {
+    /// To a handle or corner. The middle of a card stays free for a finger,
+    /// however small the card is drawn.
+    fn to_handle(self, card: Rect) -> f64 {
+        let mouse = NEAR / self.zoom;
+        if self.finger {
+            (NEAR_FINGER / self.zoom).min((card.w.min(card.h) / 4.0).max(mouse))
+        } else {
+            mouse
+        }
+    }
+
+    fn to_line(self) -> f64 {
+        (if self.finger { NEAR_LINE } else { NEAR }) / self.zoom
+    }
+}
+
 /// What a press at `at` begins in edit mode; it selects what is there.
-fn begin(d: &mut Canvases, at: [f64; 2], near: f64, mods: Mods, clicks: u32) -> Does {
+fn begin(d: &mut Canvases, at: [f64; 2], reach: Reach, mods: Mods, clicks: u32) -> Does {
     let more = mods.shift || mods.cmd;
     // The cards from the top, each with its handles.
     let cards = d.board.nodes.iter().rev().filter(|n| !board::is_group(n));
     for card in cards {
         let rect = Rect::of(card);
+        let near = reach.to_handle(rect);
         if let Some(grip) = grip_at(d, card, at, near) {
             let card = card.id.clone();
             return Does::Resize { card, grip };
         }
-        if d.has_handles(card)
-            && let Some(side) = side_at(rect, at, near)
-        {
+        // A finger has no hover that shows the handles before it comes down.
+        let handles = if reach.finger {
+            d.selected.cards.contains(&card.id)
+        } else {
+            d.has_handles(card)
+        };
+        if handles && let Some(side) = side_at(rect, at, near) {
             let from = card.id.clone();
             return Does::Connect { from, side, to: at };
         }
@@ -167,12 +215,14 @@ fn begin(d: &mut Canvases, at: [f64; 2], near: f64, mods: Mods, clicks: u32) -> 
             return Does::Move;
         }
     }
-    let on = |edge: &&Edge| Curve::of(&d.board, edge).is_some_and(|c| c.distance(at) <= near);
+    let on =
+        |edge: &&Edge| Curve::of(&d.board, edge).is_some_and(|c| c.distance(at) <= reach.to_line());
     if let Some(id) = d.board.edges.iter().rev().find(on).map(|e| e.id.clone()) {
         pick(d, Picked::edge(&id), more, clicks);
         return Does::Pan;
     }
     for group in board::groups(&d.board).into_iter().rev() {
+        let near = reach.to_handle(Rect::of(group));
         if let Some(grip) = grip_at(d, group, at, near) {
             let card = group.id.clone();
             return Does::Resize { card, grip };
