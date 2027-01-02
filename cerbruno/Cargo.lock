@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "cerbo-rune-android"
-version = "0.2.23"
+version = "0.3.2"
 dependencies = [
  "cerbo-core",
  "cerboid",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "cerboid"
-version = "0.2.23"
+version = "0.3.2"
 dependencies = [
  "cerbo-core",
  "chrono",
