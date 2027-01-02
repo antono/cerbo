@@ -59,12 +59,38 @@ async function openCloneDialog() {
   const search = $('.search-modal .search-input');
   await search.waitForDisplayed({ timeout: 10_000 });
   await browser.keys('clone'.split(''));
+  // The first command is selected before the typed text filters the list.
   await browser.waitUntil(
-    () => browser.execute(() => document.querySelector('.search-modal .command-item.selected')?.getAttribute('data-action')),
-    { timeout: 10_000, timeoutMsg: 'no command selected' },
-  ).then((id) => expect(id).toBe('vault.clone'));
+    () => browser.execute(() => document.querySelector('.search-modal .command-item.selected')?.getAttribute('data-action') === 'vault.clone'),
+    { timeout: 10_000, timeoutMsg: 'the command "vault.clone" was not selected' },
+  );
   await browser.keys('Enter');
   await dialog().waitForDisplayed({ timeout: 10_000 });
+}
+
+/**
+ * Press Clone once it can be hit: the hints under the fields come and go with
+ * what was typed, and each moves the button.
+ */
+async function submit() {
+  let covered = '';
+  let place = '';
+  const ready = async () => {
+    const now = await browser.execute(() => {
+      const button = document.querySelector('[data-testid="clone-submit"]') as HTMLButtonElement;
+      const box = button.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return { free: !button.disabled && button.contains(top), top: top?.outerHTML.slice(0, 137) ?? '', place: `${box.left},${box.top}` };
+    });
+    covered = now.top;
+    const still = now.place === place;
+    place = now.place;
+    return now.free && still;
+  };
+  await browser.waitUntil(ready, { timeout: 10_000, interval: 50 }).catch(() => {
+    throw new Error(`the Clone button cannot be pressed; at its place: ${covered}`);
+  });
+  await field('clone-submit').click();
 }
 
 async function fill(url: string, path: string) {
@@ -76,9 +102,44 @@ function registry(): string {
   return readFileSync(join(sessionRoot(), 'config', 'cerbo', 'vaults.toml'), 'utf8');
 }
 
+/**
+ * Wait until the vault cloned to `target` is open. The dialog closes before
+ * that: the loading screen then takes clicks, and the editor takes the focus
+ * (and the keys typed for the command palette) when it puts the caret back.
+ */
+async function waitForOpened(target: string) {
+  await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+  const statePath = join(sessionRoot(), 'cache', 'cerbo', 'state.toml');
+  const isActive = () => {
+    const config = join(target, 'cerbo.toml');
+    if (!existsSync(config) || !existsSync(statePath)) return false;
+    const id = /^id = "(.*)"$/m.exec(readFileSync(config, 'utf8'))?.[1];
+    return !!id && readFileSync(statePath, 'utf8').includes(`activeVaultId = "${id}"`);
+  };
+  const isShown = () =>
+    browser.execute(() => {
+      const page = document.querySelector('.page-editor') as HTMLElement | null;
+      if (!page || document.querySelector('.loading-overlay')) return false;
+      return !page.classList.contains('write-mode') || page.dataset.caretRestored === page.dataset.page;
+    });
+  await browser.waitUntil(async () => isActive() && (await isShown()), {
+    timeout: 30_000,
+    timeoutMsg: `the vault cloned to ${target} did not open`,
+  });
+}
+
 describe('add vault from git', () => {
   before(async () => {
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
+  });
+
+  // A dialog left open by a failed test would take the keys of the next ones.
+  afterEach(async function () {
+    if (this.currentTest?.state !== 'failed') return;
+    for (let i = 0; i < 3 && (await $('.search-modal, [data-testid="clone-vault-dialog"]').isExisting()); i++) {
+      await browser.keys('Escape');
+      await browser.pause(300);
+    }
   });
 
   it('clones a vault repository, registers it with its id and opens it', async () => {
@@ -88,9 +149,9 @@ describe('add vault from git', () => {
     await fill(bare, target);
     // The name defaults to the folder's.
     await expect(field('clone-name')).toHaveValue('notes');
-    await field('clone-submit').click();
+    await submit();
 
-    await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+    await waitForOpened(target);
     await $('.page-list .page-btn').waitForDisplayed({ timeout: 30_000 });
     // The cloned vault is the active one now.
     const statePath = join(sessionRoot(), 'cache', 'cerbo', 'state.toml');
@@ -112,7 +173,7 @@ describe('add vault from git', () => {
     const before = registry();
     await openCloneDialog();
     await fill(bare, second);
-    await field('clone-submit').click();
+    await submit();
 
     const error = field('clone-error');
     await error.waitForDisplayed({ timeout: 30_000 });
@@ -129,14 +190,14 @@ describe('add vault from git', () => {
     const target = join(sessionRoot(), 'cloned', 'fresh.cerbo');
     await openCloneDialog();
     await fill(bare, target);
-    await field('clone-submit').click();
+    await submit();
 
     await field('clone-empty-repository').waitForDisplayed({ timeout: 30_000 });
     // Nothing is kept until the person confirms.
     expect(existsSync(target)).toBe(false);
     await field('clone-init-confirm').click();
 
-    await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+    await waitForOpened(target);
     await browser.waitUntil(() => existsSync(join(target, 'cerbo.toml')), { timeout: 10_000, timeoutMsg: 'no vault was made' });
     const id = /^id = "(.*)"$/m.exec(readFileSync(join(target, 'cerbo.toml'), 'utf8'))?.[1];
     expect(id).toBeTruthy();
@@ -154,7 +215,7 @@ describe('add vault from git', () => {
       try {
         await openCloneDialog();
         await fill(bare, target);
-        await field('clone-submit').click();
+        await submit();
 
         await field('clone-spinner').waitForDisplayed({ timeout: 10_000 });
         await expect(field('clone-stage')).toHaveText(/^(Connecting|Receiving|Resolving)…$/);
@@ -174,7 +235,7 @@ describe('add vault from git', () => {
           }
         }
 
-        await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+        await waitForOpened(target);
         expect(registry()).toContain(target);
       } finally {
         if (size === 'phone') await asDesktop();
@@ -215,13 +276,13 @@ describe('add vault from git', () => {
       await openCloneDialog();
       await fill(server.url(bare), target);
       await expect(field('clone-url-kind-ssh')).toHaveAttribute('data-state', 'on');
-      await field('clone-submit').click();
+      await submit();
 
       await field('ssh-host-dialog').waitForDisplayed({ timeout: 30_000 });
       expect(await field('ssh-host-fingerprint').getText()).toBe(server.fingerprint());
       await field('ssh-host-trust').click();
 
-      await dialog().waitForExist({ reverse: true, timeout: 30_000 });
+      await waitForOpened(target);
       await browser.waitUntil(() => existsSync(join(target, 'cerbo.toml')), { timeout: 10_000, timeoutMsg: 'nothing was cloned' });
       expect(readFileSync(join(target, 'cerbo.toml'), 'utf8')).toContain(id);
       expect(git(target, 'remote', 'get-url', 'origin').trim()).toBe(server.url(bare));
