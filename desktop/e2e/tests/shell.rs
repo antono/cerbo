@@ -191,7 +191,7 @@ fn the_edges_make_the_panes_wider_and_the_page_keeps_its_room() {
     let (_, wider) = edges(&app, "sidebar");
     assert!((wider - tree - 60.0).abs() <= 4.0, "{wider}");
     let (panel, end) = edges(&app, "right-panel");
-    assert!((280.0..=286.0).contains(&(end - panel)), "the standard width: {panel} {end}");
+    assert!((320.0..=326.0).contains(&(end - panel)), "the standard width: {panel} {end}");
     app.drag((panel + 3.0, 400.0), (panel - 97.0, 400.0));
     let (left, _) = edges(&app, "right-panel");
     assert!((panel - left - 100.0).abs() <= 4.0, "{left}");
@@ -277,6 +277,31 @@ fn the_tabs_have_names_keys_and_badges() {
         assert!(tooltip(&app, name).is_some(), "{name}");
         app.screenshot(&format!("shell-tabs-{state}.png"));
     }
+}
+
+#[test]
+fn the_tabs_stand_beside_the_close_button_and_the_title_below() {
+    let app = start();
+    app.key("ctrl+shift+\\");
+    app.get("area-shell-links");
+    let check = || {
+        let bounds = |name: &str| app.get(name).bounds();
+        let middle = |[_, y, _, h]: [f64; 4]| y + h / 2.0;
+        let (tabs, header, title) = (bounds("right-tabs"), bounds("right-header"), bounds("right-title"));
+        assert!((middle(tabs) - middle(header)).abs() <= 1.0, "{tabs:?} in {header:?}");
+        assert!(middle(title) > header[1] + header[3], "{title:?} under {header:?}");
+        assert_eq!(app.get("right-title").text(), "Links");
+        app.expect_on_screen("right-tab-history");
+        app.expect_on_screen("right-title");
+    };
+    check();
+    app.screenshot("shell-right-panel.png");
+    app.as_phone();
+    // It covers the page there, so it does not stay open.
+    app.gone("right-tabs");
+    app.key("ctrl+shift+\\");
+    check();
+    app.screenshot("shell-right-panel-phone.png");
 }
 
 #[test]

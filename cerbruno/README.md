@@ -2,7 +2,7 @@
 
 An experimental native desktop app for Cerbo vaults, drawn on the GPU with
 [Rune](https://github.com/anomalyco/rune): no webview, no HTML. It lives beside
-`cerbo-desktop`, which stays the main app. Both use the same `core` library, the
+`cerbo-tauri`, which stays the main app. Both use the same `core` library, the
 same vaults and the same daemon, `cerboid`, and can run at the same time.
 
 The program and its Nix package are called `cerbo-rune`; `cerbruno` is the name of the
@@ -177,9 +177,9 @@ took 9.9 ms or more. The limit of the spec there is 16 ms.
 
 Measured on 2026-12-31 on a Ryzen 9 7900X with its integrated GPU: release build, a
 vault with one page that both apps opened, a headless Wayland compositor at 1100×760.
-`cerbo-desktop` is 0.2.21.
+`cerbo-tauri` is 0.2.21.
 
-| | cerbruno | cerbo-desktop |
+| | cerbruno | cerbo-tauri |
 |---|---|---|
 | Window opens | 40 to 48 ms | 126 to 576 ms |
 | Page text is on screen | 67 to 85 ms | 475 to 1107 ms |
@@ -187,7 +187,7 @@ vault with one page that both apps opened, a headless Wayland compositor at 1100
 | Program | 86 MiB | 49 MiB |
 
 These are ten starts of each app with warm file caches. The memory leaves out the first
-start of each series, which took up to 209 and 380 MiB. `cerbo-desktop` starts either in
+start of each series, which took up to 209 and 380 MiB. `cerbo-tauri` starts either in
 about 0.5 s or in about 0.9 s; why was not looked into. With all its
 libraries the Nix package takes 481 MiB.
 
@@ -202,7 +202,7 @@ libraries the Nix package takes 481 MiB.
 - `--snap` draws no emoji, because it does not wait for the system fonts. The
   window does.
 
-Left out on purpose, or different from `cerbo-desktop`:
+Left out on purpose, or different from `cerbo-tauri`:
 
 - `[Text](cerbo:///<uuid>)` is the only link inside a vault. `[[Title]]` and
   `![[file]]` are shown as plain text.
@@ -211,12 +211,12 @@ Left out on purpose, or different from `cerbo-desktop`:
 - Ontologies have no drawn schema.
 - A page without a first heading is saved as it is; no heading is added.
 - `cerbruno` does not register itself for `cerbo:` links. Links in other programs
-  open `cerbo-desktop`.
+  open `cerbo-tauri`.
 - A thin border is drawn around the window.
 - Delete and Backspace empty the selected cell of a database and remove the selected
   cards of a canvas. They are about the whole object only when nothing is selected.
 - Agilo's stored API key is used only for the server it was stored for.
-- After a failed save a canvas keeps your changes; `cerbo-desktop` shows the saved
+- After a failed save a canvas keeps your changes; `cerbo-tauri` shows the saved
   canvas again. If the canvas changed elsewhere, your changes are added to it.
 - A table with a row that has more cells than its header cannot be edited, because
   saving it would cut these cells off.

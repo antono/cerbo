@@ -1,4 +1,4 @@
-# What a person can do in cerbo-desktop, and the package that does it here.
+# What a person can do in cerbo-tauri, and the package that does it here.
 # `covers!` in a test names these ids; `cargo run -p cerbruno-testkit --bin parity`
 # counts them. Details per id are in the change port-desktop-features-to-cerbruno,
 # folder parity/.
@@ -1098,7 +1098,7 @@ package = "find"
 id = "shell-82"
 title = "Hand a link to the running app"
 package = "find"
-left_out = "cerbo-desktop stays the program that opens cerbo: links"
+left_out = "cerbo-tauri stays the program that opens cerbo: links"
 
 [[behaviour]]
 id = "shell-88"

@@ -25,9 +25,9 @@ export const LONG_PATH_VAULT_ID = '00000000-0000-4000-8000-000000000138';
 export const LONG_PATH_VAULT_DIR = 'vault-137-long.cerbo';
 
 export function desktopBinary(): string {
-  const bin = resolve(repoRoot, process.env.CERBO_DESKTOP_BIN ?? 'result/bin/cerbo-desktop');
+  const bin = resolve(repoRoot, process.env.CERBO_TAURI_BIN ?? 'result/bin/cerbo-tauri');
   if (!existsSync(bin)) {
-    throw new Error(`cerbo-desktop binary not found at ${bin}; run \`nix build .#cerbo-desktop\` or set CERBO_DESKTOP_BIN`);
+    throw new Error(`cerbo-tauri binary not found at ${bin}; run \`nix build .#cerbo-tauri\` or set CERBO_TAURI_BIN`);
   }
   return bin;
 }
@@ -480,7 +480,7 @@ export function createSession(specs: string[]): Session {
   );
   chmodSync(daemon, 0o755);
 
-  const launcher = join(root, 'cerbo-desktop');
+  const launcher = join(root, 'cerbo-tauri');
   writeFileSync(
     launcher,
     [

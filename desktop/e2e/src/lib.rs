@@ -40,6 +40,27 @@ pub const DESKTOP: (u32, u32) = (1200, 760);
 /// The smallest window the HIG asks for.
 pub const SMALLEST: (u32, u32) = (360, 294);
 
+/// Wait for two frames of a page that is on screen.
+const PAGE_SETTLES: &str = "if (document.visibilityState !== 'visible') return;
+    const frame = () => new Promise(requestAnimationFrame);
+    await Promise.race([frame().then(frame), new Promise(r => setTimeout(r, 250))]);";
+
+/// The elements with a `data-testid` as [`Node`]s. One that belongs to a card,
+/// an edge or an object has its id at the end of its name.
+const PAGE_TREE: &str = "const scale = place[2] / innerWidth;
+    return [...document.querySelectorAll('[data-testid]')].map(el => {
+      const r = el.getBoundingClientRect();
+      const id = el.dataset.edgeId ?? el.closest('.svelte-flow__node')?.dataset.id ?? el.dataset.uuid;
+      const name = el.dataset.testid + (el.dataset.side ? '-' + el.dataset.side : '') + (id ? '-' + id : '');
+      return {
+        name, path: path + '/' + name, type: el.tagName,
+        text: (el.value || el.innerText || el.getAttribute('aria-label') || '').trim(),
+        visible: r.width > 0 && r.height > 0 && el.checkVisibility(),
+        sensitive: !el.disabled, focus: el === document.activeElement && document.hasFocus(), classes: [...el.classList],
+        bounds: [place[0] + r.left * scale, place[1] + r.top * scale, r.width * scale, r.height * scale],
+      };
+    });";
+
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A running program. Everything it started ends when this is dropped; a
@@ -137,6 +158,7 @@ impl App {
     /// wait for when the last key or click ended the program.
     pub fn settle(&self) {
         self.try_ask(&json!({ "cmd": "settle" }));
+        self.try_ask(&json!({ "cmd": "probe", "name": "canvas.page", "args": PAGE_SETTLES }));
     }
 
     /// Ask a probe the program registered (`cerbo_test_driver::register_probe`).
@@ -157,11 +179,18 @@ impl App {
     }
 
     /// Every widget of every window and popover, parents first.
+    /// The marked elements of a web page (`data-testid`) follow as if they
+    /// were widgets of its view.
     pub fn tree(&self) -> Vec<Node> {
-        match self.ask(&json!({ "cmd": "tree" })) {
+        let mut all: Vec<Node> = match self.ask(&json!({ "cmd": "tree" })) {
             Value::Array(all) => all.into_iter().map(Node).collect(),
             other => panic!("not a tree: {other}"),
-        }
+        };
+        let Some(page) = all.iter().find(|n| n.name() == "canvas-page" && n.visible()).cloned() else { return all };
+        let place = json!([page.bounds(), page.0["path"]]);
+        let answer = self.probe("canvas.page", json!(format!("const [place, path] = {place};\n{PAGE_TREE}")));
+        all.extend(answer.as_array().into_iter().flatten().cloned().map(Node));
+        all
     }
 
     /// The widget of this name, if it is shown.

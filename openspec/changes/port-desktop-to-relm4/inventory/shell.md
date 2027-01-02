@@ -23,7 +23,7 @@ Other inventories own the detail of: page tree and views, editor and preview, gi
 |---|---|---|---|---|---|---|---|
 | shell-01 | Command line | Options `--debug` ("Show verbose debug info": prints `Debug mode enabled`, sets `RUST_BACKTRACE=1`), `--info`, `--version`, and one optional positional `LINK`. `--version` prints a constant `0.1.0`, not the real version: a bug, print the real one | none (desktop entry: os-link-handler) | src-tauri/src/main.rs | none | 1 | port |
 | shell-02 | `--info` output | Prints `Config:  <dir>`, `Cache:   <dir>`, a blank line, then `No vaults registered` or `Vaults: N registered` with one `├── name (path) - N pages` line per vault. Home is shown as `~`. No window opens | none | src-tauri/src/main.rs | none | 1 | port |
-| shell-03 | Desktop entry | `Name=Cerbo`, `Comment=A minimalist personal knowledge base`, `Exec=cerbo-desktop %u`, `MimeType=x-scheme-handler/cerbo;`, `Categories=Office;Utility`, `StartupWMClass=cerbo-desktop`. The GTK application id must agree with the entry's file name or `StartupWMClass`, else docks show no icon | os-link-handler: Cerbo handles cerbo links on Linux | src-tauri/cerbo-desktop.desktop | none | 1 | port |
+| shell-03 | Desktop entry | `Name=Cerbo`, `Comment=A minimalist personal knowledge base`, `Exec=cerbo-tauri %u`, `MimeType=x-scheme-handler/cerbo;`, `Categories=Office;Utility`, `StartupWMClass=cerbo-tauri`. The GTK application id must agree with the entry's file name or `StartupWMClass`, else docks show no icon | os-link-handler: Cerbo handles cerbo links on Linux | src-tauri/cerbo-tauri.desktop | none | 1 | port |
 | shell-04 | Several app processes | Starting the app without a link always opens another process and window. Only a start *with* a link hands over. So the `gtk::Application` needs `ApplicationFlags::NON_UNIQUE` | os-link-handler: Hand a link to the running app | src-tauri/src/link_handler.rs | none | 1 | port |
 | shell-05 | Start order | Context (config and cache dirs, migration, default `vaults.toml`, `ui.toml`, `state.toml`), rename id-named vault folders, listen on the link socket, take the shared app lock, clear temporary objects, start the daemon link, restore the window size; then the UI: object types, UI settings with zoom, theme, vault list, pending move, open the active vault, open a link given at launch | application-lifecycle; os-link-handler: Open a link given at launch | src-tauri/src/lib.rs, +layout | vault-open | 3 | port |
 | shell-06 | Window title | `<object> — <vault>` with an object open, the vault name alone without one, `Cerbo` with neither. The title of an open viewer (image, database, canvas...) wins over the page's | desktop-window-toolbar: Page path and page menu | src/lib/toolbar.ts `windowTitle` | attachment-viewers | 1 | port |
@@ -201,7 +201,7 @@ Other inventories own the detail of: page tree and views, editor and preview, gi
 | shell-128 | Steps | Every object opened in the main area is a step: pages and viewer objects, not views or attachments shown as files. Opening after going back drops the steps ahead; opening the current one again adds nothing | navigation-history: Every object opened in the main area is a history step | src/lib/nav-history.ts `pushStep` | page-navigation, canvas-viewer | 2 | port |
 | shell-129 | Back and Forward | Alt+Left, Alt+Right, buttons, commands `Go back`, `Go forward`. A step reopens as its kind opens; steps whose object is gone, or is in another vault, are skipped. The history is not cleared when the vault changes | navigation-history: Back and Forward reopen a step as its kind opens; keyboard-shortcuts: Go Back Shortcut; Go Forward Shortcut | src/lib/nav-history.ts `nextStep`, stores | page-navigation, canvas-viewer | 2 | port |
 | shell-130 | Next and previous object | Shift+J and Shift+K in preview: the next or previous visible tree row that can be opened, wrapping | keyboard-shortcuts: Sidebar Navigation Shortcuts | stores | page-navigation, attachment-viewers | 2 | port |
-| shell-131 | Link given at launch | `cerbo-desktop <link>` opens the app and then the object | os-link-handler: Open a link given at launch | src-tauri/src/link_handler.rs, stores | none | 2 | port |
+| shell-131 | Link given at launch | `cerbo-tauri <link>` opens the app and then the object | os-link-handler: Open a link given at launch | src-tauri/src/link_handler.rs, stores | none | 2 | port |
 | shell-132 | Link to a running app | A second start with a link writes it to the first app's socket and exits. The first app raises its window and opens the object, in its vault if registered. A newer waiting link replaces an older one | os-link-handler: Hand a link to the running app | src-tauri/src/link_handler.rs | system-link | 3 | port |
 | shell-133 | Bad links | Error toasts: `Cerbo cannot open the link <href>: it names no object of a vault.`, `The link points to a vault that is not registered here (<id>).`, `Nothing in this vault has the id <uuid>.` | os-link-handler | stores `openPendingSystemLink` | system-link | 1 | port |
 | shell-134 | Dead temporary link | `This temporary object is gone: it was deleted when Cerbo closed.` | temporary-objects (other area) | src-tauri/src/temporary.rs `temporary_gone` | none | 1 | port |
@@ -300,7 +300,7 @@ pub fn connect_fresh(&self) -> Result<Client, RpcError>
 pub fn call(&self, call: Call) -> Result<Value, RpcError>
 ```
 
-- `Connector` calls `connect_or_replace(paths, ClientKind::App, Some("cerbo-desktop"), None)`; when `handover` is set it leaves `HANDOVER_NOTE` for the next `connected` status.
+- `Connector` calls `connect_or_replace(paths, ClientKind::App, Some("cerbo-tauri"), None)`; when `handover` is set it leaves `HANDOVER_NOTE` for the next `connected` status.
 - Event thread: status `connecting`; connect; `Call::Subscribe { vault: None, remote_changes }`; pump events with a 2 s tick. On failure clear the pool, status `unavailable(reason)`, wait (500 ms, doubled, at most 10 s), or until `retry`, which also resets the wait. An unchanged status is not sent again.
 - `call` takes an idle client from the pool or connects. The client goes back unless the transport failed: code `CODE_CLIENT_TIMEOUT`, a message starting with `send:`, or `the daemon closed the connection`.
 - `show_remote_changes` must be called only once the UI can show such a notice: the daemon counts a remote head as announced when it reaches a client that asked.
@@ -660,7 +660,7 @@ The names are the current test titles or their short form. "phone" runs become r
 New scenarios for rows without coverage:
 - Error toast hides after 5 s and with Dismiss
 - A hotkey works with a Russian keyboard layout
-- `cerbo-desktop <link>` as the first start opens the object
+- `cerbo-tauri <link>` as the first start opens the object
 - Confirmation keys: Cancel first, arrows, Enter, Esc; no hotkey runs behind it
 - Panel widths: the tree's width survives a restart
 - An older daemon is replaced and the status area says so
@@ -723,7 +723,7 @@ New scenarios for rows without coverage:
 ## 8. Open questions
 
 1. Should closing from the window manager (Alt+F4) show the quit prompt and commit, as the close button does? Today it does neither, and `window-size.e2e.ts` relies on it. The document marks the current behaviour as the one to port.
-2. What are the names of the crate and binary, and does it replace `cerbo-desktop` as the handler of `cerbo:` links, or live beside it for a while? Both apps share the link socket, `ui.toml` and the app lock.
+2. What are the names of the crate and binary, and does it replace `cerbo-tauri` as the handler of `cerbo:` links, or live beside it for a while? Both apps share the link socket, `ui.toml` and the app lock.
 3. Which e2e driver (7.14)?
 4. Is `System` offered as a theme in the interface, or only honoured in the file?
 5. Is the widget showcase part of the 90%, or later work?

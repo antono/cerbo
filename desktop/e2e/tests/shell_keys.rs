@@ -138,7 +138,7 @@ fn choices_are_written_when_they_are_made() {
         (at + width <= 1200.0 && app.find("right-panel")?.bounds()[0] == at).then_some(at)
     });
     app.drag((edge + 3.0, 400.0), (edge - 97.0, 400.0));
-    kept(&app, "gtk.toml", "right_panel_width = 3");
+    kept(&app, "gtk.toml", "right_panel_width = 4");
     app.drag((268.0, 400.0), (308.0, 400.0));
     kept(&app, "ui.toml", "sidebarWidth = 30");
     app.key("ctrl+\\");

@@ -19,6 +19,7 @@ use cerbruno_shell::{Event, Plugin, Shell, Side, Width};
 use rune::{Cx, El, Tx};
 use rune_kit::KitCx;
 
+pub use about::VERSION;
 pub use launch::{open_at_start, open_link};
 pub use search::show as search_for;
 

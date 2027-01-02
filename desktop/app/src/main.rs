@@ -130,6 +130,10 @@ impl Component for App {
         #[cfg(feature = "test-driver")]
         cerbo_test_driver::register_probe("editor", cerbo_ui_editor::probe);
         #[cfg(feature = "test-driver")]
+        cerbo_test_driver::register_probe("canvas.page", |body| {
+            cerbo_ui_viewers::ask_canvas(body.as_str().unwrap_or_default())
+        });
+        #[cfg(feature = "test-driver")]
         cerbo_test_driver::register_probe("knowledge.requests", |_| {
             let asked = cerbo_ui_knowledge::requests();
             serde_json::json!({ "backlinks": asked.backlinks, "outgoing": asked.outgoing, "similar": asked.similar })
@@ -217,20 +221,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_desktop_entry_stands_beside_the_other_app_and_leaves_it_the_links() {
-        let entry = include_str!("../data/io.cerbo.gtk.desktop");
+    fn the_desktop_entry_stands_beside_the_other_apps_and_handles_links() {
+        let entry = include_str!("../data/info.antono.cerbo.gtk.desktop");
         let id = cerbo_ui::APP_ID;
         for line in [
             "Name=Cerbo GTK",
             "Comment=A minimalist personal knowledge base",
-            "Exec=cerbo-gtk",
+            "Exec=cerbo-gtk %u",
             "Categories=Office;Utility;",
+            "MimeType=x-scheme-handler/cerbo;",
             &format!("Icon={id}"),
             &format!("StartupWMClass={id}"),
         ] {
             assert!(entry.lines().any(|l| l == line), "{line}");
         }
-        assert!(!entry.contains("MimeType"), "the links stay with the complete app for now");
     }
 
     #[test]

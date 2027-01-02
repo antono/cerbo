@@ -39,7 +39,7 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run `bun run check`, `vitest`, `cargo test`, `nix build .#cerbo .#cerbo-desktop` and the e2e suite; verify all pass
+- [ ] 6.1 Run `bun run check`, `vitest`, `cargo test`, `nix build .#cerbo .#cerbo-tauri` and the e2e suite; verify all pass
 
 ## Workflow follow-up
 

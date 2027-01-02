@@ -75,22 +75,22 @@ Release builds go through Nix:
 
 ```bash
 nix build .#cerbo            # CLI binary          -> result/bin/cerbo
-nix build .#cerbo-desktop    # desktop app         -> result/bin/cerbo-desktop
+nix build .#cerbo-tauri      # desktop app         -> result/bin/cerbo-tauri
 nix build .#cerboid          # daemon              -> result/bin/cerboid
 nix flake check              # Rust tests of the three packages, release workflow, version script, atomic writes, Home Manager module, daemon socket activation
 ```
 
 The packages build without running the Rust tests, so installing Cerbo does
 not wait for them. The tests are the flake checks `cerbo-tests` (the CLI and
-core), `cerboid-tests` and `cerbo-desktop-tests`: always run
+core), `cerboid-tests` and `cerbo-tauri-tests`: always run
 `nix flake check` before merging, or one of them with
 `nix build .#checks.x86_64-linux.cerboid-tests -L`. They run again only when
 the Rust source, `Cargo.lock` or the build settings change (the desktop's also
 when the frontend does).
 
-The e2e suite runs `result/bin/cerbo-desktop`: build it with
-`nix build .#cerbo-desktop` (not `--no-link`) before `bun run test:e2e`, or
-set `CERBO_DESKTOP_BIN`. It needs the daemon and the fake agent too: see
+The e2e suite runs `result/bin/cerbo-tauri`: build it with
+`nix build .#cerbo-tauri` (not `--no-link`) before `bun run test:e2e`, or
+set `CERBO_TAURI_BIN`. It needs the daemon and the fake agent too: see
 [End-to-end](#end-to-end).
 
 ## Tests
@@ -123,7 +123,7 @@ The e2e suite drives the built desktop app through `tauri-driver` and
 WebKitWebDriver (both in the dev shell) with WebdriverIO:
 
 ```bash
-nix build .#cerbo-desktop   # the app under test, at ./result
+nix build .#cerbo-tauri     # the app under test, at ./result
 nix build .#cerboid -o result-cerboid   # the daemon the app starts
 cargo build -p cerbo --bins # cerbo-fake-agent, the scripted ACP agent of the Agent tab specs
 bun run test:e2e            # runs e2e/specs on Xvfb (CERBO_E2E_SHOW=1: on the real display)
@@ -164,7 +164,7 @@ directories, and its own daemon (`cerboid`) on a socket in them; specs under
 `e2e/specs/vault/` and `e2e/specs/editor/` also get a fresh copy of
 `test-vault.cerbo/` (editor specs with a generated large page added), and specs under
 `e2e/specs/migration/` an old-layout (`.cerbo/`) copy of it. Your own vaults,
-settings and daemon are never touched. Set `CERBO_DESKTOP_BIN` to test another
+settings and daemon are never touched. Set `CERBO_TAURI_BIN` to test another
 binary, `CERBOID_BIN` and `CERBO_E2E_FAKE_AGENT` for the daemon and the fake
 agent (by default they are looked for beside the desktop binary, in
 `result-cerboid/` and in cargo's `target/`).
@@ -252,7 +252,7 @@ the count.
 core/        cerbo-core: vault store, RDF metadata, semantic index, search
 cli/         the `cerbo` binary; cli/man/cerbo.md is the man page source
 cerboid/     the daemon: vault owner, MCP server (`cerbo mcp`), agent sessions
-src-tauri/   cerbo-desktop: Tauri commands, window, icons
+src-tauri/   cerbo-tauri: Tauri commands, window, icons
 desktop/     cerbo-gtk: the native desktop (GTK 4, libadwaita, relm4), its crates and e2e tests
 src/         Svelte 5 frontend (CodeMirror editor, panels, hotkeys)
 e2e/         WebdriverIO end-to-end suite

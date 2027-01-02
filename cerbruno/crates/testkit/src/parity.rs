@@ -1,4 +1,4 @@
-//! Which behaviours of `cerbo-desktop` have a test here. `parity.toml` lists
+//! Which behaviours of `cerbo-tauri` have a test here. `parity.toml` lists
 //! them; [`crate::covers!`] names them in a test; the program `parity` counts.
 
 use std::collections::BTreeMap;

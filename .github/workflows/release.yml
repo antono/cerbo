@@ -173,7 +173,7 @@ jobs:
             if not candidates:
                 raise SystemExit(f"no deb bundle found for {version} in {bundle_dir}")
 
-            shutil.copy2(candidates[0], dist_dir / f"cerbo-desktop_{version}_amd64.deb")
+            shutil.copy2(candidates[0], dist_dir / f"cerbo-tauri_{version}_amd64.deb")
             PY
             BASH
 
@@ -238,7 +238,7 @@ jobs:
                       "## Installation",
                       "",
                       "### Nix users",
-                      f"- Desktop: `nix profile install github:{repo}#cerbo-desktop`",
+                      f"- Desktop: `nix profile install github:{repo}#cerbo-tauri`",
                       f"- CLI: `nix profile install github:{repo}#cerbo`",
                       "",
                       "### Debian users",

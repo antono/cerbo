@@ -70,7 +70,7 @@ struct FileOpener(tauri::plugin::PluginHandle<tauri::Wry>);
 pub fn file_opener() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("cerbo-file-opener")
         .setup(|app, api| {
-            let handle = api.register_android_plugin("io.cerbo.app", "FileOpenerPlugin")?;
+            let handle = api.register_android_plugin("info.antono.cerbo.app", "FileOpenerPlugin")?;
             app.manage(FileOpener(handle));
             Ok(())
         })

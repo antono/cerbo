@@ -79,6 +79,7 @@
   <div
     class:preview-mode={previewMode}
     class="confirm-modal"
+    data-testid="external-change-dialog"
     onclick={(e) => e.stopPropagation()}
     role="dialog"
     aria-modal="true"
@@ -122,10 +123,10 @@
             Preview diff
           </button>
         {/if}
-        <button class="btn btn-ghost" class:selected={selectedIndex === (previewMode ? 0 : 1)} onclick={() => void onLoad()}>
+        <button class="btn btn-ghost" data-testid="external-change-load" class:selected={selectedIndex === (previewMode ? 0 : 1)} onclick={() => void onLoad()}>
           Load changes
         </button>
-        <button class="btn btn-danger" class:selected={selectedIndex === (previewMode ? 1 : 2)} onclick={() => void onOverwrite()}>
+        <button class="btn btn-danger" data-testid="external-change-overwrite" class:selected={selectedIndex === (previewMode ? 1 : 2)} onclick={() => void onOverwrite()}>
           Overwrite
         </button>
       </div>

@@ -46,7 +46,7 @@ In Write mode a page SHALL be edited in place, formatted as it is typed: heading
 
 ### Requirement: Specs shared with the desktop app
 
-Where a requirement here names another spec, `cerbruno` SHALL behave as that spec says for the desktop app in a Linux window. Parts of it about phones, other systems, the command line, MCP tools or the source layout of `cerbo-desktop` SHALL NOT bind `cerbruno`. Where this spec says something else, this spec SHALL win.
+Where a requirement here names another spec, `cerbruno` SHALL behave as that spec says for the desktop app in a Linux window. Parts of it about phones, other systems, the command line, MCP tools or the source layout of `cerbo-tauri` SHALL NOT bind `cerbruno`. Where this spec says something else, this spec SHALL win.
 
 #### Scenario: A deliberate difference
 - **WHEN** a named spec and this spec describe the same action differently
@@ -149,8 +149,8 @@ What the person types after asking for a new note or page SHALL go into that pag
 Temporary objects SHALL follow `temporary-objects`. `cerbruno` SHALL clear them at start and at quit only while no other Cerbo app is running.
 
 #### Scenario: Another app still shows one
-- **WHEN** `cerbo-desktop` shows a temporary object and the person starts and quits `cerbruno`
-- **THEN** the temporary object SHALL still be there in `cerbo-desktop`
+- **WHEN** `cerbo-tauri` shows a temporary object and the person starts and quits `cerbruno`
+- **THEN** the temporary object SHALL still be there in `cerbo-tauri`
 
 ### Requirement: Write mode
 
@@ -314,7 +314,7 @@ Search SHALL follow `object-search` and `search-history`. The right panel SHALL 
 
 ### Requirement: Links given at start
 
-`cerbruno <link>` SHALL open the object the link names, as `os-link-handler` says for `cerbo-desktop`. It SHALL NOT register itself for `cerbo:` links, and a start with a link SHALL open its own window even when another one is running.
+`cerbruno <link>` SHALL open the object the link names, as `os-link-handler` says for `cerbo-tauri`. It SHALL NOT register itself for `cerbo:` links, and a start with a link SHALL open its own window even when another one is running.
 
 #### Scenario: Link to another vault
 - **WHEN** the person runs `cerbruno cerbo://<vault>/<page>` with a registered vault
@@ -322,7 +322,7 @@ Search SHALL follow `object-search` and `search-history`. The right panel SHALL 
 
 #### Scenario: Links of other programs
 - **WHEN** the person clicks a `cerbo:` link in another program
-- **THEN** `cerbo-desktop` SHALL open it, as before
+- **THEN** `cerbo-tauri` SHALL open it, as before
 
 ### Requirement: Managing vaults
 

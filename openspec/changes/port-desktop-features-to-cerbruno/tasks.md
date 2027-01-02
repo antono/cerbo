@@ -100,7 +100,7 @@ A task of sections 2 to 9 is ticked when every id it names passed in the last fu
 - [ ] 10.11 Fix the 24 problems found by using the built app on 2026-12-31, first the loss of data: the question about an outside change took the keyboard from somebody who was typing. The decisions are in 3.10 of the design; verify with a test for each fix, and use the app once more. Fixed, and used once more on 2026-12-31 under Wayland and X11 (start, typing, tables, search, the console, both themes). Open: go through the 24 and name the test of each
 - [x] 10.12 Give every scenario of the spec that `coverage.md` lists without a test one, or a reason why it is checked by hand; verify that the list there is empty but for those reasons
 
-- [x] 10.13 Open the same vault in the built `cerbo-desktop` and `cerbruno` at once ("Both apps on one vault" of the base spec); verify that both show its objects and that neither replaces the daemon of the other, and record the result in `coverage.md`
+- [x] 10.13 Open the same vault in the built `cerbo-tauri` and `cerbruno` at once ("Both apps on one vault" of the base spec); verify that both show its objects and that neither replaces the daemon of the other, and record the result in `coverage.md`
 - [x] 10.14 Close the gaps found by the comparison with the old app: "Copy code" with the language on code blocks of the agent, "Opening vault…" while another vault is read, errors for wrong arguments, and tests for restoring a database and an attachment, "Commit and migrate" on no branch, an attachment that comes with a later sync, a database change of the agent as a diff, and the 30 ids added on 2026-12-31. Verify that all of these tests pass in a full run
 
 ## Workflow follow-up

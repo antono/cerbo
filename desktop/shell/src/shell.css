@@ -21,6 +21,13 @@ overlay-split-view.peek > dimming {
   background: none;
 }
 
+/* Beside the buttons of the window there is little room. */
+#right-tabs toggle {
+  min-width: 1.125rem;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
 .agent-dot {
   min-width: 0.4rem;
   min-height: 0.4rem;

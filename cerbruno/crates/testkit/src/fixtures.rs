@@ -1,4 +1,4 @@
-//! Objects to test with, the same as in the e2e suite of `cerbo-desktop`
+//! Objects to test with, the same as in the e2e suite of `cerbo-tauri`
 //! (`e2e/fixtures/`). They are written as files, so that they can also hold
 //! what Cerbo itself would not write.
 

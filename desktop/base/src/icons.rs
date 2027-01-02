@@ -141,7 +141,7 @@ icons! {
     AGENT = "ai";
     NEW_CHAT = "chat-new";
     SESSIONS = "view-list";
-    SEND = "document-send";
+    SEND = "paper-plane";
     STOP = "media-playback-stop";
     TOOL = "cogged-wheel";
     THINKING = "brain";
@@ -172,6 +172,7 @@ pub const BUNDLED: &[&str] = &[
     READ,
     FILTER,
     OPEN_OUTSIDE,
+    SEND,
     TAG,
     CODE,
     QUOTE,

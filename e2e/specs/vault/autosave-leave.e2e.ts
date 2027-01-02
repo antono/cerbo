@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { $, $$, browser } from '@wdio/globals';
+import { $, $$, browser, expect } from '@wdio/globals';
 import { createPage } from './new-page-helpers.ts';
 import { editorText, setEditorText, setEditorTextThenClick } from '../editor-helpers.ts';
 import { sessionVaultDir } from '../../session.ts';
@@ -77,6 +77,8 @@ describe('edits survive leaving the page before the autosave delay', () => {
     // The row's tooltip is its path.
     const otherVault = await rows[1].getAttribute('title');
     mkdirSync(join(otherVault, 'vault'), { recursive: true });
+    const uuid = await browser.execute(() => document.querySelector('.page-editor')?.getAttribute('data-page') ?? '');
+    const file = join(sessionVaultDir(), 'vault', uuid, 'page.md');
     // The selector is open over the editor; edit and pick the other vault in one turn.
     await editAndClick(VAULT_MARKER, '.vault-selector-modal .vault-item:not(.selected)');
     await $('.vault-selector-modal').waitForExist({ reverse: true, timeout: 10_000 });
@@ -88,6 +90,9 @@ describe('edits survive leaving the page before the autosave delay', () => {
       timeout: 30_000,
       timeoutMsg: 'the other vault did not open',
     });
+    // Written before the vault changed. A late save fails while the other vault
+    // is open, and would pass unseen if this one came back within the delay.
+    expect(readFileSync(file, 'utf8')).toContain(VAULT_MARKER);
 
     await $('[data-testid="toolbar-vault"]').click();
     await rows[1].waitForExist({ timeout: 10_000 });

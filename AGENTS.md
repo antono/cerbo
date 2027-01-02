@@ -100,15 +100,15 @@ merges (day-to-day cargo builds in the dev shell are fine):
 nix build .#cerbo
 
 # Build the Desktop App
-nix build .#cerbo-desktop
+nix build .#cerbo-tauri
 
 # Build the daemon
 nix build .#cerboid
 
 # Before a merge: build the packages, then run the checks. The Rust tests are
-# checks (cerbo-tests, cerboid-tests, cerbo-desktop-tests); a package build
+# checks (cerbo-tests, cerboid-tests, cerbo-tauri-tests); a package build
 # does not run them.
-nix build .#cerbo .#cerbo-desktop .#cerboid
+nix build .#cerbo .#cerbo-tauri .#cerboid
 nix flake check
 ```
 
@@ -120,7 +120,52 @@ The backend is split into four crates:
 - `cli`: Standalone `cerbo` binary.
 - `cerboid`: The daemon that owns the vaults, with the MCP server and the
   agent sessions.
-- `src-tauri`: Desktop GUI (`cerbo-desktop`).
+- `src-tauri`: Desktop GUI (`cerbo-tauri`).
+
+### Builds: a few at a time, cap the linkers, reuse targets
+
+**At most three compiling builds per machine at a time, four jobs each.** Each
+Rust link (`rustc`/`ld`) can take ~2 GiB, and `cargo` defaults to one job per
+core, so a single default build on a machine with many cores can take tens of
+GiB. Uncapped builds of several agents have run a machine without swap out of
+memory, which kills the agents' sessions along with the builds. Three builds
+with four jobs stay near 24 GiB. Treat this as a hard rule, not a suggestion.
+
+- Every command that compiles Rust (`cargo build/test/run`, `nix build`, the
+  e2e build scripts) goes through `scripts/build-slot.sh`. It takes one of three
+  machine-wide slots or waits for one, sets `CARGO_BUILD_JOBS=4`, and gives the
+  second and third slot only while 24 GiB are free:
+
+  ```bash
+  scripts/build-slot.sh cargo test --locked --no-run -p <crate> --test <name>
+  scripts/build-slot.sh nix build .#cerbo --cores 4 --max-jobs 1
+  ```
+
+  From outside the dev shell:
+
+  ```bash
+  devenv shell -- scripts/build-slot.sh cargo check --locked -p <crate>
+  ```
+
+- `nix build` ignores `CARGO_BUILD_JOBS`: always pass `--cores 4 --max-jobs 1`.
+- Never pass `-j` above 4 and never raise the number of slots
+  (`CERBO_BUILD_SLOTS`) for one command.
+- `flock /tmp/cerbo-build.lock`, the only lock before, is slot 1. A checkout
+  without the script may still use it; it is counted, but waits for that slot.
+- One build per target directory: cargo locks it, so a second one in the same
+  checkout only wastes a slot. Several slots are for different checkouts, or
+  for a cargo and a Nix build of one.
+- Subagents are for reading/editing, not compiling: the parent runs the build
+  after the edits are in.
+- Hold a slot only to compile. Dev servers, the e2e driver and test runs go
+  without one: build with `--no-run` in a slot, then run the tests.
+- Prefer `cargo check` first (no linkers). Build/test only the crate/test you
+  changed instead of `--all-targets` or the whole workspace.
+- Reuse the worktree's existing target directory (`CARGO_TARGET_DIR=$PWD/target`,
+  or the area's existing `target/<area>`; in `ui-toolkit-research` the
+  `cerbruno` project keeps its own `cerbruno/target`). Do not create a fresh
+  `target/<something>` per agent/subagent and never `rm -rf target`: every new
+  target dir recompiles and relinks all dependencies.
 
 ### CLI usage (cerbo)
 

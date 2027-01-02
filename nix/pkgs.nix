@@ -157,21 +157,21 @@ let
     buildPhaseCargoCommand = ''
       cargoWithProfile build --locked -p cerbo
       cargoWithProfile build --locked -p cerboid
-      cargoWithProfile build --locked -p cerbo-desktop
+      cargoWithProfile build --locked -p cerbo-tauri
     '';
     checkPhaseCargoCommand = ''
       cargoWithProfile test --locked -p cerbo --no-run -p cerbo-core
       cargoWithProfile test --locked -p cerboid --no-run
-      cargoWithProfile test --locked -p cerbo-desktop --no-run
+      cargoWithProfile test --locked -p cerbo-tauri --no-run
     '';
     # The dummy workspace crates are not products: without removing their
     # binaries, the final packages would inherit a do-nothing `cerboid` next
     # to `cerbo` and tests that look for it would try to start it.
     postBuild = ''
-      rm -f target/release/cerbo target/release/cerboid target/release/cerbo-fake-agent target/release/cerbo-desktop target/release/libcerbo_lib.so
+      rm -f target/release/cerbo target/release/cerboid target/release/cerbo-fake-agent target/release/cerbo-tauri target/release/libcerbo_lib.so
     '';
     postCheck = ''
-      rm -f target/release/cerbo target/release/cerboid target/release/cerbo-fake-agent target/release/cerbo-desktop target/release/libcerbo_lib.so
+      rm -f target/release/cerbo target/release/cerboid target/release/cerbo-fake-agent target/release/cerbo-tauri target/release/libcerbo_lib.so
     '';
     doCheck = true;
   });
@@ -226,9 +226,9 @@ let
       nativeCheckInputs = [ pkgs.git ];
     };
 
-    cerbo-desktop-tests = rustTests {
-      pname = "cerbo-desktop";
-      cargoExtraArgs = "--locked -p cerbo-desktop";
+    cerbo-tauri-tests = rustTests {
+      pname = "cerbo-tauri";
+      cargoExtraArgs = "--locked -p cerbo-tauri";
       postPatch = desktopPatch cerbo-frontend;
     };
   };
@@ -333,10 +333,23 @@ let
     '';
   };
 
-  cerbo-desktop = rustPackage {
-    pname = "cerbo-desktop";
+  # The pages that `cerbo-gtk` shows in WebKit (`web-views/`).
+  cerbo-web-views = cerbo-frontend.overrideAttrs {
+    pname = "cerbo-web-views";
+    buildPhase = ''
+      bun install --no-save
+      bunx --bun svelte-kit sync
+      bun run build:web-views
+    '';
+    installPhase = ''
+      cp -r build-web-views $out
+    '';
+  };
+
+  cerbo-tauri = rustPackage {
+    pname = "cerbo-tauri";
     # Build only the desktop crate.
-    cargoExtraArgs = "--locked -p cerbo-desktop";
+    cargoExtraArgs = "--locked -p cerbo-tauri";
     postPatch = desktopPatch cerbo-frontend;
 
     # wrapGAppsHook3 already wraps the binary; add ONNX Runtime to that wrapper.
@@ -349,39 +362,40 @@ let
     doInstallCheck = true;
     installCheckPhase = ''
       runHook preInstallCheck
-      test -x $out/bin/cerbo-desktop
-      grep -qa XDG_DATA_DIRS $out/bin/cerbo-desktop
-      grep -qa ORT_DYLIB_PATH $out/bin/cerbo-desktop
+      # Every desktop says the version of the package.
+      test "$(HOME=$TMPDIR $out/bin/cerbo-tauri --version)" = "cerbo-tauri ${version}"
+      grep -qa XDG_DATA_DIRS $out/bin/cerbo-tauri
+      grep -qa ORT_DYLIB_PATH $out/bin/cerbo-tauri
       runHook postInstallCheck
     '';
 
     postInstall = ''
       # Install desktop file. Its basename and StartupWMClass must equal the
-      # program name (Wayland app_id and X11 WM_CLASS are both "cerbo-desktop"),
+      # program name (Wayland app_id and X11 WM_CLASS are both "cerbo-tauri"),
       # otherwise shells cannot match running windows to this entry and icon.
       mkdir -p $out/share/applications
-      cp src-tauri/cerbo-desktop.desktop $out/share/applications/
-      desktop-file-validate $out/share/applications/cerbo-desktop.desktop
+      cp src-tauri/cerbo-tauri.desktop $out/share/applications/
+      desktop-file-validate $out/share/applications/cerbo-tauri.desktop
       # cerbo: links open in Cerbo (spec os-link-handler).
-      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/cerbo-desktop.desktop
+      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/cerbo-tauri.desktop
 
       # Install icons
       mkdir -p $out/share/icons/hicolor/scalable/apps
-      cp src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/cerbo-desktop.svg
+      cp src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/cerbo-tauri.svg
 
       # Install fixed-size icons
       for size in 32 64 128; do
         mkdir -p $out/share/icons/hicolor/''${size}x''${size}/apps
-        cp src-tauri/icons/''${size}x''${size}.png $out/share/icons/hicolor/''${size}x''${size}/apps/cerbo-desktop.png
+        cp src-tauri/icons/''${size}x''${size}.png $out/share/icons/hicolor/''${size}x''${size}/apps/cerbo-tauri.png
       done
       mkdir -p $out/share/icons/hicolor/256x256/apps $out/share/icons/hicolor/512x512/apps
-      cp src-tauri/icons/128x128@2x.png $out/share/icons/hicolor/256x256/apps/cerbo-desktop.png
-      cp src-tauri/icons/icon.png $out/share/icons/hicolor/512x512/apps/cerbo-desktop.png
+      cp src-tauri/icons/128x128@2x.png $out/share/icons/hicolor/256x256/apps/cerbo-tauri.png
+      cp src-tauri/icons/icon.png $out/share/icons/hicolor/512x512/apps/cerbo-tauri.png
     '';
   };
 
   # The native desktop (desktop/README.md): GTK 4 and libadwaita instead of
-  # GTK 3 and WebKit, so it has its own inputs and dependency build. Without
+  # GTK 3, so it has its own inputs and dependency build. Without
   # the feature `test-driver`: the package has no test socket.
   gtkCommon = removeAttrs common [ "TAURI_ENV_DEBUG" ] // {
     pname = "cerbo-gtk";
@@ -415,9 +429,14 @@ let
     meta.mainProgram = "cerbo-gtk";
 
     postInstall = ''
-      install -Dm644 desktop/app/data/io.cerbo.gtk.desktop -t $out/share/applications
-      desktop-file-validate $out/share/applications/io.cerbo.gtk.desktop
-      install -Dm644 src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/io.cerbo.gtk.svg
+      install -Dm644 desktop/app/data/info.antono.cerbo.gtk.desktop -t $out/share/applications
+      desktop-file-validate $out/share/applications/info.antono.cerbo.gtk.desktop
+      # cerbo: links can open in this desktop too (spec os-link-handler).
+      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/info.antono.cerbo.gtk.desktop
+      grep -q '^Exec=cerbo-gtk %u$' $out/share/applications/info.antono.cerbo.gtk.desktop
+      install -Dm644 src-tauri/icons/logo.svg $out/share/icons/hicolor/scalable/apps/info.antono.cerbo.gtk.svg
+      mkdir -p $out/share/cerbo-gtk
+      cp -r --no-preserve=mode ${cerbo-web-views} $out/share/cerbo-gtk/web-views
     '';
 
     preFixup = ''
@@ -429,6 +448,8 @@ let
       runHook preInstallCheck
       grep -qa ORT_DYLIB_PATH $out/bin/cerbo-gtk
       HOME=$TMPDIR $out/bin/cerbo-gtk --info
+      test "$(HOME=$TMPDIR $out/bin/cerbo-gtk --version)" = "cerbo-gtk ${version}"
+      test -f $out/share/cerbo-gtk/web-views/canvas/index.html
       ! grep -qa CERBO_TEST_DRIVER $out/bin/.cerbo-gtk-wrapped
       runHook postInstallCheck
     '';
@@ -503,6 +524,9 @@ let
     postInstall = ''
       install -Dm644 data/cerbo-rune.desktop -t $out/share/applications
       desktop-file-validate $out/share/applications/cerbo-rune.desktop
+      # cerbo: links can open in this desktop too (spec os-link-handler).
+      grep -q '^MimeType=x-scheme-handler/cerbo;$' $out/share/applications/cerbo-rune.desktop
+      grep -q '^Exec=cerbo-rune %u$' $out/share/applications/cerbo-rune.desktop
       install -Dm644 ../src/favicon.svg $out/share/icons/hicolor/scalable/apps/cerbo-rune.svg
       wrapProgram $out/bin/cerbo-rune \
         --prefix LD_LIBRARY_PATH : ${cerbrunoLibraries} \
@@ -512,7 +536,7 @@ let
     doInstallCheck = true;
     installCheckPhase = ''
       runHook preInstallCheck
-      HOME=$TMPDIR $out/bin/cerbo-rune --version
+      test "$(HOME=$TMPDIR $out/bin/cerbo-rune --version)" = "cerbo-rune ${version}"
       runHook postInstallCheck
     '';
   });
@@ -520,5 +544,5 @@ let
   tauri-driver = import ./tauri-driver.nix { inherit pkgs; };
 in
 {
-  inherit cerbo cerboid cerbo-frontend cerbo-desktop cerbo-gtk cerbo-rune tauri-driver tests;
+  inherit cerbo cerboid cerbo-frontend cerbo-tauri cerbo-gtk cerbo-rune tauri-driver tests;
 }

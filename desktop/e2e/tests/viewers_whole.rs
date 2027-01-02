@@ -5,7 +5,7 @@ mod viewers;
 
 use cerbo_core::object::{ObjectType, object_list};
 use cerbo_gtk_e2e::*;
-use preview_files::{middle, opened_outside, with_opener};
+use preview_files::{opened_outside, with_opener};
 use serde_json::{Value, json};
 use std::path::Path;
 use viewers::*;
@@ -118,8 +118,7 @@ fn a_new_database_has_a_table_with_a_column() {
 #[test]
 fn a_canvas_that_cannot_be_read_says_why() {
     let app = alone(fill, BROKEN);
-    app.get("canvas-failure");
-    app.get_text("Could Not Open the Canvas");
+    assert!(!app.get("canvas-load-error").text().is_empty());
     app.screenshot("canvas-failure.png");
     app.probe("open", json!(CANVAS));
     app.get("canvas-card-t1");
@@ -130,8 +129,8 @@ fn what_other_programs_wrote_on_a_board_stays() {
     let app = alone(fill, CANVAS);
     app.get("canvas-file-missing-f1");
     shows(&app, "canvas-card-f1", "notes/elsewhere.md");
-    assert!(app.get("canvas-card-t1").has_class("coloured"));
-    assert_eq!(app.get("canvas-link-host-l1").text(), "example.org");
+    assert!(app.get("canvas-card-t1").has_class("tinted"));
+    assert_eq!(app.get("canvas-link-url-l1").text(), "https://example.org/card");
     app.screenshot("canvas-links.png");
     write_mode(&app);
     app.click("canvas-card-l1");
@@ -214,14 +213,9 @@ fn web_addresses_open_outside() {
     let app = setup.arg(format!("cerbo:///{CANVAS}")).start();
     app.get("canvas-card-l1");
     app.settle();
-    app.click("canvas-link-l1");
+    app.click("canvas-link-url-l1");
     opened_outside(&app, "https://example.org/card");
-    let word = app.wait("the link in the text", || {
-        let place = app.probe("text.place", json!({ "widget": "canvas-text-t1", "text": "Web" }));
-        place.as_array().map(|p| std::array::from_fn(|i| p[i].as_f64().unwrap()))
-    });
-    let at = middle(word);
-    app.press_at(1, at);
+    app.press_at(1, in_page(&app, "[data-testid=canvas-text] a"));
     opened_outside(&app, "https://example.org/137");
 
     search(&app, "Library", LIBRARY);

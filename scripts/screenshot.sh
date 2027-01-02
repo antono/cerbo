@@ -12,8 +12,8 @@
 #
 # Or build everything in one go: `nix run .#screenshot -- -s 800x600` (run it
 # from the repo; it uses ./test-vault.cerbo). From the repo the binary is
-# result/bin/cerbo-desktop (`nix build .#cerbo-desktop`; new files must be
-# `git add -N`'d first or the build leaves them out), or CERBO_DESKTOP_BIN.
+# result/bin/cerbo-tauri (`nix build .#cerbo-tauri`; new files must be
+# `git add -N`'d first or the build leaves them out), or CERBO_TAURI_BIN.
 # Xvfb runs at 96 DPI so a WxH shot is WxH CSS pixels (its default 100 DPI
 # scales the page by 1.04). The app is forced onto X11: under a Wayland
 # session it would otherwise open on the real desktop and the shot comes out
@@ -43,8 +43,8 @@ while getopts "o:s:c:w:v:h" opt; do
   esac
 done
 
-bin=$(realpath -m "${CERBO_DESKTOP_BIN:-$repo/result/bin/cerbo-desktop}")
-[ -x "$bin" ] || { echo "no cerbo-desktop at $bin; run: nix build .#cerbo-desktop" >&2; exit 1; }
+bin=$(realpath -m "${CERBO_TAURI_BIN:-$repo/result/bin/cerbo-tauri}")
+[ -x "$bin" ] || { echo "no cerbo-tauri at $bin; run: nix build .#cerbo-tauri" >&2; exit 1; }
 [[ $size =~ ^([0-9]+)x([0-9]+)$ ]] || { echo "size must be WIDTHxHEIGHT, got $size" >&2; exit 1; }
 width=${BASH_REMATCH[1]} height=${BASH_REMATCH[2]}
 

@@ -304,7 +304,7 @@ the `PageChanged` *session* event, which is another type.
 depends on Tauri only in `for_app`. Move it (to the new crate or to core) with
 its tests: `spawn(paths, connect: Connector, sink: Sink, timing: Timing)`.
 
-- Thread `daemon-events`: `connect_or_replace(paths, ClientKind::App, Some("cerbo-desktop"), None)`, `Subscribe { vault: None, remote_changes }`, then `next_event(2 s)`. Silence -> `Ping` with 5 s; no answer ends the connection.
+- Thread `daemon-events`: `connect_or_replace(paths, ClientKind::App, Some("cerbo-tauri"), None)`, `Subscribe { vault: None, remote_changes }`, then `next_event(2 s)`. Silence -> `Ping` with 5 s; no answer ends the connection.
 - On failure: clear the pool, report `unavailable(reason)`, wait 500 ms, 1 s, 2 s ... 10 s. `retry()` wakes it and resets the wait. The status is reported only when it changed.
 - `call(Call)`: a pool of idle connections (calls block one connection each). A connection goes back to the pool unless the error is a transport failure: code `CODE_CLIENT_TIMEOUT`, message starting "send:", or "the daemon closed the connection".
 - `connect_fresh()`: own connection for the commit draft and the commit at exit.

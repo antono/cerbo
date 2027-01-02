@@ -182,19 +182,24 @@ impl PartialEq for Unit {
 }
 
 impl Unit {
-    /// The byte in the page's source for a character here.
+    /// The byte in the page's source for a character here. Where the source
+    /// has other text than shows, it is near and may be inside a letter.
     pub fn source_of(&self, at: usize) -> usize {
         let i = self.map.partition_point(|m| m.0.start <= at);
         let Some((here, there)) = i.checked_sub(1).map(|i| &self.map[i]) else { return self.source.start };
         let within = at - here.start;
         let offset = if at >= here.end {
             there.end
-        } else if here.len() == there.len() {
-            there.start + within
         } else {
-            // Something was not written as it shows, an entity or other
-            // letters than ASCII: find the byte by counting in proportion.
-            there.start + within * there.len() / here.len().max(1)
+            let mut piece = self.text.chars().skip(here.start).take(here.len()).map(char::len_utf8);
+            let before: usize = piece.by_ref().take(within).sum();
+            if before + piece.sum::<usize>() == there.len() {
+                there.start + before
+            } else {
+                // Something was not written as it shows, an entity: find the
+                // byte by counting in proportion. It may be inside a letter.
+                there.start + within * there.len() / here.len().max(1)
+            }
         };
         self.source.start + offset
     }
@@ -594,6 +599,15 @@ mod tests {
             let unit = &page[unit];
             let at = unit.text[..unit.text.find(word).unwrap()].chars().count();
             assert_eq!((unit.source_of(at), unit.char_of(byte)), (byte, at), "{word}");
+        }
+    }
+
+    #[test]
+    fn every_character_of_other_letters_has_its_byte() {
+        let text = "Слово и ещё одно, end";
+        let unit = &page(text)[0];
+        for (at, (byte, _)) in text.char_indices().enumerate() {
+            assert_eq!(unit.source_of(at), byte, "{at}");
         }
     }
 

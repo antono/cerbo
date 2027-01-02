@@ -7,7 +7,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.23"
+version = "0.3.2"
 edition = "2024"
 license = "LGPL-3.0-or-later"
 
@@ -52,7 +52,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The program as it is installed, beside `cerbo-desktop` and `cerbo-gtk`.
+# The program as it is installed, beside `cerbo-tauri` and `cerbo-gtk`.
 [[bin]]
 name = "cerbo-rune"
 path = "src/main.rs"

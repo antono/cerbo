@@ -13,7 +13,7 @@ cargo build -p cerboid -p cerbo --bins
 # cargo's incremental dev profile, --no-bundle skips .deb/AppImage packaging.
 bun run tauri build --debug --no-bundle
 
-export CERBO_DESKTOP_BIN="$target/debug/cerbo-desktop"
+export CERBO_TAURI_BIN="$target/debug/cerbo-tauri"
 export CERBOID_BIN="$target/debug/cerboid"
 export CERBO_E2E_FAKE_AGENT="$target/debug/cerbo-fake-agent"
 exec e2e/run.sh "$@"

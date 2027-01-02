@@ -13,6 +13,7 @@ fn launch(cx: AreaCx) -> Area {
     });
     let vaults = cx.clone();
     register_probe("folder", move |_| vaults.state.read().vaults.first().map(|v| v.path.display().to_string()).into());
+    register_probe("canvas.page", |body| cerbo_ui_viewers::ask_canvas(body.as_str().unwrap_or_default()));
     cerbo_ui_viewers::launch(cx)
 }
 

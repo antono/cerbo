@@ -61,13 +61,13 @@ pub use state::{
 pub use toast::{Notification, Toast};
 
 /// The application id, also the name of the app's icon.
-pub const APP_ID: &str = "io.cerbo.gtk";
+pub const APP_ID: &str = "info.antono.cerbo.gtk";
 
 /// Load the icons and the style sheet. Call it once, after GTK started.
 pub fn init() {
     gtk::gio::resources_register_include!("cerbo.gresource").expect("the bundled icons");
     let display = gtk::gdk::Display::default().expect("a display");
-    gtk::IconTheme::for_display(&display).add_resource_path("/io/cerbo/gtk/icons");
+    gtk::IconTheme::for_display(&display).add_resource_path("/info/antono/cerbo/gtk/icons");
     style::add(include_str!("style.css"));
     gtk::Window::set_default_icon_name(APP_ID);
 }

@@ -26,7 +26,7 @@
   import '@xyflow/svelte/dist/style.css';
   import { FilePlus2, Link, Maximize, Pencil, Trash2, Type, Waypoints, ZoomIn, ZoomOut } from 'lucide-svelte';
   import { Button } from '#lib/components/ui/button/index.js';
-  import { app, onEditorLeave, openCerboObject } from '../../stores.svelte';
+  import { app, onEditorLeave, reportUnsaved, openCerboObject } from '../../stores.svelte';
   import type { LinkCandidate } from '../../link-picker';
   import { localObjectUri } from '../../cerbo-uri';
   import type { ViewerProps } from '../registry';
@@ -67,6 +67,8 @@
 
   /** How long after the last change the board is saved. */
   const SAVE_DELAY_MS = 500;
+  /** Free space around a fitted board. A bare number would be pixels. */
+  const FIT_PADDING = '5%';
   /** How often the canvas is read again to show changes made outside the app. */
   const POLL_MS = 2000;
 
@@ -114,8 +116,12 @@
     const picked = new Set([...nodes, ...edges].filter((x) => x.selected).map((x) => x.id));
     const next = canvasToFlow(data);
     base = data;
+    // Another program may have brought back the version before the last save;
+    // the same change is then a new one.
+    lastSent = '';
     nodes = next.nodes.map((n) => (picked.has(n.id) ? { ...n, selected: true } : n));
     edges = next.edges.map((e) => (picked.has(e.id) ? { ...e, selected: true } : e));
+    tellUnsaved();
   }
 
   async function load() {
@@ -124,7 +130,8 @@
       loadError = null;
     } catch (e) {
       if (!base) loadError = String(e);
-      else message = String(e);
+      // Why a save failed says more than that reading failed after it.
+      else message ??= String(e);
     }
   }
 
@@ -145,6 +152,23 @@
   /** Whether a change waits to be saved or is being edited. */
   function busy(): boolean {
     return timer !== null || saving || dialog !== null || nodes.some((n) => n.dragging);
+  }
+
+  /** Text typed in an open dialog that is not on the board yet. */
+  let drafting = false;
+  let toldUnsaved = false;
+
+  /** Tell the application whether leaving now would lose something. */
+  function tellUnsaved() {
+    const now = drafting || (base !== null && boardOps(base, nodes, edges).length > 0);
+    if (now === toldUnsaved) return;
+    toldUnsaved = now;
+    reportUnsaved(uuid, now);
+  }
+
+  function onDraft(changed: boolean) {
+    drafting = changed;
+    tellUnsaved();
   }
 
   function schedule() {
@@ -182,6 +206,7 @@
         await load();
       } finally {
         saving = false;
+        tellUnsaved();
       }
     })();
     inflight = run;
@@ -214,7 +239,10 @@
     void nodes;
     void edges;
     untrack(() => {
-      if (base) schedule();
+      if (!base) return;
+      schedule();
+      // Once told, the save says when it is over.
+      if (!toldUnsaved) tellUnsaved();
     });
   });
 
@@ -226,14 +254,19 @@
       if (!base || busy() || document.visibilityState !== 'visible') return;
       try {
         const data = await invoke<CanvasData>('canvas_read', { uuid });
-        if (!base || busy() || data.version === base.version) return;
-        if (boardOps(base, nodes, edges).length > 0) return;
+        if (!base || busy()) return;
+        // A save failed, and the canvas can be read again: try once more.
+        if (boardOps(base, nodes, edges).length > 0) return schedule();
+        if (data.version === base.version) return;
         show(data);
       } catch {
         // Gone or unreadable: the next open says why.
       }
     }, POLL_MS);
-    const offLeave = onEditorLeave(flush);
+    const offLeave = onEditorLeave(async () => {
+      await flush();
+      if (drafting) throw new Error('The text in the open dialog is not on the canvas yet.');
+    });
     return () => {
       clearInterval(poll);
       offLeave();
@@ -395,8 +428,40 @@
     dialog = null;
   }
 
+  /** Whether the person moved or zoomed the view since the board was fitted. */
+  let moved = false;
+
+  /** A drag to the border moves the view without saying so. */
+  function keepView() {
+    moved = true;
+  }
+
+  function fit(duration = 0) {
+    moved = false;
+    return flow.fitView({ padding: FIT_PADDING, duration });
+  }
+
+  // A panel that opens beside the board, or a window that gets its size late,
+  // would cut a board that was fitted before.
+  $effect(() => {
+    const el = container;
+    if (!el) return;
+    let width = el.clientWidth;
+    let height = el.clientHeight;
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width && el.clientHeight === height) return;
+      width = el.clientWidth;
+      height = el.clientHeight;
+      // After Svelte Flow has measured itself.
+      if (!moved && base && width > 0 && height > 0) requestAnimationFrame(() => void fit());
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  });
+
   /** Zoom the board by `factor` around the middle of the visible area. */
   function zoomBoard(factor: number) {
+    moved = true;
     const board = container?.getBoundingClientRect();
     const at = { x: (board?.width ?? 0) / 2, y: (board?.height ?? 0) / 2 };
     const next = zoomViewportAt(flow.getViewport(), factor, at);
@@ -415,6 +480,7 @@
     e.stopPropagation();
     const board = container?.getBoundingClientRect();
     if (!board) return;
+    moved = true;
     const at = {
       x: Math.min(board.width, Math.max(0, e.clientX - board.left)),
       y: Math.min(board.height, Math.max(0, e.clientY - board.top)),
@@ -505,7 +571,7 @@
       data-testid="canvas-fit"
       aria-label="Fit view"
       title="Fit the board into view"
-      onclick={() => void flow.fitView({ padding: 0.1, duration: 200 })}
+      onclick={() => void fit(200)}
     >
       <Maximize />
     </Button>
@@ -515,7 +581,7 @@
   {/if}
   <div class="board" bind:this={container} data-testid="canvas-board">
     {#if loadError}
-      <p class="load-error" role="alert">{loadError}</p>
+      <p class="load-error" role="alert" data-testid="canvas-load-error">{loadError}</p>
     {:else if base}
       <SvelteFlow
         bind:nodes
@@ -524,7 +590,7 @@
         {edgeTypes}
         class="canvas-flow"
         fitView
-        fitViewOptions={{ padding: 0.1 }}
+        fitViewOptions={{ padding: FIT_PADDING }}
         minZoom={BOARD_MIN_ZOOM}
         maxZoom={BOARD_MAX_ZOOM}
         connectionMode={ConnectionMode.Loose}
@@ -536,6 +602,14 @@
         elevateNodesOnSelect={false}
         deleteKey={editing ? ['Delete', 'Backspace'] : []}
         onlyRenderVisibleElements={nodes.length > 200}
+        onmovestart={(event) => {
+          // Without an event the view was moved by the program.
+          if (event) moved = true;
+        }}
+        onnodedragstart={keepView}
+        onselectiondragstart={keepView}
+        onselectionstart={keepView}
+        onconnectstart={keepView}
         onbeforeconnect={connect}
         onbeforedelete={async () => {
           if (editing) deleteSelected();
@@ -568,6 +642,7 @@
     saveLabel={dialog.id ? 'Save' : 'Add'}
     allowEmpty={dialog.id !== null}
     testid="canvas-text-dialog"
+    {onDraft}
     onSave={saveText}
     onCancel={closeDialog}
   />
@@ -581,6 +656,7 @@
     allowEmpty={false}
     error={dialog.error}
     testid="canvas-link-dialog"
+    {onDraft}
     onSave={saveLink}
     onCancel={closeDialog}
   />
@@ -592,6 +668,7 @@
     value={dialog.value}
     placeholder="Label"
     testid="canvas-label-dialog"
+    {onDraft}
     onSave={saveLabel}
     onCancel={closeDialog}
   />

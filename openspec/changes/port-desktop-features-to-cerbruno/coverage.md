@@ -100,7 +100,7 @@ Many requirements also name older specs. Their single behaviours are the entries
 - **A deliberate difference** (Specs shared with the desktop app): a rule for reading the specs, not a behaviour of its own. Each deliberate difference is a requirement here and has its own row.
 - **Resize without a system frame** (Window border): needs a real compositor, which the virtual display of the tests does not have. To be done by hand (task 10.6, shell-37).
 - **Links of other programs** (Links given at start): `cerbruno` has no code that registers it, and which program opens a link is a setting of the desktop, which no test touches.
-- **Both apps on one vault** (Lives beside the current desktop app): no test starts `cerbo-desktop`. The nearest is `tests/smoke.rs` two_windows_on_one_vault_see_each_other, with two windows of `cerbruno`. Checked by hand on 2026-12-31 with both release builds side by side: both showed the objects of the vault, a text typed in either was saved and appeared in the other, and the same daemon process served both, also after `cerbruno` was closed. `cerbo-desktop` was started first; the other order was not tried.
+- **Both apps on one vault** (Lives beside the current desktop app): no test starts `cerbo-tauri`. The nearest is `tests/smoke.rs` two_windows_on_one_vault_see_each_other, with two windows of `cerbruno`. Checked by hand on 2026-12-31 with both release builds side by side: both showed the objects of the vault, a text typed in either was saved and appeared in the other, and the same daemon process served both, also after `cerbruno` was closed. `cerbo-tauri` was started first; the other order was not tried.
 
 ## Parts of requirements without a scenario of their own
 

@@ -1,4 +1,4 @@
-// WebdriverIO -> tauri-driver -> WebKitWebDriver -> cerbo-desktop.
+// WebdriverIO -> tauri-driver -> WebKitWebDriver -> cerbo-tauri.
 // See openspec/changes/add-desktop-e2e-tests/design.md.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { connect } from 'node:net';

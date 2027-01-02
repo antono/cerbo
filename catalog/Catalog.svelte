@@ -35,7 +35,7 @@
   import favicon from '../src/favicon.svg';
   import appIcon from '../src-tauri/icons/icon.png';
   import smallIcon from '../src-tauri/icons/32x32.png';
-  import productShot from '../docs/images/cerbo-desktop.png';
+  import productShot from '../docs/images/cerbo-tauri.png';
 
   // The app's dark mode is the `.dark` class on <html>; `.light` pins the light
   // tokens when the system prefers dark. More themes can join this list later.
@@ -563,7 +563,7 @@
         <h2 class="text-base font-semibold">Product image</h2>
         <figure class="flex flex-col gap-2 text-xs text-muted-foreground">
           <img src={productShot} alt="Cerbo desktop window" class="w-full rounded-lg border border-border" />
-          <figcaption>docs/images/cerbo-desktop.png</figcaption>
+          <figcaption>docs/images/cerbo-tauri.png</figcaption>
         </figure>
       </section>
     {:else if group === 'icons'}

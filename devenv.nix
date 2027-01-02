@@ -62,6 +62,9 @@ in
     # The agent sandbox (cerboid) and its integration test run bwrap from here.
     CERBO_BWRAP = "${fpkgs.bubblewrap}/bin/bwrap";
     WEBKIT_WEBDRIVER = "${fpkgs.webkitgtk_4_1}/bin/WebKitWebDriver";
+    # The Tauri CLI from npm links liblzma since 2.13; scripts/tauri.sh puts it on
+    # the library path of that program.
+    CERBO_TAURI_CLI_LIBRARY_PATH = lib.makeLibraryPath [ fpkgs.xz ];
     # What cerbruno's toolkit loads at run time; cerbruno/run.sh puts it on the
     # library path of that program alone.
     CERBRUNO_LIBRARY_PATH = lib.makeLibraryPath [

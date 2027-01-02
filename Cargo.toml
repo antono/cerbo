@@ -67,6 +67,8 @@ merman = { version = "0.14.0", features = ["svg", "all-diagrams"] }
 # SVG at any size on any thread; needs no loader from the environment.
 resvg = "0.51"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff", "avif-native"] }
+# Views made of HTML and JavaScript (`web-views/`).
+webkit6 = { version = "0.6.1", features = ["v2_50"] }
 poppler = { package = "poppler-rs", version = "0.26.0", features = ["v24_12"] }
 
 # Services.

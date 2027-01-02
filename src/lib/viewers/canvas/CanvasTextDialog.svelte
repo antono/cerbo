@@ -24,6 +24,7 @@
     testid,
     onSave,
     onCancel,
+    onDraft,
   }: {
     title: string;
     description?: string;
@@ -42,10 +43,16 @@
     testid: string;
     onSave: (value: string) => void;
     onCancel: () => void;
+    /** Whether something is typed that would be lost; false once the dialog is gone. */
+    onDraft?: (changed: boolean) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   let draft = $state(value);
+  // svelte-ignore state_referenced_locally
+  const start = value;
+  $effect(() => onDraft?.(draft !== start));
+  $effect(() => () => onDraft?.(false));
   let textEl = $state<HTMLTextAreaElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
   const canSave = $derived(allowEmpty || draft.trim() !== '');

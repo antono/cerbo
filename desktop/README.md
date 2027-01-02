@@ -23,9 +23,9 @@ All from the repository root, in the dev shell (`devenv shell`).
   an example works on a copy of the vault you name, in a temporary home.
 - `desktop/test.sh` builds first, then runs. `cargo test -p cerbo-gtk-e2e`
   alone tests whatever was built last.
-- One build at a time on a machine: `desktop/test.sh` takes the lock
-  `/tmp/cerbo-build.lock` while it compiles and uses four jobs. Take the same lock for a
-  cargo command of your own (`AGENTS.md`, "Builds").
+- At most three builds at a time on a machine: `desktop/test.sh` compiles through
+  `scripts/build-slot.sh` with four jobs. Use it for a cargo command of your own,
+  too (`AGENTS.md`, "Builds").
 - `desktop/test.sh` builds `cerboid` and the scripted agent too and names the
   daemon in `CERBOID_BIN`.
 - `cerbo-gtk --info` prints where Cerbo keeps things and which vaults it knows.
@@ -207,8 +207,22 @@ A widget of our own needs a reason. Add yours here.
 | `Fit` | `cerbo-ui-markdown` | a table or picture inside the text must be as wide as the page, which `GtkTextView` does not tell its children |
 | `Paint` | `cerbo-ui-markdown` | a `GtkPicture` ignores the zoom of the text |
 | `TableGrid` | `cerbo-ui-markdown` | `GtkColumnView` cannot wrap cells to a natural column width or be as tall as its rows |
-| `Board` | `cerbo-ui-viewers` | the canvas: nothing pans, zooms and drags widgets on a plane, or draws the edges between them |
 | `Graph` | `cerbo-ui-viewers` | the schema of an ontology: classes on a plane with the lines between them, laid out by the program |
+
+### Views made of HTML
+
+The canvas is the web desktop's own editor (`src/lib/viewers/canvas`), built as
+a page of its own from `web-views/` and shown by WebKitGTK
+(`desktop/viewers/src/web`), so both desktops have one canvas.
+
+- `bun run build:web-views` (dev shell) builds the pages into
+  `build-web-views/`; `desktop/test.sh` does it by itself. The program looks in
+  `$CERBO_WEB_VIEWS`, then in `share/cerbo-gtk/web-views` beside its `bin`, and
+  a debug build also in the checkout.
+- `web-views/host/` stands in for Tauri: a component calls `invoke` as always,
+  and `CanvasView` answers by name. A new call needs an arm in
+  `web/canvas.rs`; the page can reach nothing else.
+- WebKit starts with the first canvas that is opened, not with the program.
 
 ### The Markdown view
 
@@ -254,8 +268,10 @@ fn a_page_is_renamed() {
 - An area alone: `Setup::new().program(Program::Example("tree")).arg("<vault>")`.
 - `get`, `click`, `wait_state` and `gone` wait by themselves. Never sleep.
 - Every view is also tested `as_phone()`; `SMALLEST` is the least the HIG allows.
-- What the tree cannot tell (nodes of a canvas, the caret) is a probe:
-  `cerbo_test_driver::register_probe("canvas.nodes", …)`, `app.probe(..)`.
+- What the tree cannot tell (the caret) is a probe:
+  `cerbo_test_driver::register_probe("editor", …)`, `app.probe(..)`.
+- Elements of a web page with a `data-testid` are in the tree like widgets; one
+  in a card has the card's id at its end: `canvas-card-t1`.
 - `app.start_again(&["cerbo:///…"])` starts the program once more;
   `app.copy("text/uri-list", …)` copies as another program does.
 - `Setup::picks` answers file dialogs, `add_page` and `git` prepare a vault.

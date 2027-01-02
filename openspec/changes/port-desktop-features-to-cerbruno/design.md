@@ -915,7 +915,7 @@ Every package depends only on the freeze. Nobody waits for another package: unti
 
 #### 8.5 After the parallel part
 
-The integrator builds the whole app, writes `app_*` and `smoke` tests, runs the coverage program, and then checks every entry marked ≈ by hand. Behaviour that differs on purpose is a requirement of `native-desktop-ui` in this change, not a delta of the older spec, because the older specs still bind `cerbo-desktop`: raw HTML as text, PDF outside the app, `[[Title]]` as text, the toolbar text superseded by `desktop-window-toolbar`, the mistakes of 8.4, and the ids left out below.
+The integrator builds the whole app, writes `app_*` and `smoke` tests, runs the coverage program, and then checks every entry marked ≈ by hand. Behaviour that differs on purpose is a requirement of `native-desktop-ui` in this change, not a delta of the older spec, because the older specs still bind `cerbo-tauri`: raw HTML as text, PDF outside the app, `[[Title]]` as text, the toolbar text superseded by `desktop-window-toolbar`, the mistakes of 8.4, and the ids left out below.
 
 ### 9. Left out
 
@@ -958,7 +958,7 @@ A dropped id also changes its requirement in `specs/native-desktop-ui/spec.md`. 
 
 ## Migration Plan
 
-`cerbo-desktop` stays the main app and the handler of `cerbo:` links, and both work on the same vaults. Vault files, `ui.toml` and the daemon protocol do not change, so going back means starting the old app. Replacing it is a change of its own.
+`cerbo-tauri` stays the main app and the handler of `cerbo:` links, and both work on the same vaults. Vault files, `ui.toml` and the daemon protocol do not change, so going back means starting the old app. Replacing it is a change of its own.
 
 ## Known differences
 

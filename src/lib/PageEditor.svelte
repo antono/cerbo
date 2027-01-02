@@ -180,11 +180,23 @@
       // loads) before the user chose; the edits stay in the editor, and the
       // save is put back when the change turns out to be nothing new.
       const heldSave = autosave.cancel(currentUuid);
+      const heldText = heldSave && isDirty ? content : null;
+      const ownWriteBefore = ownPageWrites.get(conflictKey);
       const resumeSave = () => {
         if (heldSave && app.currentUuid === currentUuid) autosave.schedule(currentUuid, content, content !== baselineContent);
       };
       void (async () => {
         const nextContent = await invoke<string>('page_read', { uuid: currentUuid });
+        // The person went on meanwhile. Edits made since were saved: what was
+        // read is older than the file, and that save reports its own event.
+        if (ownPageWrites.get(conflictKey) !== ownWriteBefore) return;
+        // Another page or vault is open: its editor must not get this text, and
+        // the save held above still has to happen.
+        if (activeVault()?.id !== vault.id) return;
+        if (app.currentUuid !== currentUuid || loadedUuid !== currentUuid) {
+          if (heldText !== null) await persistPage(currentUuid, heldText);
+          return;
+        }
         if (shouldIgnoreUnchangedPageChange(content, nextContent)) {
           // The file already holds the editor's text: nothing left to save.
           app.currentContent = nextContent;
@@ -199,7 +211,8 @@
 
         logPageContentDiff(`[page-change-diff] ${currentUuid}`, content, nextContent);
 
-        if (action === 'reload') {
+        // Asked again: an edit typed while the file was read is worth asking about.
+        if (action === 'reload' && !isDirty) {
           await showDiskContent(currentUuid, nextContent);
           return;
         }
@@ -873,7 +886,11 @@
     // Leaving the page without a page change (vault switch, quit): write the
     // edits still waiting for their save, and where editing ended.
     const leave = async () => {
-      await Promise.all([autosave.flush(), saveCursorPosition()]);
+      const cursorSaved = saveCursorPosition();
+      // An effect schedules the save of an edit: let it run for one made just
+      // now, or the flush finds nothing and the save comes after the vault changed.
+      await tick();
+      await Promise.all([autosave.flush(), cursorSaved]);
     };
     const stopLeaveHook = onEditorLeave(leave);
     // Closing the window by the window manager (the app's own quit runs the
@@ -1008,11 +1025,12 @@
   }
 
   async function overwriteCurrentPage() {
-    noteOwnWrite(uuid, content);
     showConflictPrompt = false;
     previewDiffFile = null;
     lastConflictKey = '';
-    await savePage(uuid, content);
+    // As the autosave does: the page then counts as saved, and the next outside
+    // change does not ask about edits that are in the file already.
+    await persistPage(uuid, content);
   }
 </script>
 

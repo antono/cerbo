@@ -1,7 +1,7 @@
 mod args;
 
 use cerbo_core::context::CoreContext;
-use cerbruno_find::open_at_start;
+use cerbruno_find::{VERSION, open_at_start};
 use cerbruno_shell::{Backend, Shell, app};
 
 use args::{Asked, USAGE, parse};
@@ -9,7 +9,7 @@ use args::{Asked, USAGE, parse};
 fn main() {
     let (start, link) = match parse(std::env::args_os().skip(1)) {
         Ok(Asked::Help) => return println!("{USAGE}"),
-        Ok(Asked::Version) => return println!("cerbo-rune {}", env!("CARGO_PKG_VERSION")),
+        Ok(Asked::Version) => return println!("cerbo-rune {VERSION}"),
         Ok(Asked::Window { start, link }) => (start, link),
         Err(e) => {
             eprintln!("cerbo-rune: {e}\n\n{USAGE}");

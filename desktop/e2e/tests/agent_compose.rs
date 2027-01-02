@@ -426,6 +426,52 @@ fn a_message_that_cannot_be_sent_stays_in_the_field() {
 }
 
 #[test]
+fn the_buttons_of_the_field_stand_in_the_middle_of_a_line() {
+    let (app, _) = at_vendors();
+    let gaps = || {
+        let ([x, y, w, h], [bx, by, bw, bh]) = (app.get("agent-field").bounds(), app.get("agent-send").bounds());
+        (by - y, y + h - by - bh, x + w - bx - bw)
+    };
+    let even = |what: &str| {
+        app.wait(what, || {
+            let (above, below, beside) = gaps();
+            ((above - below).abs() <= 1.0 && (below - beside).abs() <= 1.0).then_some(())
+        });
+    };
+    even("the buttons in the middle");
+    app.click("agent-input");
+    app.type_text("One");
+    even("the buttons in the middle beside text");
+    app.screenshot("agent-field-one-line.png");
+    for _ in 0..3 {
+        app.key("ctrl+Plus");
+    }
+    // Larger text and a small window hide the panel: there is less room.
+    let show = || {
+        app.settle();
+        if app.find("agent-field").is_none() {
+            app.key("ctrl+alt+4");
+        }
+        app.click("agent-input");
+    };
+    show();
+    even("the buttons in the middle beside larger text");
+    app.screenshot("agent-field-large.png");
+    app.as_phone();
+    app.gone("agent-field");
+    show();
+    even("the buttons in the middle on a phone");
+    app.key("ctrl+End");
+    app.key("shift+Return");
+    app.type_text("Two");
+    app.wait("the buttons at the last line", || {
+        let (above, below, beside) = gaps();
+        (above > below + 10.0 && (below - beside).abs() <= 1.0).then_some(())
+    });
+    app.screenshot("agent-field-two-lines-phone.png");
+}
+
+#[test]
 fn the_composer_and_the_comment_fit_a_phone() {
     let (app, _) = at_vendors();
     app.as_phone();

@@ -287,6 +287,9 @@ describe('Agilo, the built-in agent', () => {
     const toggle = $('[data-testid="floating-mode"]');
     if ((await toggle.getAttribute('data-mode')) !== 'write') await toggle.click();
     await editorInput().waitForDisplayed({ timeout: 10_000 });
+    // Entering write mode puts the saved caret back a few frames after the text
+    // shows, which would drop a selection made before it.
+    await $('.page-editor[data-caret-restored]:not([data-caret-restored=""])').waitForExist({ timeout: 10_000 });
     await browser.waitUntil(async () => (await selectInEditor('Index')) >= 0, { timeout: 10_000 });
     await byTestId('selection-comment').waitForDisplayed({ timeout: 5_000 });
     await byTestId('selection-comment').click();
@@ -343,12 +346,18 @@ describe('Agilo, the built-in agent', () => {
     expect(user.content).toMatch(/Compare \[Index\]\(cerbo:\/\/\/[0-9a-f-]{36}\) with 137/);
     // The link is the only trace of the page: its text is not attached.
     expect(user.content).not.toContain('Index: cerbo://');
-    expect(await composerText()).toBe('');
+    // The API may get the request before the window shows the message as sent.
+    await browser.waitUntil(async () => (await composerText()) === '', { timeout: 5_000, timeoutMsg: 'the composer kept the sent text' });
 
     // The sent message shows the pill in its text; clicking it opens the page.
-    const sent = $$('[data-testid="agent-message"][data-role="user"]');
-    const last = sent[(await sent.length) - 1];
-    expect(await last.getText()).toContain('Compare Index with 137');
+    const sentText = async () => (await texts('[data-testid="agent-message"][data-role="user"]')).at(-1) ?? '';
+    await browser.waitUntil(async () => (await sentText()).includes('Compare Index with 137'), {
+      timeout: 5_000,
+      timeoutMsg: 'the feed did not show the sent message',
+    });
+    // Looked up only now: a list of elements is read once, and keeps the old last one.
+    const sent = await $$('[data-testid="agent-message"][data-role="user"]').getElements();
+    const last = sent[sent.length - 1];
     const pill = last.$('[data-testid="agent-message-mention"]');
     expect(await pill.getText()).toBe('Index');
     mentionedIndex = (await pill.getAttribute('data-page')) ?? '';

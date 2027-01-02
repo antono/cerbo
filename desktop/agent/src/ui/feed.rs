@@ -77,7 +77,6 @@ impl Links {
             // enlarge, and no page stands behind a message.
             ViewEvent::Enlarge(Enlarge::Image { .. })
             | ViewEvent::Task(_)
-            | ViewEvent::Edit(_)
             | ViewEvent::UnknownObject(_)
             | ViewEvent::Heading(_) => {}
         }

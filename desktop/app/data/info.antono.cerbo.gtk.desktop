@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cerbo GTK
+Comment=A minimalist personal knowledge base
+Exec=cerbo-gtk %u
+Icon=info.antono.cerbo.gtk
+Terminal=false
+Categories=Office;Utility;
+StartupNotify=true
+StartupWMClass=info.antono.cerbo.gtk
+MimeType=x-scheme-handler/cerbo;

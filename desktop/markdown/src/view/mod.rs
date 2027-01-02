@@ -439,11 +439,6 @@ impl Inner {
                 me.view.set_pressed_child(!me.is_on_text(x, y));
                 me.unfocus_link();
                 me.address.popdown();
-                // Now, not at the release: with its second press the text view
-                // takes the gesture to select a word.
-                if n == 2 {
-                    me.edit_at(x, y);
-                }
             }
         });
         let me = self.me.clone();
@@ -1117,7 +1112,8 @@ impl Inner {
     }
 
     fn source_of(&self, at: usize) -> usize {
-        self.place_of(at).map_or(0, |(n, at)| self.units.borrow()[n].source_of(at))
+        let byte = self.place_of(at).map_or(0, |(n, at)| self.units.borrow()[n].source_of(at));
+        self.source.borrow().floor_char_boundary(byte)
     }
 
     fn in_widget(&self, r: &gdk::Rectangle) -> gdk::Rectangle {
@@ -1193,6 +1189,7 @@ impl Inner {
         let start = if whole(*first) || past { a.source.start } else { a.source_of(from.start) };
         let end = if whole(*last) { b.source.end } else { b.source_of(to.end - 1) };
         let source = self.source.borrow();
+        let (start, end) = (source.floor_char_boundary(start), source.floor_char_boundary(end));
         let end = if whole(*last) { end } else { end + source[end..].chars().next().map_or(0, char::len_utf8) };
         unit::markdown_slice(&source, &self.doc.borrow(), start..end.max(start)).trim_end_matches(['\n', '\r']).into()
     }
@@ -1243,18 +1240,6 @@ impl Inner {
     /// Not on a widget in the text, whose click it is.
     fn is_on_text(&self, x: f64, y: f64) -> bool {
         self.view.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|w| w == *self.view.upcast_ref::<gtk::Widget>())
-    }
-
-    fn edit_at(&self, x: f64, y: f64) {
-        if !self.is_on_text(x, y) || self.link_at(x, y).is_some() {
-            return;
-        }
-        let (bx, by) = self.view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
-        let Some(at) = self.char_at(bx, by) else { return };
-        // The text view selects the word after this; nobody wants it.
-        let buffer = self.buffer.clone();
-        glib::idle_add_local_once(move || buffer.place_cursor(&buffer.iter_at_mark(&buffer.get_insert())));
-        (self.env.on)(ViewEvent::Edit(self.source_of(at)));
     }
 
     fn open_link(&self, link: (usize, usize)) {

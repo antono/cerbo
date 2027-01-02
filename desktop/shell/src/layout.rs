@@ -6,7 +6,8 @@ use cerbo_ui::WidthClass;
 /// What the middle keeps; the panes beside it give way.
 const CONTENT_MIN: f64 = 360.0;
 pub const TREE: Limits = Limits { min: 200.0, max: 600.0, standard: 260.0 };
-pub const RIGHT: Limits = Limits { min: 250.0, max: 600.0, standard: 280.0 };
+/// At least the tabs beside three buttons of the window.
+pub const RIGHT: Limits = Limits { min: 320.0, max: 600.0, standard: 320.0 };
 /// What stays visible beside a pane that covers the content.
 const BESIDE_COVER: f64 = 48.0;
 
@@ -203,11 +204,11 @@ mod tests {
         for (window, tree, right, expected) in [
             (1920.0, 600.0, 600.0, (600.0, 600.0)),
             (1280.0, 280.0, 300.0, (280.0, 300.0)),
-            (1100.0, 600.0, 600.0, (490.0, 250.0)),
+            (1100.0, 600.0, 600.0, (420.0, 320.0)),
             (1100.0, 400.0, 600.0, (400.0, 340.0)),
-            (1000.0, 600.0, 600.0, (390.0, 250.0)),
+            (1000.0, 600.0, 600.0, (320.0, 320.0)),
             // Never below the least.
-            (500.0, 600.0, 600.0, (200.0, 250.0)),
+            (500.0, 600.0, 600.0, (200.0, 320.0)),
             // Only one is docked.
             (700.0, 600.0, 0.0, (340.0, 0.0)),
             (1000.0, 0.0, 600.0, (0.0, 600.0)),
@@ -228,7 +229,7 @@ mod tests {
         let right = |window| dragged_width(window, 280.0, right_limits(window), 9999.0);
         assert_eq!((right(1920.0), right(1280.0)), (960.0, 640.0));
         assert_eq!(right_limits(1000.0).max, 600.0);
-        assert_eq!(dragged_width(1920.0, 0.0, RIGHT, 137.0), 250.0);
+        assert_eq!(dragged_width(1920.0, 0.0, RIGHT, 137.0), 320.0);
     }
 
     #[test]

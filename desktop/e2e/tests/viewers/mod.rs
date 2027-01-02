@@ -88,6 +88,20 @@ pub fn focused(app: &App, name: &str) {
     app.wait(&format!("the focus on {name}"), || app.tree().iter().any(inside).then_some(()));
 }
 
+/// Where the first element of the canvas's page that matches is on screen.
+pub fn in_page(app: &App, selector: &str) -> (f64, f64) {
+    let page = app.get("canvas-page").bounds();
+    let find = format!(
+        "const r = document.querySelector({})?.getBoundingClientRect();
+        return r && [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight];",
+        json!(selector)
+    );
+    app.wait(selector, || {
+        let at = app.probe("canvas.page", json!(find));
+        Some((page[0] + at[0].as_f64()? * page[2], page[1] + at[1].as_f64()? * page[3]))
+    })
+}
+
 pub fn near(a: f64, b: f64, by: f64) -> bool {
     (a - b).abs() <= by
 }

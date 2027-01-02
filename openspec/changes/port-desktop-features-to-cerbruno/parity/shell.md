@@ -510,7 +510,7 @@ Common facts. One modal, 600px wide, 20% from the top. Field, mode buttons **Obj
 
 ### shell-83 `os-link-handler`: Cerbo handles cerbo links on Linux [OUT]
 
-- Packaging: the desktop entry `src-tauri/cerbo-desktop.desktop:10` with `MimeType=x-scheme-handler/cerbo;`, checked in `nix/pkgs.nix:361`. cerbruno has no package yet and should not claim the scheme while it is the experimental app; do it with its Nix package.
+- Packaging: the desktop entry `src-tauri/cerbo-tauri.desktop:10` with `MimeType=x-scheme-handler/cerbo;`, checked in `nix/pkgs.nix:361`. cerbruno has no package yet and should not claim the scheme while it is the experimental app; do it with its Nix package.
 
 ### shell-84 `cerbo-uri-scheme`: URI authority names a vault or the system [SHARED]
 
